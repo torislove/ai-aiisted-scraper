@@ -155,10 +155,10 @@ function backfillFromStore() {
     changed = true;
   }
 
-  // Prune empty non-running folders
+  // Prune only structurally empty folder records (no runs attached). A folder
+  // with a run that produced zero leads is still a real, resumable record.
   for (const [fid, f] of Array.from(foldersMap.entries())) {
-    const total = store.getVendorsBySessionIds(f.sessionIds || []).length;
-    if (f.status !== 'running' && total === 0) {
+    if (!Array.isArray(f.sessionIds) || f.sessionIds.length === 0) {
       foldersMap.delete(fid);
       summaryCache.delete(fid);
       changed = true;
@@ -221,14 +221,8 @@ function startFolder({ sessionId, query, city, country, totalZones = 1, complete
 function updateFolderProgress(sessionIdOrFolderId, { completedZones, status, totalZones } = {}) {
   const folder = resolveFolder(sessionIdOrFolderId);
   if (!folder) return null;
-  const leads = store.getVendorsBySessionIds(folder.sessionIds || []);
-  if (status === 'stopped' && leads.length === 0) {
-    foldersMap.delete(folder.id);
-    sessionToFolder.delete(sessionIdOrFolderId);
-    summaryCache.delete(folder.id);
-    scheduleSave(true);
-    return null;
-  }
+  // A stopped/error run with zero leads is still a record worth keeping: it holds
+  // the resume cursor and the failure reason. Deleting it silently broke "Resume".
   if (folder.runsMeta?.[sessionIdOrFolderId] && Number.isFinite(completedZones)) {
     folder.runsMeta[sessionIdOrFolderId].completedZones = Number(completedZones);
   }

@@ -25,6 +25,13 @@ const { enrichVendor, enrichBatchLeads, getEnricherStats } = require('./src/serv
 const app = express();
 const PORT = process.env.PORT || 5002;
 
+process.on('unhandledRejection', (reason) => {
+  console.error('[Process Safety] Unhandled Rejection intercepted:', reason?.stack || reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[Process Safety] Uncaught Exception intercepted:', err?.stack || err);
+});
+
 app.disable('x-powered-by');
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '2mb' }));
@@ -323,6 +330,14 @@ app.get('/api/logs/stream', handleSseStream);
 app.get('/api/live/stream', handleSseStream);
 app.get('/api/scrape/stream', handleSseStream);
 app.get('/api/sweep/stream', handleSseStream);
+// Path-style session stream (legacy clients): fold the path param into the query.
+const handleSseSessionStream = (req, res) => {
+  if (!req.query.sessionId && req.params?.sessionId) req.query.sessionId = req.params.sessionId;
+  sse.addClient(req, res);
+};
+app.get('/api/logs/stream/:sessionId', handleSseSessionStream);
+app.get('/api/scrape/stream/:sessionId', handleSseSessionStream);
+app.get('/api/sweep/stream/:sessionId', handleSseSessionStream);
 
 // -----------------------------------------------------------------------------
 // 7. Vendor Leads & CSV Export

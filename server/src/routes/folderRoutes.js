@@ -82,8 +82,11 @@ function registerFolderRoutes(app, orchestrator) {
   });
 
   // Compatibility endpoint for getSessionVault(sessionId)
-  app.get('/api/sessions/:id', (req, res) => {
+  // Reserved sub-paths (list/export/...) are registered later on the app and must
+  // fall through, otherwise '/api/sessions/list' is captured as id="list".
+  app.get('/api/sessions/:id', (req, res, next) => {
     const sid = req.params.id;
+    if (sid === 'list' || sid === 'export') return next();
     const detail = folderStore.getFolderDetail(sid);
     if (detail) {
       return res.json({

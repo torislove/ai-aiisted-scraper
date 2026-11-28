@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createLiveStream } from '../liveStream';
-import { streamUrl, fallbackStreamUrl, getHealth, startAuto, stopAllScrapes } from '../api';
+import { streamUrl, fallbackStreamUrl, getHealth, startAuto, stopAllScrapes, setActiveStreamSessionId } from '../api';
 
 /**
  * useSweepStream.js
@@ -153,6 +153,11 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
       });
       if (res?.runId || res?.sessionId) {
         setCurrentRun(res);
+        const sid = res.sessionId || res.runId;
+        setActiveStreamSessionId(sid);
+        // Reconnect immediately so this socket is scoped to the new sweep and
+        // starts receiving its vendor events from the first wave.
+        try { streamRef.current?.reconnect(); } catch (_) {}
       }
       return res;
     } catch (err) {

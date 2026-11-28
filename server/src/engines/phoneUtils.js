@@ -214,6 +214,8 @@ function extractPhonesFromText(text, countryCode = 'IN') {
 
 module.exports = {
   BLACKLISTED_PHONES,
+  isDummyPhoneDigits,
+  isTollFreeNumber,
   parsePhoneDetails,
   extractPhonesFromText
 };

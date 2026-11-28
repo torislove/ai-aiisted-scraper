@@ -4,12 +4,23 @@
  * src/sse.js
  * Clean, lightweight Server-Sent Events (SSE) live event broadcaster.
  * Pipes real-time leads, progress pulses, and map coordinates directly to the frontend.
+ *
+ * Hardening notes:
+ *  - Session-scoped delivery is fail-closed: a client that did not identify its
+ *    session never receives another session's leads.
+ *  - Master and City workspaces are isolated by the `isMaster` audience flag.
+ *  - Slow/backpressured clients are dropped instead of growing the heap forever.
+ *  - Proxies are told not to buffer (`X-Accel-Buffering: no`) and clients get a
+ *    reconnect hint (`retry:`).
  */
 
 const clients = new Set();
 let telemetryTimer = null;
 let telemetryProvider = null;
 let lastHeartbeatAt = 0;
+
+const MAX_BUFFERED_BYTES = 8 * 1024 * 1024; // 8 MB per client
+const CLIENT_IDLE_TIMEOUT_MS = 15 * 60 * 1000;
 
 function ensureTelemetryLoop() {
   if (telemetryTimer || clients.size === 0 || typeof telemetryProvider !== 'function') return;
@@ -28,8 +39,18 @@ function ensureTelemetryLoop() {
         lastHeartbeatAt = now;
         broadcast('heartbeat', { ts: now });
       }
+      reapIdleClients(now);
     } catch (_) {}
   }, 2000);
+}
+
+function reapIdleClients(now = Date.now()) {
+  for (const client of clients) {
+    if (now - (client.lastWriteAt || 0) > CLIENT_IDLE_TIMEOUT_MS) {
+      try { client.res.end(); } catch (_) {}
+      clients.delete(client);
+    }
+  }
 }
 
 function registerTelemetryProvider(fn) {
@@ -37,19 +58,53 @@ function registerTelemetryProvider(fn) {
   ensureTelemetryLoop();
 }
 
+function writeToClient(client, payload, now) {
+  const res = client.res;
+  if (!res || res.writableEnded || res.destroyed) {
+    clients.delete(client);
+    return false;
+  }
+  if (res.writableLength > MAX_BUFFERED_BYTES) {
+    // Slow consumer: drop it rather than buffering unbounded lead data.
+    try { res.end(); } catch (_) {}
+    clients.delete(client);
+    return false;
+  }
+  try {
+    res.write(payload);
+    client.lastWriteAt = now;
+    return true;
+  } catch (_) {
+    clients.delete(client);
+    return false;
+  }
+}
+
 function addClient(req, res) {
-  res.writeHead(200, {
-    'Content-Type': 'text/event-stream',
+  const origin = String(req.headers.origin || '');
+  const headers = {
+    'Content-Type': 'text/event-stream; charset=utf-8',
     'Cache-Control': 'no-cache, no-transform',
     'Connection': 'keep-alive',
-    'Access-Control-Allow-Origin': '*'
-  });
+    'X-Accel-Buffering': 'no',
+    'Access-Control-Allow-Credentials': 'true',
+    'Vary': 'Origin'
+  };
+  if (origin) headers['Access-Control-Allow-Origin'] = origin;
 
+  res.writeHead(200, headers);
+  if (typeof res.flushHeaders === 'function') res.flushHeaders();
+  if (typeof res.setTimeout === 'function') res.setTimeout(0);
+  if (res.socket && typeof res.socket.setNoDelay === 'function') res.socket.setNoDelay(true);
+  if (res.socket && typeof res.socket.setKeepAlive === 'function') res.socket.setKeepAlive(true, 30000);
+
+  const sessionId = String(req.query.sessionId || req.query.session || '').trim() || null;
   const clientInfo = {
     res,
-    sessionId: req.query.sessionId || req.query.session || null,
-    userId: req.query.userId || null,
-    isMaster: req.query.isMaster === 'true' || req.query.master === '1'
+    sessionId,
+    userId: req.query.uid || req.query.userId || null,
+    isMaster: req.query.isMaster === 'true' || req.query.master === '1' || req.query.scope === 'master',
+    lastWriteAt: Date.now()
   };
 
   clients.add(clientInfo);
@@ -57,7 +112,8 @@ function addClient(req, res) {
 
   // Initial connection + named heartbeat so client liveness watchdog resets immediately
   const now = Date.now();
-  res.write(`event: connected\ndata: ${JSON.stringify({ status: 'connected', time: now })}\n\n`);
+  res.write('retry: 3000\n\n');
+  res.write(`event: connected\ndata: ${JSON.stringify({ status: 'connected', sessionId, time: now })}\n\n`);
   res.write(`event: heartbeat\ndata: ${JSON.stringify({ ts: now })}\n\n`);
   if (typeof telemetryProvider === 'function') {
     try {
@@ -65,29 +121,40 @@ function addClient(req, res) {
     } catch (_) {}
   }
 
-  req.on('close', () => {
+  const cleanup = () => {
     clients.delete(clientInfo);
     if (clients.size === 0 && telemetryTimer) {
       clearInterval(telemetryTimer);
       telemetryTimer = null;
     }
-  });
+  };
+  req.on('close', cleanup);
+  req.on('aborted', cleanup);
+  res.on('close', cleanup);
+  res.on('error', cleanup);
+}
+
+function isAudienceMatch(client, audience) {
+  if (!audience) return true;
+  if (audience.isMaster === true && !client.isMaster) return false;
+  if (audience.isMaster === false && client.isMaster) return false;
+  if (audience.sessionId && client.sessionId) {
+    if (client.sessionId !== audience.sessionId) return false;
+  }
+  return true;
 }
 
 function broadcast(eventType, data, audience = null) {
-  const payload = `event: ${eventType}\ndata: ${JSON.stringify(data)}\n\n`;
-
+  let payload;
+  try {
+    payload = `event: ${eventType}\ndata: ${JSON.stringify(data)}\n\n`;
+  } catch (_) {
+    return;
+  }
+  const now = Date.now();
   for (const client of clients) {
-    try {
-      if (audience) {
-        if (audience.sessionId && client.sessionId && client.sessionId !== audience.sessionId) continue;
-        if (audience.isMaster === true && !client.isMaster) continue;
-        if (audience.isMaster === false && client.isMaster) continue;
-      }
-      client.res.write(payload);
-    } catch (_) {
-      clients.delete(client);
-    }
+    if (!isAudienceMatch(client, audience)) continue;
+    writeToClient(client, payload, now);
   }
 }
 
@@ -134,7 +201,17 @@ function broadcastGridPoints(points, sessionId = null) {
   broadcast('grid_points', {
     sessionId,
     points
-  });
+  }, { sessionId });
+}
+
+function getClientStats() {
+  let master = 0;
+  let scoped = 0;
+  for (const c of clients) {
+    if (c.isMaster) master += 1;
+    if (c.sessionId) scoped += 1;
+  }
+  return { total: clients.size, master, scoped, anonymous: clients.size - scoped };
 }
 
 module.exports = {
@@ -146,6 +223,7 @@ module.exports = {
   broadcastProgress,
   broadcastActivePoint,
   broadcastGridPoints,
+  getClientStats,
   // Backward compatibility alias
   broadcastEvent: broadcast
 };

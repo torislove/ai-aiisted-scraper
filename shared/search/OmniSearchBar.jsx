@@ -19,20 +19,9 @@ const readRecent = (country) => readRecentSearches(country, RECENT_STORAGE_KEY);
 const saveRecent = (country, cat, city) => saveRecentSearch(country, cat, city, RECENT_STORAGE_KEY);
 
 export default function OmniSearchBar({
-  query = '',
-  setQuery,
-  city = '',
-  setCity,
-  country = 'IN',
-  setCountry,
-  scanning = false,
-  onStart,
-  onStop,
-  onExport,
-  leadCount = 0,
-  zoneCount = 0,
-  suggestFn,
-  ctaLabel = 'Sweep Leads'
+  query = '', setQuery, city = '', setCity, country = 'IN', setCountry,
+  scanning = false, onStart, onStop, onExport, leadCount = 0, zoneCount = 0,
+  suggestFn, ctaLabel = 'Sweep Leads'
 }) {
   const [rawInput, setRawInput] = useState('');
   const [suggestions, setSuggestions] = useState([]);
@@ -128,6 +117,15 @@ export default function OmniSearchBar({
     return parsed;
   };
 
+  const metaCityMatches = (meta, cityName) => {
+    const a = String(meta?.city || meta?.name || '').toLowerCase().trim();
+    const b = String(cityName || '').toLowerCase().trim();
+    if (!a || !b) return false;
+    const aBase = a.split(',')[0].trim();
+    const bBase = b.split(',')[0].trim();
+    return aBase === bBase || a.includes(bBase) || b.includes(aBase);
+  };
+
   const handleInputChange = (val) => {
     const inlineFix = autoCorrectTypedQuery(val, { commitFinalToken: false });
     const nextVal = inlineFix.changed ? inlineFix.text : val;
@@ -136,6 +134,11 @@ export default function OmniSearchBar({
     setDisabledSubs(new Set());
     setAutoFixedNote(inlineFix.changed ? `Auto-corrected "${inlineFix.replacements[0].from}" → "${inlineFix.replacements[0].to}"` : '');
     const parsed = parseIntent(nextVal);
+    // A previously picked suggestion pin belongs to its city only. Editing the
+    // location must not silently keep biasing every later search.
+    if (selectedLocationMetaRef.current && !metaCityMatches(selectedLocationMetaRef.current, parsed.c)) {
+      selectedLocationMetaRef.current = null;
+    }
 
     const det = detectCountryForText(parsed.c || nextVal);
     const effectiveCountry = det?.country || country;
@@ -262,6 +265,9 @@ export default function OmniSearchBar({
         : undefined;
     saveRecent(effectiveCountry, finalQ, finalC);
     setRecentList(readRecent(effectiveCountry));
+    if (selectedLocationMetaRef.current && !metaCityMatches(selectedLocationMetaRef.current, finalC)) {
+      selectedLocationMetaRef.current = null;
+    }
     onStart?.(activeSubcategories, {
       query: finalQ,
       city: finalC,
@@ -277,20 +283,21 @@ export default function OmniSearchBar({
     if (pickedCc !== country) {
       setCountry?.(pickedCc);
     }
+    const baseCity = item.isDisambiguated && item.parentCity && item.parentCity !== item.city
+      ? `${item.city}, ${item.parentCity}`
+      : String(item.city || '').split(',')[0].trim();
+    const cleanCity = baseCity || String(item.city || '').trim();
     if (item.coordinates && Number.isFinite(item.coordinates.lat) && Number.isFinite(item.coordinates.lng)) {
       selectedLocationMetaRef.current = {
         lat: item.coordinates.lat,
         lng: item.coordinates.lng,
         name: item.city || item.name,
+        city: cleanCity || item.city || '',
         radiusKm: 4.0
       };
     } else {
       selectedLocationMetaRef.current = null;
     }
-    const baseCity = item.isDisambiguated && item.parentCity && item.parentCity !== item.city
-      ? `${item.city}, ${item.parentCity}`
-      : String(item.city || '').split(',')[0].trim();
-    const cleanCity = baseCity || String(item.city || '').trim();
     const fullText = item.category && cleanCity ? `${item.category} in ${cleanCity}` : (item.text || '');
     selfEmitRef.current = { q: item.category || query, c: cleanCity || city };
     setRawInput(fullText);

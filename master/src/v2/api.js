@@ -365,25 +365,55 @@ export function getUserId() {
   }
 }
 
-export function streamUrl() {
+const MASTER_ACTIVE_SESSION_KEY = 'scraper.masterActiveStreamSession.v1';
+
+function readStoredMasterSessionId() {
+  try {
+    if (typeof window === 'undefined') return '';
+    return window.sessionStorage.getItem(MASTER_ACTIVE_SESSION_KEY) || '';
+  } catch (_) {
+    return '';
+  }
+}
+
+let activeMasterSessionId = readStoredMasterSessionId();
+
+export function setActiveStreamSessionId(sessionId) {
+  activeMasterSessionId = String(sessionId || '');
+  try {
+    if (typeof window !== 'undefined') {
+      if (activeMasterSessionId) window.sessionStorage.setItem(MASTER_ACTIVE_SESSION_KEY, activeMasterSessionId);
+      else window.sessionStorage.removeItem(MASTER_ACTIVE_SESSION_KEY);
+    }
+  } catch (_) {}
+  return activeMasterSessionId;
+}
+
+function masterStreamQuery() {
   const uid = getUserId();
+  const parts = ['scope=master', 'isMaster=true', `uid=${encodeURIComponent(uid)}`];
+  if (activeMasterSessionId) parts.push(`sessionId=${encodeURIComponent(activeMasterSessionId)}`);
+  return parts.join('&');
+}
+
+export function streamUrl() {
   const sep = SSE_STREAM_BASE.includes('?') ? '&' : '?';
-  return withStreamToken(`${SSE_STREAM_BASE}/logs/stream${sep}scope=master&uid=${encodeURIComponent(uid)}`);
+  return withStreamToken(`${SSE_STREAM_BASE}/logs/stream${sep}${masterStreamQuery()}`);
 }
 
 export function fallbackStreamUrl() {
-  const uid = getUserId();
+  const qs = masterStreamQuery();
   const primary = streamUrl();
-  const direct = withStreamToken(`${DIRECT_BACKEND_URL || BACKEND_URL}/api/logs/stream?scope=master&uid=${encodeURIComponent(uid)}`);
-  const proxied = withStreamToken(`${API_URL}/logs/stream?scope=master&uid=${encodeURIComponent(uid)}`);
+  const direct = withStreamToken(`${DIRECT_BACKEND_URL || BACKEND_URL}/api/logs/stream?${qs}`);
+  const proxied = withStreamToken(`${API_URL}/logs/stream?${qs}`);
   return primary === direct ? proxied : direct;
 }
 
 export function sessionStreamUrl(sessionId) {
-  const sid = encodeURIComponent(sessionId || '');
+  const sid = encodeURIComponent(sessionId || activeMasterSessionId || '');
   const uid = getUserId() || 'master';
   const sep = SSE_STREAM_BASE.includes('?') ? '&' : '?';
-  return withStreamToken(`${SSE_STREAM_BASE}/scrape/stream/${sid}${sep}scope=master&uid=${encodeURIComponent(uid)}`);
+  return withStreamToken(`${SSE_STREAM_BASE}/scrape/stream${sep}sessionId=${sid}&scope=master&isMaster=true&uid=${encodeURIComponent(uid)}`);
 }
 
 export async function getGeoHierarchy(params = {}) {
@@ -393,60 +423,17 @@ export async function getGeoHierarchy(params = {}) {
 
 /* -------------------------------------------------------- master operators */
 
-export async function getMasterOverview() {
-  const { data } = await client.get('/master/overview');
-  return data;
-}
-
-export async function getMasterClients() {
-  const { data } = await client.get('/master/clients');
-  return { clients: data?.clients || [], plans: data?.plans || {} };
-}
-
-export async function createMasterClient(payload) {
-  const { data } = await client.post('/master/clients', payload);
-  return data?.client || null;
-}
-
-export async function updateMasterClient(id, payload) {
-  const { data } = await client.patch(`/master/clients/${encodeURIComponent(id)}`, payload);
-  return data?.client || null;
-}
-
-export async function deleteMasterClient(id) {
-  const { data } = await client.delete(`/master/clients/${encodeURIComponent(id)}`);
-  return data;
-}
-
-export async function getClientSessions(id) {
-  const { data } = await client.get(`/master/clients/${encodeURIComponent(id)}/sessions`);
-  return Array.isArray(data?.sessions) ? data.sessions : [];
-}
-
-export async function importClientSessions(id, sessionIds, mode = 'separate') {
-  const { data } = await client.post(`/master/clients/${encodeURIComponent(id)}/import`, { sessionIds, mode });
-  return data;
-}
-
-export async function getMasterNotifications() {
-  const { data } = await client.get('/master/notifications');
-  return Array.isArray(data?.notifications) ? data.notifications : [];
-}
-
-export async function getMasterLeads(params = {}) {
-  const { data } = await client.get('/master/leads', { params });
-  return data;
-}
-
-export async function sendMasterNotification(payload) {
-  const { data } = await client.post('/master/notifications', payload);
-  return data?.notification || null;
-}
-
-export async function deleteMasterNotification(id) {
-  const { data } = await client.delete(`/master/notifications/${encodeURIComponent(id)}`);
-  return data;
-}
+export const getMasterOverview = async () => (await client.get('/master/overview')).data;
+export const getMasterClients = async () => { const { data } = await client.get('/master/clients'); return { clients: data?.clients || [], plans: data?.plans || {} }; };
+export const createMasterClient = async (payload) => (await client.post('/master/clients', payload)).data?.client || null;
+export const updateMasterClient = async (id, payload) => (await client.patch(`/master/clients/${encodeURIComponent(id)}`, payload)).data?.client || null;
+export const deleteMasterClient = async (id) => (await client.delete(`/master/clients/${encodeURIComponent(id)}`)).data;
+export const getClientSessions = async (id) => { const { data } = await client.get(`/master/clients/${encodeURIComponent(id)}/sessions`); return Array.isArray(data?.sessions) ? data.sessions : []; };
+export const importClientSessions = async (id, sessionIds, mode = 'separate') => (await client.post(`/master/clients/${encodeURIComponent(id)}/import`, { sessionIds, mode })).data;
+export const getMasterNotifications = async () => { const { data } = await client.get('/master/notifications'); return Array.isArray(data?.notifications) ? data.notifications : []; };
+export const getMasterLeads = async (params = {}) => (await client.get('/master/leads', { params })).data;
+export const sendMasterNotification = async (payload) => (await client.post('/master/notifications', payload)).data?.notification || null;
+export const deleteMasterNotification = async (id) => (await client.delete(`/master/notifications/${encodeURIComponent(id)}`)).data;
 
 import { createWaApi } from './apiWa';
 const waApi = createWaApi(client);
@@ -460,37 +447,12 @@ export const {
 
 /* â”€â”€ Master Client Auth Provisioning â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
-export async function setMasterClientCredentials(id, payload) {
-  const { data } = await client.post(`/master/clients/${encodeURIComponent(id)}/credentials`, payload);
-  return data;
-}
-
-export async function createMasterClientResetCode(id) {
-  const { data } = await client.post(`/master/clients/${encodeURIComponent(id)}/reset-code`);
-  return data;
-}
-
-export async function revokeMasterClientSessions(id) {
-  const { data } = await client.post(`/master/clients/${encodeURIComponent(id)}/revoke-sessions`);
-  return data;
-}
-
-export async function huntMissingPhones(payload = {}) {
-  const { data } = await client.post('/scrape/enrich-now', payload);
-  return data;
-}
-
-export async function getPhoneHuntStatus(sessionId = '') {
-  const { data } = await client.get('/scrape/hunt-status', {
-    params: sessionId ? { sessionId } : {}
-  });
-  return data;
-}
-
-export async function stopPhoneHunt() {
-  const { data } = await client.post('/scrape/hunt-stop');
-  return data;
-}
+export const setMasterClientCredentials = async (id, payload) => (await client.post(`/master/clients/${encodeURIComponent(id)}/credentials`, payload)).data;
+export const createMasterClientResetCode = async (id) => (await client.post(`/master/clients/${encodeURIComponent(id)}/reset-code`)).data;
+export const revokeMasterClientSessions = async (id) => (await client.post(`/master/clients/${encodeURIComponent(id)}/revoke-sessions`)).data;
+export const huntMissingPhones = async (payload = {}) => (await client.post('/scrape/enrich-now', payload)).data;
+export const getPhoneHuntStatus = async (sessionId = '') => (await client.get('/scrape/hunt-status', { params: sessionId ? { sessionId } : {} })).data;
+export const stopPhoneHunt = async () => (await client.post('/scrape/hunt-stop')).data;
 
 export {
   resolveCityZones, getCountriesOverview, getScrapedFolders,

@@ -45,6 +45,11 @@ function passesUniversalPurityGate(leadOrName, specificityOrCategory, ...rest) {
   const rawName = String(lead.name).trim();
   const rawCat = String(lead.category || '').trim();
 
+  // Drop landmark/direction-only pins (e.g. "Opp: Urdu School", "Near Bus Stand", "Beside SBI ATM")
+  if (/^\b(?:opp\.?|opposite|near|beside|behind|next\s+to|adjacent\s+to|in\s+front\s+of)\b/i.test(rawName)) {
+    return false;
+  }
+
   const nameWithoutLandmark = rawName
     .replace(/\b(?:opp\.?|opposite|near|beside|behind|next\s+to|adjacent\s+to|in\s+front\s+of)\b[\s\S]*$/i, '')
     .trim() || rawName;
@@ -59,18 +64,11 @@ function passesUniversalPurityGate(leadOrName, specificityOrCategory, ...rest) {
     return false;
   }
 
-  // Universal Noise Category Filter
-  if (rawCat && UNIVERSAL_NOISE_CATEGORY_RE.test(rawCat)) {
-    const queryLower = String(specificity?.label || lead.query || '').toLowerCase();
-    const catMatchedSearch = specificity?.strictFilterRe ? specificity.strictFilterRe.test(rawCat) : rawCat.toLowerCase().includes(queryLower);
-    if (!catMatchedSearch) {
-      const nameMatchedSearch = specificity?.strictFilterRe && specificity.strictFilterRe.test(nameWithoutLandmark);
-      if (!nameMatchedSearch) return false;
-    }
+  // Category-First Veto: explicit cross-sector Google Maps category mismatch
+  const isExplicitMismatchedCategory = /\b(book\s*store|stationery|computer\s*(?:store|shop|training)|electronics\s*store|sporting\s*goods|saw\s*mill|seed\s*store|clothing|apparel|shoe\s*store|grocery|supermarket|beauty\s*parlou?r|salon|spa|makeup|hairdresser|playground|sports\s*ground|stadium|cricket\s*ground|training\s*cent(?:er|re)|music\s*school|dance\s*school|martial\s*arts|kung\s*fu|karate|rice\s*wholesaler|wholesal|distributor|mandi|mill)\b/i.test(rawCat);
+  if (isExplicitMismatchedCategory && (specificity?.key === 'schools' || specificity?.categoryFamily === 'schools' || specificity?.categoryFamily === 'education')) {
+    return false;
   }
-
-  // Category-First Veto: explicit cross-sector Google Maps category mismatch with no query domain tokens in name
-  const isExplicitMismatchedCategory = /\b(book\s*store|stationery|computer\s*(?:store|shop)|electronics\s*store|sporting\s*goods|saw\s*mill|seed\s*store|clothing|apparel|shoe\s*store|grocery|supermarket)\b/i.test(rawCat);
   if (isExplicitMismatchedCategory && specificity?.strictFilterRe && !specificity.strictFilterRe.test(nameWithoutLandmark)) {
     return false;
   }
@@ -429,16 +427,6 @@ function classifyQuery(query, countryCode = 'IN') {
   const lower = clean.toLowerCase();
   const intent = detectIntentAndProduct(clean, code);
 
-  // 0. Check Universal Taxonomy Brain (covers Indian colloquials + global synonyms)
-  const brainHit = resolveQuerySync(clean, code);
-  if (brainHit && brainHit.subvectors && brainHit.subvectors.length > 0) {
-    return {
-      ...brainHit,
-      intentType: brainHit.intentType || resolveIntentForUmbrellaKey(brainHit.key),
-      businessModelLabel: intent.businessModelLabel || (brainHit.intentType === 'store' ? 'Retail Store' : 'Service Provider')
-    };
-  }
-
   // 1. Check Exhaustive Generic Umbrella Registry FIRST
   const umbrella = resolveUmbrella(clean, code);
   if (umbrella) {
@@ -507,6 +495,20 @@ function classifyQuery(query, countryCode = 'IN') {
       strictFilterRe: new RegExp(`(?:${commodity.key}|mill|processing|trader|wholesal|mandi|apmc|agro)`, 'i'),
       rejectRe: /\b(book\s*store|computer|laptop|mobile|shoe|clothing|hospital|clinic|doctor|dentist|salon)\b/i,
       subvectors: commodity.subvectors
+    };
+  }
+
+  // 5. Check Universal Taxonomy Brain for Colloquials & Synonyms
+  const brainHit = resolveQuerySync(clean, code);
+  if (brainHit && brainHit.subvectors && brainHit.subvectors.length > 0) {
+    const isUmbrella = UMBRELLA_REGISTRY.some((u) => u.key === brainHit.key);
+    return {
+      ...brainHit,
+      isGeneric: isUmbrella,
+      isParticular: !isUmbrella,
+      mode: isUmbrella ? 'umbrella' : 'laser_domain_purity',
+      intentType: brainHit.intentType || resolveIntentForUmbrellaKey(brainHit.key),
+      businessModelLabel: intent.businessModelLabel || (brainHit.intentType === 'store' ? 'Retail Store' : 'Service Provider')
     };
   }
 

@@ -223,32 +223,55 @@ function registerPublicRoutes(app, orchestrator) {
     }
 
     // Otherwise run a fast, capped live single-zone directory + SERP query (4.5s budget)
-    const firstZone = geoData.zones?.[0] || { name: city, lat: geoData.center.lat, lng: geoData.center.lng };
+    const firstZone = geoData.zones?.[0] || { name: city || geoData.cityName, lat: geoData.center?.lat, lng: geoData.center?.lng };
     const collected = [...vaultMatches];
     const seen = new Set(collected.map((l) => String(l.name || '').toLowerCase()));
+    const previewAbort = new AbortController();
 
-    try {
-      const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve([]), 4500));
-      const livePromise = Promise.allSettled([
-        typeof scrapeSovereignSingleZone === 'function'
-          ? scrapeSovereignSingleZone({ query, city: city || geoData.cityName, zone: firstZone.name, country, maxPages: 1 })
-          : Promise.resolve([]),
-        typeof scrapeDeepWebSerp === 'function'
-          ? scrapeDeepWebSerp({ query, location: `${firstZone.name}, ${city || geoData.cityName}`, country, maxPages: 1 })
-          : Promise.resolve([])
-      ]).then((results) => results.flatMap((r) => (r.status === 'fulfilled' && Array.isArray(r.value) ? r.value : [])));
-
-      const rawItems = await Promise.race([livePromise, timeoutPromise]);
-      for (const raw of rawItems) {
-        if (collected.length >= 10) break;
+    const onPreviewLead = (raw) => {
+      if (!raw || collected.length >= 10) return;
+      try {
         const norm = normalizeLead({ ...raw, country, city: raw.city || city || geoData.cityName, query }, raw.source || 'directory');
         const key = String(norm.name || '').toLowerCase();
-        if (!key || seen.has(key) || !matchesPurity(norm)) continue;
+        if (!key || seen.has(key) || !matchesPurity(norm)) return;
         seen.add(key);
         store.upsertVendor(norm);
         collected.push(norm);
-      }
-    } catch (_) {}
+      } catch (_) {}
+    };
+
+    try {
+      const livePromise = Promise.allSettled([
+        typeof scrapeSovereignSingleZone === 'function'
+          ? scrapeSovereignSingleZone({
+            country,
+            category: query,
+            city: city || geoData.cityName,
+            zoneName: firstZone.name,
+            zone: firstZone,
+            subcategories: [query],
+            onLead: onPreviewLead,
+            signal: previewAbort.signal
+          })
+          : Promise.resolve([]),
+        typeof scrapeDeepWebSerp === 'function'
+          ? scrapeDeepWebSerp({
+            category: query,
+            city: `${firstZone.name}, ${city || geoData.cityName}`,
+            country,
+            maxPages: 1,
+            onLead: onPreviewLead,
+            signal: previewAbort.signal
+          })
+          : Promise.resolve([])
+      ]);
+
+      await Promise.race([livePromise, new Promise((resolve) => setTimeout(resolve, 4500))]);
+      // Abort whatever is still running so the loser never leaks work.
+      previewAbort.abort();
+    } catch (_) {
+      try { previewAbort.abort(); } catch (_) {}
+    }
 
     return res.json({
       ok: true,

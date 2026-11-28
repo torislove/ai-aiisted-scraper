@@ -116,33 +116,39 @@ class PolyglotOrchestrator {
 
     let geoData = geoOverride;
     if (!geoData) {
-      if (locationMeta && Number.isFinite(Number(locationMeta.lat)) && Number.isFinite(Number(locationMeta.lng))) {
-        const lat = Number(locationMeta.lat);
-        const lng = Number(locationMeta.lng);
-        const radiusKm = Number(locationMeta.radiusKm) || 4.0;
-        const degPad = radiusKm / 111.0;
-        const placeName = locationMeta.name || locationMeta.city || cleanLocation;
-        geoData = {
-          cityName: placeName,
-          country: ccRequested,
-          center: { lat, lng },
-          bounds: {
-            north: lat + degPad,
-            south: lat - degPad,
-            east: lng + degPad * 1.3,
-            west: lng - degPad * 1.3
-          },
-          mode: zoneMode,
-          totalAllPlaces: 1,
-          smartCount: 1,
-          rejectTerms: [],
-          zones: [
-            { name: placeName, lat, lng, radiusKm, isCentral: true }
-          ]
+      // Always resolve the full city zone graph. A picked suggestion pin may bias
+      // ordering/priority, but it must never collapse a city sweep to one 4 km pin.
+      geoData = await resolveZonesAsync(cleanLocation, ccRequested, { zoneMode });
+      const pinLat = Number(locationMeta?.lat);
+      const pinLng = Number(locationMeta?.lng);
+      if (Number.isFinite(pinLat) && Number.isFinite(pinLng) && Array.isArray(geoData.zones) && geoData.zones.length > 1) {
+        const distToPin = (z) => {
+          const zLat = Number(z.lat);
+          const zLng = Number(z.lng);
+          if (!Number.isFinite(zLat) || !Number.isFinite(zLng)) return Number.MAX_VALUE;
+          const dLat = (zLat - pinLat) * 111;
+          const dLng = (zLng - pinLng) * 111 * Math.cos((pinLat * Math.PI) / 180);
+          return Math.sqrt(dLat * dLat + dLng * dLng);
         };
-      } else {
-        geoData = await resolveZonesAsync(cleanLocation, ccRequested, { zoneMode });
+        geoData = { ...geoData, zones: [...geoData.zones].sort((a, b) => distToPin(a) - distToPin(b)) };
       }
+    }
+
+    // Canonicalise the bounds shape once. City geo uses {minLat,maxLat,minLng,maxLng};
+    // older suggestion payloads used {north,south,east,west}. A mismatch silently
+    // disables the geo guard, so both shapes are normalised here.
+    if (geoData && geoData.bounds) {
+      const b = geoData.bounds;
+      const minLat = Number(b.minLat ?? b.south);
+      const maxLat = Number(b.maxLat ?? b.north);
+      const minLng = Number(b.minLng ?? b.west);
+      const maxLng = Number(b.maxLng ?? b.east);
+      geoData = {
+        ...geoData,
+        bounds: [minLat, maxLat, minLng, maxLng].every((n) => Number.isFinite(n))
+          ? { minLat, maxLat, minLng, maxLng }
+          : null
+      };
     }
     const cc = String(geoData?.country || ccRequested).toUpperCase();
     let zones =
@@ -222,11 +228,47 @@ class PolyglotOrchestrator {
     const NON_HEALTHCARE_CAT_RE = /\b(furniture|manufacturer|hardware|restaurant|bakery|cafe|salon|beauty\s*parlo?ur|jewel|boutique|clothing|grocery|supermarket|real\s*estate|property|school|college|temple|church|mosque|petrol|fuel|car\s*wash|auto\s*repair|tire|tyre|atm|bank)\b/i;
     const HEALTHCARE_FAMILIES = new Set(['hospital', 'hospital_specific', 'clinics', 'dental', 'eye', 'ortho', 'maternity', 'pediatric', 'cardiac', 'oncology', 'ent']);
 
+    // Observable drop accounting: every rejected lead is counted by reason so nothing is lost silently.
+    const dropCounts = { invalid: 0, closed: 0, outOfBounds: 0, purity: 0, domainMismatch: 0, relevance: 0, error: 0, duplicate: 0 };
+
+    const resolveCanonicalSubcategory = (targetLead, spec, qClean, mSub) => {
+      const current = String(mSub || targetLead.matchedSubcategory || targetLead.subcategory || '').trim();
+      const isBare = !current || current.toLowerCase() === qClean.toLowerCase() || current.toLowerCase() === String(spec?.key || '').toLowerCase();
+      if (!isBare) return current;
+      if (!spec?.subvectors || spec.subvectors.length === 0) return current || qClean;
+      const combined = `${targetLead.name || ''} ${targetLead.category || ''}`.toLowerCase();
+      if (spec.key === 'schools') {
+        if (/montessori|preschool|kindergarten|play\s*school|nursery|daycare|kids\b/i.test(combined)) {
+          return spec.subvectors.find((s) => /montessori|preschool/i.test(s)) || spec.subvectors[4] || spec.subvectors[0];
+        }
+        if (/cbse|icse|ib\b|international|cambridge/i.test(combined)) {
+          return spec.subvectors.find((s) => /cbse|international/i.test(s)) || spec.subvectors[0];
+        }
+        if (/primary|elementary/i.test(combined)) {
+          return spec.subvectors.find((s) => /primary|elementary/i.test(s)) || spec.subvectors[3] || spec.subvectors[0];
+        }
+        if (/high\s*school|secondary|higher\s*secondary/i.test(combined)) {
+          return spec.subvectors.find((s) => /high|secondary/i.test(s)) || spec.subvectors[2] || spec.subvectors[0];
+        }
+        if (/convent|residential|public\s*school|grammar/i.test(combined)) {
+          return spec.subvectors.find((s) => /grammar|public|convent/i.test(s)) || spec.subvectors[1] || spec.subvectors[0];
+        }
+        return spec.subvectors[0];
+      }
+      for (const sv of spec.subvectors) {
+        const svTokens = sv.toLowerCase().split(/\s*&\s*|\s+/).filter((t) => t.length > 3);
+        if (svTokens.some((t) => combined.includes(t))) return sv;
+      }
+      return spec.subvectors[0];
+    };
+
     const processAndStoreLead = async (rawLead, zoneName = '', matchedSubcat = '', zoneMeta = null) => {
       if (!rawLead || !rawLead.name || signal.aborted || (maxLeads > 0 && session.verifiedLeadsHarvested >= maxLeads)) {
+        dropCounts.invalid += 1;
         return false;
       }
       if (String(rawLead.businessStatus || rawLead.business_status || '').toUpperCase() === 'CLOSED_PERMANENTLY') {
+        dropCounts.closed += 1;
         return false;
       }
       const lead = normalizeLead({ ...rawLead, searchZone: rawLead.searchZone || zoneName }, rawLead.source || 'polyglot');
@@ -235,23 +277,31 @@ class PolyglotOrchestrator {
         const lng = Number(lead.longitude || lead.lng);
         if (!Number.isNaN(lat) && !Number.isNaN(lng) && (lat !== 0 || lng !== 0)) {
           const { minLat, maxLat, minLng, maxLng } = geoData.bounds;
-          if (lat < minLat - 0.1 || lat > maxLat + 0.1 || lng < minLng - 0.1 || lng > maxLng + 0.1) return false;
+          if (lat < minLat - 0.1 || lat > maxLat + 0.1 || lng < minLng - 0.1 || lng > maxLng + 0.1) {
+            dropCounts.outOfBounds += 1;
+            return false;
+          }
         }
       } else if (!isWithinCityBounds(lead, cleanLocation, geoData)) {
+        dropCounts.outOfBounds += 1;
         return false;
       }
-      if (!passesUniversalPurityGate(lead, specificity)) return false;
+      if (!passesUniversalPurityGate(lead, specificity)) {
+        dropCounts.purity += 1;
+        return false;
+      }
 
       if (HEALTHCARE_FAMILIES.has(specificity.categoryFamily) && lead.category && NON_HEALTHCARE_CAT_RE.test(lead.category)) {
+        dropCounts.domainMismatch += 1;
         return false;
       }
 
       lead.query = cleanQuery;
       lead.businessModel = specificity.businessModelLabel || lead.businessModel || 'Service';
       lead.intentType = specificity.intentType || 'service';
-      // Keep searched taxonomy subcategory clean; never overwrite Subcategory with raw Google/OSM category tags
-      lead.matchedSubcategory = matchedSubcat || lead.subcategory || cleanQuery;
-      if (matchedSubcat && !lead.subcategory) lead.subcategory = matchedSubcat;
+      const canonicalSub = resolveCanonicalSubcategory(lead, specificity, cleanQuery, matchedSubcat);
+      lead.matchedSubcategory = canonicalSub;
+      lead.subcategory = canonicalSub;
       lead.searchZone = zoneName || lead.searchZone || '';
       lead.zone = lead.searchZone || lead.locality || resolvedCity;
       if (!lead.city || /\bcolony\b/i.test(lead.city)) {
@@ -269,11 +319,15 @@ class PolyglotOrchestrator {
       if (saveResult && saveResult.isNewForSession) {
         session.leadsHarvested++;
         const targetLead = saveResult.lead || lead;
+        const muted = Boolean(targetLead.suppressed);
+        if (muted) session.lowRelevanceCount = (session.lowRelevanceCount || 0) + 1;
         const srcKey = lead.source || targetLead.source || 'polyglot';
         session.engineCounts[srcKey] = (session.engineCounts[srcKey] || 0) + 1;
-        if (targetLead.phone || targetLead.mobilePhone || targetLead.source.includes('maps') || targetLead.source.includes('gmap') || targetLead.source.includes('justdial') || targetLead.source.includes('yellowpages')) {
+        const srcForVerify = String(targetLead.source || srcKey || '');
+        if (targetLead.phone || targetLead.mobilePhone || /maps|gmap|justdial|yellowpages/i.test(srcForVerify)) {
           session.verifiedLeadsHarvested++;
         }
+        if (muted) return true;
         const sessLeads = store.getVendorsBySession(sessionId);
         let phonesFound = 0, mobilesFound = 0, landlinesFound = 0, emailsFound = 0;
         for (const l of sessLeads) {
@@ -296,6 +350,21 @@ class PolyglotOrchestrator {
       }
       return false;
     };
+
+    // Every engine callback goes through this funnel: a single bad lead can never
+    // reject out of an engine loop and take the sweep (or the process) down.
+    const safeOnLead = async (rawLead, zoneName = '', matchedSubcat = '', zoneMeta = null) => {
+      try {
+        return await processAndStoreLead(rawLead, zoneName, matchedSubcat, zoneMeta);
+      } catch (err) {
+        dropCounts.error += 1;
+        if (dropCounts.error <= 5) {
+          console.error('[orchestrator] lead ingest failed:', err?.message || err);
+        }
+        return false;
+      }
+    };
+    session.dropCounts = dropCounts;
 
     (async () => {
       try {
@@ -322,7 +391,7 @@ class PolyglotOrchestrator {
           }).then(async (cityLeads) => {
             for (const l of cityLeads) {
               if (signal.aborted) break;
-              await processAndStoreLead(l, l.locality || wave0City, l.matchedSubcategory || primarySplit);
+              await safeOnLead(l, l.locality || wave0City, l.matchedSubcategory || primarySplit);
             }
           }),
           scrapeDirectGoogleMapsBatch({
@@ -334,7 +403,7 @@ class PolyglotOrchestrator {
             maxPages: 6,
             concurrency: Math.max(gmapDirectConcurrency, 6),
             signal,
-            onLead: (raw) => processAndStoreLead(raw, raw.locality || wave0City, raw.matchedSubcategory || primarySplit)
+            onLead: (raw) => safeOnLead(raw, raw.locality || wave0City, raw.matchedSubcategory || primarySplit)
           }),
           scrapeSovereignDirectory({
             country: cc,
@@ -345,14 +414,14 @@ class PolyglotOrchestrator {
             bounds: geoData.bounds || null,
             intentType: specificity.intentType || 'service',
             signal,
-            onLead: (raw) => processAndStoreLead(raw, raw.locality || wave0City, raw.matchedSubcategory || primarySplit)
+            onLead: (raw) => safeOnLead(raw, raw.locality || wave0City, raw.matchedSubcategory || primarySplit)
           }),
           scrapeSocialDorks({
             category: primarySplit,
             location: wave0City,
             countryCode: cc,
             signal,
-            onLead: (raw) => processAndStoreLead(raw, wave0City, primarySplit)
+            onLead: (raw) => safeOnLead(raw, wave0City, primarySplit)
           }),
           scrapeDeepWebSerp({
             category: primarySplit,
@@ -360,7 +429,7 @@ class PolyglotOrchestrator {
             country: cc,
             maxPages: 3,
             signal,
-            onLead: (raw) => processAndStoreLead(raw, wave0City, primarySplit)
+            onLead: (raw) => safeOnLead(raw, wave0City, primarySplit)
           })
         ]);
 
@@ -417,7 +486,7 @@ class PolyglotOrchestrator {
               });
               for (const lead of leads) {
                 if (signal.aborted) break;
-                await processAndStoreLead(lead, zone.name, lead.matchedSubcategory || gosomQueries[0] || cleanQuery, zone);
+                await safeOnLead(lead, zone.name, lead.matchedSubcategory || gosomQueries[0] || cleanQuery, zone);
               }
             };
 
@@ -434,7 +503,7 @@ class PolyglotOrchestrator {
                 secondaryMaxPages: zIdx < 60 ? 3 : 2,
                 concurrency: Math.max(gmapDirectConcurrency, 5),
                 signal,
-                onLead: (raw) => processAndStoreLead(raw, zone.name, raw.matchedSubcategory || primarySplit, zone)
+                onLead: (raw) => safeOnLead(raw, zone.name, raw.matchedSubcategory || primarySplit, zone)
               }),
               scrapeSovereignSingleZone({
                 country: cc,
@@ -446,7 +515,7 @@ class PolyglotOrchestrator {
                 intentType: specificity.intentType || 'service',
                 subcategories: queriesToRun,
                 signal,
-                onLead: (raw) => processAndStoreLead(raw, zone.name, raw.matchedSubcategory || primarySplit, zone)
+                onLead: (raw) => safeOnLead(raw, zone.name, raw.matchedSubcategory || primarySplit, zone)
               })
             ];
 
@@ -457,7 +526,7 @@ class PolyglotOrchestrator {
                   location: `${zone.name}, ${zoneBaseLoc}`,
                   countryCode: cc,
                   signal,
-                  onLead: (raw) => processAndStoreLead(raw, zone.name, primarySplit, zone)
+                  onLead: (raw) => safeOnLead(raw, zone.name, primarySplit, zone)
                 })
               );
             }

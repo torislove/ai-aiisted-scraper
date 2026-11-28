@@ -12,11 +12,12 @@ export const INTENT_META = {
 };
 
 export const SECTOR_INTENT_MAP = {
-  hospitals: 'venue', schools: 'venue', colleges: 'venue', restaurants: 'venue', hotels: 'venue', diagnostics: 'venue', fitness: 'venue',
-  pharmacies: 'store', retail: 'store',
+  hospitals: 'venue', schools: 'venue', colleges: 'venue', restaurants: 'venue', hotels: 'venue', diagnostics: 'venue', fitness: 'venue', banquet_halls: 'venue',
+  pharmacies: 'store', retail: 'store', kirana: 'store',
   manufacturing: 'b2b', wholesale: 'b2b',
   clinics: 'service', dental: 'service', contractors: 'service', lawyers: 'service', automotive: 'service',
-  salons: 'service', real_estate: 'service', financial: 'service', it_software: 'service', logistics: 'service', events: 'service', veterinary: 'service'
+  salons: 'service', real_estate: 'service', financial: 'service', it_software: 'service', logistics: 'service', events: 'service', veterinary: 'service',
+  photography: 'service', catering: 'service', tent_house: 'service'
 };
 
 export const PRODUCT_STORE_EXPANSIONS = [

@@ -277,9 +277,69 @@ export const UMBRELLA_TAXONOMY = [
   },
   {
     key: 'events',
-    matchRe: /^(?:events?|event\s*management|weddings?|wedding\s*planners?|catering|photographers?|banquet\s*halls?)$/i,
-    label: 'Events & Weddings (5 Segments)',
-    subcategories: ['Wedding Planners & Decorators', 'Photographers & Videographers', 'Catering Services', 'Banquet & Convention Halls', 'Corporate Event Management']
+    matchRe: /^(?:events?|event\s*management|weddings?|wedding\s*planners?|corporate\s*events?|event\s*coordinat\w*)$/i,
+    label: 'Events & Planners',
+    subcategories: ['Wedding Planners & Coordinators', 'Corporate Event Management', 'Birthday & Anniversary Planners', 'Sound, DJ & Lighting', 'Mehendi & Styling']
+  },
+  {
+    key: 'photography',
+    matchRe: /^(?:photograph(?:y|ers?)|photo\s*studios?|videograph(?:y|ers?)|cinematograph(?:y|ers?))$/i,
+    label: 'Photographers & Studios',
+    subcategories: [
+      'Wedding Photographers & Cinematographers',
+      'Candid Wedding Photographers',
+      'Photo & Video Studios',
+      'Pre-Wedding, Maternity & Baby Shoots',
+      'Event & Birthday Party Photographers',
+      'Commercial, Product & Fashion Photographers',
+      'Drone & Aerial Cinematographers'
+    ]
+  },
+  {
+    key: 'catering',
+    matchRe: /^(?:catering|caterers?|food\s*catering)$/i,
+    label: 'Catering Services',
+    subcategories: [
+      'Pure Veg Brahmin & Traditional Caterers',
+      'Biryani & Non-Veg Party Caterers',
+      'Buffet & Live Counter Corporate Caterers',
+      'Birthday Cake & Party Caterers',
+      'South Indian Meals & Tiffin Delivery'
+    ]
+  },
+  {
+    key: 'banquet_halls',
+    matchRe: /^(?:banquet\s*halls?|function\s*halls?|marriage\s*halls?|kalyana\s*mandapams?|convention\s*cent(?:er|re)s?|sabha\s*halls?)$/i,
+    label: 'Banquet Halls & Event Venues',
+    subcategories: [
+      'AC Kalyana Mandapams & Marriage Halls',
+      'Open Lawn & Garden Venues',
+      'Function Halls & Community Halls',
+      'Convention Centers & AC Halls',
+      'Resort Wedding & Destination Venues'
+    ]
+  },
+  {
+    key: 'tent_house',
+    matchRe: /^(?:tent\s*house|shamiyana|shamiana|mandap\s*decorations?|stage\s*decorations?)$/i,
+    label: 'Tent House & Stage Decoration',
+    subcategories: [
+      'Tent House & Shamiyana Rentals',
+      'Mandap & Stage Decoration Contractors',
+      'Wedding Floral & Light Decoration',
+      'Plastic Chair & Table Rentals',
+      'Generator & LED Light Rentals'
+    ]
+  },
+  {
+    key: 'kirana',
+    matchRe: /^(?:kirana|kiryana|provision\s*stores?|grocery\s*stores?)$/i,
+    label: 'Kirana & Grocery Stores',
+    subcategories: [
+      'Kirana & Provision Stores',
+      'General & Departmental Stores',
+      'Wholesale Grocery & Ration Dealers'
+    ]
   },
   {
     key: 'veterinary',
@@ -326,6 +386,7 @@ export function suggestTypoFix(rawQuery = '') {
 const PARTICULAR_CLIENT_EXPANSIONS = [
   { key: 'eye_hospital', label: 'Eye Hospitals & Ophthalmology', matchRe: /\b(eye\s*(?:hospital|clinic|care|cent(?:er|re))?|netralaya\w*|ophthalmolog\w*|cataract|lasik|augenklinik)\b/i, subcategories: ['Eye Hospitals & Laser Centers', 'Ophthalmology & Cataract Clinics', 'Retina & Eye Care Centers'] },
   { key: 'dental_implants', label: 'Dental Implants Centers', matchRe: /\b(dental\s*implants?|implants?\s*cent(?:er|re)|^implants?$)\b/i, subcategories: ['Dental Implants Centers', 'Implant Dentistry & Oral Surgery', 'Full Mouth Dental Implants'] },
+  { key: 'wedding_photography', label: 'Wedding & Candid Photography', matchRe: /\b(wedding\s*photograph\w*|candid\s*photograph\w*|pre\s*wedding|maternity\s*shoot|drone\s*photograph\w*)\b/i, subcategories: ['Wedding Photographers & Cinematographers', 'Candid Wedding Photographers'] },
   { key: 'personal_injury', label: 'Personal Injury Law', matchRe: /\b(personal\s*injury|accident\s*lawyer|slip\s*and\s*fall)\b/i, subcategories: ['Personal Injury Law Firms', 'Accident Trial Lawyers'] },
   { key: 'divorce_family', label: 'Divorce & Family Law', matchRe: /\b(divorce|family\s*law|child\s*custody|matrimonial)\b/i, subcategories: ['Family Law Attorneys', 'Divorce & Matrimonial Lawyers'] }
 ];
@@ -333,10 +394,11 @@ const PARTICULAR_CLIENT_EXPANSIONS = [
 export function classifyClientQuery(rawQuery = '', country = 'IN') {
   const normalized = normalizeCategoryText(rawQuery).value || String(rawQuery || '').trim();
   if (!normalized) return { mode: 'idle', intentType: 'service', intentMeta: INTENT_META.service, umbrella: null, subcategories: [] };
-  const intent = detectClientIntent(normalized, country);
+  const stripped = normalized.replace(/\s+(?:in|near|at|around)\s+[\w\s,.-]+$/i, '').trim();
+  const intent = detectClientIntent(stripped || normalized, country);
 
   for (const item of UMBRELLA_TAXONOMY) {
-    if (item.matchRe.test(normalized)) {
+    if (item.matchRe.test(normalized) || (stripped && item.matchRe.test(stripped)) || normalized.toLowerCase() === item.key || (stripped && stripped.toLowerCase() === item.key)) {
       const subs = item.key === 'clinics' ? getDoctorSubsForCountry(country) : item.subcategories;
       const iType = SECTOR_INTENT_MAP[item.key] || intent.intentType || 'service';
       return { mode: 'umbrella', intentType: iType, intentMeta: INTENT_META[iType] || INTENT_META.service, umbrella: item, subcategories: subs };
@@ -344,7 +406,7 @@ export function classifyClientQuery(rawQuery = '', country = 'IN') {
   }
   if (intent.productMatch) {
     return {
-      mode: 'umbrella',
+      mode: 'niche',
       intentType: 'store',
       isProductQuery: true,
       intentMeta: INTENT_META.store,
@@ -352,18 +414,18 @@ export function classifyClientQuery(rawQuery = '', country = 'IN') {
       subcategories: intent.productMatch.subcategories
     };
   }
-  const specialist = resolveSpecialistExpansion(normalized, country);
+  const specialist = resolveSpecialistExpansion(stripped || normalized, country);
   if (specialist) {
-    return { mode: 'umbrella', intentType: 'service', intentMeta: INTENT_META.service, umbrella: { key: specialist.key, label: specialist.label }, subcategories: specialist.subcategories };
+    return { mode: 'niche', intentType: 'service', intentMeta: INTENT_META.service, umbrella: { key: specialist.key, label: specialist.label }, subcategories: specialist.subcategories };
   }
-  const trade = resolveTradeExpansion(normalized, country);
+  const trade = resolveTradeExpansion(stripped || normalized, country);
   if (trade) {
     const iType = trade.intentType || 'service';
-    return { mode: 'umbrella', intentType: iType, intentMeta: INTENT_META[iType] || INTENT_META.service, umbrella: { key: trade.key, label: trade.label }, subcategories: trade.subcategories };
+    return { mode: 'niche', intentType: iType, intentMeta: INTENT_META[iType] || INTENT_META.service, umbrella: { key: trade.key, label: trade.label }, subcategories: trade.subcategories };
   }
   for (const niche of PARTICULAR_CLIENT_EXPANSIONS) {
-    if (niche.matchRe.test(normalized)) {
-      return { mode: 'umbrella', intentType: intent.intentType, intentMeta: intent.meta, umbrella: { key: niche.key, label: niche.label }, subcategories: niche.subcategories };
+    if (niche.matchRe.test(normalized) || (stripped && niche.matchRe.test(stripped))) {
+      return { mode: 'niche', intentType: intent.intentType, intentMeta: intent.meta, umbrella: { key: niche.key, label: niche.label }, subcategories: niche.subcategories };
     }
   }
   return { mode: 'niche', intentType: intent.intentType, intentMeta: intent.meta, umbrella: null, subcategories: [] };

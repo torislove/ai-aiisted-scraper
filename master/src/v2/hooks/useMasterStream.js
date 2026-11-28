@@ -6,7 +6,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createLiveStream } from '../liveStream';
-import { streamUrl, fallbackStreamUrl, getHealth } from '../api';
+import { streamUrl, fallbackStreamUrl, getHealth, setActiveStreamSessionId } from '../api';
 import { startMasterSweepApi, stopMasterSweepApi } from '../apiMaster';
 
 export function useMasterStream({ onVendorReceived, onActivePoint, onSweepFinished } = {}) {
@@ -20,6 +20,7 @@ export function useMasterStream({ onVendorReceived, onActivePoint, onSweepFinish
   const [sweepProgress, setSweepProgress] = useState({ current: 0, total: 0, speed: '0/min' });
 
   const mountedRef = useRef(true);
+  const streamRef = useRef(null);
   const lastDoneKeyRef = useRef('');
   const callbacksRef = useRef({ onVendorReceived, onActivePoint, onSweepFinished });
   callbacksRef.current = { onVendorReceived, onActivePoint, onSweepFinished };
@@ -109,6 +110,7 @@ export function useMasterStream({ onVendorReceived, onActivePoint, onSweepFinish
       onAttempt: (count) => { if (mountedRef.current) setReconnectAttempts(count); }
     });
 
+    streamRef.current = stream;
     stream.start();
     const healthTimer = setInterval(checkServerHealth, 20000);
     return () => {
@@ -132,7 +134,11 @@ export function useMasterStream({ onVendorReceived, onActivePoint, onSweepFinish
         maxStateDistricts,
         locationMeta
       });
-      if (res?.runId || res?.sessionId) setCurrentRun(res);
+      if (res?.runId || res?.sessionId) {
+        setCurrentRun(res);
+        setActiveStreamSessionId(res.sessionId || res.runId);
+        try { streamRef.current?.reconnect(); } catch (_) {}
+      }
       return res;
     } catch (err) {
       setScanning(false);

@@ -131,10 +131,15 @@ function findExistingLead(lead) {
     const id = dedupeIndex.get(k);
     if (id && leadsById.has(id)) {
       const cand = leadsById.get(id);
-      if ((k.startsWith('dom:') || k.startsWith('ph:')) && hasCoords && Number.isFinite(Number(cand.lat)) && Number.isFinite(Number(cand.lng))) {
-        const km = haversineKm(Number(lead.lat), Number(lead.lng), Number(cand.lat), Number(cand.lng));
-        // Campus tolerance 0.6km merges OSM & Google Maps pins while preserving multi-mile branches
-        if (km > 0.6 && tokenSetRatio(lead.name, cand.name) < 0.72) continue;
+      if (k.startsWith('dom:') || k.startsWith('ph:')) {
+        const nameSim = tokenSetRatio(lead.name, cand.name);
+        // If business names are completely different (< 0.50), never merge across distinct businesses
+        if (nameSim < 0.50) continue;
+        if (hasCoords && Number.isFinite(Number(cand.lat)) && Number.isFinite(Number(cand.lng))) {
+          const km = haversineKm(Number(lead.lat), Number(lead.lng), Number(cand.lat), Number(cand.lng));
+          // Campus tolerance 0.6km merges OSM & Google Maps pins while preserving multi-mile branches
+          if (km > 0.6 && nameSim < 0.72) continue;
+        }
       }
       return cand;
     }
@@ -445,7 +450,9 @@ function saveVendor(arg1, arg2, arg3) {
   if (lead.query || lead.searchCategory) {
     const relScore = computeRelevanceScore(lead);
     lead.relevanceScore = relScore;
-    if (relScore < 40) return null;
+    // Persist everything that passed the domain purity gate; ranking happens at
+    // read/stream time. Only clearly off-domain records (score < 20) are muted.
+    lead.suppressed = relScore < 20;
   }
 
   if (sessionId) lead.sessionId = sessionId;

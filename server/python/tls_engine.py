@@ -45,6 +45,14 @@ class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
     allow_reuse_address = True
     request_queue_size = 128
 
+    def handle_error(self, request, client_address):
+        exc_type, exc_val, exc_tb = sys.exc_info()
+        if exc_type in (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+            return
+        if isinstance(exc_val, OSError) and getattr(exc_val, 'winerror', None) in (10053, 10054):
+            return
+        super().handle_error(request, client_address)
+
 
 _HTTP_LOCAL = threading.local()
 
@@ -318,15 +326,18 @@ class TLSEngineHandler(BaseHTTPRequestHandler):
         return
 
     def _send_json(self, status_code, data):
-        body = json.dumps(data).encode('utf-8')
-        self.close_connection = True
-        self.send_response(status_code)
-        self.send_header('Content-Type', 'application/json; charset=utf-8')
-        self.send_header('Content-Length', str(len(body)))
-        self.send_header('Connection', 'close')
-        self.send_header('Access-Control-Allow-Origin', '*')
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            body = json.dumps(data).encode('utf-8')
+            self.close_connection = True
+            self.send_response(status_code)
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Connection', 'close')
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.end_headers()
+            self.wfile.write(body)
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError, OSError):
+            pass
 
     def do_OPTIONS(self):
         self.send_response(200)

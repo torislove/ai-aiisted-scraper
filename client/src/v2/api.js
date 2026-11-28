@@ -336,31 +336,72 @@ export async function restoreTrash(ids, sessionId = '') {
 
 export function sessionExportUrl(sessionId, format = 'csv', options = {}) {
   const actualFormat = format === 'area-csv' ? 'csv' : format;
-  let url = `${API_URL}/sessions/export/${encodeURIComponent(sessionId)}?format=${actualFormat}`;
+  let url = `${API_URL}/sessions/export?sessionId=${encodeURIComponent(sessionId)}&format=${actualFormat}`;
   if (format === 'area-csv' || options?.divided) url += '&divided=true';
   if (options && options.area && options.area !== 'all') url += `&area=${encodeURIComponent(options.area)}`;
   return url;
 }
 
-export function streamUrl() {
+/* ---------------------------------------------------------------------------
+ * Live stream session scoping.
+ * The SSE socket must declare which sweep it belongs to, otherwise the server
+ * (correctly) refuses to send that sweep's leads. `startSweep` calls
+ * setActiveStreamSessionId() and immediately reconnects so the first vendor
+ * events arrive on the scoped socket.
+ * ------------------------------------------------------------------------- */
+const ACTIVE_SESSION_KEY = 'scraper.activeStreamSession.v1';
+
+function readStoredStreamSessionId() {
+  try {
+    if (typeof window === 'undefined') return '';
+    return window.sessionStorage.getItem(ACTIVE_SESSION_KEY) || '';
+  } catch (_) {
+    return '';
+  }
+}
+
+let activeStreamSessionId = readStoredStreamSessionId();
+
+export function setActiveStreamSessionId(sessionId) {
+  activeStreamSessionId = String(sessionId || '');
+  try {
+    if (typeof window !== 'undefined') {
+      if (activeStreamSessionId) window.sessionStorage.setItem(ACTIVE_SESSION_KEY, activeStreamSessionId);
+      else window.sessionStorage.removeItem(ACTIVE_SESSION_KEY);
+    }
+  } catch (_) {}
+  return activeStreamSessionId;
+}
+
+export function getActiveStreamSessionId() {
+  return activeStreamSessionId;
+}
+
+function streamScopeQuery(scope) {
   const uid = getUserId() || 'anonymous';
+  const parts = [`scope=${scope}`, `uid=${encodeURIComponent(uid)}`];
+  if (activeStreamSessionId) parts.push(`sessionId=${encodeURIComponent(activeStreamSessionId)}`);
+  return parts.join('&');
+}
+
+export function streamUrl() {
   const sep = SSE_STREAM_BASE.includes('?') ? '&' : '?';
-  return withStreamToken(`${SSE_STREAM_BASE}/logs/stream${sep}scope=client&uid=${encodeURIComponent(uid)}`);
+  return withStreamToken(`${SSE_STREAM_BASE}/logs/stream${sep}${streamScopeQuery('client')}`);
 }
 
 export function fallbackStreamUrl() {
-  const uid = getUserId() || 'anonymous';
+  const qs = streamScopeQuery('client');
   const primary = streamUrl();
-  const direct = withStreamToken(`${DIRECT_BACKEND_URL || BACKEND_URL}/api/logs/stream?scope=client&uid=${encodeURIComponent(uid)}`);
-  const proxied = withStreamToken(`${API_URL}/logs/stream?scope=client&uid=${encodeURIComponent(uid)}`);
+  const direct = withStreamToken(`${DIRECT_BACKEND_URL || BACKEND_URL}/api/logs/stream?${qs}`);
+  const proxied = withStreamToken(`${API_URL}/logs/stream?${qs}`);
   return primary === direct ? proxied : direct;
 }
 
 export function sessionStreamUrl(sessionId) {
-  const sid = encodeURIComponent(sessionId || '');
+  const sid = encodeURIComponent(sessionId || activeStreamSessionId || '');
   const sep = SSE_STREAM_BASE.includes('?') ? '&' : '?';
   const uid = getUserId() || 'anonymous';
-  return withStreamToken(`${SSE_STREAM_BASE}/scrape/stream/${sid}${sep}scope=client&uid=${encodeURIComponent(uid)}`);
+  return withStreamToken(`${SSE_STREAM_BASE}/scrape/stream${sep}sessionId=${sid}&scope=client&uid=${encodeURIComponent(uid)}`);
 }
 
 export async function getGeoHierarchy(params = {}) {
@@ -389,104 +430,15 @@ export async function getWorkspaceStatus() {
 // Everything here talks to the customer's own WhatsApp Web session. There is no
 // API key anywhere: the only credential is the QR scan the customer performs.
 
-export async function getWaStatus() {
-  const { data } = await client.get('/wa/status');
-  return data;
-}
-
-export async function connectWa() {
-  const { data } = await client.post('/wa/connect');
-  return data;
-}
-
-export async function disconnectWa(wipe = false) {
-  const { data } = await client.post('/wa/disconnect', { wipe });
-  return data;
-}
-
-export async function syncWaChats() {
-  const { data } = await client.post('/wa/sync');
-  return data;
-}
-
-export async function getWaLeads(params = {}) {
-  const { data } = await client.get('/wa/leads', { params });
-  return data?.leads || [];
-}
-
-export async function getWaConversations(params = {}) {
-  const { data } = await client.get('/wa/conversations', { params });
-  return data?.conversations || [];
-}
-
-export async function createWaConversation(body) {
-  const { data } = await client.post('/wa/conversations', body);
-  return data?.conversation;
-}
-
-export async function getWaConversation(id) {
-  const { data } = await client.get(`/wa/conversations/${encodeURIComponent(id)}`);
-  return data;
-}
-
-export async function updateWaConversation(id, patch) {
-  const { data } = await client.patch(`/wa/conversations/${encodeURIComponent(id)}`, patch);
-  return data?.conversation;
-}
-
-export async function sendWaMessage(body) {
-  const { data } = await client.post('/wa/messages', body);
-  return data;
-}
-
-export async function sendWaBulk(body) {
-  const { data } = await client.post('/wa/bulk', body, { timeout: 120000 });
-  return data;
-}
-
-export async function getWaProducts() {
-  const { data } = await client.get('/wa/products');
-  return data?.products || [];
-}
-
-export async function saveWaProduct(body) {
-  const { data } = await client.post('/wa/products', body);
-  return data?.product;
-}
-
-export async function deleteWaProduct(id) {
-  const { data } = await client.delete(`/wa/products/${encodeURIComponent(id)}`);
-  return data;
-}
-
-export async function getWaSnippets() {
-  const { data } = await client.get('/wa/snippets');
-  return data?.snippets || [];
-}
-export async function saveWaSnippet(body) {
-  const { data } = await client.post('/wa/snippets', body);
-  return data?.snippet;
-}
-export async function deleteWaSnippet(id) {
-  const { data } = await client.delete(`/wa/snippets/${encodeURIComponent(id)}`);
-  return data;
-}
-export async function getWaAutomations() {
-  const { data } = await client.get('/wa/automations');
-  return data?.automations || [];
-}
-export async function saveWaAutomation(body) {
-  const { data } = await client.post('/wa/automations', body);
-  return data?.automation;
-}
-export async function getWaAnalytics() {
-  const { data } = await client.get('/wa/analytics');
-  return data?.analytics || {};
-}
-export async function updateWaSettings(patch) {
-  const { data } = await client.patch('/wa/settings', patch);
-  return data?.session;
-}
+import { createWaApi } from './apiWa';
+const waApi = createWaApi(client);
+export const {
+  getWaStatus, connectWa, disconnectWa, syncWaChats, getWaLeads,
+  getWaConversations, createWaConversation, getWaConversation, updateWaConversation,
+  sendWaMessage, sendWaBulk, getWaProducts, saveWaProduct, deleteWaProduct,
+  getWaSnippets, saveWaSnippet, deleteWaSnippet, getWaAutomations, saveWaAutomation,
+  getWaAnalytics, updateWaSettings
+} = waApi;
 
 export {
   resolveCityZones, getCountriesOverview, getScrapedFolders,
