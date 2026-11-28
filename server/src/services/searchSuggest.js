@@ -9,6 +9,7 @@
 
 const { resolveNaics, resolveCommodity, resolveNiche, getSubvectorsForQuery } = require('../taxonomy');
 const { resolveUmbrella } = require('../taxonomy/umbrellas');
+const { resolveQuerySync } = require('../taxonomy/universalBrain');
 const { normalizeScrapeIntent } = require('./queryNormalizer');
 const { KNOWN_CITIES } = require('../geo');
 const { disambiguateLocation } = require('../geo/locationDisambiguator');
@@ -168,14 +169,15 @@ async function suggest({ q = '', country = 'IN' }) {
   const effectiveCountry = mismatch?.detectedCountry || activeCountry;
 
   // Umbrella, NAICS & Niche Matching localized for effectiveCountry
+  const brainHit = resolveQuerySync(categoryPart, effectiveCountry);
   const umbrella = resolveUmbrella(categoryPart, effectiveCountry);
-  const naics = resolveNaics(categoryPart);
+  const naics = brainHit ? null : resolveNaics(categoryPart);
   const commodity = resolveCommodity(categoryPart);
   const niche = resolveNiche(categoryPart);
-  const subvectors = getSubvectorsForQuery(categoryPart, effectiveCountry);
+  const subvectors = brainHit?.subvectors?.length ? brainHit.subvectors : getSubvectorsForQuery(categoryPart, effectiveCountry);
 
   const suggestions = [];
-  const primaryLabel = umbrella?.key || commodity?.label || niche?.label || categoryPart;
+  const primaryLabel = brainHit?.label || umbrella?.label || umbrella?.key || commodity?.label || niche?.label || categoryPart;
 
   // Check for multi-location / homonymous places (e.g. Siripuram, Springfield, Richmond, etc.)
   const targetLoc = locationPart || (!norm.correctedLocation ? categoryPart : '');
@@ -229,7 +231,7 @@ async function suggest({ q = '', country = 'IN' }) {
   if (locLower.length >= 2 && suggestions.length < 8) {
     for (const place of SOVEREIGN_PLACES) {
       if (place.name.toLowerCase().startsWith(locLower) || place.state.toLowerCase().startsWith(locLower) || place.label.toLowerCase().includes(locLower)) {
-        const qHead = (locationPart && !purePlaceMatch) ? primaryLabel : 'Hospitals';
+        const qHead = (locationPart && !purePlaceMatch) ? primaryLabel : 'Businesses';
         suggestions.push({
           type: 'location',
           text: `${qHead} in ${place.label}, ${place.state}`,

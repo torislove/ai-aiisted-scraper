@@ -38,7 +38,17 @@ export const STATIC_WORD_TYPOS = {
   veterinry: 'veterinary', veternary: 'veterinary', vetinary: 'veterinary',
   softwre: 'software companies', softwere: 'software companies', jewellry: 'jewellery', jwellery: 'jewellery', furinture: 'furniture',
   turmaric: 'turmeric', tumeric: 'turmeric', turmairc: 'turmeric', paspu: 'pasupu', mirchi: 'chilli',
-  chemcal: 'chemical', chemcals: 'chemicals', waterproffing: 'waterproofing', waterprofing: 'waterproofing'
+  chemcal: 'chemical', chemcals: 'chemicals', waterproffing: 'waterproofing', waterprofing: 'waterproofing',
+  // Indian colloquials (single-word forms only — multi-word handled by CANONICAL_CATEGORIES)
+  kirana: 'grocery stores', kirna: 'grocery stores', krana: 'grocery stores',
+  netralayam: 'eye hospitals', netralayas: 'eye hospitals',
+  borewell: 'borewell', boring: 'borewell', borwell: 'borewell',
+  plywood: 'plywood dealers', sanitaryware: 'bathroom fittings',
+  fertilizer: 'fertilizer dealers',
+  shamiyana: 'tent house', shamiana: 'tent house',
+  tiffin: 'tiffin centers', dhaba: 'restaurants',
+  mithai: 'sweet shops', chekku: 'oil mills',
+  mandap: 'banquet halls',
 };
 
 export const CITY_ALIASES = {
@@ -71,7 +81,14 @@ const CANONICAL_CATEGORIES = [
   'software', 'digital marketing', 'logistics', 'packers and movers', 'warehousing',
   'fitness', 'gyms', 'yoga', 'events', 'wedding planners', 'photographers', 'catering',
   'veterinary', 'pet clinics', 'physiotherapy', 'pest control', 'interior design', 'architects', 'solar',
-  'turmeric', 'spices', 'mills', 'flour mills', 'chilli', 'paint', 'waterproofing', 'chemicals'
+  'turmeric', 'spices', 'mills', 'flour mills', 'chilli', 'paint', 'waterproofing', 'chemicals',
+  // Photography & events variants
+  'photography', 'photo studios', 'photographers', 'videographers', 'cinematographers',
+  'banquet halls', 'function halls', 'tent house', 'event decoration', 'wedding decorators',
+  // Indian colloquials - canonical
+  'kirana', 'grocery stores', 'tiffin centers', 'sweet shops', 'rice mills', 'oil mills',
+  'cold storage', 'borewell contractors', 'hardware stores', 'coaching centers', 'tuition centers',
+  'pg accommodation', 'steel dealers', 'fertilizer dealers',
 ];
 
 export const ALL_KNOWN_CITIES = Array.from(
@@ -112,10 +129,16 @@ export function damerauLevenshtein(a, b) {
 }
 
 const STOP_WORDS = new Set(['in', 'at', 'near', 'around', 'for', 'and', 'the', 'all', 'top', 'best', 'find', 'show', 'me']);
+const PROTECTED_MODIFIERS = new Set([
+  'rental', 'rentals', 'hire', 'near', 'best', 'house', 'centre', 'center',
+  'room', 'rooms', 'home', 'shop', 'shops', 'store', 'stores', 'service',
+  'services', 'contractor', 'contractors', 'dealer', 'dealers', 'trader',
+  'traders', 'agent', 'agents', 'maker', 'makers'
+]);
 
 function fuzzyMatchWord(token, candidates) {
   const clean = token.toLowerCase().replace(/[^a-z]/g, '');
-  if (clean.length < 4 || STOP_WORDS.has(clean)) return null;
+  if (clean.length < 4 || STOP_WORDS.has(clean) || PROTECTED_MODIFIERS.has(clean)) return null;
   const exact = candidates.find((c) => c.toLowerCase() === clean);
   if (exact) return null;
   const maxDist = clean.length >= 6 ? 2 : 1;
@@ -124,8 +147,9 @@ function fuzzyMatchWord(token, candidates) {
   for (const cand of candidates) {
     if (cand.includes(' ') || Math.abs(cand.length - clean.length) > maxDist) continue;
     const candLow = cand.toLowerCase();
-    const d = damerauLevenshtein(clean, candLow);
     const sameFirst = clean[0] === candLow[0] ? 0 : 1;
+    if (sameFirst !== 0 && clean.length <= 6) continue;
+    const d = damerauLevenshtein(clean, candLow);
     let prefixLen = 0;
     while (prefixLen < clean.length && prefixLen < candLow.length && clean[prefixLen] === candLow[prefixLen]) prefixLen++;
     const effectiveMax = clean.length >= 5 && prefixLen >= 2 ? 2 : maxDist;

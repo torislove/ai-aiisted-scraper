@@ -10,6 +10,7 @@
  */
 
 const { resolveUmbrella, UMBRELLA_REGISTRY } = require('./umbrellas');
+const { resolveQuerySync } = require('./universalBrain');
 const { SPECIALIST_NICHES } = require('./specialists');
 const { resolveCommodity } = require('./commodities');
 const { detectIntentAndProduct, isServiceStoreMismatch, resolveIntentForUmbrellaKey, shouldRejectByCrossDomain } = require('./intentDifferentiator');
@@ -427,6 +428,16 @@ function classifyQuery(query, countryCode = 'IN') {
   const clean = String(query || '').trim();
   const lower = clean.toLowerCase();
   const intent = detectIntentAndProduct(clean, code);
+
+  // 0. Check Universal Taxonomy Brain (covers Indian colloquials + global synonyms)
+  const brainHit = resolveQuerySync(clean, code);
+  if (brainHit && brainHit.subvectors && brainHit.subvectors.length > 0) {
+    return {
+      ...brainHit,
+      intentType: brainHit.intentType || resolveIntentForUmbrellaKey(brainHit.key),
+      businessModelLabel: intent.businessModelLabel || (brainHit.intentType === 'store' ? 'Retail Store' : 'Service Provider')
+    };
+  }
 
   // 1. Check Exhaustive Generic Umbrella Registry FIRST
   const umbrella = resolveUmbrella(clean, code);

@@ -17,6 +17,7 @@ import './v2/console3d.css';
 const LandingLayout = lazyRetry(() => import('./v2/landing/LandingLayout'));
 const LandingHome = lazyRetry(() => import('./v2/landing/LandingHome'));
 const CommandCenter = lazyRetry(() => import('./v2/CommandCenter'));
+const FoldersVaultPage = lazyRetry(() => import('@shared/pages/FoldersVaultPage'));
 const LoginV2 = lazyRetry(() => import('./v2/LoginV2'));
 const SeoLandingPage = lazyRetry(() => import('./pages/SeoLandingPage'));
 const DirectoryPage = lazyRetry(() => import('./pages/DirectoryPage'));
@@ -210,6 +211,7 @@ export default function App() {
               <Route path="story" element={<Navigate to="/#compliance" replace />} />
             </Route>
             <Route path="/command" element={<RequireAuth><CommandCenter /></RequireAuth>} />
+            <Route path="/folders" element={<RequireAuth><FoldersVaultPage /></RequireAuth>} />
             <Route path="/login" element={<LoginV2 initialMode="signin" />} />
             <Route path="/signup" element={<LoginV2 initialMode="signup" />} />
             <Route path="/forgot-password" element={<LoginV2 initialMode="reset" />} />

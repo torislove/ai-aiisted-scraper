@@ -23,16 +23,33 @@ function formatInMobile(d10) {
 
 function isDummyPhoneDigits(digits) {
   const d = String(digits || '').replace(/\D/g, '');
-  if (d.length < 6) return false;
+  if (!d || d.length < 7) return true;
   const last10 = d.slice(-10);
-  if (/^(.)\1{5,}$/.test(last10)) return true;
+
+  // 1. Any run of >= 5 consecutive identical digits anywhere (e.g. 9999999776, 8180000000, 0000000000)
+  if (/(\d)\1{4,}/.test(d)) return true;
+
+  // 2. Frequency check: >= 7 identical digits in last 10, or >= 6 if 4-digit run exists
   if (last10.length === 10) {
     const freq = {};
     for (const ch of last10) freq[ch] = (freq[ch] || 0) + 1;
-    if (Math.max(...Object.values(freq)) >= 9) return true; // e.g. 6666666667
-    if (last10 === '1234567890' || last10 === '0123456789' || last10 === '9876543210') return true;
+    const maxFreq = Math.max(...Object.values(freq));
+    if (maxFreq >= 7) return true;
+    if (maxFreq >= 6 && /(\d)\1{3,}/.test(last10)) return true;
+    if (['1234567890', '0123456789', '9876543210', '0987654321', '1234512345', '5432154321'].includes(last10)) return true;
   }
   return false;
+}
+
+function isTollFreeNumber(rawOrDigits) {
+  const str = String(rawOrDigits || '').trim().replace(/[\s()-]/g, '');
+  const digits = str.replace(/\D/g, '');
+  return /^(?:\+?91|0)?1800\d*/i.test(digits) ||
+         /^(?:\+?91|0)?1860\d*/i.test(digits) ||
+         /^(?:\+?91|0)?140\d*/i.test(digits) ||
+         /^0?1800/i.test(str) ||
+         /^1860/i.test(str) ||
+         /\b1800\s*\d{3,}/i.test(str);
 }
 
 function parsePhoneDetails(rawPhone, countryCode = 'IN') {
@@ -46,6 +63,19 @@ function parsePhoneDetails(rawPhone, countryCode = 'IN') {
   const rawLast10 = rawDigits.slice(-10);
   if (BLACKLISTED_PHONES.has(rawLast10) || isDummyPhoneDigits(rawDigits)) return empty;
 
+  const isTollFree = isTollFreeNumber(raw);
+  if (isTollFree) {
+    return {
+      primary: raw,
+      mobile: '',
+      landline: raw,
+      isMobile: false,
+      isLandline: true,
+      mobileVerified: 'No',
+      whatsappLink: ''
+    };
+  }
+
   try {
     const parsed = parsePhoneNumber(raw, cc);
     if (parsed && parsed.isValid()) {
@@ -55,9 +85,13 @@ function parsePhoneDetails(rawPhone, countryCode = 'IN') {
       const natDigits = String(parsed.nationalNumber || '').replace(/\D/g, '');
       const e164Digits = e164.replace(/\D/g, '');
 
+      if (isDummyPhoneDigits(natDigits) || isDummyPhoneDigits(e164Digits)) {
+        return empty;
+      }
+
       if (cc === 'IN') {
-        const isTrueFixed = type === 'FIXED_LINE' || (type !== 'MOBILE' && KNOWN_IN_STD_RE.test(natDigits));
-        const isInMobile = !isTrueFixed && (type === 'MOBILE' || (natDigits.length === 10 && /^[6-9]\d{9}$/.test(natDigits)));
+        const isTrueFixed = isTollFree || type === 'FIXED_LINE' || (type !== 'MOBILE' && KNOWN_IN_STD_RE.test(natDigits));
+        const isInMobile = !isTrueFixed && !isTollFree && (type === 'MOBILE' || (natDigits.length === 10 && /^[6-9]\d{9}$/.test(natDigits)));
         if (isInMobile) {
           return {
             primary: formatInMobile(natDigits),

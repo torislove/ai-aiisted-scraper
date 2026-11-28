@@ -78,7 +78,7 @@ function discoverContactSubpages(homeHtml, baseUrl) {
       if (abs.startsWith(baseUrl) && !/\.(pdf|jpg|png|css|js)$/i.test(abs)) {
         candidates.add(abs);
       }
-    } catch (_) {}
+    } catch (_) { }
     if (candidates.size >= 6) break;
   }
   return Array.from(candidates).slice(0, 4);
@@ -99,7 +99,7 @@ function extractJsonLdSignals(html, signals) {
         const sameAs = Array.isArray(obj.sameAs) ? obj.sameAs : (obj.sameAs ? [obj.sameAs] : []);
         for (const s of sameAs) signals.links.push(String(s));
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 }
 
@@ -289,7 +289,7 @@ async function extractDeepBusinessContacts(lead, countryCode = 'IN') {
       const parsed = parseContactDataFromHtml(combinedHtml, countryCode);
       if (await mergeParsedContacts(lead, parsed, countryCode)) changed = true;
     }
-  } catch (_) {}
+  } catch (_) { }
 
   if (!lead.email || !lead.mobilePhone || !lead.instagram || !lead.facebook) {
     try {
@@ -310,7 +310,7 @@ async function extractDeepBusinessContacts(lead, countryCode = 'IN') {
         };
         if (await mergeParsedContacts(lead, adapted, countryCode)) changed = true;
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   return changed;

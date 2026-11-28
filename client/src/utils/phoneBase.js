@@ -22,6 +22,36 @@ export function candidatesFrom(text) {
   return list.sort((a, b) => b.replace(/\D/g, '').length - a.replace(/\D/g, '').length);
 }
 
+export function isDummyPhoneDigits(digits) {
+  const d = safeStr(digits).replace(/\D/g, '');
+  if (!d || d.length < 7) return true;
+  const last10 = d.slice(-10);
+
+  // 1. Any run of >= 5 consecutive identical digits anywhere
+  if (/(\d)\1{4,}/.test(d)) return true;
+
+  // 2. Frequency check: >= 7 identical digits in last 10, or >= 6 if 4-digit run exists
+  if (last10.length === 10) {
+    const freq = {};
+    for (const ch of last10) freq[ch] = (freq[ch] || 0) + 1;
+    const maxFreq = Math.max(...Object.values(freq));
+    if (maxFreq >= 7) return true;
+    if (maxFreq >= 6 && /(\d)\1{3,}/.test(last10)) return true;
+    if (['1234567890', '0123456789', '9876543210', '0987654321', '1234512345', '5432154321'].includes(last10)) return true;
+  }
+  return false;
+}
+
+export function isTollFreeNumber(rawOrDigits) {
+  const str = safeStr(rawOrDigits).trim().replace(/[\s()-]/g, '');
+  const digits = str.replace(/\D/g, '');
+  return /^(?:\+?91|0)?1800\d*/i.test(digits) ||
+         /^(?:\+?91|0)?1860\d*/i.test(digits) ||
+         /^(?:\+?91|0)?140\d*/i.test(digits) ||
+         /^0?1800/i.test(str) ||
+         /^1860/i.test(str);
+}
+
 export function isObviousSequence(national) {
   const digits = safeStr(national);
   if (digits.length < 10) return false;

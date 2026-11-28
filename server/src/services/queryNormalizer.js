@@ -36,7 +36,29 @@ const WORD_TYPOS = {
   veterinry: 'veterinary', veternary: 'veterinary', vetinary: 'veterinary',
   softwre: 'software companies', jewellry: 'jewellery', jwellery: 'jewellery', furinture: 'furniture',
   turmaric: 'turmeric', tumeric: 'turmeric', turmairc: 'turmeric', paspu: 'pasupu', mirchi: 'chilli',
-  chemcal: 'chemical', chemcals: 'chemicals', waterproffing: 'waterproofing', waterprofing: 'waterproofing'
+  chemcal: 'chemical', chemcals: 'chemicals', waterproffing: 'waterproofing', waterprofing: 'waterproofing',
+  // Indian colloquials
+  kirana: 'grocery stores', kirna: 'grocery stores', krana: 'grocery stores',
+  'medical shop': 'pharmacies', 'medical store': 'pharmacies',
+  netralayam: 'eye hospitals', netralayas: 'eye hospitals',
+  'scan center': 'diagnostic centers', 'blood test': 'diagnostic labs',
+  borewell: 'borewell', boring: 'borewell', borwell: 'borewell',
+  plywood: 'plywood dealers', sanitaryware: 'bathroom fittings',
+  'hardware shop': 'hardware stores', 'hardware store': 'hardware stores',
+  'paint shop': 'paint dealers', fertilizer: 'fertilizer dealers',
+  'tmt steel': 'steel dealers', 'cold storage': 'cold storage',
+  'pg hostel': 'pg accommodation', 'paying guest': 'pg accommodation',
+  coaching: 'coaching centers', tuition: 'tuition centers',
+  tutorial: 'coaching centers',
+  'function hall': 'banquet halls', 'marriage hall': 'banquet halls',
+  mandap: 'banquet halls', shamiyana: 'tent house', shamiana: 'tent house',
+  'marriage bureau': 'wedding planners', 'haldi decor': 'wedding decorators',
+  'wedding decor': 'wedding decorators',
+  tiffin: 'tiffin centers', 'tiffin center': 'tiffin centers',
+  mess: 'mess & tiffin centers', dhaba: 'restaurants',
+  'sweet shop': 'sweet shops', mithai: 'sweet shops',
+  'rice mill': 'rice mills', 'dal mill': 'flour mills', 'oil mill': 'oil mills',
+  chekku: 'oil mills', 'flour mill': 'flour mills',
 };
 
 const CITY_ALIASES = {
@@ -69,7 +91,14 @@ const CANONICAL_CATEGORIES = [
   'fitness', 'gyms', 'yoga', 'events', 'wedding planners', 'photographers', 'catering',
   'veterinary', 'pet clinics', 'physiotherapy', 'pest control', 'interior design', 'architects', 'solar',
   'tooling', 'tools', 'machining', 'equipment', 'fabrication', 'welding', 'cnc', 'mining', 'semiconductor',
-  'inverter', 'chemicals', 'waterproofing', 'paint', 'turmeric', 'spices', 'mills'
+  'inverter', 'chemicals', 'waterproofing', 'paint', 'turmeric', 'spices', 'mills',
+  // Indian colloquials - canonical forms
+  'tent house', 'banquet halls', 'function halls', 'kalyana mandapam', 'photography', 'photo studios',
+  'kirana', 'grocery stores', 'tiffin centers', 'sweet shops', 'rice mills', 'flour mills', 'oil mills',
+  'cold storage', 'borewell contractors', 'hardware stores', 'fertilizer dealers', 'steel dealers',
+  'coaching centers', 'tuition centers', 'pg accommodation', 'wedding decorators',
+  // UK colloquials
+  'chemist', 'estate agents', 'solicitors', 'plumbers merchant', 'panel beaters',
 ];
 
 const KNOWN_CITY_NAMES = Array.from(
@@ -111,9 +140,16 @@ function damerauLevenshtein(a, b) {
   return dp[n][m];
 }
 
+const PROTECTED_MODIFIERS = new Set([
+  'rental', 'rentals', 'hire', 'near', 'best', 'house', 'centre', 'center',
+  'room', 'rooms', 'home', 'shop', 'shops', 'store', 'stores', 'service',
+  'services', 'contractor', 'contractors', 'dealer', 'dealers', 'trader',
+  'traders', 'agent', 'agents', 'maker', 'makers'
+]);
+
 function fuzzyMatchWord(token, candidates) {
   const clean = token.toLowerCase().replace(/[^a-z]/g, '');
-  if (clean.length < 4) return null;
+  if (clean.length < 4 || PROTECTED_MODIFIERS.has(clean)) return null;
   if (candidates.some((c) => c.toLowerCase() === clean)) return null;
   const maxDist = clean.length >= 6 ? 2 : 1;
   let best = null;
@@ -121,8 +157,9 @@ function fuzzyMatchWord(token, candidates) {
   for (const cand of candidates) {
     if (cand.includes(' ') || Math.abs(cand.length - clean.length) > maxDist) continue;
     const candLow = cand.toLowerCase();
-    const d = damerauLevenshtein(clean, candLow);
     const sameFirst = clean[0] === candLow[0] ? 0 : 1;
+    if (sameFirst !== 0 && clean.length <= 6) continue;
+    const d = damerauLevenshtein(clean, candLow);
     let prefixLen = 0;
     while (prefixLen < clean.length && prefixLen < candLow.length && clean[prefixLen] === candLow[prefixLen]) prefixLen++;
     const effectiveMax = clean.length >= 5 && prefixLen >= 2 ? 2 : maxDist;

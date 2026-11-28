@@ -34,6 +34,19 @@ function trustRank(source = '') {
 }
 
 const TOKEN_IGNORE = new Set(['the', 'and', 'of', 'in', 'at', 'by', 'ltd', 'inc', 'llc', 'pvt', 'limited', 'corp', 'co']);
+
+function cleanBusinessNameForDedupe(name = '', city = '') {
+  let s = String(name || '').trim();
+  s = s.replace(/['’`]/g, '');
+  if (city) {
+    const cRe = new RegExp(`\\s*[-–—|,]?\\s*\\b${city.trim()}\\b\\s*$`, 'i');
+    s = s.replace(cRe, '');
+  }
+  s = s.replace(/\s*[-–—|,]\s*[A-Za-z\s]+$/g, '');
+  s = s.replace(/[^\w\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  return s.toLowerCase();
+}
+
 function normalizeTokens(name = '') {
   return String(name || '')
     .toLowerCase()
@@ -257,6 +270,7 @@ module.exports = {
   SOURCE_TRUST_RANK,
   trustRank,
   tokenSetRatio,
+  cleanBusinessNameForDedupe,
   computeQualityScore,
   computeRelevanceScore,
   dedupeByCompanyDomain,

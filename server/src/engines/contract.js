@@ -158,6 +158,26 @@ function normalizeLead(raw = {}, source = 'unknown') {
     }
   }
 
+  if (lead.website) {
+    const webLower = lead.website.toLowerCase();
+    if (webLower.includes('facebook.com')) {
+      if (!lead.facebook) lead.facebook = sanitizeSocialUrl(lead.website, 'facebook');
+      lead.website = '';
+    } else if (webLower.includes('instagram.com')) {
+      if (!lead.instagram) lead.instagram = sanitizeSocialUrl(lead.website, 'instagram');
+      lead.website = '';
+    } else if (webLower.includes('linkedin.com')) {
+      if (!lead.linkedin) lead.linkedin = sanitizeSocialUrl(lead.website, 'linkedin');
+      lead.website = '';
+    } else if (webLower.includes('youtube.com') || webLower.includes('youtu.be')) {
+      if (!lead.youtube) lead.youtube = sanitizeSocialUrl(lead.website, 'youtube');
+      lead.website = '';
+    } else if (webLower.includes('twitter.com') || webLower.includes('x.com')) {
+      if (!lead.twitter) lead.twitter = sanitizeSocialUrl(lead.website, 'twitter');
+      lead.website = '';
+    }
+  }
+
   const discoveredSocials = [lead.instagram, lead.facebook, lead.linkedin, lead.twitter, lead.youtube, lead.tiktok].filter(Boolean);
   if (discoveredSocials.length > 0 && !lead.socialMediaCount) {
     lead.socialMediaCount = discoveredSocials.length;

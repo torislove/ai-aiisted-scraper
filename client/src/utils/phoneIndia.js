@@ -6,7 +6,7 @@
 
 import { parsePhoneNumberFromString } from 'libphonenumber-js/max';
 import { safeStr } from '../v2/utils/safeTypes';
-import { candidatesFrom, isObviousSequence, INDIAN_MOBILE_RE } from './phoneBase';
+import { candidatesFrom, isObviousSequence, isDummyPhoneDigits, isTollFreeNumber, INDIAN_MOBILE_RE } from './phoneBase';
 
 export function parseIndianPhone(value) {
   const rawValue = (value && typeof value === 'object')
@@ -29,13 +29,15 @@ export function parseIndianPhone(value) {
     const national = safeStr(parsed.nationalNumber);
     if (national.length < 7) continue;
     if (isObviousSequence(national)) continue;
+    if (isDummyPhoneDigits(national)) continue;
 
     const type = parsed.getType ? (parsed.getType() || 'UNKNOWN') : 'UNKNOWN';
     const indianMobileShape = national.length === 10 && INDIAN_MOBILE_RE.test(national);
     const isKnownStdPrefix = /^(?:84552|84542|84582|841[4-8]2|8632|864[2-9]|8662|86722|87422|88122|8912)/.test(national);
+    const isTollFree = isTollFreeNumber(national) || isTollFreeNumber(text);
 
-    const isLandline = type === 'FIXED_LINE' || (type !== 'MOBILE' && isKnownStdPrefix) || !indianMobileShape;
-    const isMobile = !isLandline && (
+    const isLandline = isTollFree || type === 'FIXED_LINE' || (type !== 'MOBILE' && isKnownStdPrefix) || !indianMobileShape;
+    const isMobile = !isLandline && !isTollFree && (
       type === 'MOBILE' ||
       ((type === 'FIXED_LINE_OR_MOBILE' || type === 'UNKNOWN') && indianMobileShape)
     );

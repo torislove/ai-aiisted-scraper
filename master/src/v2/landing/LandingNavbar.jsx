@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { Search, LogIn, Layers } from 'lucide-react';
+import { Search, LogIn, Layers, Folder } from 'lucide-react';
 import BrandLogo from '../components/BrandLogo';
 import { isMasterRuntime } from '../utils/editionSwitch';
 import { useAuthSession } from '../auth';
@@ -104,6 +104,17 @@ export default function LandingNavbar() {
         </nav>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+          <LiquidButton
+            size="sm"
+            variant="glass-gold"
+            icon={Folder}
+            onClick={() => navigate('/folders')}
+            title="My Saved Folders"
+            style={{ height: 32, padding: '0 11px', fontSize: 11.5, borderRadius: 10 }}
+          >
+            Folders
+          </LiquidButton>
+
           <LiquidButton
             size="sm"
             variant="glass-gold"

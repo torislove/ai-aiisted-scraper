@@ -22,6 +22,9 @@ const {
   LOGISTICS_SUBS_BY_COUNTRY,
   FITNESS_SUBS_BY_COUNTRY,
   EVENTS_SUBS_BY_COUNTRY,
+  PHOTOGRAPHY_SUBS_BY_COUNTRY,
+  CATERING_SUBS_BY_COUNTRY,
+  BANQUET_SUBS_BY_COUNTRY,
   VETERINARY_SUBS_BY_COUNTRY
 } = require('./umbrellaSubs');
 
@@ -290,11 +293,59 @@ const UMBRELLA_REGISTRY = [
   },
   {
     key: 'events',
-    label: 'Events, Weddings & Catering',
-    matchRe: /^(?:events?|event\s*management|weddings?|wedding\s*planners?|catering|photographers?|banquet\s*halls?)$/i,
-    strictFilterRe: /(event|wedding|cater|photographer|videograph|banquet|convention|decorator|florist|mandap|bridal)/i,
-    rejectRe: /(photo\s*xerox|passport\s*photo\s*booth|stationery\s*shop)/i,
+    label: 'Events, Weddings & Event Planners',
+    matchRe: /^(?:events?|event\s*management|weddings?|wedding\s*planners?|event\s*planners?|corporate\s*events?)$/i,
+    strictFilterRe: /(event|wedding\s*planner|decorator|florist|mandap|tent\s*house|shamiana|sound\s*system|stage\s*lighting|corporate\s*event)/i,
+    rejectRe: /(photo\s*xerox|passport\s*photo\s*booth|stationery\s*shop|photographer|photo\s*studio)/i,
     subcategoriesByCountry: EVENTS_SUBS_BY_COUNTRY
+  },
+  {
+    key: 'photography',
+    label: 'Photographers, Studios & Videography',
+    matchRe: /^(?:photograph(?:y|ers?)|photo\s*studios?|wedding\s*photograph(?:y|ers?)|candid\s*photograph(?:y|ers?)|videograph(?:y|ers?)|studios?)$/i,
+    strictFilterRe: /(photograph|photo\s*studio|videograph|cinematograph|candid|portrait|wedding\s*shoot|camera\s*rent|framing)/i,
+    rejectRe: /(photo\s*xerox|passport\s*photo\s*booth|stationery\s*shop|event\s*hall|banquet|mandap|caterer|catering)/i,
+    subcategoriesByCountry: PHOTOGRAPHY_SUBS_BY_COUNTRY
+  },
+  {
+    key: 'catering',
+    label: 'Catering Services & Food Caterers',
+    matchRe: /^(?:cater(?:ing|ers?)|food\s*catering)$/i,
+    strictFilterRe: /(cater|caterer|catering|biryani\s*cater|buffet\s*service|live\s*counter|wedding\s*food)/i,
+    rejectRe: /(event\s*hall|banquet|tent\s*house|mandap|photographer)/i,
+    subcategoriesByCountry: CATERING_SUBS_BY_COUNTRY
+  },
+  {
+    key: 'banquet_halls',
+    label: 'Banquet Halls, Mandapams & Venues',
+    matchRe: /^(?:banquet\s*halls?|function\s*halls?|marriage\s*halls?|kalyana\s*mandapams?|kalyana\s*mandap|shamiyana|shamiana|convention\s*cent(?:er|re)s?|community\s*halls?|sabha\s*halls?)$/i,
+    strictFilterRe: /(banquet|function\s*hall|marriage\s*hall|kalyana\s*mandapam|convention|reception\s*hall|ballroom|party\s*hall)/i,
+    rejectRe: /(caterer\s*only|photographer|tent\s*house\s*only|sound\s*system\s*only)/i,
+    subcategoriesByCountry: BANQUET_SUBS_BY_COUNTRY
+  },
+  {
+    key: 'tent_house',
+    label: 'Tent House, Stage & Event Decoration',
+    matchRe: /^(?:tent\s*house|shamiyana|shamiana|stage\s*decoration|mandap\s*decoration|wedding\s*decoration|event\s*decoration|led\s*light\s*rental|chair\s*table\s*rental)$/i,
+    strictFilterRe: /(tent|shamiyana|shamiana|stage\s*decor|mandap\s*decor|led\s*light|chair\s*rental|generator\s*rental|sound\s*system)/i,
+    rejectRe: /(banquet\s*hall|hotel|hospital|clinic)/i,
+    subcategoriesByCountry: {
+      IN: ['Tent House & Shamiyana Rentals', 'Mandap & Stage Decoration Contractors', 'Wedding Floral & Light Decoration', 'Plastic Chair, Table & Furniture Rentals', 'Generator & LED Light Rentals'],
+      default: ['Tent & Marquee Hire', 'Stage & Event Decoration', 'Chair & Table Rentals']
+    }
+  },
+  {
+    key: 'kirana',
+    label: 'Kirana, Grocery & Provision Stores',
+    matchRe: /^(?:kirana|kirna|krana|provision\s*stores?|general\s*stores?|grocery\s*stores?)$/i,
+    strictFilterRe: /(kirana|provision|grocery|general\s*store|supermarket|departmental|kiryana)/i,
+    rejectRe: /(hospital|clinic|pharmacy|restaurant|hotel)/i,
+    subcategoriesByCountry: {
+      IN: ['Kirana & Provision Stores', 'General & Departmental Stores', 'Wholesale Grocery & Ration Dealers'],
+      GB: ['Corner Shops & General Stores', 'Off-Licence & Convenience Stores'],
+      US: ['Grocery & Convenience Stores', 'Deli & Specialty Food Stores'],
+      default: ['Grocery & Provision Stores', 'General Stores & Supermarkets']
+    }
   },
   {
     key: 'veterinary',

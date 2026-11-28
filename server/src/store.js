@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const { isUnsafeLeadOrUrl, isValidBusinessEmail, isSharedDirectoryHost, getRegistrableDomain, sanitizeSocialUrl } = require('./taxonomy/safetyFilter');
 const { haversineKm } = require('./geo/osmPolygon');
+const { isDummyPhoneDigits, isTollFreeNumber } = require('./engines/phoneUtils');
 const { trustRank, tokenSetRatio, computeQualityScore, computeRelevanceScore, dedupeByCompanyDomain, applyUniversalFilters } = require('./services/goldenMerger');
 const { parseAddress } = require('./services/addressParser');
 
@@ -38,7 +39,7 @@ function registerChangeListener(fn) {
 
 function notifyChange(sessionIds = []) {
   for (const fn of changeListeners) {
-    try { fn(sessionIds); } catch (_) {}
+    try { fn(sessionIds); } catch (_) { }
   }
 }
 
@@ -76,7 +77,7 @@ function getAllDedupeKeys(lead) {
   if (pid) keys.push(`place:${pid}`);
 
   const mob10 = lastDigits(lead.mobilePhone, 10);
-  if (mob10) keys.push(`mob:${mob10}`);
+  if (mob10 && !isDummyPhoneDigits(mob10) && !isTollFreeNumber(mob10)) keys.push(`mob:${mob10}`);
 
   const ph10 = lastDigits(lead.phone, 8);
   const ll10 = lastDigits(lead.landlinePhone, 8);
@@ -116,9 +117,14 @@ function findExistingLead(lead) {
 
   // Pass 2: Strong Contact Match (E.164 Phone/STD OR non-directory Root Domain across OSM + Maps)
   const mob10 = lastDigits(lead.mobilePhone, 10) || (lead.isMobile ? lastDigits(lead.phone, 10) : '');
-  if (mob10 && dedupeIndex.has(`mob:${mob10}`)) {
+  if (mob10 && !isDummyPhoneDigits(mob10) && !isTollFreeNumber(mob10) && dedupeIndex.has(`mob:${mob10}`)) {
     const found = leadsById.get(dedupeIndex.get(`mob:${mob10}`));
-    if (found) return found;
+    if (found) {
+      const sim = tokenSetRatio(lead.name, found.name);
+      if (sim >= 0.55 || !lead.name || !found.name) {
+        return found;
+      }
+    }
   }
   const hasCoords = Number.isFinite(Number(lead.lat)) && Number.isFinite(Number(lead.lng)) && (Number(lead.lat) !== 0 || Number(lead.lng) !== 0);
   for (const k of getAllDedupeKeys(lead)) {
@@ -252,8 +258,8 @@ function flushPendingJournal() {
   if (pendingJournalLines.length === 0) return;
   const chunk = pendingJournalLines.splice(0, pendingJournalLines.length).join('');
   try {
-    fs.appendFile(JOURNAL_FILE, chunk, 'utf8', () => {});
-  } catch (_) {}
+    fs.appendFile(JOURNAL_FILE, chunk, 'utf8', () => { });
+  } catch (_) { }
 }
 
 function enqueueJournalWrite(lead) {
@@ -265,7 +271,7 @@ function enqueueJournalWrite(lead) {
     } else if (!journalFlushTimer) {
       journalFlushTimer = setTimeout(flushPendingJournal, 400);
     }
-  } catch (_) {}
+  } catch (_) { }
 }
 
 function compactJournal() {
@@ -279,7 +285,7 @@ function compactJournal() {
     fs.writeFile(tmp, lines ? lines + '\n' : '', 'utf8', (err) => {
       try {
         if (!err) fs.renameSync(tmp, JOURNAL_FILE);
-      } catch (_) {}
+      } catch (_) { }
       isCompacting = false;
     });
   } catch (_) {
@@ -416,12 +422,12 @@ function initStore() {
           if (!sessionLeadsMap.has(sid)) sessionLeadsMap.set(sid, new Set());
           sessionLeadsMap.get(sid).add(target.id);
         }
-      } catch (_) {}
+      } catch (_) { }
     }
     if (scrubbedAny || parsedCount > leadsById.size * 1.2) {
       compactJournal();
     }
-  } catch (_) {}
+  } catch (_) { }
 }
 
 initStore();
@@ -604,7 +610,7 @@ function resetLeads() {
   sessionLeadsMap.clear();
   try {
     if (fs.existsSync(JOURNAL_FILE)) fs.unlinkSync(JOURNAL_FILE);
-  } catch (_) {}
+  } catch (_) { }
   return true;
 }
 

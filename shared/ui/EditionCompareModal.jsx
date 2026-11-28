@@ -39,7 +39,7 @@ export default function EditionCompareModal({
 
   const isTargetMaster = targetEdition === 'master';
   const handleConfirm = () => {
-    try { localStorage.setItem(SKIP_KEY, skipNext ? '1' : '0'); } catch (_) {}
+    try { localStorage.setItem(SKIP_KEY, skipNext ? '1' : '0'); } catch (_) { }
     onClose?.();
     if (targetEdition !== currentEdition) {
       window.location.href = buildEditionSwitchUrl(targetEdition, context);
@@ -121,6 +121,10 @@ export default function EditionCompareModal({
                   <span style={{ fontWeight: 800, color: '#047857' }}>Generous Startup Access</span>
                   <span style={{ fontSize: 10.5, fontWeight: 700, color: '#64748b' }}>Zero Credit Lock · Free Early Rollout</span>
                 </div>
+                <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(15,23,42,0.06)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
+                  <span style={{ fontWeight: 800, color: '#047857' }}>Generous Startup Access</span>
+                  <span style={{ fontSize: 10.5, fontWeight: 700, color: '#64748b' }}>Zero Credit Lock · Free Early Rollout</span>
+                </div>
               </div>
 
               <div style={{ padding: 18, borderRadius: 18, background: isTargetMaster ? '#fffbeb' : '#f8fafc', border: `2px solid ${isTargetMaster ? '#d97706' : 'rgba(15,23,42,0.08)'}` }}>
@@ -138,6 +142,10 @@ export default function EditionCompareModal({
                   <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><CheckCircle2 size={13} color="#d97706" /> 3-Tier Cascade: HQ Wards → Towns → Mandals</span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><CheckCircle2 size={13} color="#d97706" /> District &amp; State disambiguation across 5 nations</span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><CheckCircle2 size={13} color="#d97706" /> Consolidated multi-zone Folders &amp; exports</span>
+                </div>
+                <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(15,23,42,0.06)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
+                  <span style={{ fontWeight: 800, color: '#b45309' }}>Multi-Zone Sweeps</span>
+                  <span style={{ fontSize: 10.5, fontWeight: 700, color: '#64748b' }}>Unlimited Ward Batches</span>
                 </div>
                 <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(15,23,42,0.06)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
                   <span style={{ fontWeight: 800, color: '#b45309' }}>Multi-Zone Sweeps</span>

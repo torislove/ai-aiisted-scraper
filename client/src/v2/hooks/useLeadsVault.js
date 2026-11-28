@@ -1,5 +1,6 @@
 import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import { getAllDisplayPhones, resolveLeadCountry } from '../../utils/phoneClassify';
+import { isDummyPhoneDigits, isTollFreeNumber } from '../../utils/phoneBase';
 import { downloadLeadCsv, leadSourceKey } from '../utils/leadSource';
 import { exportLeadsToVcf } from '../../utils/whatsappCatalog';
 import { getSessionVault, getVendors } from '../api';
@@ -13,7 +14,10 @@ const GENERIC_NAMES = new Set([
 function leadMobile10(lead) {
   const raw = safeStr(lead?.mobilePhone || (lead?.isMobile ? lead?.phone : ''));
   const d = raw.replace(/\D/g, '');
-  return d.length >= 10 ? d.slice(-10) : '';
+  if (d.length < 10) return '';
+  const last10 = d.slice(-10);
+  if (isDummyPhoneDigits(last10) || isTollFreeNumber(last10) || isTollFreeNumber(raw)) return '';
+  return last10;
 }
 
 function mergeLeadsInPlace(current, item) {

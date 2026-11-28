@@ -1,0 +1,523 @@
+'use strict';
+
+/**
+ * server/src/taxonomy/universalBrain.js
+ * SQLite FTS5 — Universal Taxonomy Brain.
+ * Disk-backed, ~20 MB RAM, zero boot delay, sub-5ms resolution.
+ * Replaces the old Orama in-memory version (which would blow 1 GB Railway RAM at 555k villages).
+ *
+ * Architecture:
+ *  - SQLite FTS5 trigram tokenizer → native typo tolerance (no Levenshtein overhead)
+ *  - Exact alias match checked first (zero SQL overhead)
+ *  - FTS5 MATCH fallback: handles "phtographers" → photography, "borewel" → borewell etc.
+ *  - brain.sqlite persisted to server/db/ and reused on restarts
+ *  - resolveQuerySync(raw, cc) → { key, label, sector, subvectors, … } (fully synchronous)
+ *  - resolveQuery(raw, cc) → same, wrapped in Promise for drop-in async compat
+ */
+
+const Database = require('better-sqlite3');
+const path = require('path');
+const fs = require('fs');
+
+// ─── 1. MASTER ENTRY TABLE ────────────────────────────────────────────────────
+// { key, label, sector, intentType, aliases[], subvectors{CC, default} }
+const MASTER_ENTRIES = [
+
+  // ══ HEALTHCARE ════════════════════════════════════════════════════════════
+  { key: 'hospitals', sector: 'healthcare', intentType: 'service',
+    label: 'Hospitals & Medical Centers',
+    aliases: ['hospital','hospitals','nursing home','nursing homes','medical center','medicity','health center','multi speciality hospital','super speciality hospital','general hospital','trauma hospital','private hospital','krankenhaus','hopital'],
+    subvectors: { IN: ['Multi-Speciality Hospitals','Super Speciality Hospitals','General Hospitals & Nursing Homes','Eye Hospitals & Netralayam','Maternity & IVF Hospitals','Children & Pediatric Hospitals','Cardiac & Heart Hospitals','Cancer & Oncology Hospitals','Neurology & Spine Hospitals','ENT Hospitals','Kidney & Dialysis Hospitals'], US: ['Regional Medical Centers','Acute Care Hospitals','Multi-Specialty Health Systems','Orthopedic & Spine Centers','Children\'s Hospitals','Heart & Vascular Institutes','Cancer Treatment Centers'], default: ['Multi-Speciality Hospitals','Orthopedic & Spine Hospitals','Eye & Ophthalmic Hospitals','Maternity & IVF Hospitals','Children & Pediatric Hospitals','Cardiac Hospitals','Cancer & Oncology Hospitals'] }
+  },
+
+  { key: 'clinics', sector: 'healthcare', intentType: 'service',
+    label: 'Clinics & Doctors',
+    aliases: ['clinic','clinics','doctor','doctors','physician','physicians','polyclinic','medical clinic','gp','general practitioner','arzt','medecin'],
+    subvectors: { IN: ['General Physicians & Family Doctors','Orthopedic Doctors','Cardiologists','Dermatologists & Skin Clinics','Gynecologists','Pediatricians','Neurologists','Ophthalmologists','ENT Specialists','Gastroenterologists','Urologists','Oncologists','Diabetologists'], default: ['General Physicians & Family Doctors','Orthopedic Specialists','Cardiologists','Dermatologists','Gynecologists','Pediatricians','Neurologists','Ophthalmologists','ENT Specialists'] }
+  },
+
+  { key: 'dental', sector: 'healthcare', intentType: 'service',
+    label: 'Dental Clinics & Hospitals',
+    aliases: ['dental','dentist','dentists','dental clinic','dental hospital','teeth','tooth','orthodontist','braces','implant','root canal','zahnartz','dentiste'],
+    subvectors: { IN: ['Dental Clinics & Orthodontists','Dental Hospitals & Implant Centers','Root Canal & Cosmetic Dentistry','Pediatric Dental Specialists','Smile Care & Whitening Clinics'], default: ['Dental Clinics & Orthodontists','Dental Implant Centers','Root Canal Specialists','Cosmetic & Smile Dentistry'] }
+  },
+
+  { key: 'eye_hospital', sector: 'healthcare', intentType: 'service',
+    label: 'Eye Hospitals & Ophthalmologists',
+    aliases: ['eye hospital','eye clinic','netralayam','netralaya','netralayas','ophthalmologist','optometrist','lasik','cataract','eye care'],
+    subvectors: { IN: ['Eye Hospitals & Laser Centers','Ophthalmology & Cataract Clinics','Retina & Eye Care Centers','Netralayam & Eye Centers'], default: ['Eye Hospitals & Laser Centers','Ophthalmology & Cataract Clinics','Retina Specialists','Lasik Surgery Centers'] }
+  },
+
+  { key: 'pharmacies', sector: 'healthcare', intentType: 'service',
+    label: 'Pharmacies & Medical Stores',
+    aliases: ['pharmacy','pharmacies','chemist','chemists','medical store','medical shop','drug store','medicine shop','dawa khana','dawakhana','apotheke','pharmacie'],
+    subvectors: { IN: ['Retail Medical Stores & Chemists','24/7 Apollo / MedPlus Pharmacies','Surgical & Medical Supply Stores','Ayurvedic & Homeopathy Pharmacies'], default: ['Retail Pharmacies & Chemists','24/7 Pharmacies','Surgical & Medical Supply Stores'] }
+  },
+
+  { key: 'diagnostics', sector: 'healthcare', intentType: 'service',
+    label: 'Diagnostic Labs & Scan Centers',
+    aliases: ['diagnostic','diagnostics','diagnostic center','scan center','scan centre','pathology','lab','blood test','mri','ct scan','x-ray','ultrasound','radiology','imaging center'],
+    subvectors: { IN: ['Blood Test & Pathology Labs','MRI & CT Scan Centers','Ultrasound & Radiology Centers','Full Body Checkup Labs','Home Sample Collection Services'], default: ['Pathology & Blood Test Labs','MRI & CT Scan Centers','Radiology & Imaging Centers'] }
+  },
+
+  { key: 'ayurveda', sector: 'healthcare', intentType: 'service',
+    label: 'Ayurvedic & Homeopathic Clinics',
+    aliases: ['ayurveda','ayurvedic','homeopathy','homeopathic','naturopathy','panchakarma','ayurved','siddha','unani','alternative medicine'],
+    subvectors: { IN: ['Ayurvedic Clinics & Panchakarma Centers','Homeopathic Clinics','Naturopathy & Wellness Centers'], default: ['Ayurvedic & Naturopathy Clinics','Homeopathic Clinics','Traditional Medicine Centers'] }
+  },
+
+  // ══ EDUCATION ═════════════════════════════════════════════════════════════
+  { key: 'schools', sector: 'education', intentType: 'service',
+    label: 'Schools & K-12 Education',
+    aliases: ['school','schools','high school','primary school','cbse school','icse school','international school','convent school','vidyalaya','montessori','playschool','kindergarten','preschool','english medium school','schule','ecole'],
+    subvectors: { IN: ['CBSE & ICSE High Schools','International & IB Schools','State Board High Schools','Primary & Elementary Schools','Montessori & Play Schools','Residential & Convent Schools'], US: ['Public & Charter High Schools','Private & Preparatory Schools','Elementary & Middle Schools','STEM & Magnet Academies','Montessori & Preschools'], default: ['Primary & Elementary Schools','High & Secondary Schools','International & Private Schools','Montessori & Preschools'] }
+  },
+
+  { key: 'colleges', sector: 'education', intentType: 'service',
+    label: 'Colleges & Universities',
+    aliases: ['college','colleges','university','universities','engineering college','medical college','degree college','polytechnic','tafe','higher education'],
+    subvectors: { IN: ['Engineering & Technology Colleges','Medical & Nursing Colleges','Degree, Arts & Science Colleges','Management & MBA Institutes','Pharmacy & Polytechnic Colleges','Law Colleges'], default: ['Universities & State Colleges','Community & Junior Colleges','Medical & Nursing Schools','Business & MBA Schools'] }
+  },
+
+  { key: 'coaching', sector: 'education', intentType: 'service',
+    label: 'Coaching & Tuition Centers',
+    aliases: ['coaching','coaching center','coaching centre','tuition','tuition center','tutorial','jee coaching','neet coaching','upsc','appsc','ssc coaching','bank coaching','ielts','gre coaching','spoken english','abacus'],
+    subvectors: { IN: ['IIT-JEE & NEET Coaching Centers','Civil Services & UPSC Coaching','Bank, SSC & Railway Coaching','Spoken English & Communication Skills','Degree & Junior College Tuitions','Abacus & Mental Math Centers'], default: ['Competitive Exam Coaching','Professional Certification Training','Language & Communication Coaching','Academic Tuition Centers'] }
+  },
+
+  // ══ FOOD & HOSPITALITY ════════════════════════════════════════════════════
+  { key: 'restaurants', sector: 'food_dining', intentType: 'service',
+    label: 'Restaurants & Dining',
+    aliases: ['restaurant','restaurants','dining','eatery','eateries','biryani house','biryani','dhaba','hotel restaurant','south indian restaurant','north indian','chinese restaurant','pizza','fast food','cafe','coffee shop','bakery'],
+    subvectors: { IN: ['Family Multi-Cuisine Restaurants','Hyderabadi Dum Biryani & Mandi Houses','Pure Vegetarian & Thali Dining','South Indian Tiffin & Breakfast Centers','Bakeries & Confectioneries','Fine Dining & Rooftop Restaurants'], default: ['Family & Casual Dining','Fine Dining & Bistros','Cafes & Coffee Houses','Fast Food & Takeaway','Specialty Cuisine Restaurants'] }
+  },
+
+  { key: 'tiffin_mess', sector: 'food_dining', intentType: 'service',
+    label: 'Tiffin Centers, Mess & Dabba Service',
+    aliases: ['tiffin','tiffin center','tiffin centre','mess','dabba service','meal delivery','home food','lunch delivery','dinner delivery','pg food','hostel mess','cloud kitchen','tiffen','tiffan'],
+    subvectors: { IN: ['Tiffin Centers & Dabba Service','Mess & Hostel Meals','Cloud Kitchen & Home Delivery','Corporate Lunch Delivery'], default: ['Meal Prep & Delivery Services','Cloud Kitchen','Dabba & Home Food Delivery'] }
+  },
+
+  { key: 'sweet_shops', sector: 'food_dining', intentType: 'service',
+    label: 'Sweet Shops & Mithai',
+    aliases: ['sweet shop','sweet stall','mithai','mithai shop','sweets','halwa','laddu','gulab jamun','confectionery','bakery sweets','indian sweets'],
+    subvectors: { IN: ['Traditional Mithai & Sweet Stalls','Dry Fruit & Ghee Sweets Outlets','Bakery & Confectionery Marts'], default: ['Sweet Shops & Confectioneries','Dessert Stores'] }
+  },
+
+  { key: 'hotels', sector: 'accommodation', intentType: 'service',
+    label: 'Hotels & Accommodation',
+    aliases: ['hotel','hotels','lodge','lodging','resort','motel','inn','serviced apartment','stay','accommodation','guesthouse','guest house','oyo','boutique hotel'],
+    subvectors: { IN: ['Budget & Mid-Range Hotels','Business & Corporate Hotels','Resorts & Leisure Stays','OYO & Serviced Apartments'], default: ['Luxury & 5-Star Hotels','Business Hotels','Budget & Economy Hotels','Boutique & Boutique Stays'] }
+  },
+
+  { key: 'catering', sector: 'events', intentType: 'service',
+    label: 'Catering Services',
+    aliases: ['catering','caterer','caterers','food catering','party catering','wedding caterer','veg caterer','non veg caterer','biryani caterer','buffet catering','outdoor catering','corporate catering','birthday catering','live counter'],
+    subvectors: { IN: ['Pure Veg Brahmin & Traditional Caterers','Biryani & Non-Veg Party Caterers','Buffet & Live Counter Corporate Caterers','Birthday Cake & Party Caterers','South Indian Meals & Tiffin Delivery'], default: ['Wedding & Reception Caterers','Corporate & Event Catering','Party & Buffet Catering','Private Chef Services'] }
+  },
+
+  // ══ EVENTS & CELEBRATIONS ═════════════════════════════════════════════════
+  { key: 'banquet_halls', sector: 'events', intentType: 'service',
+    label: 'Banquet Halls & Event Venues',
+    aliases: ['banquet hall','banquet halls','function hall','function halls','marriage hall','marriage halls','kalyana mandapam','kalyana mandap','convention center','community hall','sabha hall','party hall','reception hall','wedding venue','event venue','ac hall','conference hall','shaadi hall','sabha halls','dharmasala'],
+    subvectors: { IN: ['AC Kalyana Mandapams & Marriage Halls','Open Lawn & Garden Venues','Function Halls & Community Halls','Convention Centers & AC Halls','Resort Wedding & Destination Venues'], default: ['Banquet & Reception Halls','Ballrooms & Wedding Venues','Conference & Event Centres','Outdoor Wedding Venues'] }
+  },
+
+  { key: 'tent_house', sector: 'events', intentType: 'service',
+    label: 'Tent House & Stage Decoration',
+    aliases: ['tent house','tent houses','shamiyana','shamiana','shamiyanas','mandap decoration','stage decoration','wedding decoration','event decoration','led light rental','chair rental','table rental','generator rental','canopy rental','wedding stage','floral decoration','shamiyana rental'],
+    subvectors: { IN: ['Tent House & Shamiyana Rentals','Mandap & Stage Decoration Contractors','Wedding Floral & Light Decoration','Plastic Chair & Table Rentals','Generator & LED Light Rentals'], default: ['Tent & Marquee Hire','Stage & Event Decoration','Chair & Table Rentals'] }
+  },
+
+  { key: 'photography', sector: 'media', intentType: 'service',
+    label: 'Photographers, Studios & Videographers',
+    aliases: ['photographer','photographers','photography','photo studio','photo studios','wedding photographer','candid photographer','videographer','videography','cinematographer','cinematography','studio photography','portrait studio','drone photography','baby photography','maternity shoot','pre wedding shoot','event photographer','birthday photographer','commercial photographer','product photography','phtographer','photographr'],
+    subvectors: { IN: ['Wedding Photographers & Cinematographers','Candid Wedding Photographers','Photo & Video Studios','Pre-Wedding, Maternity & Baby Shoots','Event & Birthday Party Photographers','Commercial, Product & Fashion Photographers','Drone & Aerial Cinematographers'], US: ['Wedding & Engagement Photographers','Portrait & Headshot Studios','Commercial & Product Photographers','Event Photographers','Real Estate & Architectural Photographers'], default: ['Wedding & Event Photographers','Portrait & Studio Photographers','Commercial Photographers','Drone Photographers'] }
+  },
+
+  { key: 'events', sector: 'events', intentType: 'service',
+    label: 'Event Planners & Coordinators',
+    aliases: ['event planner','event planners','event management','wedding planner','wedding planners','event coordinator','birthday planner','corporate event','party planner','event organizer','event organiser'],
+    subvectors: { IN: ['Wedding Planners & Event Coordinators','Corporate Event & Exhibition Organizers','Birthday & Anniversary Planners','Sound, DJ & Lighting Services','Mehendi & Bridal Styling'], default: ['Wedding & Event Planners','Corporate Event Organizers','Party Planners & Coordinators'] }
+  },
+
+  { key: 'sound_dj', sector: 'events', intentType: 'service',
+    label: 'Sound, DJ & Stage Lighting',
+    aliases: ['dj','dj service','dj services','sound system','sound system rental','pa system','lighting rental','stage lighting','led wall','led screen rental','band','orchestra','music band','nadaswaram'],
+    subvectors: { IN: ['DJ & Sound System Services','Stage Lighting & LED Screens','Music Bands & Orchestras','Nadaswaram & Traditional Music','Sound & Light Rental for Events'], default: ['DJ & Sound Services','Stage Lighting & AV Hire','Live Music & Entertainment'] }
+  },
+
+  // ══ RETAIL & DAILY NEEDS ══════════════════════════════════════════════════
+  { key: 'kirana', sector: 'retail', intentType: 'store',
+    label: 'Kirana & Grocery Stores',
+    aliases: ['kirana','kirna','krana','kiryana','kirana store','provision store','general store','grocery store','departmental store','supermarket','daily needs store','ration shop','fair price shop','baqala','tienda'],
+    subvectors: { IN: ['Kirana & Provision Stores','General & Departmental Stores','Wholesale Grocery & Ration Dealers'], default: ['Grocery & Convenience Stores','General Stores & Supermarkets'] }
+  },
+
+  { key: 'jewellery', sector: 'retail', intentType: 'store',
+    label: 'Jewellery Showrooms',
+    aliases: ['jewellery','jewelry','gold shop','gold jewellery','diamond jewellery','jewellers','jeweler','bangles','silver jewellery','juwelier','bijouterie'],
+    subvectors: { IN: ['Gold & Diamond Jewellery Showrooms','Traditional & Bridal Jewellery','Silver & Imitation Jewellery','Platinum & Fashion Jewellery'], default: ['Gold & Diamond Jewellers','Bridal Jewellery Showrooms','Fashion Jewellery Stores'] }
+  },
+
+  { key: 'clothing', sector: 'retail', intentType: 'store',
+    label: 'Clothing & Textile Stores',
+    aliases: ['clothing','clothes','garments','textile','sarees','saris','salwar','lehenga','kurtas','fashion','boutique','designer wear','readymade garments','dress shop','fashion store','apparel'],
+    subvectors: { IN: ['Sarees & Ethnic Wear Showrooms','Readymade Garments & Boutiques','Designer Wear & Bridal Outfits','Kids & School Uniform Shops'], default: ['Fashion & Clothing Stores','Designer Boutiques','Sportswear & Casual Clothing'] }
+  },
+
+  { key: 'electronics', sector: 'retail', intentType: 'store',
+    label: 'Electronics & Mobile Stores',
+    aliases: ['electronics','mobile shop','phone shop','laptop','computer store','tv showroom','led tv','smartphone','appliance store'],
+    subvectors: { IN: ['Mobile & Smartphone Showrooms','Laptop & Computer Stores','TV & Home Entertainment','Home Appliances & Refrigerators','Electronic Components & Parts'], default: ['Mobile & Electronics Stores','Laptop & Computer Retailers','Home Appliance Stores'] }
+  },
+
+  { key: 'furniture', sector: 'retail', intentType: 'store',
+    label: 'Furniture Showrooms & Manufacturers',
+    aliases: ['furniture','sofa','bed','wardrobe','modular furniture','wooden furniture','steel furniture','office furniture','interior furniture','möbel','meubles'],
+    subvectors: { IN: ['Modular Kitchen & Wardrobe Manufacturers','Wooden & Steel Furniture Showrooms','Sofa & Living Room Furniture','Office & Commercial Furniture'], default: ['Residential Furniture Showrooms','Modular Kitchen & Wardrobes','Office Furniture Stores'] }
+  },
+
+  // ══ CONSTRUCTION & HARDWARE ═══════════════════════════════════════════════
+  { key: 'hardware', sector: 'construction', intentType: 'store',
+    label: 'Hardware, Sanitary & Building Materials',
+    aliases: ['hardware','hardware shop','hardware store','sanitary','sanitaryware','bathroom fittings','plumbing shop','ironmonger','builders merchant','building materials','pipes fittings','valves','hardware dealer','baumarkt'],
+    subvectors: { IN: ['Hardware & Sanitary Stores','Plywood & Laminates Dealers','Tiles & Marbles Showrooms','Paints & Waterproofing Dealers','TMT Steel & Cement Dealers','Pipes, Fittings & Valves'], GB: ['Builders Merchants & Ironmongers','Plumbing Supplies & Merchants','Tile & Flooring Showrooms'], default: ['Hardware & Building Supplies','Plumbing & Sanitary Stores','Tiles & Flooring Showrooms'] }
+  },
+
+  { key: 'steel_cement', sector: 'construction', intentType: 'store',
+    label: 'Steel, Cement & Building Material Dealers',
+    aliases: ['steel','tmt steel','steel bars','cement','cement dealer','concrete','fly ash brick','building material','rod','iron','tmt bars','ready mix concrete','rmc'],
+    subvectors: { IN: ['TMT Steel Bars & Rod Dealers','Cement & Ready Mix Concrete Dealers','Fly Ash Bricks & AAC Blocks','Sand, Metal & Aggregate Dealers'], default: ['Steel Dealers & Stockholders','Cement & Concrete Suppliers','Building Material Merchants'] }
+  },
+
+  { key: 'contractors', sector: 'construction', intentType: 'service',
+    label: 'Building Contractors & Home Services',
+    aliases: ['contractor','contractors','builder','builders','construction','civil contractor','home renovation','building contractor','tradie','general contractor'],
+    subvectors: { IN: ['Building Construction Contractors','Plumbing Contractors','Electrical Contractors','AC & HVAC Repair Contractors','Waterproofing & Roofing Contractors','Painting & Interior Contractors','Carpentry & Modular Kitchen','Solar EPC Installers'], default: ['General Building Contractors','Plumbers & Plumbing Contractors','Licensed Electricians','HVAC & Air Conditioning','Roofing Contractors'] }
+  },
+
+  { key: 'plumbers', sector: 'construction', intentType: 'service',
+    label: 'Plumbers & Plumbing Services',
+    aliases: ['plumber','plumbers','plumbing','pipe repair','drain cleaning','blocked drain','water leak','boiler repair','sewer repair','klempner','plombier'],
+    subvectors: { IN: ['Plumbers','Emergency Plumbing Services','Drainage & Septic Tank Cleaning','Water Leak Detection','Bathroom & Kitchen Pipe Fitting'], default: ['Plumbers & Plumbing Contractors','Emergency Drain Repair','Water Heater & Boiler Repair'] }
+  },
+
+  { key: 'electricians', sector: 'construction', intentType: 'service',
+    label: 'Electricians & Electrical Contractors',
+    aliases: ['electrician','electricians','electrical','wiring','house wiring','inverter repair','ups repair','solar installer','electrical contractor','elektriker','electricien'],
+    subvectors: { IN: ['Electricians','Electrical Contractors','Inverter & UPS Battery Repair','House Wiring & Switchboard Repair','Generator & Transformer Maintenance'], default: ['Licensed Electricians','Commercial Electrical Contractors','EV Charger Installers'] }
+  },
+
+  { key: 'borewell', sector: 'construction', intentType: 'service',
+    label: 'Borewell & Water Pump Services',
+    aliases: ['borewell','borewells','boring','water boring','submersible pump','pump repair','water pump','motor winding','borehole','well pump','tube well','borwell','borwel','borewell contractors','borewell drilling'],
+    subvectors: { IN: ['Borewell & Submersible Pump Repair','Water Pump Repair & Winding Services','Borewell Drilling Contractors'], default: ['Well Pump Repair Services','Submersible Pump Technicians'] }
+  },
+
+  { key: 'interior_design', sector: 'construction', intentType: 'service',
+    label: 'Interior Designers & Decorators',
+    aliases: ['interior design','interior designer','interior decorator','modular kitchen','false ceiling','pop work','wallpaper','renovation','home renovation','office interior'],
+    subvectors: { IN: ['Interior Designers & Turnkey Contractors','Modular Kitchen & Wardrobes','False Ceiling & POP Contractors','Home & Office Renovation'], default: ['Interior Design Studios','Modular Kitchen & Fit-Out','Home Renovation Contractors'] }
+  },
+
+  { key: 'waterproofing_roofing', sector: 'construction', intentType: 'service',
+    label: 'Waterproofing & Roofing Contractors',
+    aliases: ['waterproofing','waterproof','roofing','roof repair','terrace waterproofing','leakage repair','damp proofing','epoxy grouting','roof leak','gutter repair'],
+    subvectors: { IN: ['Waterproofing Contractors','Terrace & Roof Leakage Repair','Roofing Sheet & Shed Contractors','Epoxy Grouting & Damp Proofing'], default: ['Roofing Contractors & Repair','Waterproofing & Damp Proofing','Commercial Flat Roofing'] }
+  },
+
+  { key: 'solar', sector: 'construction', intentType: 'service',
+    label: 'Solar Panel Installers & EPC',
+    aliases: ['solar','solar panel','rooftop solar','solar installer','solar epc','solar water heater','photovoltaic','pv system','solar company','renewable energy'],
+    subvectors: { IN: ['Solar EPC Contractors','Rooftop Solar Installers','Solar Water Heater Installers','Commercial Solar Systems'], default: ['Residential Solar Installers','Commercial Solar EPC','Solar Battery Storage'] }
+  },
+
+  { key: 'paint_dealers', sector: 'construction', intentType: 'store',
+    label: 'Paint, Waterproofing & Chemical Dealers',
+    aliases: ['paint','paints','paint shop','paint store','paint dealer','epoxy','putty','primer','coating','wall paint','exterior paint','asian paints','dulux','nerolac','berger paints'],
+    subvectors: { IN: ['Asian Paints & Brand Dealers','Waterproofing Contractors & Dealers','Epoxy & Industrial Coating','Wall Putty & Primer Dealers'], default: ['Paint Dealers & Showrooms','Waterproofing Supplies','Industrial Coating Dealers'] }
+  },
+
+  // ══ AGRI / B2B ════════════════════════════════════════════════════════════
+  { key: 'rice_mills', sector: 'agri_b2b', intentType: 'b2b',
+    label: 'Rice Mills & Boilers',
+    aliases: ['rice mill','rice mills','boiler rice mill','rice milling','rice processing','paddy mill','raw rice','sona masuri','ponni rice','boiled rice mill'],
+    subvectors: { IN: ['Rice Mills & Boilers','Paddy Processing & Milling','Raw & Boiled Rice Dealers','Rice Bran & Husk Products'], default: ['Rice Processing Mills','Grain Milling Contractors'] }
+  },
+
+  { key: 'flour_mills', sector: 'agri_b2b', intentType: 'b2b',
+    label: 'Flour Mills & Dal Mills',
+    aliases: ['flour mill','flour mills','dal mill','dal mills','atta mill','wheat flour mill','chakki','roller flour mill','oil mill','chekku','groundnut oil mill','cold press oil'],
+    subvectors: { IN: ['Roller Flour & Wheat Mills','Dal & Pulse Processing Mills','Oil Mills & Cold Press Extractors','Cattle Feed & Poultry Feed Mills'], default: ['Flour & Grain Processing Mills','Oil Extraction Mills'] }
+  },
+
+  { key: 'turmeric_spices', sector: 'agri_b2b', intentType: 'b2b',
+    label: 'Turmeric, Spices & Agri Commodity Traders',
+    aliases: ['turmeric','haldi','pasupu','turmeric dealer','turmeric mill','spices','chilli','mirchi','red chilli','guntur chilli','spice merchant','mandi','apmc','agri commodity','commission agent'],
+    subvectors: { IN: ['Turmeric Wholesalers & Commission Agents','Red Chilli Merchants & Exporters','Spice Processing & Polishing Mills','APMC Yard Commodity Traders'], default: ['Spice Traders & Wholesalers','Commodity Commission Agents'] }
+  },
+
+  { key: 'cold_storage', sector: 'agri_b2b', intentType: 'b2b',
+    label: 'Cold Storage & Warehousing',
+    aliases: ['cold storage','cold store','refrigerated warehouse','cold chain','frozen storage','warehouse','godown','storage facility'],
+    subvectors: { IN: ['Agricultural Cold Storage','Fruit & Vegetable Cold Rooms','Frozen Food & Ice Plant','Commercial Warehousing & Godowns'], default: ['Cold Chain & Refrigerated Storage','Commercial Warehousing'] }
+  },
+
+  { key: 'fertilizer_agri', sector: 'agri_b2b', intentType: 'store',
+    label: 'Fertilizer, Seeds & Agri Input Dealers',
+    aliases: ['fertilizer','fertilisers','seeds','agri input','pesticide','insecticide','agricultural shop','farm shop','tractor','tractor showroom','agri dealer','crop protection','herbicide'],
+    subvectors: { IN: ['Fertilizer & Agri Chemical Dealers','Seed & Crop Protection Shops','Tractor & Farm Equipment Dealers','Drip & Sprinkler Irrigation Systems'], default: ['Agricultural Supply Stores','Farm Equipment Dealers','Fertilizer & Crop Care'] }
+  },
+
+  { key: 'wholesale', sector: 'agri_b2b', intentType: 'b2b',
+    label: 'Wholesalers & Distributors',
+    aliases: ['wholesale','wholesaler','wholesalers','distributor','distributors','stockist','trader','traders','merchant','commission agent','mandi trader','cash and carry','bulk supplier'],
+    subvectors: { IN: ['Wholesale Commodity Traders','Stockists & Distributors','FMCG & General Trade Distributors','Building Material Wholesalers'], default: ['Wholesale Distributors','B2B Stockists & Traders'] }
+  },
+
+  // ══ PROFESSIONAL SERVICES ══════════════════════════════════════════════════
+  { key: 'lawyers', sector: 'professional', intentType: 'service',
+    label: 'Lawyers & Advocates',
+    aliases: ['lawyer','lawyers','advocate','advocates','attorney','attorneys','solicitor','solicitors','legal counsel','law firm','high court advocate','criminal lawyer','property lawyer','rechtsanwalt','avocat','abogado'],
+    subvectors: { IN: ['High Court & Civil Advocates','Corporate & Commercial Lawyers','Property & RERA Lawyers','Family & Matrimonial Advocates','Criminal Defense Advocates','Tax & GST Advocates'], default: ['Civil & Litigation Law Firms','Corporate Lawyers','Family & Divorce Lawyers','Criminal Defense Advocates'] }
+  },
+
+  { key: 'accountants', sector: 'professional', intentType: 'service',
+    label: 'Chartered Accountants & Tax Consultants',
+    aliases: ['chartered accountant','ca','ca firm','cpa','accountant','accountants','tax consultant','gst consultant','income tax','audit','bookkeeping','steuerberater','contador'],
+    subvectors: { IN: ['Chartered Accountants (CA)','GST & Income Tax Consultants','Audit & Bookkeeping Firms','Wealth & Mutual Fund Advisors'], default: ['CPA & Chartered Accountants','Tax & VAT Consultants','Audit & Bookkeeping Services'] }
+  },
+
+  { key: 'real_estate', sector: 'professional', intentType: 'service',
+    label: 'Real Estate Agents & Property Developers',
+    aliases: ['real estate','realtor','realtors','property','plots','villas','apartments','flats','estate agent','property dealer','house for sale','land sale','immobilien'],
+    subvectors: { IN: ['Residential Real Estate Brokerages','Commercial Property & Plots','Villas & Gated Community Projects','Property Management & Rental Agencies'], default: ['Residential Real Estate Agents','Commercial Property Brokers','Property Developers'] }
+  },
+
+  { key: 'it_software', sector: 'professional', intentType: 'service',
+    label: 'IT Companies & Software Development',
+    aliases: ['software company','it company','software development','web design','app development','digital marketing','seo','erp','cloud services','saas','tech startup','it services'],
+    subvectors: { IN: ['Custom Software Development','Web & App Development','Digital Marketing & SEO','ERP & Business Solutions'], default: ['Software Development Companies','Web Design & Development','Digital Marketing Agencies'] }
+  },
+
+  { key: 'architects', sector: 'professional', intentType: 'service',
+    label: 'Architects & Structural Engineers',
+    aliases: ['architect','architects','architectural firm','structural engineer','building designer','house design','architectural consultant','architektur','architecte'],
+    subvectors: { IN: ['Residential Architects & House Designers','Commercial & Industrial Architects','Structural & Civil Engineers','Landscape & Interior Architects'], default: ['Residential Architects','Commercial Architects','Structural Engineers'] }
+  },
+
+  // ══ AUTOMOTIVE ════════════════════════════════════════════════════════════
+  { key: 'automotive', sector: 'automotive', intentType: 'service',
+    label: 'Car Service & Auto Workshops',
+    aliases: ['car service','auto repair','garage','mechanic','car workshop','automobile repair','tyre shop','wheel alignment','battery','car wash','body shop','auto service','vehicle service'],
+    subvectors: { IN: ['Multi-Brand Car Service Centers','Tyre & Wheel Alignment Centers','Car AC & Electrical Repairs','Body Shop & Denting-Painting','Battery & Accessories'], default: ['General Auto Repair Shops','Tyre & Wheel Service','Car Electrical & AC Repair'] }
+  },
+
+  { key: 'car_dealers', sector: 'automotive', intentType: 'store',
+    label: 'Car & Bike Dealers & Showrooms',
+    aliases: ['car dealer','car showroom','bike dealer','two wheeler dealer','maruti dealer','hyundai dealer','tata dealer','new car','used car','second hand car','pre-owned car','motorcycle dealer','scooter dealer'],
+    subvectors: { IN: ['New Car & SUV Showrooms','Used & Pre-Owned Car Dealers','Two-Wheeler & Bike Showrooms','Commercial Vehicle Dealers'], default: ['New Car Dealerships','Used Car Dealers','Motorcycle & Scooter Dealers'] }
+  },
+
+  // ══ BEAUTY & WELLNESS ══════════════════════════════════════════════════════
+  { key: 'salons', sector: 'beauty', intentType: 'service',
+    label: 'Beauty Salons & Parlours',
+    aliases: ['salon','salons','beauty salon','beauty parlour','parlour','barber','hair salon','hair cut','hair styling','unisex salon','ladies salon','gents salon','bridal makeup','makeup studio','hair care','hairdresser','coiffeur'],
+    subvectors: { IN: ['Ladies Beauty Parlours & Salons','Unisex Hair Salons & Styling','Bridal Makeup & Mehendi Studios','Men\'s Grooming & Barber Shops'], default: ['Hair Salons & Stylists','Beauty Parlours','Bridal Makeup Artists','Barber Shops'] }
+  },
+
+  { key: 'spas', sector: 'beauty', intentType: 'service',
+    label: 'Spas & Wellness Centers',
+    aliases: ['spa','spas','wellness center','wellness centre','massage','body massage','ayurvedic massage','thai massage','jacuzzi','steam bath','detox','beauty spa'],
+    subvectors: { IN: ['Ayurvedic & Kerala Massage Spas','Full Body Massage Centers','Luxury Day Spas','Wellness & Detox Centers'], default: ['Day Spas & Wellness Centers','Massage & Relaxation Spas'] }
+  },
+
+  { key: 'fitness', sector: 'beauty', intentType: 'service',
+    label: 'Gyms, Fitness & Yoga Studios',
+    aliases: ['gym','gyms','fitness center','fitness centre','yoga','pilates','crossfit','sports club','health club','workout','zumba','aerobics','swimming pool','martial arts'],
+    subvectors: { IN: ['Gyms & Health Clubs','Yoga & Meditation Studios','CrossFit & Functional Training','Swimming Academies','Martial Arts & Karate Centers'], default: ['Gyms & Health Clubs','Yoga & Pilates Studios','CrossFit & Functional Training','Sports & Swimming Academies'] }
+  },
+
+  // ══ LOGISTICS & TRANSPORT ════════════════════════════════════════════════
+  { key: 'logistics', sector: 'logistics', intentType: 'service',
+    label: 'Logistics, Transport & Packers Movers',
+    aliases: ['logistics','transport','packers movers','packers and movers','freight','cargo','courier','delivery','warehouse','fleet','trucking','container transport','spediteur'],
+    subvectors: { IN: ['Packers & Movers','Freight & Cargo Transport','Courier & Parcel Services','Cold Chain Logistics','Commercial Fleet & Trucking'], default: ['Logistics & Freight Services','Packers & Movers','Courier & Parcel Delivery'] }
+  },
+
+  // ══ FINANCIAL ══════════════════════════════════════════════════════════════
+  { key: 'insurance', sector: 'financial', intentType: 'service',
+    label: 'Insurance Agents & Companies',
+    aliases: ['insurance','insurance agent','life insurance','health insurance','vehicle insurance','car insurance','bike insurance','lic agent','term insurance','mediclaim'],
+    subvectors: { IN: ['LIC & Life Insurance Agents','Health & Mediclaim Insurance','Vehicle & Motor Insurance','Term & Investment Plans'], default: ['Life Insurance Agents','Health Insurance Brokers','Vehicle & General Insurance'] }
+  },
+
+  { key: 'banks_finance', sector: 'financial', intentType: 'service',
+    label: 'Banks, Finance & Loan Services',
+    aliases: ['bank','banks','finance','loan','home loan','business loan','personal loan','microfinance','chit fund','money lender','nbfc','bank branch','atm'],
+    subvectors: { IN: ['Commercial Banks & ATMs','Home & Business Loan Agents','Chit Fund & Microfinance Companies','NBFCs & Investment Companies'], default: ['Banks & Financial Institutions','Loan & Mortgage Services','Investment & Wealth Management'] }
+  },
+
+  // ══ ACCOMMODATION ════════════════════════════════════════════════════════
+  { key: 'pg_hostel', sector: 'accommodation', intentType: 'service',
+    label: 'PG, Hostel & Rental Accommodation',
+    aliases: ['pg','pg accommodation','paying guest','hostel','student hostel','bachelor accommodation','working women hostel','mens hostel','ladies hostel','rental room','room for rent','shared accommodation'],
+    subvectors: { IN: ['PG Accommodation for Students & Bachelors','Working Women & Ladies Hostels','Gents & Bachelor Hostels','Furnished Rental Rooms'], default: ['Hostel & Shared Accommodation','Student Housing','Rental Rooms & Apartments'] }
+  },
+
+  // ══ HOME SERVICES ═════════════════════════════════════════════════════════
+  { key: 'pest_control', sector: 'services', intentType: 'service',
+    label: 'Pest Control Services',
+    aliases: ['pest control','termite','cockroach','rodent','fumigation','bed bug','mosquito fogging','exterminator'],
+    subvectors: { IN: ['Pest Control Services','Termite Treatment','Cockroach & Bed Bug Control','Rodent & Mosquito Fogging'], default: ['Pest Control & Exterminators','Termite Inspection & Treatment'] }
+  },
+
+  { key: 'cleaning', sector: 'services', intentType: 'service',
+    label: 'Cleaning & Housekeeping Services',
+    aliases: ['cleaning service','deep cleaning','housekeeping','sofa cleaning','carpet cleaning','water tank cleaning','office cleaning','janitorial','facility management'],
+    subvectors: { IN: ['Home Deep Cleaning Services','Water Tank & Sump Cleaning','Sofa & Carpet Cleaning','Office & Commercial Housekeeping'], default: ['Residential Deep Cleaning','Commercial Janitorial Services','Carpet & Upholstery Cleaning'] }
+  },
+
+  { key: 'ac_repair', sector: 'services', intentType: 'service',
+    label: 'AC Repair & HVAC Services',
+    aliases: ['ac repair','air conditioner repair','ac service','hvac','split ac','window ac','central ac','aircon','air conditioning','ac installation','ac gas refill'],
+    subvectors: { IN: ['AC Repair & Service Centers','Split & Window AC Installation','HVAC & Commercial VRF Systems','AC Gas Refill & AMC Services'], default: ['AC Repair & Service','HVAC Contractors','Air Conditioning Installation'] }
+  },
+
+  { key: 'appliance_repair', sector: 'services', intentType: 'service',
+    label: 'Home Appliance Repair Services',
+    aliases: ['appliance repair','washing machine repair','refrigerator repair','fridge repair','geyser repair','water heater repair','microwave repair','tv repair','led tv repair'],
+    subvectors: { IN: ['Geyser & Water Heater Repair','Washing Machine & Fridge Repair','LED TV & Electronics Repair','Home Appliance Service Centers'], default: ['Home Appliance Repair','White Goods Repair Services'] }
+  },
+
+  // ══ MANUFACTURING ════════════════════════════════════════════════════════
+  { key: 'manufacturing', sector: 'manufacturing', intentType: 'b2b',
+    label: 'Manufacturing & Industrial Units',
+    aliases: ['manufacturing','manufacturer','factory','industrial','fabrication','machining','cnc','plastic','packaging','processing','engineering works','maschinenbau'],
+    subvectors: { IN: ['Plastic & Polymer Manufacturing','Packaging & Printing Industries','Metal Fabrication & CNC Machining','Engineering Components & Auto Parts'], default: ['General Manufacturing Units','Metal Fabrication & Engineering','Plastic & Polymer Production'] }
+  },
+];
+
+// ─── 2. ALIAS MAP (for O(1) exact lookup, no SQL needed) ─────────────────────
+const _aliasMap = new Map();
+for (const e of MASTER_ENTRIES) {
+  const keys = [e.key, e.label.toLowerCase(), ...e.aliases];
+  for (const a of keys) _aliasMap.set(a.toLowerCase().trim(), e);
+}
+
+// ─── 3. SQLite FTS5 INDEX ────────────────────────────────────────────────────
+const DB_PATH = path.join(__dirname, '../../db/brain.sqlite');
+let _sqliteDb = null;
+
+function _getSqliteDb() {
+  if (_sqliteDb) return _sqliteDb;
+  try {
+    const db = new Database(DB_PATH);
+    // FTS5 trigram tokenizer — handles partial matches and typos natively
+    db.exec(`
+      CREATE VIRTUAL TABLE IF NOT EXISTS taxonomy USING fts5(
+        key UNINDEXED,
+        label,
+        aliasText,
+        tokenize='trigram'
+      );
+    `);
+    const count = db.prepare('SELECT COUNT(*) AS n FROM taxonomy').get().n;
+    if (count === 0) {
+      const insert = db.prepare('INSERT INTO taxonomy(key, label, aliasText) VALUES (?, ?, ?)');
+      const insertAll = db.transaction(() => {
+        for (const e of MASTER_ENTRIES) {
+          const aliasText = [e.label, ...e.aliases].join(' ');
+          insert.run(e.key, e.label, aliasText);
+        }
+      });
+      insertAll();
+    }
+    _sqliteDb = db;
+  } catch (err) {
+    // FTS5 or better-sqlite3 not available — degrade gracefully (alias-only mode)
+    console.warn('[universalBrain] SQLite FTS5 unavailable, using alias-only mode:', err.message);
+  }
+  return _sqliteDb;
+}
+
+// Pre-build on module load (synchronous, ~1ms for 60 entries)
+try { _getSqliteDb(); } catch (_) {}
+
+// ─── 4. RESOLUTION ───────────────────────────────────────────────────────────
+function _buildResult(entry, cc) {
+  const subvectors = entry.subvectors[cc] || entry.subvectors.default || [];
+  return {
+    key: entry.key,
+    label: entry.label,
+    sector: entry.sector,
+    intentType: entry.intentType,
+    isGeneric: true,
+    isParticular: false,
+    mode: 'umbrella',
+    countryCode: cc,
+    subvectors,
+    strictFilterRe: null,
+    rejectRe: null,
+  };
+}
+
+/**
+ * resolveQuerySync(rawQuery, countryCode = 'IN')
+ * Fully synchronous. Returns best matched entry with country-localized subvectors.
+ * Step 1: O(1) alias map lookup
+ * Step 2: SQLite FTS5 trigram MATCH (handles typos like "phtographers" → photography)
+ * Step 3: null
+ */
+function resolveQuerySync(rawQuery = '', countryCode = 'IN') {
+  const cc = String(countryCode || 'IN').toUpperCase();
+  const clean = String(rawQuery || '').trim().toLowerCase();
+  if (!clean || clean.length < 2) return null;
+
+  // Strip location suffix: "photographers in guntur" → "photographers"
+  const categoryPart = clean.replace(/\s+(?:in|near|at|around)\s+[\w\s,.-]+$/i, '').trim();
+  const term = categoryPart || clean;
+
+  // Step 1: exact alias map (zero overhead)
+  const exactEntry = _aliasMap.get(term);
+  if (exactEntry) return _buildResult(exactEntry, cc);
+
+  // Also try partial: prefer longest matching alias
+  let bestEntry = null;
+  let bestLen = 0;
+  for (const [alias, entry] of _aliasMap) {
+    if (alias.length >= 3 && (term.includes(alias) || alias.includes(term))) {
+      if (alias.length > bestLen) {
+        bestLen = alias.length;
+        bestEntry = entry;
+      }
+    }
+  }
+  if (bestEntry) return _buildResult(bestEntry, cc);
+
+  // Step 2: SQLite FTS5 trigram match
+  const db = _getSqliteDb();
+  if (db && term.length >= 3) {
+    try {
+      const row = db.prepare(
+        "SELECT key FROM taxonomy WHERE taxonomy MATCH ? ORDER BY rank LIMIT 1"
+      ).get(term);
+      if (row) {
+        const entry = MASTER_ENTRIES.find((e) => e.key === row.key);
+        if (entry) return _buildResult(entry, cc);
+      }
+    } catch (_) { /* FTS5 syntax edge case — ignore */ }
+  }
+
+  return null;
+}
+
+/**
+ * resolveQuery(rawQuery, countryCode) — async wrapper for drop-in compat
+ */
+async function resolveQuery(rawQuery = '', countryCode = 'IN') {
+  return resolveQuerySync(rawQuery, countryCode);
+}
+
+module.exports = { resolveQuery, resolveQuerySync, MASTER_ENTRIES };

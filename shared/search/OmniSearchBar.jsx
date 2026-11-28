@@ -173,7 +173,7 @@ export default function OmniSearchBar({
           setSuggestions(data.suggestions);
           setShowDropdown(true);
         }
-      } catch (_) {}
+      } catch (_) { }
     }, 320);
   };
 
@@ -207,7 +207,7 @@ export default function OmniSearchBar({
             subcategories: cls.subcategories
           });
         }
-      } catch (_) {}
+      } catch (_) { }
     }, 320);
     return () => clearTimeout(classifyRef.current);
   }, [query, country]);

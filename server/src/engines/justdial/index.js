@@ -182,6 +182,8 @@ function parseJustdialRow(row, city, category) {
   const { primary, mobile, landline, waLink, allPhones } = extractAllJdPhones(row);
   const address = String(row[3] || '').trim();
   const area = String(row[12] || '').trim();
+  const pinMatch = (address + ' ' + area).match(/\b([1-9]\d{5})\b/);
+  const pincode = pinMatch ? pinMatch[1] : '';
 
   const rawSite = [row[28], row[36], row[51]?.website, row[51]?.url].find((u) => typeof u === 'string' && /^https?:\/\//i.test(u) && !/justdial\.com/i.test(u)) || '';
 
@@ -199,6 +201,8 @@ function parseJustdialRow(row, city, category) {
     address: address ? `${address}, ${city}` : `${area}, ${city}`,
     locality: area || city,
     city: city,
+    pincode,
+    postalCode: pincode,
     country: 'IN',
     lat: Number(row[4]) || null,
     lng: Number(row[5]) || null,

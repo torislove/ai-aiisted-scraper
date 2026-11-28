@@ -339,28 +339,110 @@ const FITNESS_SUBS_BY_COUNTRY = {
 
 const EVENTS_SUBS_BY_COUNTRY = {
   IN: [
-    'Wedding Planners & Event Coordinators', 'Banquet Halls & Marriage Mandaps', 'Event Photographers & Cinematographers',
-    'Catering Services (Veg & Non-Veg)', 'Sound, Lighting & Stage Decorators', 'Corporate Event Management Agencies'
+    'Wedding Planners & Event Coordinators', 'Stage Decoration, Flowers & Mandap Design', 'Sound, DJ, Stage Lighting & LED Screens',
+    'Tent House, Shamiana & Seating Rentals', 'Corporate Event & Exhibition Organizers', 'Mehendi & Bridal Styling Services'
   ],
   US: [
-    'Event & Wedding Planners', 'Banquet & Reception Halls', 'Event Photographers & Videographers',
-    'Catering Companies', 'Audio Visual & Event Production', 'Corporate Event Planners'
+    'Event & Wedding Planners', 'Audio Visual & Event Production', 'Party Rental & Event Decor',
+    'Corporate Event & Conference Producers', 'DJ, Lighting & Entertainment'
   ],
   GB: [
-    'Wedding Planners & Coordinators', 'Event Venues & Banquet Halls', 'Event Photographers & Videographers',
-    'Catering & Event Dining Services', 'Marquee Hire & Event Production', 'Corporate Event Organisers'
+    'Wedding Planners & Coordinators', 'Marquee Hire & Event Production', 'Sound, Lighting & AV Hire',
+    'Corporate Event Organisers', 'Event Styling & Floristry'
   ],
   AU: [
-    'Wedding Planners & Stylists', 'Function Centres & Reception Venues', 'Event & Wedding Photographers',
-    'Catering Services', 'Audio Visual & Event Hire', 'Corporate Event Managers'
+    'Wedding Planners & Stylists', 'Audio Visual & Event Hire', 'Party Hire & Marquee Equipment',
+    'Corporate Event Managers', 'DJ & Entertainment Services'
   ],
   AE: [
-    'Luxury Wedding Planners & Designers', 'Ballrooms & Banquet Event Venues', 'Event Photographers & Production Teams',
-    'Event Catering Companies', 'Corporate Event & Exhibition Organizers'
+    'Luxury Wedding Planners & Designers', 'AV Production & Stage Lighting', 'Exhibition & Conference Stand Builders',
+    'Corporate Event Organizers', 'Gala Dinner & Event Production'
   ],
   default: [
-    'Wedding Planners & Decorators', 'Photographers & Videographers', 'Catering Services',
-    'Banquet & Convention Halls', 'Corporate Event Management Agencies'
+    'Wedding Planners & Coordinators', 'Event Audio Visual & Lighting', 'Party & Event Equipment Rentals',
+    'Corporate Event Organizers'
+  ]
+};
+
+const PHOTOGRAPHY_SUBS_BY_COUNTRY = {
+  IN: [
+    'Wedding Photographers & Cinematographers', 'Candid Wedding Photographers', 'Photo & Video Studios',
+    'Pre-Wedding, Maternity & Baby Shoots', 'Event & Birthday Party Photographers', 'Commercial, Product & Fashion Photographers',
+    'Drone & Aerial Cinematographers'
+  ],
+  US: [
+    'Wedding & Engagement Photographers', 'Portrait & Headshot Studios', 'Commercial & Product Photographers',
+    'Event & Party Photographers', 'Maternity, Newborn & Family Photographers', 'Real Estate & Architectural Photographers',
+    'Drone & Aerial Cinematography'
+  ],
+  GB: [
+    'Wedding & Bridal Photographers', 'Portrait & Studio Photography', 'Commercial & Advertising Photographers',
+    'Event & PR Photographers', 'Newborn & Family Photographers', 'Drone Aerial Videographers'
+  ],
+  AU: [
+    'Wedding Photographers & Videographers', 'Portrait & Headshot Studios', 'Commercial & Event Photographers',
+    'Family & Newborn Photography', 'Real Estate & Drone Photography'
+  ],
+  AE: [
+    'Luxury Wedding & Event Photographers', 'Corporate & Commercial Photographers', 'Fashion & Editorial Studios',
+    'Portrait & Family Photographers', 'Drone Videography & Production'
+  ],
+  default: [
+    'Wedding & Event Photographers', 'Portrait & Studio Photographers', 'Commercial & Product Photographers',
+    'Maternity & Baby Photographers', 'Drone & Aerial Photographers'
+  ]
+};
+
+const CATERING_SUBS_BY_COUNTRY = {
+  IN: [
+    'Wedding Caterers & Banquet Dining', 'Pure Veg Brahmin & Traditional Caterers', 'Non-Veg, Biryani & Mughlai Caterers',
+    'Buffet & Live Food Counter Catering', 'Corporate & Institutional Event Caterers', 'Birthday & Small Party Caterers'
+  ],
+  US: [
+    'Wedding & Reception Caterers', 'Corporate Catering & Boxed Lunches', 'BBQ & Outdoor Buffet Catering',
+    'Private Chef & Cocktail Party Catering', 'Full-Service Event Catering'
+  ],
+  GB: [
+    'Wedding Breakfast & Reception Catering', 'Corporate Hospitality & Buffet Caterers', 'Artisan Event Caterers',
+    'Private Dining & Party Caterers'
+  ],
+  AU: [
+    'Wedding Caterers & Banquet Food', 'Corporate Event & Grazing Table Catering', 'Spit Roast & BBQ Caterers',
+    'Private Event & Party Catering'
+  ],
+  AE: [
+    'Luxury Wedding & Gala Catering', 'Corporate Event & Executive Catering', 'Arabic & International Buffet Catering',
+    'Private Chef & Party Catering'
+  ],
+  default: [
+    'Wedding Caterers & Banquet Food', 'Corporate Event Catering', 'Party & Buffet Catering', 'Private Chef Services'
+  ]
+};
+
+const BANQUET_SUBS_BY_COUNTRY = {
+  IN: [
+    'AC Banquet Halls & Convention Centers', 'Kalyana Mandapams & Marriage Halls', 'Function Halls & Party Halls',
+    'Open Lawn & Resort Wedding Venues', 'Community & Sabha Halls'
+  ],
+  US: [
+    'Banquet & Reception Halls', 'Ballrooms & Wedding Event Venues', 'Conference Centers & Meeting Venues',
+    'Outdoor Event Lawns & Pavilions'
+  ],
+  GB: [
+    'Banquet Halls & Wedding Venues', 'Country Manor & Historic Venues', 'Conference Centers & Function Rooms',
+    'Marquee & Garden Event Venues'
+  ],
+  AU: [
+    'Function Centres & Reception Venues', 'Ballrooms & Wedding Venues', 'Conference & Event Centres',
+    'Waterfront & Outdoor Event Spaces'
+  ],
+  AE: [
+    'Luxury Hotel Ballrooms & Banquet Venues', 'Convention & Exhibition Centers', 'Beachfront & Outdoor Event Venues',
+    'Private Event Halls & Majlis'
+  ],
+  default: [
+    'Banquet Halls & Event Venues', 'Reception Halls & Ballrooms', 'Conference & Meeting Centers',
+    'Outdoor Wedding Venues'
   ]
 };
 
@@ -405,5 +487,8 @@ module.exports = {
   LOGISTICS_SUBS_BY_COUNTRY,
   FITNESS_SUBS_BY_COUNTRY,
   EVENTS_SUBS_BY_COUNTRY,
+  PHOTOGRAPHY_SUBS_BY_COUNTRY,
+  CATERING_SUBS_BY_COUNTRY,
+  BANQUET_SUBS_BY_COUNTRY,
   VETERINARY_SUBS_BY_COUNTRY
 };
