@@ -373,7 +373,8 @@ class PolyglotOrchestrator {
           prewarmNcatIds(queriesToRun.slice(0, 12), resolvedCity).catch(() => { });
         }
 
-        const primarySplit = expandCompoundSearchPhrases(cleanQuery)[0] || cleanQuery;
+        const cleanPhrases = expandCompoundSearchPhrases(cleanQuery);
+        const primarySplit = cleanPhrases.length > 1 ? cleanPhrases[1] : (cleanPhrases[0] || cleanQuery);
         const wave0City = geoData?.isMaster && geoData?.hqCity ? geoData.hqCity : resolvedCity;
         const cityCenterZone = { name: wave0City, lat: geoData.center?.lat || zones[0]?.lat || 0, lng: geoData.center?.lng || zones[0]?.lng || 0, radiusKm: 12 };
         // Wave-0 Instant City Burst: City-Wide Gosom + Direct Maps + OSM Commercial POIs + Directories + Web SERP + Social Dorks at t=0
@@ -467,10 +468,13 @@ class PolyglotOrchestrator {
               zoneEtaSec: avgSec, cityEtaSec, activeSubvectors: queriesToRun
             });
 
-            // Fast Gosom Wave across all zones: top 2 sub-cats for top 6 zones, primarySplit for deep zones
+            // Fast Gosom Wave across all zones: primary atomic query + rotating subcategories per zone
             const zoneRadiusM = Math.max(2500, Math.round((zone.radiusKm || 2.2) * 1400));
-            const primarySplit = expandCompoundSearchPhrases(cleanQuery)[0] || cleanQuery;
-            const gosomQueries = zIdx < 6 ? queriesToRun.slice(0, 2) : [primarySplit];
+            const cleanPhrases = expandCompoundSearchPhrases(cleanQuery);
+            const primaryAtomic = cleanPhrases.length > 1 ? cleanPhrases[1] : cleanPhrases[0];
+            const rotatingSub = queriesToRun[1 + (zIdx % Math.max(1, queriesToRun.length - 1))] || queriesToRun[1] || primaryAtomic;
+            const secondaryRotatingSub = queriesToRun[1 + ((zIdx + 2) % Math.max(1, queriesToRun.length - 1))] || queriesToRun[2] || primaryAtomic;
+            const gosomQueries = Array.from(new Set([primaryAtomic, rotatingSub, secondaryRotatingSub].filter(Boolean)));
 
             const runFastGosomWave = async () => {
               if (signal.aborted || gosomQueries.length === 0) return;
@@ -494,7 +498,7 @@ class PolyglotOrchestrator {
             const zoneTasks = [
               runFastGosomWave(),
               scrapeDirectGoogleMapsBatch({
-                queries: zIdx < 12 ? queriesToRun : queriesToRun.slice(0, 6),
+                queries: gosomQueries,
                 zone,
                 baseCity: zoneBaseLoc,
                 countryCode: cc,
@@ -503,11 +507,11 @@ class PolyglotOrchestrator {
                 secondaryMaxPages: zIdx < 60 ? 3 : 2,
                 concurrency: Math.max(gmapDirectConcurrency, 5),
                 signal,
-                onLead: (raw) => safeOnLead(raw, zone.name, raw.matchedSubcategory || primarySplit, zone)
+                onLead: (raw) => safeOnLead(raw, zone.name, raw.matchedSubcategory || primaryAtomic, zone)
               }),
               scrapeSovereignSingleZone({
                 country: cc,
-                category: primarySplit,
+                category: primaryAtomic,
                 city: zoneBaseLoc,
                 zoneName: zone.name,
                 zone,
@@ -515,14 +519,14 @@ class PolyglotOrchestrator {
                 intentType: specificity.intentType || 'service',
                 subcategories: queriesToRun,
                 signal,
-                onLead: (raw) => safeOnLead(raw, zone.name, raw.matchedSubcategory || primarySplit, zone)
+                onLead: (raw) => safeOnLead(raw, zone.name, raw.matchedSubcategory || primaryAtomic, zone)
               }),
               scrapeSocialDorks({
-                category: primarySplit,
+                category: primaryAtomic,
                 location: `${zone.name}, ${zoneBaseLoc}`,
                 countryCode: cc,
                 signal,
-                onLead: (raw) => safeOnLead(raw, zone.name, primarySplit, zone)
+                onLead: (raw) => safeOnLead(raw, zone.name, primaryAtomic, zone)
               })
             ];
 

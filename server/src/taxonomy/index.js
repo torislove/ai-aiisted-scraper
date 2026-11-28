@@ -70,9 +70,9 @@ function getSubvectorsForQuery(query, countryCode = 'IN') {
     return commodity.subvectors;
   }
 
-  // 2. Collect Country Sector Matches & Particular Niche Synonyms Together (never starve one with the other)
+  // 2. Collect Country Sector Matches & Specificity Subvectors Together (never starve one with the other)
   const specificity = classifyQuery(qClean, code);
-  const nicheSubs = (specificity.isParticular && Array.isArray(specificity.subvectors)) ? specificity.subvectors : [];
+  const specSubs = (Array.isArray(specificity?.subvectors) && specificity.subvectors.length > 0) ? specificity.subvectors : [];
 
   const firstClause = qLower.split(/\s*[&\/,]\s*/)[0].trim() || qLower;
   const countryData = COUNTRY_TAXONOMIES[code] || COUNTRY_TAXONOMIES.IN;
@@ -96,7 +96,7 @@ function getSubvectorsForQuery(query, countryCode = 'IN') {
       if (countrySubs.length) break;
     }
   }
-  const combinedSubs = Array.from(new Set([...nicheSubs, ...countrySubs].filter(Boolean)));
+  const combinedSubs = Array.from(new Set([...specSubs, ...countrySubs].filter(Boolean)));
   if (combinedSubs.length > 0) return combinedSubs;
 
   // 4. Check Colloquialisms

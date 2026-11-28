@@ -11,6 +11,7 @@ const http = require('http');
 const { normalizeLead } = require('../contract');
 const { parsePhoneDetails } = require('../phoneUtils');
 const { gmapRpcSemaphore, rescueRpcSemaphore, localHttpAgent } = require('../../services/concurrency');
+const { isTlsSidecarHealthy } = require('../tlsSidecar');
 
 const SIDECAR_URL = new URL(process.env.TLS_SIDECAR_URL || 'http://127.0.0.1:5003');
 function postSidecarJson(pathName, payload, timeoutMs = 12000) {
@@ -112,7 +113,7 @@ async function scrapeDirectGoogleMapsBatch({
   signal,
   onLead
 }) {
-  if (signal?.aborted || !queries.length) return [];
+  if (signal?.aborted || !queries.length || !(await isTlsSidecarHealthy())) return [];
   const cc = String(countryCode || 'IN').toUpperCase();
   const hasCity = zone?.name?.toLowerCase().includes(String(baseCity || '').toLowerCase());
   const seen = new Set();
@@ -159,7 +160,7 @@ async function scrapeDirectGoogleMapsBatch({
 }
 
 async function lookupPlaceInGoogleMaps({ name, locality = '', city = '', lat = null, lng = null, country = 'IN', placeId = '' }) {
-  if (!name && !placeId) return null;
+  if ((!name && !placeId) || !(await isTlsSidecarHealthy())) return null;
   const res = await rescueRpcSemaphore.run(() =>
     postSidecarJson('/lookup/gmap-place', { name, locality, city, lat, lng, country, placeId }, 7500)
   );
