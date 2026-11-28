@@ -99,11 +99,16 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   }, [vault.vendors, selectedVendor]);
 
   const activeSessionIdRef = useRef('');
+  const pendingSweepResetRef = useRef(false);
 
   const stream = useSweepStream({
     onVendorReceived: useCallback((vendor, incomingSessionId) => {
       const targetSid = incomingSessionId || vendor?.sessionId || '';
       if (activeSessionIdRef.current && targetSid && targetSid !== activeSessionIdRef.current) return;
+      if (pendingSweepResetRef.current) {
+        pendingSweepResetRef.current = false;
+        vault.clearVault();
+      }
       if (hasExecutedRef.current || scanningRef.current) vault.ingestLead(vendor);
     }, [vault]),
     onActivePoint: useCallback(() => {}, []),
@@ -161,17 +166,19 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       hasExecutedRef.current = true;
       scanningRef.current = true;
       activeSessionIdRef.current = '';
-      vault.clearVault();
+      pendingSweepResetRef.current = true;
       scrapedFolders.clearFolderSelection();
       setHasExecutedSearch(true);
       const started = await stream.startSweep({
         query: qRun, city: cRun, country: ccRun, strategy,
-        zoneMode: zMode, selectedZones: chosenZones, subcategories: subs
+        zoneMode: zMode, selectedZones: chosenZones, subcategories: subs,
+        locationMeta: overrides.locationMeta
       });
       if (started?.sessionId) activeSessionIdRef.current = started.sessionId;
       scrapedFolders.refreshFolders();
       toast.success(`Sweeping ${qRun} in ${cRun}…`);
     } catch (err) {
+      pendingSweepResetRef.current = false;
       toast.error(err?.message || 'Failed to start sweep.');
     }
   }, [query, city, country, strategy, cityZones, stream, vault, scrapedFolders]);

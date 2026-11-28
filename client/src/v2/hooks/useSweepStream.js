@@ -134,7 +134,7 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
   }, [checkServerHealth, finalizeIfTerminal]);
 
   // Start new sweep (passes optional subcategories, zoneMode, and custom selectedZones)
-  const startSweep = useCallback(async ({ query, city, country = 'IN', strategy = 'smart', zoneMode = 'smart', selectedZones, subcategories, fastSweep = true, sessionName = '', startZoneIndex = 0 }) => {
+  const startSweep = useCallback(async ({ query, city, country = 'IN', strategy = 'smart', zoneMode = 'smart', selectedZones, subcategories, fastSweep = true, sessionName = '', startZoneIndex = 0, locationMeta }) => {
     try {
       lastDoneKeyRef.current = '';
       setScanning(true);
@@ -148,7 +148,8 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
         subcategories: Array.isArray(subcategories) && subcategories.length > 0 ? subcategories : undefined,
         fastSweep,
         startZoneIndex: Number(startZoneIndex || 0),
-        name: sessionName || `${query} in ${city}`
+        name: sessionName || `${query} in ${city}`,
+        locationMeta
       });
       if (res?.runId || res?.sessionId) {
         setCurrentRun(res);

@@ -12,7 +12,6 @@ import {
 } from 'lucide-react';
 import { COUNTRIES, getCountryByCode } from '../data/countries';
 import { PURITY_SHOWCASE_CASES } from '../data/taxonomyClient';
-import { getCountryPricing } from '../data/pricingModels';
 import FlagChip, { FlagSphere } from '../ui/FlagChip';
 import LiquidButton from '../ui/LiquidButton';
 import {
@@ -35,7 +34,6 @@ export default function LandingStorySections({
   freeTrialDays = 7
 }) {
   const activeCountry = getCountryByCode(country);
-  const pricing = getCountryPricing(country || 'IN');
   const [purityCaseId, setPurityCaseId] = useState('hospitals');
   const activeCase = PURITY_SHOWCASE_CASES.find((c) => c.id === purityCaseId) || PURITY_SHOWCASE_CASES[0];
 
@@ -269,8 +267,8 @@ export default function LandingStorySections({
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <Pin3DIcon size={36} />
                   <div>
-                    <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--lp-ink)' }}>Client Radar</div>
-                    <div style={{ fontSize: 11.5, fontWeight: 700, color: '#047857' }}>City &amp; Ward Outreach</div>
+                    <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--lp-ink)' }}>City Cockpit</div>
+                    <div style={{ fontSize: 11.5, fontWeight: 700, color: '#047857' }}>Single-City Precision Lead Harvester</div>
                   </div>
                 </div>
                 <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 999, background: '#ecfdf5', color: '#047857' }}>
@@ -280,14 +278,15 @@ export default function LandingStorySections({
               <p style={{ margin: 0, fontSize: 13, color: 'var(--lp-ink-3)', lineHeight: 1.6 }}>
                 Target any single city across all municipal wards, filter verified mobile vs. landline leads in real time, and export clean CRM spreadsheets or vCards.
               </p>
-              <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, margin: '12px 0 0' }}>
-                <span style={{ fontSize: 22, fontWeight: 850, color: 'var(--lp-ink)' }}>{pricing.symbol}{pricing.clientProMonthly.toLocaleString()}</span>
-                <span style={{ fontSize: 12, fontWeight: 650, color: '#64748b' }}>/ mo · {pricing.highlightRail}</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '12px 0 0' }}>
+                <span style={{ fontSize: 12, fontWeight: 800, color: '#047857', background: '#ecfdf5', padding: '4px 10px', borderRadius: 999 }}>
+                  Generous Startup Access · Unlimited Local Searches
+                </span>
               </div>
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <LiquidButton variant="gold" size="md" icon={Rocket} onClick={onOpenClient}>
-                Open Client Workspace
+                Open City Cockpit
               </LiquidButton>
               <LiquidButton variant="glass-gold" size="md" icon={LogIn} onClick={() => onSignIn('client')}>
                 Sign In / {freeTrialDays > 0 ? `${freeTrialDays}-Day Trial` : 'Register'}
@@ -301,8 +300,8 @@ export default function LandingStorySections({
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <TerritoryGlobe3DIcon size={36} />
                   <div>
-                    <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--lp-ink)' }}>Master Fleet</div>
-                    <div style={{ fontSize: 11.5, fontWeight: 700, color: '#b45309' }}>District · County · State Scale</div>
+                    <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--lp-ink)' }}>Territory Fleet</div>
+                    <div style={{ fontSize: 11.5, fontWeight: 700, color: '#b45309' }}>District, State &amp; Country Multi-Zone Sweeps</div>
                   </div>
                 </div>
                 <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 999, background: '#fffbeb', color: '#92400e' }}>
@@ -312,14 +311,15 @@ export default function LandingStorySections({
               <p style={{ margin: 0, fontSize: 13, color: 'var(--lp-ink-3)', lineHeight: 1.6 }}>
                 Run automated territory sweeps across HQ urban wards, surrounding towns, and mandals / counties / boroughs with unified multi-zone exports.
               </p>
-              <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, margin: '12px 0 0' }}>
-                <span style={{ fontSize: 22, fontWeight: 850, color: 'var(--lp-ink)' }}>{pricing.symbol}{pricing.masterFleetMonthly.toLocaleString()}</span>
-                <span style={{ fontSize: 12, fontWeight: 650, color: '#64748b' }}>/ mo · {pricing.highlightRail}</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '12px 0 0' }}>
+                <span style={{ fontSize: 12, fontWeight: 800, color: '#b45309', background: '#fffbeb', padding: '4px 10px', borderRadius: 999 }}>
+                  Multi-Zone Sweeps · 5-Country Native Rails
+                </span>
               </div>
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <LiquidButton variant="obsidian" size="md" icon={Rocket} onClick={onOpenMaster}>
-                Open Master Fleet
+                Open Territory Fleet
               </LiquidButton>
               <LiquidButton variant="glass-gold" size="md" icon={LogIn} onClick={() => onSignIn('master')}>
                 Master Sign In

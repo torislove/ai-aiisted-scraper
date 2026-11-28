@@ -15,6 +15,7 @@ import {
   TrendingUp,
   Tag
 } from 'lucide-react';
+import { adminFetch } from '../apiConfig';
 
 export default function AdminCustomers() {
   const [data, setData] = useState(null);
@@ -24,7 +25,7 @@ export default function AdminCustomers() {
   const fetchCustomerActivity = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/admin/customers/activity');
+      const res = await adminFetch('/api/admin/customers/activity');
       const json = await res.json();
       if (json.success) {
         setData(json);

@@ -18,6 +18,7 @@ import {
   Maximize2,
   Palette
 } from 'lucide-react';
+import { adminFetch } from '../apiConfig';
 
 const POPUP_FORMATS = [
   { id: 'sticky', label: 'Sticky Promo Bar', icon: Sparkles, desc: 'Top/bottom persistent notification strip' },
@@ -207,7 +208,7 @@ export default function AdminPopupStudio() {
 
   const fetchConfig = async () => {
     try {
-      const res = await fetch('/api/admin/popups');
+      const res = await adminFetch('/api/admin/popups');
       const json = await res.json();
       if (json.success && json.popups) {
         setConfig(json.popups);
@@ -227,7 +228,7 @@ export default function AdminPopupStudio() {
     if (!config) return;
     setSaving(true);
     try {
-      const res = await fetch('/api/admin/popups', {
+      const res = await adminFetch('/api/admin/popups', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(config)
@@ -255,7 +256,7 @@ export default function AdminPopupStudio() {
     }
 
     try {
-      const res = await fetch('/api/admin/popups/custom', {
+      const res = await adminFetch('/api/admin/popups/custom', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newPopup)
@@ -293,7 +294,7 @@ export default function AdminPopupStudio() {
   const handleDeleteCustom = async (id, name) => {
     if (!window.confirm(`Delete popup "${name}"?`)) return;
     try {
-      const res = await fetch(`/api/admin/popups/custom/${id}`, { method: 'DELETE' });
+      const res = await adminFetch(`/api/admin/popups/custom/${id}`, { method: 'DELETE' });
       const json = await res.json();
       if (json.success) {
         toast.success(`Deleted "${name}"`);
@@ -309,7 +310,7 @@ export default function AdminPopupStudio() {
     if (!window.confirm('Reset all popup banners and copy to original factory defaults?')) return;
     setSaving(true);
     try {
-      const res = await fetch('/api/admin/popups/reset', { method: 'POST' });
+      const res = await adminFetch('/api/admin/popups/reset', { method: 'POST' });
       const json = await res.json();
       if (json.success) {
         setConfig(json.popups);

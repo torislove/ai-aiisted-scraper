@@ -14,18 +14,18 @@ import {
   Activity,
   ArrowRight
 } from 'lucide-react';
+import { adminFetch, MASTER_URL, CLIENT_URL } from '../apiConfig';
 
 export default function AdminOverview() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  const isLocal = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
-  const masterUrl = import.meta.env.VITE_MASTER_URL || (isLocal ? 'http://localhost:5174/command' : 'https://master.scraper.co.in/command');
-  const clientUrl = import.meta.env.VITE_CLIENT_URL || (isLocal ? 'http://localhost:5173/command' : 'https://scraper.co.in/command');
+  const masterUrl = `${MASTER_URL}/command`;
+  const clientUrl = `${CLIENT_URL}/command`;
 
   const fetchOverview = async () => {
     try {
-      const res = await fetch('/api/admin/overview');
+      const res = await adminFetch('/api/admin/overview');
       const json = await res.json();
       if (json.success || json.ok) setData(json);
     } catch (e) {

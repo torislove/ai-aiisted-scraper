@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Globe, Phone, MessageSquare, Database, ShieldCheck, Zap, CheckCircle2 } from 'lucide-react';
+import { adminFetch } from '../apiConfig';
 
 export default function AdminCountries() {
   const [countries, setCountries] = useState([]);
@@ -9,7 +10,7 @@ export default function AdminCountries() {
   useEffect(() => {
     const fetchCountries = async () => {
       try {
-        const res = await fetch('/api/admin/metrics/countries');
+        const res = await adminFetch('/api/admin/metrics/countries');
         const json = await res.json();
         if (json.success && Array.isArray(json.countries)) {
           setCountries(json.countries);

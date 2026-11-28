@@ -1,13 +1,4 @@
-/**
- * shared/search/OmniSearchBar.jsx
- * Liquid Pearl Search Pod:
- * - 3D Flag Country Picker & country-aware native vocabulary placeholder
- * - Keyboard-first (`/` to focus, ↑↓ to navigate, Enter to sweep, Esc to close)
- * - Recent searches per country + inline "Did you mean" typo correction
- * - Taxonomy-aware pill: toggleable sub-category chips for umbrella queries,
- *   or strict-match badge for particular niche queries.
- */
-
+// shared/search/OmniSearchBar.jsx - Liquid Pearl Search Pod with 3D Flag, Typo Correction & Taxonomy Chips
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Search, MapPin, Play, Square, Download, X, Tag, ShieldCheck, Layers
@@ -56,6 +47,7 @@ export default function OmniSearchBar({
   const classifyRef = useRef(null);
   const inputRef = useRef(null);
   const wrapRef = useRef(null);
+  const selectedLocationMetaRef = useRef(null);
 
   const activeCountry = useMemo(() => getCountryByCode(country), [country]);
 
@@ -270,7 +262,12 @@ export default function OmniSearchBar({
         : undefined;
     saveRecent(effectiveCountry, finalQ, finalC);
     setRecentList(readRecent(effectiveCountry));
-    onStart?.(activeSubcategories, { query: finalQ, city: finalC, country: effectiveCountry });
+    onStart?.(activeSubcategories, {
+      query: finalQ,
+      city: finalC,
+      country: effectiveCountry,
+      locationMeta: selectedLocationMetaRef.current || undefined
+    });
   };
 
   const dropdownItems = rawInput.trim().length >= 2 ? suggestions : recentList.map((r) => ({ ...r, type: 'recent' }));
@@ -279,6 +276,16 @@ export default function OmniSearchBar({
     const pickedCc = item.country ? String(item.country).toUpperCase() : country;
     if (pickedCc !== country) {
       setCountry?.(pickedCc);
+    }
+    if (item.coordinates && Number.isFinite(item.coordinates.lat) && Number.isFinite(item.coordinates.lng)) {
+      selectedLocationMetaRef.current = {
+        lat: item.coordinates.lat,
+        lng: item.coordinates.lng,
+        name: item.city || item.name,
+        radiusKm: 4.0
+      };
+    } else {
+      selectedLocationMetaRef.current = null;
     }
     const baseCity = item.isDisambiguated && item.parentCity && item.parentCity !== item.city
       ? `${item.city}, ${item.parentCity}`
@@ -407,25 +414,8 @@ export default function OmniSearchBar({
                 </span>
               )}
               {typoSuggestion && (
-                <button
-                  type="button"
-                  onClick={applyTypoFix}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    padding: '3px 9px',
-                    borderRadius: 10,
-                    fontSize: 11,
-                    fontWeight: 800,
-                    background: '#fffbeb',
-                    color: '#b45309',
-                    border: '1px dashed rgba(217, 119, 6, 0.55)',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <span>Did you mean:</span>
-                  <u>{typoSuggestion}</u>
+                <button type="button" onClick={applyTypoFix} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 9px', borderRadius: 10, fontSize: 11, fontWeight: 800, background: '#fffbeb', color: '#b45309', border: '1px dashed rgba(217, 119, 6, 0.55)', cursor: 'pointer' }}>
+                  <span>Did you mean:</span> <u>{typoSuggestion}</u>
                 </button>
               )}
 

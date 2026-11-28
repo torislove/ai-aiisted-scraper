@@ -15,6 +15,7 @@ import {
   Sparkles,
   MapPin
 } from 'lucide-react';
+import { adminFetch } from '../apiConfig';
 
 const COUNTRIES = [
   { code: 'ALL', name: '🌍 All 11 Countries' },
@@ -73,7 +74,7 @@ export default function AdminDataVault() {
       if (hasWhatsAppOnly) params.set('hasWhatsApp', 'true');
       if (hasWebsiteOnly) params.set('hasWebsite', 'true');
 
-      const res = await fetch(`/api/admin/data/leads?${params.toString()}`);
+      const res = await adminFetch(`/api/admin/data/leads?${params.toString()}`);
       const json = await res.json();
       if (json.success) {
         setLeads(json.leads || []);
@@ -144,7 +145,7 @@ export default function AdminDataVault() {
   const handleResetLeads = async () => {
     if (!window.confirm('Are you sure you want to delete all older leads and start completely fresh? All previous sessions will be safely archived.')) return;
     try {
-      const res = await fetch('/api/admin/data/reset-leads', { method: 'POST' });
+      const res = await adminFetch('/api/admin/data/reset-leads', { method: 'POST' });
       const json = await res.json();
       if (json.success) {
         alert('All previous leads wiped clean! You have a 100% fresh start.');

@@ -41,24 +41,43 @@ const ACTIVE_MARKETS = ALL_COUNTRY_CODES;
 
 function resolveCityKey(rawLocation, countryCode = '') {
   if (!rawLocation) return null;
-  const lower = String(rawLocation).toLowerCase().replace(/[^a-z0-9]/g, '');
-  if (!lower) return null;
+  const rawStr = String(rawLocation).trim();
+  const firstSegment = rawStr.split(',')[0].trim();
+  const firstClean = firstSegment.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const fullClean = rawStr.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!firstClean && !fullClean) return null;
   const ccFilter = countryCode ? String(countryCode).toUpperCase() : '';
 
-  // Tier 1: Curated Known City Packs
+  // 1. Exact match on first segment (e.g. "Tenali" in "Tenali, Guntur")
   for (const [key, conf] of Object.entries(KNOWN_CITIES)) {
     if (ccFilter && conf.country !== ccFilter) continue;
     const cityClean = conf.city.toLowerCase().replace(/[^a-z0-9]/g, '');
-    if (lower === key || lower === cityClean) return key;
+    if (firstClean === key || firstClean === cityClean) return key;
   }
+
+  // 2. Exact match on full string
   for (const [key, conf] of Object.entries(KNOWN_CITIES)) {
     if (ccFilter && conf.country !== ccFilter) continue;
     const cityClean = conf.city.toLowerCase().replace(/[^a-z0-9]/g, '');
-    if (lower.includes(cityClean)) return key;
+    if (fullClean === key || fullClean === cityClean) return key;
+  }
+
+  // 3. Substring match on first segment
+  for (const [key, conf] of Object.entries(KNOWN_CITIES)) {
+    if (ccFilter && conf.country !== ccFilter) continue;
+    const cityClean = conf.city.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (firstClean.includes(cityClean)) return key;
+  }
+
+  // 4. Substring match on full string
+  for (const [key, conf] of Object.entries(KNOWN_CITIES)) {
+    if (ccFilter && conf.country !== ccFilter) continue;
+    const cityClean = conf.city.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (fullClean.includes(cityClean)) return key;
   }
 
   // Tier 2: Offline GeoNames Global Index (matches towns, mandals, and municipalities worldwide)
-  const gnPlace = findPlaceByName(rawLocation, ccFilter || 'IN');
+  const gnPlace = findPlaceByName(firstSegment, ccFilter || 'IN') || findPlaceByName(rawLocation, ccFilter || 'IN');
   if (gnPlace) {
     const gnKey = `gn_${gnPlace.name.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
     if (!KNOWN_CITIES[gnKey]) {

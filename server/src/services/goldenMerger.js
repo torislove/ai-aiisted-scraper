@@ -82,6 +82,9 @@ function computeQualityScore(lead = {}) {
 const UNIVERSAL_MISMATCH_RE = /\b(?:book\s*store|stationery|computer\s*(?:store|shop|repair)|electronics\s*store|cell\s*phone\s*store|sporting\s*goods|saw\s*mill|timber|seed\s*store|fertilizer\s*shop|shoe\s*store|clothing\s*store|apparel|supermarket|bakery|beauty\s*salon)\b/i;
 const STOP_QUERY_WORDS = new Set(['stores', 'store', 'shops', 'shop', 'dealers', 'dealer', 'suppliers', 'supplier', 'services', 'service', 'contractors', 'contractor', 'center', 'centre', 'companies', 'company', 'agency', 'agencies', 'in', 'at', 'near', 'around', 'the', 'and', 'for', 'best', 'top', 'all']);
 
+const COMMODITY_QUERY_RE = /\b(?:turmeric|chilli|cotton|grain|flour|dall|spice|spices|agro|oil|rice|seed|seeds|pulses|paddy|tobacco|copra|coffee|tea|wheat|corn|maize)\b/i;
+const COMMODITY_CONTAINER_CAT_RE = /\b(?:flour\s*mill|oil\s*mill|rice\s*mill|dall\s*mill|grain\s*mill|spice|mandi|wholesaler|wholesalers|trader|traders|agro|food\s*processing|processing\s*plant|commodity|produce)\b/i;
+
 function computeRelevanceScore(lead = {}, queryContext = {}) {
   const query = String(queryContext.query || lead.query || lead.searchCategory || '').trim().toLowerCase();
   const targetCity = String(queryContext.city || lead.searchCity || lead.targetCity || '').trim().toLowerCase();
@@ -119,6 +122,14 @@ function computeRelevanceScore(lead = {}, queryContext = {}) {
     } else {
       score += 15;
     }
+  }
+
+  // 1.5. Commodity / Agribusiness Container Category Boost (+25)
+  // When searching for an agricultural commodity (e.g. turmeric, chilli, grain, rice),
+  // businesses categorized as container terms ("Flour mill", "Wholesaler", "Traders", "Mandi", "Agro")
+  // receive a +25 boost so legitimate processors are not discarded below the 40 threshold.
+  if (COMMODITY_QUERY_RE.test(query) && (COMMODITY_CONTAINER_CAT_RE.test(leadCat) || COMMODITY_CONTAINER_CAT_RE.test(leadName))) {
+    score += 25;
   }
 
   // 2. Core query keyword in business name (+35)

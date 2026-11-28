@@ -55,6 +55,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const hasExecutedRef = useRef(hasExecutedSearch);
   const scanningRef = useRef(false);
   const activeSessionIdRef = useRef('');
+  const pendingSweepResetRef = useRef(false);
   const autoStartRef = useRef(false);
   hasExecutedRef.current = hasExecutedSearch;
 
@@ -107,6 +108,10 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
     onVendorReceived: useCallback((vendor, incomingSessionId) => {
       const targetSid = incomingSessionId || vendor?.sessionId || '';
       if (activeSessionIdRef.current && targetSid && targetSid !== activeSessionIdRef.current) return;
+      if (pendingSweepResetRef.current) {
+        pendingSweepResetRef.current = false;
+        vault.clearVault();
+      }
       if (hasExecutedRef.current || scanningRef.current) vault.ingestLead(vendor);
     }, [vault]),
     onSweepFinished: useCallback((payload) => {
@@ -145,7 +150,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       hasExecutedRef.current = true;
       scanningRef.current = true;
       activeSessionIdRef.current = '';
-      vault.clearVault();
+      pendingSweepResetRef.current = true;
       scrapedFolders.clearFolderSelection();
       setHasExecutedSearch(true);
       const started = await stream.startSweep({
@@ -153,12 +158,14 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
         location: locRun,
         country: ccRun,
         selectedZones: chosenZones,
-        subcategories: subs
+        subcategories: subs,
+        locationMeta: overrideParams.locationMeta
       });
       if (started?.sessionId) activeSessionIdRef.current = started.sessionId;
       scrapedFolders.refreshFolders();
       toast.success(`Master sweep: ${qRun} in ${started?.cityName || locRun} (HQ Wards → Towns → ${masterZones.labels.level3})`);
     } catch (err) {
+      pendingSweepResetRef.current = false;
       scanningRef.current = false;
       toast.error(err?.message || 'Master Fleet accepts only District or State searches.');
     }

@@ -86,4 +86,39 @@ The Sovereign Lead Harvester is an ultra-fast, zero-Chromium lead extraction and
 Whenever ANY category, sub-category, scraper rule, or taxonomy expansion is discussed or implemented across any of the 11 sovereign countries:
 1. **Explicit `intentType` Differentiation**: Every query and category MUST resolve cleanly into **`service`** (Plumbers, Electricians, Doctors, Lawyers, Cleaning, Repair Contractors), **`store`** (Product Retail Stores, Showrooms, Supply Shops, Pharmacies, Shopping Malls — including bare **Product queries** like `PVC pipes`, `bathroom fittings`, `ceramic tiles`, `laptops`, `car tyres` that auto-resolve to stores selling that product), **`venue`** (Hospitals, Schools, Colleges, Hotels, Restaurants, Labs, Gyms), or **`b2b`** (Manufacturers, Wholesale Distributors, Stockists).
 2. **Zero Store Leakage Into Service Searches**: Service expansions (`tradeExpansions.js`, `classifier.js`, `index.js`) and `osmPoi/index.js` must NEVER mix retail pipe/hardware/sanitary supply stores into Service contractor searches (`Plumbers`, `Electricians`, `HVAC`). `passesUniversalPurityGate` enforces `isServiceStoreMismatch` uniformly across engines.
-3. **Live Animated Header Category Atlas Sync**: Both Frontend headers (`CommandCenterHeader.jsx` and `LandingNavbar.jsx`) host the animated `CategoryAtlasDrawer` synced live to `GET /api/search/taxonomy`. Every new category or localized sub-category added anywhere MUST appear in both Backend taxonomy and Frontend `shared/data/` so the UI Atlas updates automatically.
+89: 3. **Live Animated Header Category Atlas Sync**: Both Frontend headers (`CommandCenterHeader.jsx` and `LandingNavbar.jsx`) host the animated `CategoryAtlasDrawer` synced live to `GET /api/search/taxonomy`. Every new category or localized sub-category added anywhere MUST appear in both Backend taxonomy and Frontend `shared/data/` so the UI Atlas updates automatically.
+90: 
+91: ---
+92: 
+93: ## 5. Permanent Engineering Invariants & Guardrails
+94: 
+95: Follow these hard rules on EVERY task without exception:
+96: 
+97: ### 1. Geo & Multi-Location Contract ("What You Select Is What You Get")
+98: - **Never inherit stale city/zone state:** When a user launches a new search (`handleStartSweep` in `CommandCenter.jsx`), ALWAYS compare the new target city + country against `cityZones.zoneData`. If they differ, discard `selectedZoneNames` and resolve fresh zones for the new target.
+99: - **Always pass `locationMeta`:** Whenever a user selects a disambiguated place from `OmniSearchDropdown` (e.g., `Siripuram, Medikonduru Mandal, Guntur, AP`), bind and send `{ name, mandal, district, state, country, lat, lng }` end-to-end from UI → API → `orchestrator.js` → `geo.js`.
+100: - **Never veto a target town with a parent city's `rejectTerms`:** In `server/src/geo.js` (`isWithinCityBounds`), if `locationMeta` is present OR `targetCityLower` matches a term in `conf.rejectTerms`, anchor bounds to the target town's coordinates and disable parent `rejectTerms`.
+101: - **No hardcoded country caps:** Never hardcode 5-country or 11-country arrays (`ACTIVE_MARKETS`, `COUNTRY_CENTROIDS`). Always read from the 195-country registry (`worldCountries.js`) with the 3-tier waterfall: `KNOWN_CITIES` → `geonamesIndex` → `dynamicZones` (OSM/Nominatim).
+102: - **Memory safety for 555k+ village index:** Never load 555k full JSON objects into a heavy JS Trie on boot. Use compact tuples, prefix-bucketing, or on-demand loading to keep Node heap under 100 MB.
+103: 
+104: ### 2. Precision Gate vs. Zero-Yield Balance
+105: - **Never lower the global `relevanceScore` floor to `< 20`:** Keep strict cross-sector rejection (`< 40`) so unrelated stores (Book stores, Electronics, Sporting goods, Seed stores) never leak into specialized searches.
+106: - **Support container & commodity categories:** For agribusiness/commodity/B2B queries (e.g., `turmeric mills`), expand subvectors (`traders`, `mandi`, `flour mill`, `wholesalers`) and grant a `+25` score boost for domain-aligned container categories instead of weakening the global purity gate.
+107: - **No rigid AND-lookahead on space-separated queries:** In `classifier.js`, never force all words in an unlisted multi-word query into a single AND-lookahead regex (`(?=.*a)(?=.*b)(?=.*c)`). Separate domain nouns from intent modifiers (`stores`, `dealers`, `mills`) and use OR-weighted domain matching + sector-level `rejectRe`.
+108: 
+109: ### 3. Vault & Data Protection (Zero Data Loss)
+110: - **Never wipe the vault before new leads arrive:** Never call `vault.clearVault()` unconditionally at the start of a sweep. Keep existing leads/folders intact until the new session streams its first valid lead, or stage the new sweep in a separate session ID.
+111: - **1-Click Folder Restoration:** Every sweep must persist a folder record (`sessionId`, `query`, `city`, `country`, `leadCount`). Clicking any folder must immediately restore all leads, contacts, and metrics without network stalls.
+112: 
+113: ### 4. Frontend, Admin & Connectivity Parity
+114: - **Zero hardcoded `/api/...` or `localhost` URLs:** All `client/`, `master/`, and `admin/` views MUST use the shared `apiConfig.js` / `adminFetch()` helper so production builds hit `VITE_API_URL` (`https://api.scraper.co.in/api`).
+115: - **Protect all `/api/admin/*` routes:** Every admin endpoint in `server/server.js` must pass through `requireAdmin` middleware (dev localhost auto-auth allowed only when `NODE_ENV !== 'production'`).
+116: - **Search Hero Protection:** Do NOT alter `OmniSearchBar`, `OmniCountryPicker`, `OmniSearchDropdown`, `CityZonesExplorer`, or `SovereignFlagStrip` unless explicitly asked.
+117: 
+118: ### 5. Mandatory Verification Before Marking Any Task Done
+119: Before finishing ANY change, run and report pass/fail on:
+120: 1. `node scripts/verify/geo-disambiguation.test.cjs` (multi-location + Tenali/Siripuram checks)
+121: 2. `node scripts/verify/precision-benchmark.test.cjs` (0% cross-sector leaks)
+122: 3. `node scripts/check-lines.mjs` (all JS/JSX files <= 500 lines)
+123: 4. `node scripts/check-parity.mjs` (zero forbidden Tailwind classes)
+124: 5. Production build check for any modified frontend (`client`, `master`, `admin`).

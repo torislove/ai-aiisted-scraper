@@ -8,6 +8,8 @@
  */
 
 const os = require('os');
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const sse = require('./src/sse');
@@ -114,9 +116,10 @@ app.post('/api/auth/firebase', (req, res) => {
 app.get('/api/auth/me', (req, res) => {
   const token = getBearerToken(req);
   if (!token) {
-    // Local dev convenience: automatically provide super admin access for localhost
+    // Local dev convenience: automatically provide super admin access for localhost ONLY in non-production
+    const isDev = process.env.NODE_ENV !== 'production';
     const isLocal = req.ip === '127.0.0.1' || req.ip === '::1' || req.hostname === 'localhost';
-    if (isLocal) {
+    if (isDev && isLocal) {
       const admin = auth.getAllUsers().find(u => u.role === 'admin') || auth.getUserById('usr_admin_001');
       return res.json({ success: true, user: admin, isDevAutoAuth: true });
     }
@@ -141,8 +144,8 @@ app.post('/api/auth/refresh', (req, res) => {
   const user = auth.getUserById(payload.uid);
   if (!user) return res.status(401).json({ success: false, message: 'User not found' });
 
-  // Issue new token
-  const refreshed = auth.login({ email: user.email, password: '', remember: true });
+  // Issue new token via dedicated token refresh engine
+  const refreshed = auth.issueTokenForUser(user, true);
   res.json(refreshed);
 });
 
@@ -151,7 +154,19 @@ app.post('/api/auth/logout', (req, res) => {
 });
 
 app.post('/api/auth/change-password', (req, res) => {
-  res.json({ success: true, message: 'Password updated successfully' });
+  const token = getBearerToken(req);
+  if (!token) return res.status(401).json({ success: false, message: 'Token required' });
+  const payload = auth.verifyToken(token);
+  if (!payload || !payload.uid) return res.status(401).json({ success: false, message: 'Session expired' });
+  const { currentPassword, newPassword } = req.body || {};
+  if (!currentPassword || !newPassword) {
+    return res.status(400).json({ success: false, message: 'currentPassword and newPassword are required' });
+  }
+  const result = auth.changePassword(payload.uid, currentPassword, newPassword);
+  if (!result.success) {
+    return res.status(400).json(result);
+  }
+  res.json(result);
 });
 
 // -----------------------------------------------------------------------------
@@ -223,7 +238,8 @@ const handleStartScrape = async (req, res) => {
       subcategories,
       zoneMode = 'smart',
       selectedZones,
-      resumeSessionId
+      resumeSessionId,
+      locationMeta
     } = req.body || {};
 
     if (!query || !location) {
@@ -241,7 +257,8 @@ const handleStartScrape = async (req, res) => {
       maxLeads: (targetLeads === 'all' || targetLeads === 0 || targetLeads === '0') ? 0 : Number(targetLeads || limit || 0),
       depth: Number(depth || 1),
       extractEmails: extractEmails !== false,
-      startZoneIndex: Number(startZoneIndex || 0)
+      startZoneIndex: Number(startZoneIndex || 0),
+      locationMeta: locationMeta && typeof locationMeta === 'object' ? locationMeta : undefined
     });
 
     res.json({
@@ -373,6 +390,33 @@ const SUBSCRIPTION_PLANS = {
   pro: { id: 'pro', name: 'Professional Tier', credits: 50000, price: '$0 (Early Access)', maxConcurrent: 8 },
   enterprise: { id: 'enterprise', name: 'Enterprise Fleet', credits: 500000, price: '$0 (Early Access)', maxConcurrent: 24 }
 };
+
+// -----------------------------------------------------------------------------
+// Admin Protection & Authorization Middleware
+// -----------------------------------------------------------------------------
+function requireAdmin(req, res, next) {
+  const isDev = process.env.NODE_ENV !== 'production';
+  const isLocal = req.ip === '127.0.0.1' || req.ip === '::1' || req.hostname === 'localhost';
+  if (isDev && isLocal && !getBearerToken(req)) {
+    return next();
+  }
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ ok: false, success: false, message: 'Admin authentication required' });
+  }
+  const payload = auth.verifyToken(token);
+  if (!payload || !payload.uid) {
+    return res.status(401).json({ ok: false, success: false, message: 'Invalid or expired token' });
+  }
+  const user = auth.getUserById(payload.uid);
+  if (!user || user.role !== 'admin') {
+    return res.status(403).json({ ok: false, success: false, message: 'Forbidden: Admin access required' });
+  }
+  req.adminUser = user;
+  next();
+}
+
+app.use('/api/admin', requireAdmin);
 
 app.get('/api/admin/overview', (req, res) => {
   const mem = process.memoryUsage();
@@ -595,19 +639,50 @@ app.post('/api/admin/data/reset-leads', (req, res) => {
   res.json({ ok: true, success: true, message: 'Leads database and folders reset successfully' });
 });
 
+const POPUPS_STORAGE_DIR = process.env.STORAGE_ROOT
+  ? path.resolve(process.env.STORAGE_ROOT)
+  : path.resolve(__dirname, 'data');
+const POPUPS_FILE = path.join(POPUPS_STORAGE_DIR, 'custom_popups.json');
+
 let customPopups = [];
+try {
+  if (fs.existsSync(POPUPS_FILE)) {
+    customPopups = JSON.parse(fs.readFileSync(POPUPS_FILE, 'utf8'));
+    if (!Array.isArray(customPopups)) customPopups = [];
+  }
+} catch (_) {
+  customPopups = [];
+}
+
+function saveCustomPopups() {
+  try {
+    if (!fs.existsSync(POPUPS_STORAGE_DIR)) {
+      fs.mkdirSync(POPUPS_STORAGE_DIR, { recursive: true });
+    }
+    fs.writeFileSync(POPUPS_FILE, JSON.stringify(customPopups, null, 2), 'utf8');
+  } catch (err) {
+    console.error('[Server] Failed to persist custom popups:', err.message);
+  }
+}
+
 app.get('/api/admin/popups', (req, res) => res.json({ ok: true, success: true, popups: customPopups }));
 app.post('/api/admin/popups', (req, res) => res.json({ ok: true, success: true, message: 'Settings saved' }));
 app.post('/api/admin/popups/custom', (req, res) => {
   const popup = { id: `pop_${Date.now()}`, ...req.body };
   customPopups.push(popup);
+  saveCustomPopups();
   res.json({ ok: true, success: true, popup });
 });
 app.delete('/api/admin/popups/custom/:id', (req, res) => {
   customPopups = customPopups.filter(p => p.id !== req.params.id);
+  saveCustomPopups();
   res.json({ ok: true, success: true });
 });
-app.post('/api/admin/popups/reset', (req, res) => { customPopups = []; res.json({ ok: true, success: true }); });
+app.post('/api/admin/popups/reset', (req, res) => {
+  customPopups = [];
+  saveCustomPopups();
+  res.json({ ok: true, success: true });
+});
 app.get('/api/admin/trends/categories', (req, res) => res.json({ ok: true, success: true, trends: [] }));
 
 // Compatibility Stubs
@@ -637,6 +712,15 @@ app.get('/api/deep-profile/estimate/deep', (req, res) => res.json({ ok: true, es
 if (require.main === module) {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`[Server] Clean Polyglot Server listening on http://localhost:${PORT}`);
+    const sidecarUrl = process.env.TLS_SIDECAR_URL || 'http://127.0.0.1:5003';
+    fetch(`${sidecarUrl}/health`)
+      .then(r => r.json())
+      .then(data => {
+        console.log(`[Server] TLS Sidecar verified on ${sidecarUrl}:`, data?.status || 'ok');
+      })
+      .catch(err => {
+        console.warn(`[Server] TLS Sidecar not reachable on ${sidecarUrl} (${err.message}) - fallback engines active`);
+      });
   });
 }
 

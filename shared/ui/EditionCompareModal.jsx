@@ -4,7 +4,6 @@ import { X, CheckCircle2, ArrowRight, Sparkles } from 'lucide-react';
 import LiquidButton from './LiquidButton';
 import { Pin3DIcon, TerritoryGlobe3DIcon } from './Sculpted3DIcons';
 import { CLIENT_ORIGIN, MASTER_ORIGIN } from '../../client/src/v2/utils/editionSwitch';
-import { getCountryPricing } from '../data/pricingModels';
 
 const SKIP_KEY = 'lp_skip_edition_modal';
 
@@ -39,7 +38,6 @@ export default function EditionCompareModal({
   }, [isOpen, onClose]);
 
   const isTargetMaster = targetEdition === 'master';
-  const pricing = getCountryPricing(context?.country || 'IN');
   const handleConfirm = () => {
     try { localStorage.setItem(SKIP_KEY, skipNext ? '1' : '0'); } catch (_) {}
     onClose?.();
@@ -91,7 +89,7 @@ export default function EditionCompareModal({
                   <Sparkles size={12} /> Two Purpose-Built Workspaces
                 </span>
                 <h2 id="edition-modal-title" style={{ margin: '4px 0 4px', fontSize: 21, fontWeight: 800, color: 'var(--lp-ink)' }}>
-                  Client Radar vs. Master Fleet
+                  City Cockpit vs. Territory Fleet
                 </h2>
                 <p style={{ margin: 0, fontSize: 13, color: 'var(--lp-ink-3)' }}>
                   Both engines share the same verified 5-country extractors — pick the geographic scale your workflow requires.
@@ -107,7 +105,7 @@ export default function EditionCompareModal({
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10 }}>
                   <Pin3DIcon size={38} />
                   <div>
-                    <div style={{ fontSize: 15.5, fontWeight: 800, color: 'var(--lp-ink)' }}>Client Radar</div>
+                    <div style={{ fontSize: 15.5, fontWeight: 800, color: 'var(--lp-ink)' }}>City Cockpit</div>
                     <div style={{ fontSize: 11.5, fontWeight: 700, color: '#047857' }}>Single City &amp; Ward Precision</div>
                   </div>
                 </div>
@@ -120,8 +118,8 @@ export default function EditionCompareModal({
                   <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><CheckCircle2 size={13} color="#059669" /> Interactive lead table + CSV / vCard exports</span>
                 </div>
                 <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(15,23,42,0.06)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
-                  <span style={{ fontWeight: 800, color: '#047857' }}>{pricing.symbol}{pricing.clientProMonthly.toLocaleString()} / mo</span>
-                  <span style={{ fontSize: 10.5, fontWeight: 700, color: '#64748b' }}>{pricing.highlightRail}</span>
+                  <span style={{ fontWeight: 800, color: '#047857' }}>Generous Startup Access</span>
+                  <span style={{ fontSize: 10.5, fontWeight: 700, color: '#64748b' }}>Zero Credit Lock · Free Early Rollout</span>
                 </div>
               </div>
 
@@ -129,7 +127,7 @@ export default function EditionCompareModal({
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10 }}>
                   <TerritoryGlobe3DIcon size={38} />
                   <div>
-                    <div style={{ fontSize: 15.5, fontWeight: 800, color: 'var(--lp-ink)' }}>Master Fleet</div>
+                    <div style={{ fontSize: 15.5, fontWeight: 800, color: 'var(--lp-ink)' }}>Territory Fleet</div>
                     <div style={{ fontSize: 11.5, fontWeight: 700, color: '#b45309' }}>District, County &amp; State Scale</div>
                   </div>
                 </div>
@@ -142,8 +140,8 @@ export default function EditionCompareModal({
                   <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><CheckCircle2 size={13} color="#d97706" /> Consolidated multi-zone Folders &amp; exports</span>
                 </div>
                 <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(15,23,42,0.06)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
-                  <span style={{ fontWeight: 800, color: '#b45309' }}>{pricing.symbol}{pricing.masterFleetMonthly.toLocaleString()} / mo</span>
-                  <span style={{ fontSize: 10.5, fontWeight: 700, color: '#64748b' }}>{pricing.highlightRail}</span>
+                  <span style={{ fontWeight: 800, color: '#b45309' }}>Multi-Zone Sweeps</span>
+                  <span style={{ fontSize: 10.5, fontWeight: 700, color: '#64748b' }}>Unlimited Ward Batches</span>
                 </div>
               </div>
             </div>
@@ -160,8 +158,8 @@ export default function EditionCompareModal({
                 </LiquidButton>
                 <LiquidButton variant={isTargetMaster ? 'obsidian' : 'gold'} size="md" icon={ArrowRight} onClick={handleConfirm}>
                   {targetEdition === currentEdition
-                    ? `Continue in ${isTargetMaster ? 'Master Fleet' : 'Client Radar'}`
-                    : `Open ${isTargetMaster ? 'Master Fleet' : 'Client Radar'}`}
+                    ? `Continue in ${isTargetMaster ? 'Territory Fleet' : 'City Cockpit'}`
+                    : `Open ${isTargetMaster ? 'Territory Fleet' : 'City Cockpit'}`}
                 </LiquidButton>
               </div>
             </div>

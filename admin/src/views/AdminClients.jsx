@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import toast, { Toaster } from 'react-hot-toast';
 import { Users, Key, RefreshCw, Plus, ShieldCheck, Mail, Calendar, Trash2 } from 'lucide-react';
+import { adminFetch } from '../apiConfig';
 
 export default function AdminClients() {
   const [clients, setClients] = useState([]);
@@ -13,7 +14,7 @@ export default function AdminClients() {
   const fetchClients = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/admin/clients');
+      const res = await adminFetch('/api/admin/clients');
       const json = await res.json();
       if (json.success) {
         setClients(json.clients || []);
@@ -34,7 +35,7 @@ export default function AdminClients() {
     e.preventDefault();
     if (!newClientName.trim()) return toast.error('Client name is required');
     try {
-      const res = await fetch('/api/admin/clients', {
+      const res = await adminFetch('/api/admin/clients', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -57,7 +58,7 @@ export default function AdminClients() {
 
   const handleIssueResetCode = async (clientId, clientName) => {
     try {
-      const res = await fetch(`/api/admin/clients/${clientId}/reset-code`, { method: 'POST' });
+      const res = await adminFetch(`/api/admin/clients/${clientId}/reset-code`, { method: 'POST' });
       const json = await res.json();
       if (json.success && json.code) {
         navigator.clipboard.writeText(json.code);
@@ -73,7 +74,7 @@ export default function AdminClients() {
   const handleDeleteClient = async (clientId, clientName) => {
     if (!window.confirm(`Are you sure you want to delete client "${clientName}"?`)) return;
     try {
-      const res = await fetch(`/api/admin/clients/${clientId}`, { method: 'DELETE' });
+      const res = await adminFetch(`/api/admin/clients/${clientId}`, { method: 'DELETE' });
       const json = await res.json();
       if (json.success) {
         toast.success(`Client ${clientName} deleted`);

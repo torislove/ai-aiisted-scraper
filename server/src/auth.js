@@ -16,8 +16,16 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const DATA_DIR = path.resolve(__dirname, '../data');
-const USERS_FILE = path.join(DATA_DIR, 'users.json');
+const IS_PROD = process.env.NODE_ENV === 'production';
+if (IS_PROD && !process.env.JWT_SECRET) {
+  console.error('[FATAL] JWT_SECRET environment variable is strictly required in production!');
+  process.exit(1);
+}
+
+const STORAGE_DIR = process.env.STORAGE_ROOT
+  ? path.resolve(process.env.STORAGE_ROOT)
+  : path.resolve(__dirname, '../data');
+const USERS_FILE = path.join(STORAGE_DIR, 'users.json');
 const TOKEN_SECRET = process.env.JWT_SECRET || 'scraper_co_in_production_secret_key_2026';
 
 // In-memory users map (id -> user)
@@ -89,7 +97,7 @@ function sanitizeUser(user) {
 
 function saveUsersToDisk() {
   try {
-    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+    if (!fs.existsSync(STORAGE_DIR)) fs.mkdirSync(STORAGE_DIR, { recursive: true });
     const list = Array.from(users.values());
     fs.writeFileSync(USERS_FILE, JSON.stringify(list, null, 2), 'utf8');
   } catch (err) {
@@ -99,7 +107,7 @@ function saveUsersToDisk() {
 
 function initUsers() {
   try {
-    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+    if (!fs.existsSync(STORAGE_DIR)) fs.mkdirSync(STORAGE_DIR, { recursive: true });
     if (fs.existsSync(USERS_FILE)) {
       const data = JSON.parse(fs.readFileSync(USERS_FILE, 'utf8'));
       for (const u of data) users.set(u.id, u);
@@ -121,6 +129,33 @@ function initUsers() {
 }
 
 initUsers();
+
+function issueTokenForUser(user, remember = true) {
+  if (!user || !user.id) throw new Error('Invalid user for token issuance');
+  const durationMs = remember ? 30 * 86400000 : 7 * 86400000;
+  const tokenData = generateToken({ uid: user.id, email: user.email, role: user.role }, durationMs);
+  return {
+    success: true,
+    token: tokenData.token,
+    expiresAt: tokenData.expiresAt,
+    user: sanitizeUser(user)
+  };
+}
+
+function changePassword(userId, currentPassword, newPassword) {
+  const user = users.get(userId);
+  if (!user) throw new Error('User not found');
+  if (!newPassword || newPassword.length < 6) throw new Error('New password must be at least 6 characters');
+  if (hashPassword(currentPassword, user.salt) !== user.passwordHash) {
+    throw new Error('Current password is incorrect');
+  }
+  const newSalt = crypto.randomBytes(16).toString('hex');
+  user.salt = newSalt;
+  user.passwordHash = hashPassword(newPassword, newSalt);
+  user.updatedAt = new Date().toISOString();
+  saveUsersToDisk();
+  return { success: true, message: 'Password updated successfully' };
+}
 
 function login({ email, username, password, remember = true }) {
   const idStr = String(email || username || '').toLowerCase().trim();
@@ -218,6 +253,8 @@ module.exports = {
   register,
   loginWithFirebase,
   verifyToken,
+  issueTokenForUser,
+  changePassword,
   getUserById,
   getAllUsers,
   deleteUser,

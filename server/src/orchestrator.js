@@ -84,7 +84,8 @@ class PolyglotOrchestrator {
     depth = 6,
     extractEmails = true,
     startZoneIndex = 0,
-    geoOverride = null
+    geoOverride = null,
+    locationMeta = null
   }) {
     const rawQuery = String(query || '').trim();
     const rawLocation = String(location || '').trim();
@@ -113,7 +114,36 @@ class PolyglotOrchestrator {
     const { signal } = abortController;
     const ccRequested = String(country || 'IN').toUpperCase();
 
-    const geoData = geoOverride || (await resolveZonesAsync(cleanLocation, ccRequested, { zoneMode }));
+    let geoData = geoOverride;
+    if (!geoData) {
+      if (locationMeta && Number.isFinite(Number(locationMeta.lat)) && Number.isFinite(Number(locationMeta.lng))) {
+        const lat = Number(locationMeta.lat);
+        const lng = Number(locationMeta.lng);
+        const radiusKm = Number(locationMeta.radiusKm) || 4.0;
+        const degPad = radiusKm / 111.0;
+        const placeName = locationMeta.name || locationMeta.city || cleanLocation;
+        geoData = {
+          cityName: placeName,
+          country: ccRequested,
+          center: { lat, lng },
+          bounds: {
+            north: lat + degPad,
+            south: lat - degPad,
+            east: lng + degPad * 1.3,
+            west: lng - degPad * 1.3
+          },
+          mode: zoneMode,
+          totalAllPlaces: 1,
+          smartCount: 1,
+          rejectTerms: [],
+          zones: [
+            { name: placeName, lat, lng, radiusKm, isCentral: true }
+          ]
+        };
+      } else {
+        geoData = await resolveZonesAsync(cleanLocation, ccRequested, { zoneMode });
+      }
+    }
     const cc = String(geoData?.country || ccRequested).toUpperCase();
     let zones =
       geoData.zones?.length > 0

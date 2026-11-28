@@ -11,6 +11,7 @@ import {
   ChevronRight,
   Database
 } from 'lucide-react';
+import { adminFetch } from '../apiConfig';
 
 export default function AdminTrending() {
   const [data, setData] = useState(null);
@@ -20,7 +21,7 @@ export default function AdminTrending() {
   const fetchTrends = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/admin/trends/categories');
+      const res = await adminFetch('/api/admin/trends/categories');
       const json = await res.json();
       if (json.success) {
         setData(json);

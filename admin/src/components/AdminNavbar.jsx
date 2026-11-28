@@ -3,19 +3,19 @@ import { NavLink } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ExternalLink, Laptop, Server } from 'lucide-react';
 import BrandLogo from './BrandLogo';
+import { adminFetch, MASTER_URL, CLIENT_URL } from '../apiConfig';
 
 export default function AdminNavbar() {
   const [engineAlive, setEngineAlive] = useState(true);
 
-  const isLocal = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
-  const masterUrl = import.meta.env.VITE_MASTER_URL || (isLocal ? 'http://localhost:5174/command' : 'https://master.scraper.co.in/command');
-  const clientUrl = import.meta.env.VITE_CLIENT_URL || (isLocal ? 'http://localhost:5173/command' : 'https://scraper.co.in/command');
+  const masterUrl = `${MASTER_URL}/command`;
+  const clientUrl = `${CLIENT_URL}/command`;
 
   useEffect(() => {
     let alive = true;
     const check = async () => {
       try {
-        const res = await fetch('/api/admin/overview');
+        const res = await adminFetch('/api/admin/overview');
         if (alive) setEngineAlive(res.ok);
       } catch (e) {
         if (alive) setEngineAlive(false);
@@ -144,10 +144,10 @@ export default function AdminNavbar() {
               alignItems: 'center',
               gap: 5
             }}
-            title={`Open Master Fleet Command (${masterUrl})`}
+            title={`Open Territory Fleet Command (${masterUrl})`}
           >
             <Server size={11} color="#fbbf24" />
-            <span>Master Fleet</span>
+            <span>Territory Fleet</span>
             <ExternalLink size={10} />
           </a>
 
@@ -166,10 +166,10 @@ export default function AdminNavbar() {
               alignItems: 'center',
               gap: 5
             }}
-            title={`Open Client Cockpit (${clientUrl})`}
+            title={`Open City Cockpit (${clientUrl})`}
           >
             <Laptop size={11} />
-            <span>Client Cockpit</span>
+            <span>City Cockpit</span>
             <ExternalLink size={10} />
           </a>
         </div>
