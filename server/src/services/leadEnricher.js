@@ -123,8 +123,11 @@ function parseDossierHtml(rawHtml, country = 'IN') {
     const cleanFb = sanitizeSocialUrl(`https://facebook.com/${fb[1]}`, 'facebook');
     if (cleanFb) result.facebook = cleanFb;
   }
-  const li = html.match(/https?:\/\/(?:www\.)?linkedin\.com\/company\/([a-zA-Z0-9_.-]+)/i);
-  if (li) result.linkedin = `https://linkedin.com/company/${li[1]}`;
+  const li = html.match(/https?:\/\/(?:www\.)?linkedin\.com\/(?:company|in)\/([a-zA-Z0-9_.-]+)/i);
+  if (li) {
+    const cleanLi = sanitizeSocialUrl(`https://linkedin.com/${li[0].includes('/in/') ? 'in' : 'company'}/${li[1]}`, 'linkedin');
+    if (cleanLi) result.linkedin = cleanLi;
+  }
   const yt = html.match(/https?:\/\/(?:www\.)?youtube\.com\/(?:@|channel\/|c\/)([a-zA-Z0-9_.-]+)/i);
   if (yt) {
     const cleanYt = sanitizeSocialUrl(`https://youtube.com/@${yt[1]}`, 'youtube');
@@ -153,12 +156,13 @@ async function rescuePhoneAndBasics(lead, country = 'IN') {
   const placeId = lead.placeId || '';
   const cc = String(country || lead.country || 'IN').toUpperCase();
 
-  const skipGmapLookup = (lead.source === 'gmap_direct_rpc' && Boolean(lead.phone)) || lead.source === 'deep_web_serp';
+  const needsRescue = !lead.mobilePhone || lead.isVirtualProxy || !lead.isMobile;
+  const skipGmapLookup = (lead.source === 'gmap_direct_rpc' && Boolean(lead.phone) && !lead.isVirtualProxy) || lead.source === 'deep_web_serp';
   const [gmapPlace, jdMatch] = await Promise.all([
-    (!lead.mobilePhone && !skipGmapLookup && (placeId || name))
+    (needsRescue && !skipGmapLookup && (placeId || name))
       ? lookupPlaceInGoogleMaps({ name, locality, city, lat: lead.lat, lng: lead.lng, country: cc, placeId }).catch(() => null)
       : Promise.resolve(null),
-    (cc === 'IN' && !lead.mobilePhone && lead.source !== 'deep_web_serp' && name && city)
+    (cc === 'IN' && !lead.mobilePhone && !lead.isVirtualProxy && lead.source !== 'deep_web_serp' && name && city)
       ? lookupBusinessInJustdial(name, locality, city).catch(() => null)
       : Promise.resolve(null)
   ]);
@@ -168,11 +172,16 @@ async function rescuePhoneAndBasics(lead, country = 'IN') {
     if (!hit) continue;
     if (!placeId && hit.name && !namesMatchLoosely(name, hit.name)) continue;
     if (hit.mobilePhone && !res.mobilePhone) {
-      res.mobilePhone = hit.mobilePhone;
-      res.phone = hit.phone || hit.mobilePhone;
-      res.isMobile = true;
-      res.whatsappLink = hit.whatsappLink || `https://wa.me/${String(hit.mobilePhone).replace(/\D/g, '')}`;
-      res.whatsappAvailable = true;
+      const pInfo = parsePhoneDetails(hit.mobilePhone, cc);
+      if (pInfo.isMobile && !pInfo.isVirtualProxy) {
+        res.mobilePhone = pInfo.mobile || hit.mobilePhone;
+        res.phone = pInfo.primary || hit.phone || hit.mobilePhone;
+        res.isMobile = true;
+        res.isVirtualProxy = false;
+        res.mobileVerified = 'Yes';
+        res.whatsappLink = pInfo.whatsappLink || `https://wa.me/${String(res.mobilePhone).replace(/\D/g, '')}`;
+        res.whatsappAvailable = true;
+      }
     }
     if (hit.landlinePhone && !res.landlinePhone) res.landlinePhone = hit.landlinePhone;
     if (hit.phone && !res.phone) res.phone = hit.phone;

@@ -35,9 +35,10 @@ export function parseIndianPhone(value) {
     const indianMobileShape = national.length === 10 && INDIAN_MOBILE_RE.test(national);
     const isKnownStdPrefix = /^(?:84552|84542|84582|841[4-8]2|8632|864[2-9]|8662|86722|87422|88122|8912)/.test(national);
     const isTollFree = isTollFreeNumber(national) || isTollFreeNumber(text);
+    const isVirtualProxy = /^(?:7947|8128|8460|90350|8197[0-9])/.test(national);
 
-    const isLandline = isTollFree || type === 'FIXED_LINE' || (type !== 'MOBILE' && isKnownStdPrefix) || !indianMobileShape;
-    const isMobile = !isLandline && !isTollFree && (
+    const isLandline = isTollFree || isVirtualProxy || type === 'FIXED_LINE' || (type !== 'MOBILE' && isKnownStdPrefix) || !indianMobileShape;
+    const isMobile = !isLandline && !isTollFree && !isVirtualProxy && (
       type === 'MOBILE' ||
       ((type === 'FIXED_LINE_OR_MOBILE' || type === 'UNKNOWN') && indianMobileShape)
     );
@@ -60,9 +61,10 @@ export function parseIndianPhone(value) {
       e164: parsed.number,
       national,
       type: isMobile ? 'MOBILE' : 'FIXED_LINE',
-      phoneType: isMobile ? 'mobile' : 'landline',
+      phoneType: isMobile ? 'mobile' : (isVirtualProxy ? 'proxy' : 'landline'),
       isMobile,
       isLandline,
+      isVirtualProxy,
       callUrl,
       whatsappUrl: isMobile ? `https://wa.me/91${national}` : ''
     };

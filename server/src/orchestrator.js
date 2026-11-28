@@ -20,6 +20,7 @@ const { scrapeSocialDorks } = require('./engines/socialDork');
 const { scrapeDeepWebSerp } = require('./engines/serp');
 const { queueLeadEnrichment, drainPhoneRescue, abortSessionEnrichment, getEnricherStats } = require('./services/leadEnricher');
 const { normalizeLead } = require('./engines/contract');
+const { parseAddress } = require('./services/addressParser');
 const HardwareSafetyEngine = require('./services/hardwareSafety');
 const folderStore = require('./folderStore');
 const store = require('./store');
@@ -232,11 +233,13 @@ class PolyglotOrchestrator {
     const dropCounts = { invalid: 0, closed: 0, outOfBounds: 0, purity: 0, domainMismatch: 0, relevance: 0, error: 0, duplicate: 0 };
 
     const resolveCanonicalSubcategory = (targetLead, spec, qClean, mSub) => {
-      const current = String(mSub || targetLead.matchedSubcategory || targetLead.subcategory || '').trim();
-      const isBare = !current || current.toLowerCase() === qClean.toLowerCase() || current.toLowerCase() === String(spec?.key || '').toLowerCase();
+      let current = String(mSub || targetLead.matchedSubcategory || targetLead.subcategory || '').trim();
+      current = current.replace(/\s+(?:Centers?|Companies|Services|Specialists|Agencies)$/i, '').trim();
+      const isBare = !current || current.toLowerCase() === qClean.toLowerCase() || current.toLowerCase() === String(spec?.key || '').toLowerCase()
+        || /photographers?,\s*studios?\s*&\s*videographers?/i.test(current);
       if (!isBare) return current;
       if (!spec?.subvectors || spec.subvectors.length === 0) return current || qClean;
-      const combined = `${targetLead.name || ''} ${targetLead.category || ''}`.toLowerCase();
+      const combined = `${targetLead.name || ''} ${targetLead.category || ''} ${current}`.toLowerCase();
       if (spec.key === 'schools') {
         if (/montessori|preschool|kindergarten|play\s*school|nursery|daycare|kids\b/i.test(combined)) {
           return spec.subvectors.find((s) => /montessori|preschool/i.test(s)) || spec.subvectors[4] || spec.subvectors[0];
@@ -303,9 +306,19 @@ class PolyglotOrchestrator {
       lead.matchedSubcategory = canonicalSub;
       lead.subcategory = canonicalSub;
       lead.searchZone = zoneName || lead.searchZone || '';
-      lead.zone = lead.searchZone || lead.locality || resolvedCity;
+      const authLocality = lead.locality || lead.area || (lead.address ? parseAddress(lead.address, cc, resolvedCity).area : '');
+      lead.locality = authLocality || lead.locality || zoneName;
+      lead.zone = authLocality || lead.locality || lead.searchZone || resolvedCity;
       if (!lead.city || /\bcolony\b/i.test(lead.city)) {
         lead.city = zoneMeta?.searchLocation || resolvedCity;
+      }
+      if ((!lead.state || !lead.pincode) && lead.address) {
+        const reParsed = parseAddress(lead.address, cc, resolvedCity);
+        if (!lead.state && reParsed.state) lead.state = reParsed.state;
+        if (!lead.pincode && reParsed.postalCode) {
+          lead.pincode = reParsed.postalCode;
+          lead.postalCode = reParsed.postalCode;
+        }
       }
       if (!lead.state && cc === 'GB') {
         lead.state = /london/i.test(`${lead.city} ${lead.address || ''}`) ? 'Greater London' : 'England';

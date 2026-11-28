@@ -10,7 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const { isUnsafeLeadOrUrl, isValidBusinessEmail, isSharedDirectoryHost, getRegistrableDomain, sanitizeSocialUrl } = require('./taxonomy/safetyFilter');
 const { haversineKm } = require('./geo/osmPolygon');
-const { isDummyPhoneDigits, isTollFreeNumber } = require('./engines/phoneUtils');
+const { isDummyPhoneDigits, isTollFreeNumber, isVirtualProxyInPhone } = require('./engines/phoneUtils');
 const { trustRank, tokenSetRatio, computeQualityScore, computeRelevanceScore, dedupeByCompanyDomain, applyUniversalFilters } = require('./services/goldenMerger');
 const { parseAddress } = require('./services/addressParser');
 
@@ -233,8 +233,28 @@ function mergeIntoExisting(existing, incoming) {
     if (incoming.postalCode) { existing.postalCode = incoming.postalCode; existing.pincode = incoming.postalCode; }
     enriched = true;
   }
-  if (!existing.subcategory && incoming.subcategory) { existing.subcategory = incoming.subcategory; enriched = true; }
-  if (!existing.matchedSubcategory && incoming.matchedSubcategory) { existing.matchedSubcategory = incoming.matchedSubcategory; enriched = true; }
+  if (incoming.zone && existing.zone !== incoming.zone) { existing.zone = incoming.zone; enriched = true; }
+  if (incoming.locality && existing.locality !== incoming.locality) { existing.locality = incoming.locality; enriched = true; }
+  if (incoming.area && existing.area !== incoming.area) { existing.area = incoming.area; enriched = true; }
+  if (incoming.isVirtualProxy != null) {
+    existing.isVirtualProxy = Boolean(incoming.isVirtualProxy);
+    if (existing.isVirtualProxy) {
+      existing.isMobile = false;
+      existing.isLandline = true;
+      existing.mobileVerified = 'Proxy';
+      existing.whatsappLink = '';
+      existing.whatsappAvailable = false;
+      existing.mobilePhone = '';
+      enriched = true;
+    }
+  }
+  if (incoming.subcategory) {
+    if (!existing.subcategory || /Centers|Companies|Services|Specialists|Agencies/i.test(existing.subcategory)) {
+      existing.subcategory = incoming.subcategory;
+      existing.matchedSubcategory = incoming.matchedSubcategory || incoming.subcategory;
+      enriched = true;
+    }
+  }
   if (Array.isArray(incoming.phones) && incoming.phones.length) {
     const mergedPhones = Array.from(new Set([...(existing.phones || []), ...incoming.phones]));
     if (mergedPhones.length > (existing.phones?.length || 0)) { existing.phones = mergedPhones; enriched = true; }
@@ -320,9 +340,32 @@ function sanitizeStoredLead(lead) {
     }
   }
   if (lead.city && /\blondon\s+colony\b/i.test(lead.city)) { lead.city = 'London'; dirty = true; }
+  if (lead.subcategory && /Centers|Companies|Services|Specialists|Agencies/i.test(lead.subcategory)) {
+    lead.subcategory = lead.subcategory.replace(/\s+(?:Centers?|Companies|Services|Specialists|Agencies)$/i, '').trim();
+    if (lead.matchedSubcategory) {
+      lead.matchedSubcategory = lead.matchedSubcategory.replace(/\s+(?:Centers?|Companies|Services|Specialists|Agencies)$/i, '').trim();
+    }
+    dirty = true;
+  }
   const cc = String(lead.country || 'IN').toUpperCase();
-  if (lead.address && (!lead.postalCode || !lead.pincode || !lead.state || !lead.city)) {
+  if (cc === 'IN' && isVirtualProxyInPhone(lead.phone || lead.mobilePhone)) {
+    lead.isVirtualProxy = true;
+    lead.isMobile = false;
+    lead.isLandline = true;
+    lead.mobileVerified = 'Proxy';
+    lead.whatsappLink = '';
+    lead.whatsappAvailable = false;
+    lead.mobilePhone = '';
+    lead.landlinePhone = lead.phone || lead.landlinePhone;
+    dirty = true;
+  }
+  if (lead.address) {
     const parsed = parseAddress(lead.address, cc, lead.city || '');
+    if (parsed.area) {
+      if (lead.locality !== parsed.area) { lead.locality = parsed.area; dirty = true; }
+      if (lead.area !== parsed.area) { lead.area = parsed.area; dirty = true; }
+      if (lead.zone !== parsed.area) { lead.zone = parsed.area; dirty = true; }
+    }
     if ((!lead.postalCode || !lead.pincode) && parsed.postalCode) {
       lead.postalCode = parsed.postalCode;
       lead.pincode = parsed.postalCode;
@@ -334,10 +377,6 @@ function sanitizeStoredLead(lead) {
     }
     if (!lead.city && parsed.city) {
       lead.city = parsed.city;
-      dirty = true;
-    }
-    if (!lead.area && parsed.area) {
-      lead.area = parsed.area;
       dirty = true;
     }
   }

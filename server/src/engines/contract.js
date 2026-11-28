@@ -42,10 +42,12 @@ function normalizeLead(raw = {}, source = 'unknown') {
   const cc = String(raw.country || raw.countryCode || 'IN').toUpperCase().trim();
   const cleanName = String(raw.name || raw.title || '').trim();
   const parsedAddr = parseAddress(raw.address || '', cc, raw.city || '');
-  const cleanLocality = String(raw.locality || raw.area || parsedAddr.area || '').trim();
+  const authenticLocality = String(parsedAddr.area || raw.locality || raw.area || '').trim();
+  const cleanLocality = authenticLocality || String(raw.locality || raw.area || '').trim();
   const cleanCity = String(parsedAddr.city || raw.city || '').trim();
-  const searchZone = String(raw.searchZone || raw.zone || raw.zoneName || '').trim();
-  const mapsUrl = buildFallbackMapsLink(raw, cleanName, cleanLocality || searchZone, cleanCity);
+  const searchZone = String(raw.searchZone || '').trim();
+  const effectiveZone = authenticLocality || searchZone || cleanCity;
+  const mapsUrl = buildFallbackMapsLink(raw, cleanName, authenticLocality || searchZone, cleanCity);
 
   const srcName = String(raw.source || source).trim();
   const lead = {
@@ -58,6 +60,7 @@ function normalizeLead(raw = {}, source = 'unknown') {
     phones: Array.isArray(raw.phones) ? [...new Set(raw.phones.filter(Boolean))] : [],
     isMobile: Boolean(raw.isMobile),
     isLandline: Boolean(raw.isLandline),
+    isVirtualProxy: Boolean(raw.isVirtualProxy),
     whatsappAvailable: Boolean(raw.whatsappAvailable),
     whatsappLink: raw.whatsappLink || '',
     callUrl: raw.callUrl || '',
@@ -77,10 +80,10 @@ function normalizeLead(raw = {}, source = 'unknown') {
     linkedinFollowers: raw.linkedinFollowers || '',
     socialMediaCount: Number(raw.socialMediaCount || 0),
     address: String(raw.address || '').trim(),
-    area: String(raw.area || parsedAddr.area || cleanLocality || '').trim(),
-    locality: cleanLocality,
+    area: String(authenticLocality || parsedAddr.area || raw.area || '').trim(),
+    locality: authenticLocality || cleanLocality,
     searchZone,
-    zone: searchZone || cleanLocality,
+    zone: effectiveZone,
     mandal: String(raw.mandal || '').trim(),
     city: cleanCity,
     district: String(raw.district || '').trim(),
@@ -131,7 +134,17 @@ function normalizeLead(raw = {}, source = 'unknown') {
 
   if (lead.phone) {
     const info = parsePhoneDetails(lead.phone, cc);
-    if (info.isMobile) {
+    if (info.isVirtualProxy) {
+      lead.isVirtualProxy = true;
+      lead.isMobile = false;
+      lead.isLandline = true;
+      lead.mobileVerified = 'Proxy';
+      lead.landlinePhone = info.landline || lead.phone;
+      lead.mobilePhone = '';
+      lead.whatsappAvailable = false;
+      lead.whatsappLink = '';
+      lead.needsPhoneRescue = true;
+    } else if (info.isMobile) {
       lead.isMobile = true;
       lead.isLandline = false;
       lead.mobileVerified = 'Yes';

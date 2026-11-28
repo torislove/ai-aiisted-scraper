@@ -52,6 +52,17 @@ function isTollFreeNumber(rawOrDigits) {
          /\b1800\s*\d{3,}/i.test(str);
 }
 
+function isVirtualProxyInPhone(digits = '') {
+  const d = String(digits || '').replace(/\D/g, '');
+  const d10 = d.length === 12 && d.startsWith('91') ? d.slice(2) : (d.length === 11 && d.startsWith('0') ? d.slice(1) : d);
+  if (d10.length === 10) {
+    if (/^7947\d{6}$/.test(d10)) return true;
+    if (/^(?:8128|8460|90350|8197[0-9])/.test(d10)) return true;
+  }
+  if (/^0?7947\d{6}/.test(d)) return true;
+  return false;
+}
+
 function parsePhoneDetails(rawPhone, countryCode = 'IN') {
   const empty = { primary: '', mobile: '', landline: '', isMobile: false, isLandline: false, mobileVerified: 'No', whatsappLink: '' };
   if (!rawPhone) return empty;
@@ -72,6 +83,21 @@ function parsePhoneDetails(rawPhone, countryCode = 'IN') {
       isMobile: false,
       isLandline: true,
       mobileVerified: 'No',
+      whatsappLink: ''
+    };
+  }
+
+  if (cc === 'IN' && isVirtualProxyInPhone(rawDigits)) {
+    const d10 = rawDigits.slice(-10);
+    const formatted = d10.length === 10 ? formatInMobile(d10) : raw;
+    return {
+      primary: formatted,
+      mobile: '',
+      landline: formatted,
+      isMobile: false,
+      isLandline: true,
+      isVirtualProxy: true,
+      mobileVerified: 'Proxy',
       whatsappLink: ''
     };
   }
@@ -216,6 +242,7 @@ module.exports = {
   BLACKLISTED_PHONES,
   isDummyPhoneDigits,
   isTollFreeNumber,
+  isVirtualProxyInPhone,
   parsePhoneDetails,
   extractPhonesFromText
 };

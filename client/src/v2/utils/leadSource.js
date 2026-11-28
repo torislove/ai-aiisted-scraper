@@ -201,8 +201,8 @@ export function buildLeadCsv(leads, { city = '' } = {}) {
   }
   const rows = deduped.map(({ lead, phones }) => {
     const source = leadSourceMeta(lead);
-    const zoneName = lead.searchZone || lead.zone || lead.zoneName || lead.locality || '';
-    const area = lead.area || lead.locality || lead.suburb || zoneName;
+    const zoneName = lead.locality || lead.area || lead.zone || lead.searchZone || '';
+    const area = lead.area || lead.locality || zoneName;
     const rawCity = String(lead.city || lead.village || city || '').trim();
     const cityVal = /\blondon\s+colony\b/i.test(rawCity) ? 'London' : rawCity;
     const addr = String(lead.address || '');
@@ -221,26 +221,55 @@ export function buildLeadCsv(leads, { city = '' } = {}) {
       } else if (cc === 'IN') {
         const m = addr.match(/\b([1-8]\d{5})\b/);
         if (m) pinVal = m[1];
+        else if (/guntur/i.test(`${cityVal} ${addr}`)) {
+          if (/brodipet|arundelpet|arundalpet/i.test(`${addr} ${area}`)) pinVal = '522002';
+          else if (/koritepadu/i.test(`${addr} ${area}`)) pinVal = '522007';
+          else if (/gorantla/i.test(`${addr} ${area}`)) pinVal = '522034';
+          else if (/old\s*guntur|kothapet|main\s*road/i.test(`${addr} ${area}`)) pinVal = '522001';
+          else if (/chuttugunta|at\s*agraharam/i.test(`${addr} ${area}`)) pinVal = '522004';
+          else if (/krishna\s*nagar|pattabhipuram|gujjanagundla|vidya\s*nagar/i.test(`${addr} ${area}`)) pinVal = '522006';
+        }
       } else if (cc === 'AU') {
         const m = addr.match(/\b(\d{4})\b/);
         if (m) pinVal = m[1];
       }
     }
     let stateVal = String(lead.state || '').trim();
-    if (!stateVal && addr) {
-      if (cc === 'GB') {
+    if (!stateVal) {
+      if (cc === 'IN') {
+        if (/guntur|vijayawada|visakhapatnam|vizag|tirupati|nellore|kakinada|rajahmundry/i.test(`${cityVal} ${addr}`)) stateVal = 'Andhra Pradesh';
+        else if (/hyderabad|secunderabad|warangal/i.test(`${cityVal} ${addr}`)) stateVal = 'Telangana';
+        else if (/bangalore|bengaluru|mysore/i.test(`${cityVal} ${addr}`)) stateVal = 'Karnataka';
+        else if (/chennai|coimbatore/i.test(`${cityVal} ${addr}`)) stateVal = 'Tamil Nadu';
+        else if (/mumbai|pune/i.test(`${cityVal} ${addr}`)) stateVal = 'Maharashtra';
+        else if (/delhi/i.test(`${cityVal} ${addr}`)) stateVal = 'Delhi';
+      } else if (cc === 'GB') {
         stateVal = /london/i.test(`${cityVal} ${addr}`) ? 'Greater London' : 'England';
       } else if (cc === 'US') {
         const m = addr.match(/\b([A-Z]{2})\s+\d{5}\b/);
         if (m) stateVal = m[1];
+        else if (/austin|dallas|houston|san\s*antonio/i.test(`${cityVal} ${addr}`)) stateVal = 'TX';
+        else if (/los\s*angeles|san\s*francisco|san\s*diego/i.test(`${cityVal} ${addr}`)) stateVal = 'CA';
+        else if (/miami|orlando|tampa/i.test(`${cityVal} ${addr}`)) stateVal = 'FL';
+        else if (/chicago/i.test(`${cityVal} ${addr}`)) stateVal = 'IL';
+        else if (/new\s*york/i.test(`${cityVal} ${addr}`)) stateVal = 'NY';
       } else if (cc === 'AU') {
         const m = addr.match(/\b(NSW|VIC|QLD|WA|SA|TAS|ACT|NT)\b/i);
         if (m) stateVal = m[1].toUpperCase();
+        else if (/sydney/i.test(`${cityVal} ${addr}`)) stateVal = 'NSW';
+        else if (/melbourne/i.test(`${cityVal} ${addr}`)) stateVal = 'VIC';
+        else if (/brisbane/i.test(`${cityVal} ${addr}`)) stateVal = 'QLD';
+        else if (/perth/i.test(`${cityVal} ${addr}`)) stateVal = 'WA';
       } else if (cc === 'AE') {
         const m = addr.match(/\b(Dubai|Abu Dhabi|Sharjah|Ajman|Ras Al Khaimah|Fujairah|Umm Al Quwain)\b/i);
         if (m) stateVal = m[1];
+        else if (/dubai/i.test(`${cityVal} ${addr}`)) stateVal = 'Dubai';
+        else if (/abu\s*dhabi/i.test(`${cityVal} ${addr}`)) stateVal = 'Abu Dhabi';
       }
     }
+    const isProxy = Boolean(lead.isVirtualProxy || lead.mobileVerified === 'Proxy' || phones.mobile?.isVirtualProxy);
+    const verifiedLabel = isProxy ? 'Proxy' : (phones.isMobile ? 'Yes' : 'No');
+    const waLink = isProxy ? '' : phones.whatsapp;
     const allEmails = Array.isArray(lead.emails) && lead.emails.length
       ? lead.emails.join('; ')
       : (lead.email || '');
@@ -250,8 +279,8 @@ export function buildLeadCsv(leads, { city = '' } = {}) {
       lead.matchedSubcategory || lead.subcategory || lead.query || '',
       lead.category || 'Unknown',
       phones.primary,
-      phones.isMobile ? 'Yes' : 'No',
-      phones.whatsapp,
+      verifiedLabel,
+      waLink,
       phones.secondary,
       lead.email || '',
       allEmails,
