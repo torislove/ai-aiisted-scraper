@@ -152,8 +152,20 @@ export default function MasterOmniSearchBar({
       };
     });
 
+    const trimmed = String(val || '').trim();
+    const typedItem = trimmed.length >= 2 ? [{
+      type: 'typed',
+      isTypedQuery: true,
+      text: trimmed,
+      category: parsed.q || trimmed,
+      city: parsed.c || city,
+      country: activeCc,
+      badge: 'Search Typed',
+      subtitle: `Search exact: "${trimmed}"`
+    }] : [];
+
     let catItems = [];
-    if (val.trim().length >= 2) {
+    if (trimmed.length >= 2) {
       try {
         const res = await fetch(`/api/search/suggest?q=${encodeURIComponent(val)}&country=${encodeURIComponent(activeCc)}`);
         if (res.ok) {
@@ -162,7 +174,7 @@ export default function MasterOmniSearchBar({
         }
       } catch (_) {}
     }
-    setSuggestions([...territoryItems, ...catItems].slice(0, 10));
+    setSuggestions([...typedItem, ...territoryItems, ...catItems].slice(0, 10));
   };
 
   const handleInputChange = (val) => {

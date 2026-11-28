@@ -35,7 +35,7 @@ const WORD_TYPOS = {
   fitnes: 'fitness', photogrpher: 'photographers', photogrpaher: 'photographers',
   veterinry: 'veterinary', veternary: 'veterinary', vetinary: 'veterinary',
   softwre: 'software companies', jewellry: 'jewellery', jwellery: 'jewellery', furinture: 'furniture',
-  turmaric: 'turmeric', tumeric: 'turmeric', turmairc: 'turmeric', paspu: 'pasupu', mirchi: 'chilli',
+  turmaric: 'turmeric', termaric: 'turmeric', tumeric: 'turmeric', turmairc: 'turmeric', paspu: 'pasupu', mirchi: 'chilli',
   chemcal: 'chemical', chemcals: 'chemicals', waterproffing: 'waterproofing', waterprofing: 'waterproofing',
   // Indian colloquials
   kirana: 'grocery stores', kirna: 'grocery stores', krana: 'grocery stores',

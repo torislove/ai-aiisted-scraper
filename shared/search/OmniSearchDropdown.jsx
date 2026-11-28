@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { Search, MapPin, Clock, CornerDownLeft, Globe2 } from 'lucide-react';
+import { Search, MapPin, Clock, CornerDownLeft, Globe2, Sparkles } from 'lucide-react';
 import { FlagSphere } from '../ui/FlagChip';
 
 export default function OmniSearchDropdown({
@@ -70,8 +70,15 @@ export default function OmniSearchDropdown({
         {items.map((s, idx) => {
           const active = idx === selectedIdx;
           const itemCountry = (s.country || country || 'IN').toUpperCase();
+          const isTyped = s.type === 'typed' || s.isTypedQuery;
+          const isCorrection = s.type === 'correction' || s.isCorrection;
           const isLocation = s.type === 'location' || s.type === 'district' || s.type === 'state';
-          const badgeLabel = s.badge || (s.type === 'recent' ? 'Recent' : s.type === 'location' ? 'City' : 'Category');
+          const badgeLabel = s.badge || (
+            isTyped ? 'Search Typed' :
+            isCorrection ? 'Did you mean' :
+            s.type === 'recent' ? 'Recent' :
+            isLocation ? 'City' : 'Category'
+          );
 
           return (
             <div
@@ -84,13 +91,17 @@ export default function OmniSearchDropdown({
                 justifyContent: 'space-between',
                 gap: 12,
                 cursor: 'pointer',
-                background: active ? '#fffbeb' : 'transparent',
+                background: active ? '#fffbeb' : isCorrection ? 'rgba(254, 243, 199, 0.35)' : 'transparent',
                 color: active ? '#78350f' : 'var(--lp-ink)',
                 borderBottom: '1px solid rgba(15, 23, 42, 0.05)'
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
-                {s.type === 'recent' ? (
+                {isTyped ? (
+                  <Search size={14} color="#0284c7" style={{ flexShrink: 0 }} />
+                ) : isCorrection ? (
+                  <Sparkles size={14} color="#d97706" style={{ flexShrink: 0 }} />
+                ) : s.type === 'recent' ? (
                   <Clock size={14} color="#94a3b8" style={{ flexShrink: 0 }} />
                 ) : isLocation ? (
                   <MapPin size={14} color="#0284c7" style={{ flexShrink: 0 }} />
@@ -102,7 +113,7 @@ export default function OmniSearchDropdown({
                     {s.text || `${s.category} in ${s.city}`}
                   </div>
                   {s.subtitle && (
-                    <div style={{ fontSize: 11.5, fontWeight: 600, color: '#64748b', marginTop: 1 }}>
+                    <div style={{ fontSize: 11.5, fontWeight: 600, color: isCorrection ? '#b45309' : '#64748b', marginTop: 1 }}>
                       {s.subtitle}
                     </div>
                   )}

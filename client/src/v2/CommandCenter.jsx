@@ -105,10 +105,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
     onVendorReceived: useCallback((vendor, incomingSessionId) => {
       const targetSid = incomingSessionId || vendor?.sessionId || '';
       if (activeSessionIdRef.current && targetSid && targetSid !== activeSessionIdRef.current) return;
-      if (pendingSweepResetRef.current) {
-        pendingSweepResetRef.current = false;
-        vault.clearVault();
-      }
+      if (!activeSessionIdRef.current && targetSid) activeSessionIdRef.current = targetSid;
       if (hasExecutedRef.current || scanningRef.current) vault.ingestLead(vendor);
     }, [vault]),
     onActivePoint: useCallback(() => {}, []),
@@ -166,8 +163,14 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       hasExecutedRef.current = true;
       scanningRef.current = true;
       activeSessionIdRef.current = '';
-      pendingSweepResetRef.current = true;
+      pendingSweepResetRef.current = false;
+      vault.clearVault();
       scrapedFolders.clearFolderSelection();
+      if (searchParams.has('folderId')) {
+        const nextParams = new URLSearchParams(searchParams);
+        nextParams.delete('folderId');
+        setSearchParams(nextParams, { replace: true });
+      }
       setHasExecutedSearch(true);
       const started = await stream.startSweep({
         query: qRun, city: cRun, country: ccRun, strategy,
@@ -240,7 +243,12 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
     activeSessionIdRef.current = '';
     scrapedFolders.clearFolderSelection();
     vault.clearVault();
-  }, [navigate, vault, scrapedFolders]);
+    if (searchParams.has('folderId')) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('folderId');
+      setSearchParams(nextParams, { replace: true });
+    }
+  }, [navigate, vault, scrapedFolders, searchParams, setSearchParams]);
 
   const handleLoadFolderScope = useCallback(async (folderId, scope = {}) => {
     const detail = await scrapedFolders.loadFolderScope(folderId, scope);

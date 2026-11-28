@@ -108,10 +108,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
     onVendorReceived: useCallback((vendor, incomingSessionId) => {
       const targetSid = incomingSessionId || vendor?.sessionId || '';
       if (activeSessionIdRef.current && targetSid && targetSid !== activeSessionIdRef.current) return;
-      if (pendingSweepResetRef.current) {
-        pendingSweepResetRef.current = false;
-        vault.clearVault();
-      }
+      if (!activeSessionIdRef.current && targetSid) activeSessionIdRef.current = targetSid;
       if (hasExecutedRef.current || scanningRef.current) vault.ingestLead(vendor);
     }, [vault]),
     onSweepFinished: useCallback((payload) => {
@@ -150,8 +147,14 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       hasExecutedRef.current = true;
       scanningRef.current = true;
       activeSessionIdRef.current = '';
-      pendingSweepResetRef.current = true;
+      pendingSweepResetRef.current = false;
+      vault.clearVault();
       scrapedFolders.clearFolderSelection();
+      if (searchParams.has('folderId')) {
+        const nextParams = new URLSearchParams(searchParams);
+        nextParams.delete('folderId');
+        setSearchParams(nextParams, { replace: true });
+      }
       setHasExecutedSearch(true);
       const started = await stream.startSweep({
         query: qRun,

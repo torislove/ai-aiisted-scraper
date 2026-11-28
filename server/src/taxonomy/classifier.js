@@ -64,13 +64,16 @@ function passesUniversalPurityGate(leadOrName, specificityOrCategory, ...rest) {
     return false;
   }
 
-  // Category-First Veto: explicit cross-sector Google Maps category mismatch
-  const isExplicitMismatchedCategory = /\b(book\s*store|stationery|computer\s*(?:store|shop|training)|electronics\s*store|sporting\s*goods|saw\s*mill|seed\s*store|clothing|apparel|shoe\s*store|grocery|supermarket|beauty\s*parlou?r|salon|spa|makeup|hairdresser|playground|sports\s*ground|stadium|cricket\s*ground|training\s*cent(?:er|re)|music\s*school|dance\s*school|martial\s*arts|kung\s*fu|karate|rice\s*wholesaler|wholesal|distributor|mandi|mill)\b/i.test(rawCat);
-  if (isExplicitMismatchedCategory && (specificity?.key === 'schools' || specificity?.categoryFamily === 'schools' || specificity?.categoryFamily === 'education')) {
+  // Category-First Veto: explicit cross-sector Google Maps category mismatch for education/schools
+  const isEducationMismatch = /\b(book\s*store|stationery|computer\s*(?:store|shop|training)|electronics\s*store|sporting\s*goods|saw\s*mill|seed\s*store|clothing|apparel|shoe\s*store|grocery|supermarket|beauty\s*parlou?r|salon|spa|makeup|hairdresser|playground|sports\s*ground|stadium|cricket\s*ground|training\s*cent(?:er|re)|music\s*school|dance\s*school|martial\s*arts|kung\s*fu|karate|rice\s*wholesaler|wholesal|distributor|mandi|mill)\b/i.test(rawCat);
+  if (isEducationMismatch && (specificity?.key === 'schools' || specificity?.categoryFamily === 'schools' || specificity?.categoryFamily === 'education')) {
     return false;
   }
-  if (isExplicitMismatchedCategory && specificity?.strictFilterRe && !specificity.strictFilterRe.test(nameWithoutLandmark)) {
-    return false;
+
+  // Category-First Veto for Agro Commodities (reject building materials, hardware, electronics, vegetables, fruits, dry fruits, grocery, supermarkets)
+  if (specificity?.categoryFamily === 'agro_commodity') {
+    const isCommodityMismatch = /\b(building\s*materials?\s*store|hardware\s*store|dry\s*fruit\s*store|vegetable\s*(?:wholesale\s*market|shop|market)|fruits?\s*wholesaler|supermarket|grocery\s*store|wholesale\s*grocer|industrial\s*chemicals|beverage|book\s*store|shoe\s*store|clothing|salon|parlou?r|hospital|clinic)\b/i.test(rawCat);
+    if (isCommodityMismatch) return false;
   }
 
   // Drop bare empty locality pins with no category and no phone (e.g. "Purani Haveli")
@@ -492,8 +495,8 @@ function classifyQuery(query, countryCode = 'IN') {
       label: commodity.label,
       categoryFamily: 'agro_commodity',
       countryCode: code,
-      strictFilterRe: new RegExp(`(?:${commodity.key}|mill|processing|trader|wholesal|mandi|apmc|agro)`, 'i'),
-      rejectRe: /\b(book\s*store|computer|laptop|mobile|shoe|clothing|hospital|clinic|doctor|dentist|salon)\b/i,
+      strictFilterRe: commodity.strictFilterRe || new RegExp(`(?:${commodity.key})`, 'i'),
+      rejectRe: commodity.rejectRe || /\b(book\s*store|computer|laptop|mobile|shoe|clothing|hospital|clinic|doctor|dentist|salon)\b/i,
       subvectors: commodity.subvectors
     };
   }

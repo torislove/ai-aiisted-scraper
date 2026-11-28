@@ -12,6 +12,7 @@ import { IntentPill } from '../ui/Primitives';
 import { FlagSphere } from '../ui/FlagChip';
 import OmniCountryPicker from './OmniCountryPicker';
 import OmniSearchDropdown from './OmniSearchDropdown';
+import { buildPrioritizedSuggestions } from './suggestionBuilder';
 import { readRecentSearches, saveRecentSearch, clearRecentSearches } from './searchRecent';
 
 const RECENT_STORAGE_KEY = 'lp_recent_searches_v1';
@@ -172,10 +173,17 @@ export default function OmniSearchBar({
           setCountry?.(nextCc);
           setAutoFixedNote(`Auto-switched to ${data.detectedCountryMismatch.flag || ''} ${data.detectedCountryMismatch.countryName}`);
         }
-        if (Array.isArray(data?.suggestions)) {
-          setSuggestions(data.suggestions);
-          setShowDropdown(true);
-        }
+        const built = buildPrioritizedSuggestions({
+          rawInput: nextVal,
+          city,
+          country,
+          effectiveCountry: suggestCc,
+          backendData: data,
+          idleFix,
+          limit: 8
+        });
+        setSuggestions(built);
+        setShowDropdown(built.length > 0);
       } catch (_) { }
     }, 320);
   };
@@ -239,10 +247,7 @@ export default function OmniSearchBar({
 
     const det = detectCountryForText(finalC);
     const effectiveCountry = det?.country || country;
-    if (det && det.country !== country) {
-      setCountry?.(det.country);
-    }
-
+    if (det && det.country !== country) setCountry?.(det.country);
     setInputHint('');
     selfEmitRef.current = { q: finalQ, c: finalC };
     setQuery?.(finalQ);
@@ -251,27 +256,23 @@ export default function OmniSearchBar({
       const targetMeta = getCountryByCode(det.country);
       setAutoFixedNote(`Auto-switched to ${targetMeta.flag} ${targetMeta.name} (${formatPlaceDisplay(finalC, effectiveCountry, false)})`);
     } else if (parsed.didCorrect) {
-      const normalizedStr = `${finalQ} in ${finalC}`;
-      setRawInput(normalizedStr);
-      setAutoFixedNote(`Auto-corrected to "${normalizedStr}"`);
+      setRawInput(`${finalQ} in ${finalC}`);
+      setAutoFixedNote(`Auto-corrected to "${finalQ} in ${finalC}"`);
     } else {
       setAutoFixedNote('');
     }
 
     const resolvedTax = classifyClientQuery(finalQ, effectiveCountry);
-    const activeSubcategories =
-      resolvedTax.mode === 'umbrella'
-        ? resolvedTax.subcategories.filter((s) => !disabledSubs.has(s))
-        : undefined;
+    const activeSubcategories = resolvedTax.mode === 'umbrella'
+      ? resolvedTax.subcategories.filter((s) => !disabledSubs.has(s))
+      : undefined;
     saveRecent(effectiveCountry, finalQ, finalC);
     setRecentList(readRecent(effectiveCountry));
     if (selectedLocationMetaRef.current && !metaCityMatches(selectedLocationMetaRef.current, finalC)) {
       selectedLocationMetaRef.current = null;
     }
     onStart?.(activeSubcategories, {
-      query: finalQ,
-      city: finalC,
-      country: effectiveCountry,
+      query: finalQ, city: finalC, country: effectiveCountry,
       locationMeta: selectedLocationMetaRef.current || undefined
     });
   };
@@ -280,24 +281,14 @@ export default function OmniSearchBar({
 
   const handleSelectItem = (item) => {
     const pickedCc = item.country ? String(item.country).toUpperCase() : country;
-    if (pickedCc !== country) {
-      setCountry?.(pickedCc);
-    }
+    if (pickedCc !== country) setCountry?.(pickedCc);
     const baseCity = item.isDisambiguated && item.parentCity && item.parentCity !== item.city
       ? `${item.city}, ${item.parentCity}`
       : String(item.city || '').split(',')[0].trim();
     const cleanCity = baseCity || String(item.city || '').trim();
-    if (item.coordinates && Number.isFinite(item.coordinates.lat) && Number.isFinite(item.coordinates.lng)) {
-      selectedLocationMetaRef.current = {
-        lat: item.coordinates.lat,
-        lng: item.coordinates.lng,
-        name: item.city || item.name,
-        city: cleanCity || item.city || '',
-        radiusKm: 4.0
-      };
-    } else {
-      selectedLocationMetaRef.current = null;
-    }
+    selectedLocationMetaRef.current = (item.coordinates && Number.isFinite(item.coordinates.lat))
+      ? { lat: item.coordinates.lat, lng: item.coordinates.lng, name: item.city || item.name, city: cleanCity || item.city || '', radiusKm: 4.0 }
+      : null;
     const fullText = item.category && cleanCity ? `${item.category} in ${cleanCity}` : (item.text || '');
     selfEmitRef.current = { q: item.category || query, c: cleanCity || city };
     setRawInput(fullText);

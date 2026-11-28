@@ -37,7 +37,7 @@ export const STATIC_WORD_TYPOS = {
   fitnes: 'fitness', photogrpher: 'photographers', photogrpaher: 'photographers',
   veterinry: 'veterinary', veternary: 'veterinary', vetinary: 'veterinary',
   softwre: 'software companies', softwere: 'software companies', jewellry: 'jewellery', jwellery: 'jewellery', furinture: 'furniture',
-  turmaric: 'turmeric', tumeric: 'turmeric', turmairc: 'turmeric', paspu: 'pasupu', mirchi: 'chilli',
+  turmaric: 'turmeric', termaric: 'turmeric', tumeric: 'turmeric', turmairc: 'turmeric', paspu: 'pasupu', mirchi: 'chilli',
   chemcal: 'chemical', chemcals: 'chemicals', waterproffing: 'waterproofing', waterprofing: 'waterproofing',
   // Indian colloquials (single-word forms only — multi-word handled by CANONICAL_CATEGORIES)
   kirana: 'grocery stores', kirna: 'grocery stores', krana: 'grocery stores',
