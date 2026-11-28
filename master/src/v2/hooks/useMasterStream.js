@@ -120,10 +120,11 @@ export function useMasterStream({ onVendorReceived, onActivePoint, onSweepFinish
     };
   }, [checkServerHealth, finalizeIfTerminal]);
 
-  const startSweep = useCallback(async ({ query, location, country = 'IN', selectedZones, subcategories, startZoneIndex = 0, maxStateDistricts = 12, locationMeta }) => {
+  const startSweep = useCallback(async ({ query, location, country = 'IN', selectedZones, subcategories, startZoneIndex = 0, maxStateDistricts = 12, locationMeta, sessionId }) => {
     try {
       lastDoneKeyRef.current = '';
       setScanning(true);
+      if (sessionId) setActiveStreamSessionId(sessionId);
       const res = await startMasterSweepApi({
         query,
         location,
@@ -132,7 +133,8 @@ export function useMasterStream({ onVendorReceived, onActivePoint, onSweepFinish
         subcategories: Array.isArray(subcategories) && subcategories.length > 0 ? subcategories : undefined,
         startZoneIndex: Number(startZoneIndex || 0),
         maxStateDistricts,
-        locationMeta
+        locationMeta,
+        sessionId
       });
       if (res?.runId || res?.sessionId) {
         setCurrentRun(res);

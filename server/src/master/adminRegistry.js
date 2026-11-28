@@ -93,7 +93,15 @@ const MASTER_ADMIN_PACK = {
     districts: {
       'harris county': { state: 'Texas', hq: 'Houston', center: { lat: 29.7604, lng: -95.3698 }, towns: ['Pasadena', 'Baytown', 'Katy', 'Spring', 'Humble', 'Cypress', 'Bellaire'], mandals: ['North Houston', 'West Houston', 'Clear Lake', 'Tomball', 'La Porte'] },
       'dallas county': { state: 'Texas', hq: 'Dallas', center: { lat: 32.7767, lng: -96.7970 }, towns: ['Irving', 'Garland', 'Grand Prairie', 'Mesquite', 'Richardson', 'Carrollton'], mandals: ['North Dallas', 'Oak Cliff', 'Farmers Branch', 'DeSoto', 'Duncanville'] },
-      'los angeles county': { state: 'California', hq: 'Los Angeles', center: { lat: 34.0522, lng: -118.2437 }, towns: ['Long Beach', 'Glendale', 'Santa Clarita', 'Pasadena', 'Torrance', 'Burbank', 'Santa Monica'], mandals: ['San Fernando Valley', 'San Gabriel Valley', 'South Bay', 'Westside'] }
+      'travis county': { state: 'Texas', hq: 'Austin', center: { lat: 30.2672, lng: -97.7431 }, towns: ['Austin', 'Pflugerville', 'Lakeway', 'Manor', 'Bee Cave'], mandals: ['Downtown Austin', 'UT Campus Area', 'North Austin', 'South Austin', 'Westlake Hills'] },
+      'bexar county': { state: 'Texas', hq: 'San Antonio', center: { lat: 29.4241, lng: -98.4936 }, towns: ['San Antonio', 'Converse', 'Helotes', 'Universal City', 'Schertz'], mandals: ['Downtown San Antonio', 'UTSA Area', 'Alamo Heights', 'Medical Center', 'Stone Oak'] },
+      'tarrant county': { state: 'Texas', hq: 'Fort Worth', center: { lat: 32.7555, lng: -97.3308 }, towns: ['Fort Worth', 'Arlington', 'Mansfield', 'Euless', 'Bedford', 'Grapevine'], mandals: ['TCU Area', 'Downtown Fort Worth', 'North Richland Hills', 'Haltom City'] },
+      'collin county': { state: 'Texas', hq: 'Plano', center: { lat: 33.0198, lng: -96.6989 }, towns: ['Plano', 'McKinney', 'Frisco', 'Allen', 'Wylie', 'Prosper'], mandals: ['West Plano', 'East Plano', 'Frisco North', 'McKinney Historic'] },
+      'denton county': { state: 'Texas', hq: 'Denton', center: { lat: 33.2148, lng: -97.1331 }, towns: ['Denton', 'Lewisville', 'Flower Mound', 'Highland Village', 'Corinth'], mandals: ['UNT Campus Area', 'TWU Area', 'Lewisville Valley'] },
+      'brazos county': { state: 'Texas', hq: 'College Station', center: { lat: 30.6280, lng: -96.3344 }, towns: ['College Station', 'Bryan'], mandals: ['Texas A&M Campus', 'Wolf Pen Creek', 'Northgate', 'Downtown Bryan'] },
+      'los angeles county': { state: 'California', hq: 'Los Angeles', center: { lat: 34.0522, lng: -118.2437 }, towns: ['Long Beach', 'Glendale', 'Santa Clarita', 'Pasadena', 'Torrance', 'Burbank', 'Santa Monica'], mandals: ['San Fernando Valley', 'San Gabriel Valley', 'South Bay', 'Westside'] },
+      'san diego county': { state: 'California', hq: 'San Diego', center: { lat: 32.7157, lng: -117.1611 }, towns: ['San Diego', 'Chula Vista', 'Oceanside', 'Escondido', 'Carlsbad'], mandals: ['Downtown San Diego', 'La Jolla', 'Mission Valley', 'Pacific Beach'] },
+      'orange county': { state: 'California', hq: 'Santa Ana', center: { lat: 33.7455, lng: -117.8677 }, towns: ['Anaheim', 'Irvine', 'Santa Ana', 'Huntington Beach', 'Fullerton'], mandals: ['UCI Campus', 'Anaheim Hills', 'Newport Beach'] }
     }
   },
   GB: {

@@ -134,10 +134,11 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
   }, [checkServerHealth, finalizeIfTerminal]);
 
   // Start new sweep (passes optional subcategories, zoneMode, and custom selectedZones)
-  const startSweep = useCallback(async ({ query, city, country = 'IN', strategy = 'smart', zoneMode = 'smart', selectedZones, subcategories, fastSweep = true, sessionName = '', startZoneIndex = 0, locationMeta }) => {
+  const startSweep = useCallback(async ({ query, city, country = 'IN', strategy = 'smart', zoneMode = 'smart', selectedZones, subcategories, fastSweep = true, sessionName = '', startZoneIndex = 0, locationMeta, sessionId }) => {
     try {
       lastDoneKeyRef.current = '';
       setScanning(true);
+      if (sessionId) setActiveStreamSessionId(sessionId);
       const res = await startAuto({
         query,
         city,
@@ -149,14 +150,13 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
         fastSweep,
         startZoneIndex: Number(startZoneIndex || 0),
         name: sessionName || `${query} in ${city}`,
-        locationMeta
+        locationMeta,
+        sessionId
       });
       if (res?.runId || res?.sessionId) {
         setCurrentRun(res);
         const sid = res.sessionId || res.runId;
         setActiveStreamSessionId(sid);
-        // Reconnect immediately so this socket is scoped to the new sweep and
-        // starts receiving its vendor events from the first wave.
         try { streamRef.current?.reconnect(); } catch (_) {}
       }
       return res;

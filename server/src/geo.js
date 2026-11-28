@@ -126,14 +126,9 @@ function resolveZones(location, countryCode = 'IN', zoneMode = 'smart') {
   const normCountry = String(countryCode || 'IN').toUpperCase();
   const key = resolveCityKey(location, normCountry) || resolveCityKey(location);
   const cityData = key ? KNOWN_CITIES[key] : null;
-  const targetName = cityData?.city || String(location || '').trim();
 
-  const cached = getCachedCity(targetName, normCountry, zoneMode);
-  if (cached && cached.zones?.length > 0) {
-    return { ...cached, zones: prioritizeTargetWard(cached.zones, location) };
-  }
-
-  if (cityData) {
+  // Authoritative curated pack always takes absolute precedence over generic dynamic disk cache
+  if (cityData && !cityData.isGeoNames && Array.isArray(cityData.zones) && cityData.zones.length > 0) {
     return {
       cityName: cityData.city,
       country: cityData.country,
@@ -144,6 +139,12 @@ function resolveZones(location, countryCode = 'IN', zoneMode = 'smart') {
       smartCount: cityData.zones.length,
       zones: prioritizeTargetWard(cityData.zones, location)
     };
+  }
+
+  const targetName = cityData?.city || String(location || '').trim();
+  const cached = getCachedCity(targetName, normCountry, zoneMode);
+  if (cached && cached.zones?.length > 0) {
+    return { ...cached, zones: prioritizeTargetWard(cached.zones, location) };
   }
 
   const cleanLoc = String(location || '').trim();
@@ -170,6 +171,20 @@ async function resolveZonesAsync(location, countryCode = 'IN', { zoneMode = 'sma
   if (!sameCountryKey && curatedCity?.country && ACTIVE_MARKETS.includes(curatedCity.country)) {
     normCountry = curatedCity.country;
   }
+  if (curatedCity && !curatedCity.isGeoNames && Array.isArray(curatedCity.zones) && curatedCity.zones.length > 0) {
+    return {
+      cityName: curatedCity.city,
+      country: curatedCity.country || normCountry,
+      center: curatedCity.center,
+      bounds: curatedCity.bounds,
+      mode: zoneMode,
+      totalAllPlaces: curatedCity.zones.length,
+      smartCount: curatedCity.zones.length,
+      rejectTerms: curatedCity.rejectTerms || [],
+      zones: prioritizeTargetWard(curatedCity.zones, location)
+    };
+  }
+
   const queryCity = curatedCity?.city || String(location || '').trim();
   const centroid = COUNTRY_CENTROIDS[normCountry] || COUNTRY_CENTROIDS.IN;
 

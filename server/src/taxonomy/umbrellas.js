@@ -117,8 +117,8 @@ const UMBRELLA_REGISTRY = [
     key: 'colleges',
     label: 'Colleges & Universities (All Disciplines)',
     matchRe: /^(?:colleges?|universit(?:y|ies)|higher\s+education)$/i,
-    strictFilterRe: /(college|university|universities|polytechnic|institute\s+of\s+|tech(?:nical)?\s+institute|engineering\s*(?:college|institute|university|school|faculty|academy)|medical\s*(?:college|school|university)|business\s*school|law\s*(?:college|school)|nursing\s*(?:college|school)|sixth\s*form|tafe|academy\s+of)/i,
-    rejectRe: /(play\s*school|daycare|driving\s*school|motor\s*training|dog\s*training|nursery|hospital|medical\s*cent(?:er|re)|clinic|dental|dentist|pharmacy|chemist|diagnostic|women'?s\s*institute|non-profit\s*organi[sz]ation|wikipedia|britannica|libretexts|explained)/i,
+    strictFilterRe: /(college|university|universities|polytechnic|institute\s+of\s+technology|tech(?:nical)?\s+institute|engineering\s*(?:college|institute|university)|medical\s*(?:college|school|university)|business\s*school|law\s*(?:college|school)|nursing\s*(?:college|school)|community\s*college|junior\s*college|campus|sixth\s*form|tafe)/i,
+    rejectRe: /(elementary|primary\s*school|middle\s*school|high\s*school|kindergarten|preschool|play\s*school|daycare|nursery|child\s*care|infant|babies|martial\s*arts|jiu-jitsu|karate|kung\s*fu|taekwondo|kickboxing|driving\s*school|motor\s*training|dog\s*training|dance\s*(?:school|studio|academy)|ballet\s*school|music\s*school|swim\s*school|gymnastics|sports\s*academy|hospital|medical\s*cent(?:er|re)|clinic|dental|dentist|pharmacy|chemist|diagnostic|women'?s\s*institute|non-profit\s*organi[sz]ation|wikipedia|britannica|libretexts|explained)/i,
     subcategoriesByCountry: {
       IN: ['Engineering & Technology Colleges', 'Medical & Nursing Colleges', 'Degree, Arts & Science Colleges', 'Management & MBA Institutes', 'Pharmacy & Polytechnic Colleges', 'Law Colleges'],
       US: ['Universities & State Colleges', 'Community & Junior Colleges', 'Medical & Nursing Schools', 'Business & MBA Schools', 'Law Schools', 'Technical & Trade Institutes'],

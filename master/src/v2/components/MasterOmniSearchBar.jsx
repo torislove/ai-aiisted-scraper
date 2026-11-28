@@ -164,6 +164,19 @@ export default function MasterOmniSearchBar({
       subtitle: `Search exact: "${trimmed}"`
     }] : [];
 
+    const idleFix = autoCorrectTypedQuery(trimmed, { commitFinalToken: true });
+    const normFix = idleFix.changed && idleFix.text && idleFix.text.trim().toLowerCase() !== trimmed.toLowerCase() ? idleFix.text.trim() : null;
+    const correctionItem = normFix ? [{
+      type: 'correction',
+      isCorrection: true,
+      text: normFix,
+      category: strictParseSearchIntent(normFix, '').q || normFix,
+      city: strictParseSearchIntent(normFix, '').c || parsed.c || city,
+      country: activeCc,
+      badge: 'Did you mean',
+      subtitle: `Auto-corrected: "${normFix}"`
+    }] : [];
+
     let catItems = [];
     if (trimmed.length >= 2) {
       try {
@@ -174,7 +187,7 @@ export default function MasterOmniSearchBar({
         }
       } catch (_) {}
     }
-    setSuggestions([...typedItem, ...territoryItems, ...catItems].slice(0, 10));
+    setSuggestions([...typedItem, ...correctionItem, ...territoryItems, ...catItems].slice(0, 10));
   };
 
   const handleInputChange = (val) => {

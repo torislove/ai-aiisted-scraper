@@ -246,6 +246,7 @@ const handleStartScrape = async (req, res) => {
       zoneMode = 'smart',
       selectedZones,
       resumeSessionId,
+      sessionId,
       locationMeta
     } = req.body || {};
 
@@ -260,7 +261,7 @@ const handleStartScrape = async (req, res) => {
       subcategories: Array.isArray(subcategories) ? subcategories : undefined,
       zoneMode,
       selectedZones: Array.isArray(selectedZones) ? selectedZones : undefined,
-      resumeSessionId,
+      resumeSessionId: resumeSessionId || sessionId,
       maxLeads: (targetLeads === 'all' || targetLeads === 0 || targetLeads === '0') ? 0 : Number(targetLeads || limit || 0),
       depth: Number(depth || 1),
       extractEmails: extractEmails !== false,

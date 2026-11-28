@@ -6,7 +6,7 @@
  * 3. Verified taxonomy niches, locations, and subcategories
  */
 
-import { strictParseSearchIntent } from '../data/searchNormalize';
+import { strictParseSearchIntent } from '../data/searchNormalize.js';
 
 export function buildPrioritizedSuggestions({
   rawInput = '',

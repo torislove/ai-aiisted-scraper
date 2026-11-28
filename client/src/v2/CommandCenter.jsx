@@ -162,7 +162,8 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
     try {
       hasExecutedRef.current = true;
       scanningRef.current = true;
-      activeSessionIdRef.current = '';
+      const clientSid = `sweep_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      activeSessionIdRef.current = clientSid;
       pendingSweepResetRef.current = false;
       vault.clearVault();
       scrapedFolders.clearFolderSelection();
@@ -175,7 +176,8 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       const started = await stream.startSweep({
         query: qRun, city: cRun, country: ccRun, strategy,
         zoneMode: zMode, selectedZones: chosenZones, subcategories: subs,
-        locationMeta: overrides.locationMeta
+        locationMeta: overrides.locationMeta,
+        sessionId: clientSid
       });
       if (started?.sessionId) activeSessionIdRef.current = started.sessionId;
       scrapedFolders.refreshFolders();

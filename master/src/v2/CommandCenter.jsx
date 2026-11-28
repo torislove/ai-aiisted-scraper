@@ -146,7 +146,8 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
     try {
       hasExecutedRef.current = true;
       scanningRef.current = true;
-      activeSessionIdRef.current = '';
+      const clientSid = `sweep_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      activeSessionIdRef.current = clientSid;
       pendingSweepResetRef.current = false;
       vault.clearVault();
       scrapedFolders.clearFolderSelection();
@@ -162,7 +163,8 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
         country: ccRun,
         selectedZones: chosenZones,
         subcategories: subs,
-        locationMeta: overrideParams.locationMeta
+        locationMeta: overrideParams.locationMeta,
+        sessionId: clientSid
       });
       if (started?.sessionId) activeSessionIdRef.current = started.sessionId;
       scrapedFolders.refreshFolders();

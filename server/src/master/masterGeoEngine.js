@@ -272,7 +272,9 @@ async function buildDistrictPlan(districtMeta, cc, labels) {
   }));
 
   // Stage 2 & Stage 3: Towns + Mandals/Sub-Divisions from static pack + live QLever OSM
-  const osmSubdivs = await fetchQleverSubdivisions(districtBbox, resolvedCenter);
+  const osmSubdivs = (staticDist?.towns?.length && staticDist?.mandals?.length)
+    ? { towns: [], mandals: [] }
+    : await fetchQleverSubdivisions(districtBbox, resolvedCenter, 1500);
   const hqNorm = normKey(hqCity);
   const seenTowns = new Set([hqNorm]);
   const townNames = [];
@@ -396,13 +398,13 @@ async function resolveMasterTerritoryAsync(rawLocation, countryCode = 'IN', { ma
       districtNames = [`${validation.stateName} Central`];
     }
     const targetDistricts = districtNames.slice(0, maxStateDistricts);
-    const districtPlans = [];
-    for (const dName of targetDistricts) {
+    const planPromises = targetDistricts.map(async (dName) => {
       const v = await validateMasterLocationAsync(dName, cc);
       const distMeta = v.ok ? v : { canonicalName: dName, districtName: dName, stateName: validation.stateName, hqCity: dName.replace(/\b(District|County)\b/gi, '').trim() };
-      const plan = await buildDistrictPlan(distMeta, cc, labels);
-      districtPlans.push(plan);
-    }
+      return buildDistrictPlan(distMeta, cc, labels);
+    });
+    const settled = await Promise.allSettled(planPromises);
+    const districtPlans = settled.filter((s) => s.status === 'fulfilled' && s.value).map((s) => s.value);
     const allZones = districtPlans.flatMap((d) => d.zones);
     const primary = districtPlans[0]?.center || { lat: 20.5937, lng: 78.9629 };
     payload = {

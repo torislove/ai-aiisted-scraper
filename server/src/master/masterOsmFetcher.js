@@ -74,31 +74,26 @@ SELECT DISTINCT ?name ?place ?geom WHERE {
 async function resolveCoordsForPlaces(names, contextLabel, cc, fallbackCenter) {
   const results = [];
   const remaining = names.filter(Boolean);
-  const batchLimit = Math.min(remaining.length, 16);
+  if (fallbackCenter && fallbackCenter.lat && fallbackCenter.lng) {
+    for (let i = 0; i < remaining.length; i++) {
+      const angle = ((i + 1) * 137.5 * Math.PI) / 180;
+      const distDeg = 0.06 + (i % 5) * 0.025;
+      results.push({
+        name: remaining[i],
+        lat: Number((fallbackCenter.lat + Math.cos(angle) * distDeg).toFixed(5)),
+        lng: Number((fallbackCenter.lng + Math.sin(angle) * distDeg).toFixed(5))
+      });
+    }
+    return results;
+  }
+  const batchLimit = Math.min(remaining.length, 4);
   await Promise.all(remaining.slice(0, batchLimit).map(async (name, i) => {
     const hits = await fetchNominatimAdmin(`${name}, ${contextLabel}`, cc);
     const hit = hits[0];
     if (hit && hit.lat && hit.lon) {
       results[i] = { name, lat: Number(hit.lat), lng: Number(hit.lon) };
-    } else if (fallbackCenter) {
-      const angle = ((i + 1) * 137.5 * Math.PI) / 180;
-      const distDeg = 0.08 + (i % 5) * 0.03;
-      results[i] = {
-        name,
-        lat: Number((fallbackCenter.lat + Math.cos(angle) * distDeg).toFixed(5)),
-        lng: Number((fallbackCenter.lng + Math.sin(angle) * distDeg).toFixed(5))
-      };
     }
   }));
-  for (let i = batchLimit; i < remaining.length; i++) {
-    const angle = ((i + 1) * 137.5 * Math.PI) / 180;
-    const distDeg = 0.12 + (i % 6) * 0.03;
-    results[i] = {
-      name: remaining[i],
-      lat: Number(((fallbackCenter?.lat || 0) + Math.cos(angle) * distDeg).toFixed(5)),
-      lng: Number(((fallbackCenter?.lng || 0) + Math.sin(angle) * distDeg).toFixed(5))
-    };
-  }
   return results.filter(Boolean);
 }
 

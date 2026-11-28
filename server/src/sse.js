@@ -14,6 +14,8 @@
  *    reconnect hint (`retry:`).
  */
 
+const store = require('./store');
+
 const clients = new Set();
 let telemetryTimer = null;
 let telemetryProvider = null;
@@ -118,6 +120,20 @@ function addClient(req, res) {
   if (typeof telemetryProvider === 'function') {
     try {
       res.write(`event: telemetry\ndata: ${JSON.stringify(telemetryProvider())}\n\n`);
+    } catch (_) {}
+  }
+
+  // Backlog Replay: flush any already-harvested leads for this session so reconnecting sockets never drop leads
+  if (sessionId) {
+    try {
+      const backlog = store.getVendorsBySession(sessionId);
+      if (Array.isArray(backlog) && backlog.length > 0) {
+        for (const vendor of backlog) {
+          if (!vendor.suppressed) {
+            res.write(`event: vendor\ndata: ${JSON.stringify({ sessionId, vendor, status: 'running' })}\n\n`);
+          }
+        }
+      }
     } catch (_) {}
   }
 

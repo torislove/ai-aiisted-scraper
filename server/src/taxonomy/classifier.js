@@ -64,10 +64,18 @@ function passesUniversalPurityGate(leadOrName, specificityOrCategory, ...rest) {
     return false;
   }
 
-  // Category-First Veto: explicit cross-sector Google Maps category mismatch for education/schools
+  // Category-First Veto: explicit cross-sector Google Maps category mismatch for education/schools/colleges
   const isEducationMismatch = /\b(book\s*store|stationery|computer\s*(?:store|shop|training)|electronics\s*store|sporting\s*goods|saw\s*mill|seed\s*store|clothing|apparel|shoe\s*store|grocery|supermarket|beauty\s*parlou?r|salon|spa|makeup|hairdresser|playground|sports\s*ground|stadium|cricket\s*ground|training\s*cent(?:er|re)|music\s*school|dance\s*school|martial\s*arts|kung\s*fu|karate|rice\s*wholesaler|wholesal|distributor|mandi|mill)\b/i.test(rawCat);
-  if (isEducationMismatch && (specificity?.key === 'schools' || specificity?.categoryFamily === 'schools' || specificity?.categoryFamily === 'education')) {
+  if (isEducationMismatch && (specificity?.key === 'schools' || specificity?.key === 'colleges' || specificity?.categoryFamily === 'schools' || specificity?.categoryFamily === 'education')) {
     return false;
+  }
+
+  // Explicit higher-education separation: if searching colleges/universities, reject K-12 schools, elementary, preschools, and daycares
+  if (specificity?.key === 'colleges') {
+    const isK12Mismatch = /\b(elementary\s*school|primary\s*school|middle\s*school|high\s*school|preschool|kindergarten|play\s*school|day\s*care|child\s*care|nursery\s*school)\b/i.test(`${rawCat} ${nameWithoutLandmark}`);
+    if (isK12Mismatch && !/(college|university|polytechnic|institute|campus)/i.test(nameWithoutLandmark)) {
+      return false;
+    }
   }
 
   // Category-First Veto for Agro Commodities (reject building materials, hardware, electronics, vegetables, fruits, dry fruits, grocery, supermarkets)

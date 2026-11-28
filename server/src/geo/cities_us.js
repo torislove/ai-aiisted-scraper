@@ -6,6 +6,29 @@
  */
 
 module.exports = {
+  texas: {
+    city: 'Texas',
+    state: 'Texas',
+    country: 'US',
+    center: { lat: 30.2672, lng: -97.7431 },
+    bounds: { minLat: 25.83, maxLat: 36.50, minLng: -106.65, maxLng: -93.50 },
+    rejectTerms: ['california', 'new york', 'florida', 'illinois'],
+    zones: [
+      { name: 'Austin - University of Texas Area', lat: 30.2849, lng: -97.7341, radiusKm: 3.0 },
+      { name: 'College Station - Texas A&M Area', lat: 30.6187, lng: -96.3365, radiusKm: 3.5 },
+      { name: 'Dallas - University Park / SMU', lat: 32.8412, lng: -96.7845, radiusKm: 3.0 },
+      { name: 'Houston - Rice University / Med Center', lat: 29.7174, lng: -95.4018, radiusKm: 3.0 },
+      { name: 'San Antonio - UTSA Area', lat: 29.5833, lng: -98.6198, radiusKm: 3.5 },
+      { name: 'Denton - UNT / TWU Campus Area', lat: 33.2109, lng: -97.1492, radiusKm: 3.0 },
+      { name: 'Fort Worth - TCU / West Freeway', lat: 32.7096, lng: -97.3628, radiusKm: 3.0 },
+      { name: 'Lubbock - Texas Tech Campus Area', lat: 33.5843, lng: -101.8783, radiusKm: 3.5 },
+      { name: 'El Paso - UTEP Campus Area', lat: 31.7708, lng: -106.5042, radiusKm: 3.5 },
+      { name: 'Houston - Downtown & UH Campus', lat: 29.7560, lng: -95.3620, radiusKm: 3.0 },
+      { name: 'Dallas - Downtown & Medical District', lat: 32.7870, lng: -96.8150, radiusKm: 3.0 },
+      { name: 'Austin - Downtown & ACC Highland', lat: 30.3245, lng: -97.7140, radiusKm: 3.0 }
+    ]
+  },
+
   dallas: {
     city: 'Dallas',
     state: 'Texas',

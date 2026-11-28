@@ -81,7 +81,7 @@ function registerMasterRoutes(app, orchestrator) {
         country: body.country || 'IN',
         subcategories: body.subcategories,
         selectedZones: body.selectedZones,
-        resumeSessionId: body.resumeSessionId,
+        resumeSessionId: body.resumeSessionId || body.sessionId,
         maxLeads: body.maxLeads || 0,
         depth: body.depth || 6,
         extractEmails: body.extractEmails !== false,
