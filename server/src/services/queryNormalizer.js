@@ -144,7 +144,10 @@ const PROTECTED_MODIFIERS = new Set([
   'rental', 'rentals', 'hire', 'near', 'best', 'house', 'centre', 'center',
   'room', 'rooms', 'home', 'shop', 'shops', 'store', 'stores', 'service',
   'services', 'contractor', 'contractors', 'dealer', 'dealers', 'trader',
-  'traders', 'agent', 'agents', 'maker', 'makers'
+  'traders', 'agent', 'agents', 'maker', 'makers',
+  'wholesale', 'wholesaler', 'wholesalers', 'distributor', 'distributors',
+  'manufacturer', 'manufacturers', 'supplier', 'suppliers', 'merchant', 'merchants',
+  'exporter', 'exporters', 'importer', 'importers', 'broker', 'brokers', 'commission', 'agencies'
 ]);
 
 function fuzzyMatchWord(token, candidates) {
@@ -243,23 +246,41 @@ function normalizeScrapeIntent({ query = '', location = '', country = 'IN' } = {
   };
 }
 
+const ROLE_ONLY_TERMS_RE = /^(?:commission\s*agents?|dealers?|distributors?|merchants?|traders?|suppliers?|manufacturers?|producers?|exporters?|importers?|brokers?|agencies?|agents?|wholesalers?|contractors?|showrooms?|retailers?|stockists?|mills?|factories?|works?|consultants?|services?|centers?|centres?|shops?|stores?|(?:pressing|ginning|spinning|weaving|processing|polishing)\s*mills?)$/i;
+const ROLE_SUFFIX_RE = /\b(wholesalers?|dealers?|distributors?|merchants?|traders?|suppliers?|manufacturers?|producers?|exporters?|importers?|commission\s*agents?|brokers?|agencies?|agents?|stores?|shops?|showrooms?|services?|contractors?|firms?|companies?|mills?|factories?|works?|industries?|centers?|centres?|specialists?|consultants?|providers?|ginning|pressing)\b/i;
+
 function expandCompoundSearchPhrases(rawQuery = '') {
   const clean = String(rawQuery || '').replace(/\s+/g, ' ').trim();
   if (!clean) return [];
   const clauses = clean.split(/\s*(?:&|\/|\band\b|,)\s*/i).map((c) => c.trim()).filter(Boolean);
   if (clauses.length <= 1) return [clean];
 
+  // 1. Detect leading entity qualifier in the first clause (e.g. "Turmeric" in "Turmeric Wholesalers")
+  let leadingQualifier = '';
+  const firstClause = clauses[0];
+  const roleMatch = firstClause.match(ROLE_SUFFIX_RE);
+  if (roleMatch && roleMatch.index > 0) {
+    leadingQualifier = firstClause.slice(0, roleMatch.index).trim();
+  }
+
+  // 2. Detect trailing head noun in the last clause (e.g. "Hospitals" in "Cardiology & Orthopedic Hospitals")
   const lastClause = clauses[clauses.length - 1];
-  const headMatch = lastClause.match(/\b(hospitals?|clinics?|doctors?|surgeons?|specialists?|cent(?:er|re)s?|stores?|shops?|services?|agencies?|contractors?|lawyers?|attorneys?|firms?|companies|institutes?|academies?|colleges?|schools?|restaurants?|hotels?|salons?|pharmacies|labs?)$/i);
+  const headMatch = lastClause.match(/\b(hospitals?|clinics?|doctors?|surgeons?|specialists?|cent(?:er|re)s?|stores?|shops?|services?|agencies?|contractors?|lawyers?|attorneys?|firms?|companies|institutes?|academies?|colleges?|schools?|restaurants?|hotels?|salons?|pharmacies|labs?|mills?)$/i);
   const headNoun = headMatch ? headMatch[1] : '';
 
-  const expanded = clauses.map((c) => {
-    if (!headNoun) return c;
-    if (/\b(hospitals?|clinics?|doctors?|surgeons?|specialists?|dentists?|cent(?:er|re)s?|stores?|shops?|services?|agencies?|contractors?|lawyers?|firms?|companies|institutes?|colleges?|schools?|restaurants?|hotels?|salons?|pharmacies|labs?)$/i.test(c)) {
-      return c;
+  const expanded = clauses.map((c, idx) => {
+    let current = c;
+    // If clause is a bare role and lacks entity qualifier, inherit leadingQualifier
+    if (idx > 0 && leadingQualifier && ROLE_ONLY_TERMS_RE.test(current)) {
+      current = `${leadingQualifier} ${current}`;
     }
-    return `${c} ${headNoun}`;
+    // If trailing head noun exists and clause lacks a category noun, inherit headNoun
+    if (headNoun && !/\b(hospitals?|clinics?|doctors?|surgeons?|specialists?|dentists?|cent(?:er|re)s?|stores?|shops?|services?|agencies?|contractors?|lawyers?|attorneys?|firms?|companies|institutes?|colleges?|schools?|restaurants?|hotels?|salons?|pharmacies|labs?|mills?|wholesalers?|dealers?|merchants?|traders?)$/i.test(current)) {
+      current = `${current} ${headNoun}`;
+    }
+    return current;
   });
+
   return Array.from(new Set([clean, ...expanded]));
 }
 

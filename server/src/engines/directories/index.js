@@ -34,32 +34,27 @@ async function scrapeSovereignSingleZone({
   if (cc === 'IN') {
     const jdSubcats = zoneIndex < 36 ? subcategories.slice(0, 3) : subcategories.slice(0, 1);
     tasks.push(scrapeJustdialSingleZone({ category, city, zoneName, zone, zoneIndex, subcategories: jdSubcats, onLead, signal }).catch(() => null));
-    if (zoneIndex < 16) {
-      tasks.push(scrapeDeepWebSerp({ category, city: fullLoc, country: cc, maxPages: 2, onLead, signal }).catch(() => null));
-    }
+    tasks.push(scrapeDeepWebSerp({ category, city: fullLoc, country: cc, maxPages: zoneIndex < 16 ? 2 : 1, onLead, signal }).catch(() => null));
   } else if (cc === 'US' || cc === 'CA') {
     const queries = Array.from(new Set([category, ...(subcategories || []).slice(0, 5)].filter(Boolean)));
     for (const q of queries) {
       tasks.push(scrapeYellowpagesTls({ category: q, city: fullLoc, country: cc, maxPages: 4, onLead, log }).catch(() => null));
     }
-    if (zoneIndex < 16) {
-      tasks.push(scrapeDeepWebSerp({ category, city: fullLoc, country: cc, maxPages: 2, onLead, signal }).catch(() => null));
-    }
-  } else if (zoneIndex < 12) {
+    tasks.push(scrapeDeepWebSerp({ category, city: fullLoc, country: cc, maxPages: zoneIndex < 16 ? 2 : 1, onLead, signal }).catch(() => null));
+  } else {
+    // Sovereign Directories & SERP across GB, AU, AE, DE, FR, SG, NZ, IE in every zone
     const intlQueries = Array.from(new Set([category, ...(subcategories || []).slice(0, 2)].filter(Boolean)));
     for (const q of intlQueries) {
       if (cc === 'GB' || cc === 'AU' || cc === 'AE') {
         tasks.push(scrapeDirectoryTls({ category: q, city: zoneName || city, country: cc, maxPages: 1, onLead, log }).catch(() => null));
       }
-      if (zoneIndex < 6) {
-        tasks.push(scrapeDirectoryTls({ category: q, city: fullLoc, country: 'BING_LOCAL', maxPages: 1, onLead, log }).catch(() => null));
-        tasks.push(scrapeDeepWebSerp({ category: q, city: fullLoc, country: cc, maxPages: 1, onLead, signal }).catch(() => null));
-      }
+      tasks.push(scrapeDirectoryTls({ category: q, city: fullLoc, country: 'BING_LOCAL', maxPages: 1, onLead, log }).catch(() => null));
+      tasks.push(scrapeDeepWebSerp({ category: q, city: fullLoc, country: cc, maxPages: 1, onLead, signal }).catch(() => null));
     }
   }
 
-  // Wave-0 already queries city-wide OSM bounds; only run per-zone OSM outside HQ or for non-IN markets
-  if (zone && (cc !== 'IN' ? zoneIndex % 4 === 0 : (zone.isMasterTown || zone.isMandal) && zoneIndex % 6 === 0)) {
+  // QLever OSM Commercial POIs active in every zone for high-density spatial POI harvest
+  if (zone) {
     tasks.push(scrapeOsmCommercialPois({ category, city, country: cc, intentType, zone, onLead, signal }).catch(() => null));
   }
 

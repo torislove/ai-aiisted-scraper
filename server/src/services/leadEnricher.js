@@ -21,6 +21,7 @@ const { isValidBusinessEmail, namesMatchLoosely, checkDomainMx, getRegistrableDo
 const { extractStreetToken, parseAddress } = require('./addressParser');
 const { lookupBusinessInJustdial } = require('../engines/justdial');
 const { lookupPlaceInGoogleMaps } = require('../engines/gmapDirect');
+const { isTlsSidecarHealthy } = require('../engines/tlsSidecar');
 
 function postJson(url, payload, timeoutMs = 5500) {
   return new Promise((resolve) => {
@@ -195,10 +196,11 @@ async function rescuePhoneAndBasics(lead, country = 'IN') {
 
 async function huntOnlineDossier(name, locality, city, country = 'IN', website = '', placeId = '', leadContext = {}) {
   const cc = String(country || 'IN').toUpperCase();
+  const sidecarAvailable = !website && (await isTlsSidecarHealthy());
   const [sidecarRes, gmapPlace, jdMatch] = await Promise.all([
-    website
-      ? Promise.resolve(null)
-      : postJson(`${(process.env.TLS_SIDECAR_URL || 'http://127.0.0.1:5003').replace(/\/+$/, '')}/enrich/lead`, { name, locality, city, country: cc, website }, 6000),
+    sidecarAvailable
+      ? postJson(`${(process.env.TLS_SIDECAR_URL || 'http://127.0.0.1:5003').replace(/\/+$/, '')}/enrich/lead`, { name, locality, city, country: cc, website }, 3500)
+      : Promise.resolve(null),
     lookupPlaceInGoogleMaps({ name, locality, city, country: cc, placeId }).catch(() => null),
     cc === 'IN' ? lookupBusinessInJustdial(name, locality, city).catch(() => null) : Promise.resolve(null)
   ]);
@@ -495,10 +497,10 @@ function pumpSocialQueue() {
         const { lead, sessionId, country } = item;
         if (lead.website) return;
         const missingSocialOrEmail = !lead.email || !lead.instagram || !lead.facebook;
-        if (missingSocialOrEmail && !stoppedSessions.has(sessionId)) {
+        if (missingSocialOrEmail && !stoppedSessions.has(sessionId) && (await isTlsSidecarHealthy())) {
           const hunted = await postJson(`${(process.env.TLS_SIDECAR_URL || 'http://127.0.0.1:5003').replace(/\/+$/, '')}/enrich/lead`, {
             name: lead.name, locality: lead.locality, city: lead.city, country, website: ''
-          }, 5500);
+          }, 3500);
           if (!stoppedSessions.has(sessionId) && hunted?.success && hunted.lead && bingMatchesLeadIdentity(JSON.stringify(hunted.lead), lead) && applyHuntedToLead(lead, hunted.lead)) {
             finalizeEnrichedLead(lead, sessionId);
           }

@@ -89,6 +89,17 @@ function passesUniversalPurityGate(leadOrName, specificityOrCategory, ...rest) {
     return false;
   }
 
+  // Universal Noise Category Filter: drops blatant cross-sector retail/amenity pins on non-store searches
+  const isRetailOrNoiseQuery = specificity?.key === 'retail' ||
+    specificity?.categoryFamily === 'retail' ||
+    specificity?.key === 'supermarket' ||
+    specificity?.key === 'furniture' ||
+    specificity?.key === 'hardware' ||
+    specificity?.intentType === 'store';
+  if (!isRetailOrNoiseQuery && rawCat && UNIVERSAL_NOISE_CATEGORY_RE.test(rawCat)) {
+    return false;
+  }
+
   if (rawCat && specificity?.key && specificity.strictFilterRe && !specificity.strictFilterRe.test(rawCat)) {
     for (const u of UMBRELLA_REGISTRY) {
       if (u.key === specificity.key) continue;
@@ -107,8 +118,13 @@ function passesUniversalPurityGate(leadOrName, specificityOrCategory, ...rest) {
     }
   }
 
-  // For structured primary scrapers returning container categories ("Hospital", "Clinic", "Doctor"), preserve genuine leads not hit by rejectRe
-  if (PRIMARY_STRUCTURED_SOURCES.has(lead.source) && CONTAINER_CATEGORY_RE.test(rawCat)) {
+  // For structured primary scrapers returning container categories ("Hospital", "Clinic", "Doctor"), preserve genuine leads not hit by rejectRe ONLY on healthcare/dental searches
+  const isHealthcareSearch = specificity?.categoryFamily === 'healthcare' ||
+    specificity?.categoryFamily === 'dental' ||
+    specificity?.key === 'hospitals' ||
+    specificity?.key === 'clinics' ||
+    specificity?.key === 'dental';
+  if (isHealthcareSearch && PRIMARY_STRUCTURED_SOURCES.has(lead.source) && CONTAINER_CATEGORY_RE.test(rawCat)) {
     return true;
   }
 

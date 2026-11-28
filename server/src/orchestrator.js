@@ -467,9 +467,10 @@ class PolyglotOrchestrator {
               zoneEtaSec: avgSec, cityEtaSec, activeSubvectors: queriesToRun
             });
 
-            // Fast Gosom Wave on top 6 commercial zones so deep workers advance without Go binary stall
+            // Fast Gosom Wave across all zones: top 2 sub-cats for top 6 zones, primarySplit for deep zones
             const zoneRadiusM = Math.max(2500, Math.round((zone.radiusKm || 2.2) * 1400));
-            const gosomQueries = zIdx < 6 ? queriesToRun.slice(0, 2) : [];
+            const primarySplit = expandCompoundSearchPhrases(cleanQuery)[0] || cleanQuery;
+            const gosomQueries = zIdx < 6 ? queriesToRun.slice(0, 2) : [primarySplit];
 
             const runFastGosomWave = async () => {
               if (signal.aborted || gosomQueries.length === 0) return;
@@ -479,8 +480,8 @@ class PolyglotOrchestrator {
                 baseCity: zoneBaseLoc,
                 countryCode: cc,
                 radius: zoneRadiusM,
-                depth: 6,
-                concurrency: Math.min(6, Math.max(4, gosomSubConcurrency)),
+                depth: zIdx < 6 ? 6 : 4,
+                concurrency: Math.min(4, Math.max(2, gosomSubConcurrency)),
                 extractEmail: false,
                 signal
               });
@@ -490,11 +491,10 @@ class PolyglotOrchestrator {
               }
             };
 
-            const primarySplit = expandCompoundSearchPhrases(cleanQuery)[0] || cleanQuery;
             const zoneTasks = [
               runFastGosomWave(),
               scrapeDirectGoogleMapsBatch({
-                queries: queriesToRun,
+                queries: zIdx < 12 ? queriesToRun : queriesToRun.slice(0, 6),
                 zone,
                 baseCity: zoneBaseLoc,
                 countryCode: cc,
@@ -516,20 +516,15 @@ class PolyglotOrchestrator {
                 subcategories: queriesToRun,
                 signal,
                 onLead: (raw) => safeOnLead(raw, zone.name, raw.matchedSubcategory || primarySplit, zone)
+              }),
+              scrapeSocialDorks({
+                category: primarySplit,
+                location: `${zone.name}, ${zoneBaseLoc}`,
+                countryCode: cc,
+                signal,
+                onLead: (raw) => safeOnLead(raw, zone.name, primarySplit, zone)
               })
             ];
-
-            if (zIdx < 12 || cc !== 'IN') {
-              zoneTasks.push(
-                scrapeSocialDorks({
-                  category: primarySplit,
-                  location: `${zone.name}, ${zoneBaseLoc}`,
-                  countryCode: cc,
-                  signal,
-                  onLead: (raw) => safeOnLead(raw, zone.name, primarySplit, zone)
-                })
-              );
-            }
 
             await Promise.allSettled(zoneTasks);
             delete session.activeWorkers[workerId];
