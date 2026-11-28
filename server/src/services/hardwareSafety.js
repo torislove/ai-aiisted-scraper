@@ -138,10 +138,17 @@ class HardwareSafetyEngine {
     const usedBytes = Math.max(0, totalBytes - freeBytes);
     const mem = process.memoryUsage();
     const profile = HardwareSafetyEngine.getProfile();
+    const serverRamMb = Math.round(mem.rss / (1024 * 1024));
+    const heapUsedMb = Math.round(mem.heapUsed / (1024 * 1024));
+    const heapTotalMb = Math.round(mem.heapTotal / (1024 * 1024));
+    const ramStatus = serverRamMb > 1100 ? 'Warning' : (serverRamMb > 700 ? 'Compacting' : 'Stable');
+
     return {
       timestamp: Date.now(),
-      serverRamMb: Math.round(mem.rss / (1024 * 1024)),
-      heapUsedMb: Math.round(mem.heapUsed / (1024 * 1024)),
+      serverRamMb,
+      heapUsedMb,
+      heapTotalMb,
+      ramStatus,
       osTotalGb: Number((totalBytes / (1024 ** 3)).toFixed(1)),
       osFreeGb: Number((freeBytes / (1024 ** 3)).toFixed(1)),
       osUsedPct: Math.round((usedBytes / totalBytes) * 100),

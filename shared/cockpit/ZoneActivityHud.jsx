@@ -108,10 +108,46 @@ export default function ZoneActivityHud({
           )}
 
           {telemetry?.serverRamMb > 0 && (
-            <span className="lp-tabular" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700, color: '#475569', background: '#f8fafc', padding: '4px 9px', borderRadius: 10, border: '1px solid rgba(15,23,42,0.08)' }}>
+            <span
+              className="lp-tabular"
+              title={`Process RSS: ${telemetry.serverRamMb} MB · Heap: ${telemetry.heapUsedMb || Math.round(telemetry.serverRamMb * 0.45)}/${telemetry.heapTotalMb || Math.round(telemetry.serverRamMb * 0.65)} MB · System Free: ${telemetry.osFreeGb}/${telemetry.osTotalGb} GB · RAM Status: ${telemetry.ramStatus || 'Stable'}`}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: 11,
+                fontWeight: 700,
+                color: '#334155',
+                background: '#f8fafc',
+                padding: '4px 9px',
+                borderRadius: 10,
+                border: '1px solid rgba(15,23,42,0.08)'
+              }}
+            >
               <Cpu size={11} color="#d97706" />
               <span>
-                {activeWorkers.length > 1 ? `${activeWorkers.length}w · ` : ''}RAM {telemetry.serverRamMb} MB · Free {telemetry.osFreeGb}/{telemetry.osTotalGb} GB
+                {activeWorkers.length > 1 ? `${activeWorkers.length}w · ` : ''}
+                RAM {telemetry.serverRamMb} MB · Heap {telemetry.heapUsedMb || Math.round(telemetry.serverRamMb * 0.45)} MB · Free {telemetry.osFreeGb}/{telemetry.osTotalGb} GB
+              </span>
+              <span
+                style={{
+                  fontSize: 10,
+                  fontWeight: 800,
+                  padding: '1px 5px',
+                  borderRadius: 6,
+                  background: (telemetry.ramStatus === 'Warning' || telemetry.serverRamMb > 1100)
+                    ? '#fee2e2'
+                    : (telemetry.ramStatus === 'Compacting' || telemetry.serverRamMb > 700)
+                      ? '#fef3c7'
+                      : '#ecfdf5',
+                  color: (telemetry.ramStatus === 'Warning' || telemetry.serverRamMb > 1100)
+                    ? '#b91c1c'
+                    : (telemetry.ramStatus === 'Compacting' || telemetry.serverRamMb > 700)
+                      ? '#b45309'
+                      : '#047857'
+                }}
+              >
+                ● {telemetry.ramStatus || 'Stable'}
               </span>
             </span>
           )}

@@ -481,13 +481,14 @@ class PolyglotOrchestrator {
               zoneEtaSec: avgSec, cityEtaSec, activeSubvectors: queriesToRun
             });
 
-            // Fast Gosom Wave across all zones: primary atomic query + rotating subcategories per zone
+            // Fast Gosom Wave across all zones: rotating atomic query + rotating subcategories per zone
             const zoneRadiusM = Math.max(2500, Math.round((zone.radiusKm || 2.2) * 1400));
             const cleanPhrases = expandCompoundSearchPhrases(cleanQuery);
             const primaryAtomic = cleanPhrases.length > 1 ? cleanPhrases[1] : cleanPhrases[0];
-            const rotatingSub = queriesToRun[1 + (zIdx % Math.max(1, queriesToRun.length - 1))] || queriesToRun[1] || primaryAtomic;
-            const secondaryRotatingSub = queriesToRun[1 + ((zIdx + 2) % Math.max(1, queriesToRun.length - 1))] || queriesToRun[2] || primaryAtomic;
-            const gosomQueries = Array.from(new Set([primaryAtomic, rotatingSub, secondaryRotatingSub].filter(Boolean)));
+            const zonePrimaryCategory = queriesToRun[zIdx % Math.max(1, queriesToRun.length)] || primaryAtomic;
+            const rotatingSub = queriesToRun[(zIdx + 1) % Math.max(1, queriesToRun.length)] || primaryAtomic;
+            const secondaryRotatingSub = queriesToRun[(zIdx + 2) % Math.max(1, queriesToRun.length)] || primaryAtomic;
+            const gosomQueries = Array.from(new Set([zonePrimaryCategory, rotatingSub, secondaryRotatingSub].filter(Boolean)));
 
             const runFastGosomWave = async () => {
               if (signal.aborted || gosomQueries.length === 0) return;
@@ -504,7 +505,7 @@ class PolyglotOrchestrator {
               });
               for (const lead of leads) {
                 if (signal.aborted) break;
-                await safeOnLead(lead, zone.name, lead.matchedSubcategory || gosomQueries[0] || cleanQuery, zone);
+                await safeOnLead(lead, zone.name, lead.matchedSubcategory || zonePrimaryCategory || cleanQuery, zone);
               }
             };
 
@@ -520,11 +521,11 @@ class PolyglotOrchestrator {
                 secondaryMaxPages: zIdx < 60 ? 3 : 2,
                 concurrency: Math.max(gmapDirectConcurrency, 5),
                 signal,
-                onLead: (raw) => safeOnLead(raw, zone.name, raw.matchedSubcategory || primaryAtomic, zone)
+                onLead: (raw) => safeOnLead(raw, zone.name, raw.matchedSubcategory || zonePrimaryCategory, zone)
               }),
               scrapeSovereignSingleZone({
                 country: cc,
-                category: primaryAtomic,
+                category: zonePrimaryCategory,
                 city: zoneBaseLoc,
                 zoneName: zone.name,
                 zone,
@@ -532,14 +533,14 @@ class PolyglotOrchestrator {
                 intentType: specificity.intentType || 'service',
                 subcategories: queriesToRun,
                 signal,
-                onLead: (raw) => safeOnLead(raw, zone.name, raw.matchedSubcategory || primaryAtomic, zone)
+                onLead: (raw) => safeOnLead(raw, zone.name, raw.matchedSubcategory || zonePrimaryCategory, zone)
               }),
               scrapeSocialDorks({
-                category: primaryAtomic,
+                category: zonePrimaryCategory,
                 location: `${zone.name}, ${zoneBaseLoc}`,
                 countryCode: cc,
                 signal,
-                onLead: (raw) => safeOnLead(raw, zone.name, primaryAtomic, zone)
+                onLead: (raw) => safeOnLead(raw, zone.name, zonePrimaryCategory, zone)
               })
             ];
 

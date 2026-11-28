@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { Users, MessageCircle, Phone, Mail, RefreshCw, FolderArchive } from 'lucide-react';
 import EDITION_CONFIG from '../edition.config';
 import { IS_DESKTOP } from '../desktop';
+import CockpitMissionBar from '@shared/cockpit/CockpitMissionBar';
 import { useSweepStream } from './hooks/useSweepStream';
 import { useLeadsVault } from './hooks/useLeadsVault';
 import { useScrapedFolders } from '@shared/folders/useScrapedFolders';
@@ -237,20 +238,8 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   }, [query, city, country, strategy, cityZones, activeSubcategories, stream]);
 
   const handleNewSearch = useCallback(() => {
-    if (!IS_DESKTOP) {
-      navigate('/');
-      return;
-    }
-    setHasExecutedSearch(false);
-    activeSessionIdRef.current = '';
-    scrapedFolders.clearFolderSelection();
-    vault.clearVault();
-    if (searchParams.has('folderId')) {
-      const nextParams = new URLSearchParams(searchParams);
-      nextParams.delete('folderId');
-      setSearchParams(nextParams, { replace: true });
-    }
-  }, [navigate, vault, scrapedFolders, searchParams, setSearchParams]);
+    navigate('/');
+  }, [navigate]);
 
   const handleLoadFolderScope = useCallback(async (folderId, scope = {}) => {
     const detail = await scrapedFolders.loadFolderScope(folderId, scope);
@@ -325,9 +314,18 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
           </div>
         ) : (
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-            <div style={{ marginBottom: 8, flexShrink: 0 }}>
-              <OmniSearchBar query={query} setQuery={setQuery} city={city} setCity={setCity} country={country} setCountry={setCountry} scanning={stream.scanning} onStart={(subs, ov) => handleStartSweep(subs, undefined, ov)} onStop={handleStopSweep} zoneCount={cityZones.effectiveZones?.length || 0} />
-            </div>
+            <CockpitMissionBar
+              query={query}
+              city={city}
+              country={country}
+              zoneCount={cityZones.effectiveZones?.length || 0}
+              zoneLabel="Zones"
+              scanning={stream.scanning}
+              onNewSearch={handleNewSearch}
+              onStopSweep={handleStopSweep}
+              onInspectZones={() => setIsZonesModalOpen(true)}
+              onExportCsv={() => vault.exportCsv(`${query || 'leads'}_${city || country}.csv`)}
+            />
 
             <CityZonesExplorer showInlineBar={false} city={city} country={country} zoneData={cityZones.zoneData} loading={cityZones.loading} zoneMode={cityZones.zoneMode} onChangeMode={cityZones.setZoneMode} effectiveZones={cityZones.effectiveZones} selectedZoneNames={cityZones.selectedZoneNames} onToggleZone={cityZones.toggleZoneName} onSelectAllZones={cityZones.selectAllZones} onSetZoneSubset={cityZones.setZoneSubset} onSweepSelected={(zonesSubset) => handleStartSweep(undefined, zonesSubset)} scanning={stream.scanning} externalModalOpen={isZonesModalOpen} onCloseExternalModal={() => setIsZonesModalOpen(false)} />
             <ZoneActivityHud

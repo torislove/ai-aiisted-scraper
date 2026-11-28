@@ -53,11 +53,10 @@ export default function CommandCenterHeader({
             type="button"
             className="v2-cmd-home"
             onClick={() => {
-              if (HOME_ROUTE === '/' && navigate) navigate('/');
+              if (navigate) navigate('/');
               else if (onResetToHero) onResetToHero();
-              else navigate?.(HOME_ROUTE);
             }}
-            title="Back to Main Search"
+            title="Back to Landing Page Search & Folders"
           >
             <Logo compact theme={isMaster ? 'dark' : 'light'} />
           </button>
@@ -82,7 +81,7 @@ export default function CommandCenterHeader({
             variant={isHeroMode ? 'gold' : 'glass-gold'}
             icon={Search}
             onClick={() => {
-              if (HOME_ROUTE === '/' && navigate) navigate('/');
+              if (navigate) navigate('/');
               else onResetToHero?.();
             }}
             style={{ height: 32, padding: '0 13px', fontSize: 11.5, borderRadius: 10, flexShrink: 0 }}

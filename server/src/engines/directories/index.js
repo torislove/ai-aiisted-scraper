@@ -32,18 +32,41 @@ async function scrapeSovereignSingleZone({
   const tasks = [];
 
   if (cc === 'IN') {
-    const jdSubcats = zoneIndex < 36 ? subcategories.slice(0, 3) : subcategories.slice(0, 1);
+    const subcatOffset = (zoneIndex * 2) % Math.max(1, (subcategories || []).length);
+    const rotatingSubs = (subcategories || []).length > 0
+      ? [
+          subcategories[subcatOffset % subcategories.length],
+          subcategories[(subcatOffset + 1) % subcategories.length],
+          subcategories[(subcatOffset + 2) % subcategories.length]
+        ].filter(Boolean)
+      : [];
+    const jdSubcats = Array.from(new Set([category, ...rotatingSubs].filter(Boolean)));
     tasks.push(scrapeJustdialSingleZone({ category, city, zoneName, zone, zoneIndex, subcategories: jdSubcats, onLead, signal }).catch(() => null));
     tasks.push(scrapeDeepWebSerp({ category, city: fullLoc, country: cc, maxPages: zoneIndex < 16 ? 2 : 1, onLead, signal }).catch(() => null));
   } else if (cc === 'US' || cc === 'CA') {
-    const queries = Array.from(new Set([category, ...(subcategories || []).slice(0, 5)].filter(Boolean)));
+    const subcatOffset = (zoneIndex * 2) % Math.max(1, (subcategories || []).length);
+    const rotatingSubs = (subcategories || []).length > 0
+      ? [
+          subcategories[subcatOffset % subcategories.length],
+          subcategories[(subcatOffset + 1) % subcategories.length],
+          subcategories[(subcatOffset + 2) % subcategories.length]
+        ].filter(Boolean)
+      : [];
+    const queries = Array.from(new Set([category, ...rotatingSubs].filter(Boolean)));
     for (const q of queries) {
       tasks.push(scrapeYellowpagesTls({ category: q, city: fullLoc, country: cc, maxPages: 4, onLead, log }).catch(() => null));
     }
     tasks.push(scrapeDeepWebSerp({ category, city: fullLoc, country: cc, maxPages: zoneIndex < 16 ? 2 : 1, onLead, signal }).catch(() => null));
   } else {
     // Sovereign Directories & SERP across GB, AU, AE, DE, FR, SG, NZ, IE in every zone
-    const intlQueries = Array.from(new Set([category, ...(subcategories || []).slice(0, 2)].filter(Boolean)));
+    const subcatOffset = (zoneIndex * 2) % Math.max(1, (subcategories || []).length);
+    const rotatingSubs = (subcategories || []).length > 0
+      ? [
+          subcategories[subcatOffset % subcategories.length],
+          subcategories[(subcatOffset + 1) % subcategories.length]
+        ].filter(Boolean)
+      : [];
+    const intlQueries = Array.from(new Set([category, ...rotatingSubs].filter(Boolean)));
     for (const q of intlQueries) {
       if (cc === 'GB' || cc === 'AU' || cc === 'AE') {
         tasks.push(scrapeDirectoryTls({ category: q, city: zoneName || city, country: cc, maxPages: 1, onLead, log }).catch(() => null));

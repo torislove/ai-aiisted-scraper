@@ -202,7 +202,7 @@ export default function App() {
       <ExtensionProvider>
         <Suspense fallback={<PageLoader />}>
           <Routes>
-            <Route path="/" element={IS_DESKTOP ? <Navigate to="/command" replace /> : <LandingLayout />}>
+            <Route path="/" element={<LandingLayout />}>
               <Route index element={<LandingHome />} />
               <Route path="solutions" element={<Navigate to="/#how-it-works" replace />} />
               <Route path="architecture" element={<Navigate to="/#how-it-works" replace />} />

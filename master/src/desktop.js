@@ -15,8 +15,8 @@ export const IS_DESKTOP = Boolean(bridge) || import.meta.env.VITE_DESKTOP === '1
 
 export const desktopBridge = bridge || null;
 
-/** Where the logo / back-to-home control should go. */
-export const HOME_ROUTE = IS_DESKTOP ? '/command' : '/';
+/** Where the logo / back-to-home control should go. Always routes to central Landing Page */
+export const HOME_ROUTE = '/';
 
 export async function getLicenseStatus() {
   if (!bridge?.license) return null;

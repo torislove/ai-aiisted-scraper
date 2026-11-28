@@ -120,31 +120,37 @@ function prioritizeTargetWard(zones, location) {
 }
 
 /**
- * Synchronous zone resolver (reads disk/memory OSM cache first, then KNOWN_CITIES).
+ * Synchronous zone resolver (reads disk/memory OSM cache first, then KNOWN_CITIES fallback).
  */
 function resolveZones(location, countryCode = 'IN', zoneMode = 'smart') {
   const normCountry = String(countryCode || 'IN').toUpperCase();
   const key = resolveCityKey(location, normCountry) || resolveCityKey(location);
   const cityData = key ? KNOWN_CITIES[key] : null;
 
-  // Authoritative curated pack always takes absolute precedence over generic dynamic disk cache
+  // 1. Check dynamic disk/memory cache FIRST! Returns rich municipal wards (e.g. 107 for Vijayawada, 81 for Guntur)
+  const targetName = cityData?.city || String(location || '').trim();
+  const cached = getCachedCity(targetName, normCountry, zoneMode);
+  if (cached && cached.zones?.length > 0) {
+    return {
+      ...cached,
+      rejectTerms: cityData?.rejectTerms || cached.rejectTerms || [],
+      zones: prioritizeTargetWard(cached.zones, location)
+    };
+  }
+
+  // 2. Offline fallback to curated pack only if dynamic cache is not yet generated
   if (cityData && !cityData.isGeoNames && Array.isArray(cityData.zones) && cityData.zones.length > 0) {
     return {
       cityName: cityData.city,
-      country: cityData.country,
+      country: cityData.country || normCountry,
       center: cityData.center,
       bounds: cityData.bounds,
       mode: zoneMode,
       totalAllPlaces: cityData.zones.length,
       smartCount: cityData.zones.length,
+      rejectTerms: cityData.rejectTerms || [],
       zones: prioritizeTargetWard(cityData.zones, location)
     };
-  }
-
-  const targetName = cityData?.city || String(location || '').trim();
-  const cached = getCachedCity(targetName, normCountry, zoneMode);
-  if (cached && cached.zones?.length > 0) {
-    return { ...cached, zones: prioritizeTargetWard(cached.zones, location) };
   }
 
   const cleanLoc = String(location || '').trim();
@@ -162,6 +168,7 @@ function resolveZones(location, countryCode = 'IN', zoneMode = 'smart') {
 
 /**
  * Full Async Zero-Cost OSM Planet + Nominatim Polygon + Offline GeoNames resolver.
+ * Merges authoritative curated landmark seeds with full municipal QLever OSM + GeoNames coverage.
  */
 async function resolveZonesAsync(location, countryCode = 'IN', { zoneMode = 'smart' } = {}) {
   let normCountry = String(countryCode || 'IN').toUpperCase();
@@ -170,19 +177,6 @@ async function resolveZonesAsync(location, countryCode = 'IN', { zoneMode = 'sma
   const curatedCity = globalKey ? KNOWN_CITIES[globalKey] : null;
   if (!sameCountryKey && curatedCity?.country && ACTIVE_MARKETS.includes(curatedCity.country)) {
     normCountry = curatedCity.country;
-  }
-  if (curatedCity && !curatedCity.isGeoNames && Array.isArray(curatedCity.zones) && curatedCity.zones.length > 0) {
-    return {
-      cityName: curatedCity.city,
-      country: curatedCity.country || normCountry,
-      center: curatedCity.center,
-      bounds: curatedCity.bounds,
-      mode: zoneMode,
-      totalAllPlaces: curatedCity.zones.length,
-      smartCount: curatedCity.zones.length,
-      rejectTerms: curatedCity.rejectTerms || [],
-      zones: prioritizeTargetWard(curatedCity.zones, location)
-    };
   }
 
   const queryCity = curatedCity?.city || String(location || '').trim();

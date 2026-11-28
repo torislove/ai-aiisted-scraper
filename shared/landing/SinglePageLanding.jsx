@@ -12,6 +12,7 @@ import axios from 'axios';
 import { getCountryByCode } from '../data/countries';
 import { useCityZones } from '../cockpit/useCityZones';
 import LandingHeroPreview from './LandingHeroPreview';
+import LandingFoldersSection from './LandingFoldersSection';
 import LandingStorySections from './LandingStorySections';
 
 export const PENDING_LAUNCH_KEY = 'lp_pending_launch';
@@ -151,6 +152,8 @@ export default function SinglePageLanding({
         customSearchBar={typeof customSearchBar === 'function' ? customSearchBar({ query, setQuery, city, setCity, country, setCountry, launchCockpitSearch }) : customSearchBar}
         customZoneExplorer={typeof customZoneExplorer === 'function' ? customZoneExplorer({ query, setQuery, city, setCity, country, setCountry, launchCockpitSearch }) : customZoneExplorer}
       />
+
+      <LandingFoldersSection isMaster={isMaster} />
 
       <LandingStorySections
         country={country}

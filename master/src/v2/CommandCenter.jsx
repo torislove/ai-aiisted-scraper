@@ -22,6 +22,7 @@ import CommandCenterHeader from './components/CommandCenterHeader';
 import MasterOmniSearchBar from './components/MasterOmniSearchBar';
 import MasterTerritoryExplorer from './components/MasterTerritoryExplorer';
 import GoogleDoodleHero from './components/GoogleDoodleHero';
+import CockpitMissionBar from '@shared/cockpit/CockpitMissionBar';
 import ZoneActivityHud from './components/ZoneActivityHud';
 import LeadsTableView from './components/views/LeadsTableView';
 import CockpitDossierDrawer from './components/dossier/CockpitDossierDrawer';
@@ -233,6 +234,10 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
     }
   }, [scrapedFolders, vault]);
 
+  const handleNewSearch = useCallback(() => {
+    navigate('/');
+  }, [navigate]);
+
   const isHeroMode = IS_DESKTOP && !hasExecutedSearch;
   const quickExamples = getMasterExamplesForCountry(country);
 
@@ -243,7 +248,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
         effectiveRuns={scrapedFolders.folders.length ? scrapedFolders.folders : sessions}
         isEngineReady={stream.sseStatus === 'open'} sseStatus={stream.sseStatus}
         isMaster={true} searchCountry={country} isHeroMode={isHeroMode}
-        onResetToHero={() => { if (!IS_DESKTOP) navigate('/'); else { setHasExecutedSearch(false); activeSessionIdRef.current = ''; scrapedFolders.clearFolderSelection(); vault.clearVault(); } }}
+        onResetToHero={handleNewSearch}
         onOpenFolders={() => setIsFoldersModalOpen(true)} foldersCount={scrapedFolders.folders.length}
       />
 
@@ -280,10 +285,18 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
           </div>
         ) : (
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-            <MasterOmniSearchBar
-              query={query} setQuery={setQuery} city={city} setCity={setCity} country={country} setCountry={setCountry}
-              scanning={stream.scanning} territoryCounts={masterZones.territory?.counts}
-              onStart={(subs, ov) => handleStartSweep(subs, undefined, ov)} onStop={handleStopSweep}
+            <CockpitMissionBar
+              query={query}
+              city={city}
+              country={country}
+              zoneCount={masterZones.effectiveZones?.length || 0}
+              zoneLabel={masterZones.territory?.counts ? 'Territories' : 'Zones'}
+              scanning={stream.scanning}
+              onNewSearch={handleNewSearch}
+              onStopSweep={handleStopSweep}
+              onInspectZones={() => setIsZonesModalOpen(true)}
+              onExportCsv={() => vault.exportCsv(`${query}_${city}_leads.csv`)}
+              isMaster
             />
 
             <ZoneActivityHud
