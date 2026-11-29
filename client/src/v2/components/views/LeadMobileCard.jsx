@@ -22,16 +22,21 @@ function LeadMobileCard({
   const vLng = vendor.longitude ?? vendor.lng;
   const distKm = calculateHaversineKm(originLat, originLng, vLat, vLng);
   const cleanTitle = safeStr(vendor.name || vendor.title) || safeStr(vendor.category) || 'Business Establishment';
-  const locality = [vendor.locality || vendor.zone, vendor.city || vendor.district].filter(Boolean).join(', ');
+  const locality = [safeStr(vendor.locality || vendor.zone), safeStr(vendor.city || vendor.district)].filter(Boolean).join(', ');
   const effectiveCc = resolveLeadCountry(vendor, country);
   const dual = getAllDisplayPhones(vendor, effectiveCc);
-  const primaryPhone = dual.mobile || dual.landline || '';
+  const mobObj = dual?.mobile && typeof dual.mobile === 'object' ? dual.mobile : null;
+  const landObj = dual?.landline && typeof dual.landline === 'object' ? dual.landline : null;
+  const mobDisplay = mobObj ? safeStr(mobObj.display) : safeStr(dual?.mobile);
+  const landDisplay = landObj ? safeStr(landObj.display) : safeStr(dual?.landline);
+  const primaryPhone = mobDisplay || landDisplay || safeStr(vendor.phone);
+  const callHref = mobObj?.callUrl || landObj?.callUrl || (primaryPhone ? `tel:${primaryPhone.replace(/[^\d+]/g, '')}` : '');
   const srcMeta = leadSourceMeta(vendor);
   const socialCount = vendor?._socialCount ?? countSocialProfiles(vendor);
   const rating = Number(vendor.rating || vendor.stars || 0);
-  const waUrl = vendor.whatsappLink && /^https:\/\/wa\.me\//i.test(vendor.whatsappLink)
-    ? vendor.whatsappLink
-    : (dual.mobile ? `https://wa.me/${String(dual.mobile).replace(/[^\d]/g, '')}` : '');
+  const waUrl = (vendor.whatsappLink && /^https:\/\/wa\.me\//i.test(safeStr(vendor.whatsappLink)))
+    ? safeStr(vendor.whatsappLink)
+    : (mobObj?.whatsappUrl || (mobDisplay ? `https://wa.me/${mobDisplay.replace(/[^\d]/g, '')}` : ''));
 
   return (
     <div
@@ -81,16 +86,16 @@ function LeadMobileCard({
             </div>
           )}
 
-          {(dual.mobile || dual.landline || socialCount > 0) && (
+          {(mobDisplay || landDisplay || socialCount > 0) && (
             <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11.5px] font-bold">
-              {dual.mobile && (
+              {mobDisplay && (
                 <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-emerald-800">
-                  <Smartphone size={11} /> {dual.mobile}
+                  <Smartphone size={11} /> {mobDisplay}
                 </span>
               )}
-              {dual.landline && (
+              {landDisplay && (
                 <span className="inline-flex items-center gap-1 rounded-lg bg-sky-50 border border-sky-200 px-2 py-0.5 text-sky-800">
-                  <Phone size={11} /> {dual.landline}
+                  <Phone size={11} /> {landDisplay}
                 </span>
               )}
               {socialCount > 0 && (
@@ -105,9 +110,9 @@ function LeadMobileCard({
 
       {/* 44px Touch Action Bar */}
       <div className="mt-3 grid grid-cols-4 gap-1.5 border-t border-slate-100 pt-2.5" onClick={(e) => e.stopPropagation()}>
-        {primaryPhone ? (
+        {callHref ? (
           <a
-            href={`tel:${primaryPhone.replace(/[^\d+]/g, '')}`}
+            href={callHref}
             className="min-h-[40px] flex items-center justify-center gap-1 rounded-xl bg-emerald-600 text-white text-[11.5px] font-bold no-underline"
           >
             <Phone size={13} /> Call
