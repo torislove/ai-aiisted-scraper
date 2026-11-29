@@ -1,6 +1,8 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import AdminLayout from './components/AdminLayout';
+import AdminLogin from './views/AdminLogin';
+import { getAuthToken } from './apiConfig';
 
 const AdminOverview = lazy(() => import('./views/AdminOverview'));
 const AdminDataVault = lazy(() => import('./views/AdminDataVault'));
@@ -15,23 +17,42 @@ function PageLoader() {
           width: 36,
           height: 36,
           borderRadius: '50%',
-          border: '3px solid rgba(5, 150, 105, 0.2)',
-          borderTopColor: '#059669',
+          border: '3px solid rgba(217, 119, 6, 0.2)',
+          borderTopColor: '#d97706',
           animation: 'v2-spin 0.8s linear infinite'
         }}
       />
       <span style={{ fontSize: 11, fontWeight: 800, color: '#64748b', letterSpacing: '0.14em' }}>
-        LOADING ADMIN CONSOLE
+        LOADING COMMAND CONSOLE
       </span>
     </div>
   );
 }
 
 export default function App() {
+  const [isAuthenticated, setIsAuthenticated] = useState(() => Boolean(getAuthToken()));
+
+  const handleLoginSuccess = () => {
+    setIsAuthenticated(true);
+  };
+
+  const handleLogout = () => {
+    try {
+      localStorage.removeItem('scraper_auth_token');
+      localStorage.removeItem('token');
+      localStorage.removeItem('admin_user');
+    } catch (_) {}
+    setIsAuthenticated(false);
+  };
+
+  if (!isAuthenticated) {
+    return <AdminLogin onLoginSuccess={handleLoginSuccess} />;
+  }
+
   return (
     <Suspense fallback={<PageLoader />}>
       <Routes>
-        <Route path="/" element={<AdminLayout />}>
+        <Route path="/" element={<AdminLayout onLogout={handleLogout} />}>
           <Route index element={<AdminOverview />} />
           <Route path="data-vault" element={<AdminDataVault />} />
           <Route path="countries" element={<AdminCountries />} />

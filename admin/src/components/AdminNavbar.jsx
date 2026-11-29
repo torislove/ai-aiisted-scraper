@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { NavLink } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ExternalLink, Laptop, Server } from 'lucide-react';
+import { ExternalLink, Laptop, Server, LogOut } from 'lucide-react';
 import BrandLogo from './BrandLogo';
 import { adminFetch, MASTER_URL, CLIENT_URL } from '../apiConfig';
 
-export default function AdminNavbar() {
+export default function AdminNavbar({ onLogout }) {
   const [engineAlive, setEngineAlive] = useState(true);
 
   const masterUrl = `${MASTER_URL}/command`;
@@ -172,6 +172,29 @@ export default function AdminNavbar() {
             <span>City Cockpit</span>
             <ExternalLink size={10} />
           </a>
+
+          {onLogout && (
+            <button
+              onClick={onLogout}
+              style={{
+                background: 'rgba(239, 68, 68, 0.08)',
+                border: '1px solid rgba(239, 68, 68, 0.25)',
+                color: '#ef4444',
+                borderRadius: 9,
+                padding: '5px 10px',
+                fontSize: 11,
+                fontWeight: 750,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5
+              }}
+              title="Sign Out of Admin Console"
+            >
+              <LogOut size={11} />
+              <span>Sign Out</span>
+            </button>
+          )}
         </div>
       </div>
     </header>

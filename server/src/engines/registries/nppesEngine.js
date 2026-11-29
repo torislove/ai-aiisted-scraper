@@ -70,6 +70,8 @@ async function scrapeUsNppesDoctors({
     limit: String(limit)
   });
   if (state) params.set('state', state);
+  // Default to individual licensed practitioners (MD, DO, DDS, DMD)
+  params.set('enumeration_type', 'NPI-1');
 
   const url = `https://npiregistry.cms.hhs.gov/api/?${params.toString()}`;
 
@@ -91,10 +93,14 @@ async function scrapeUsNppesDoctors({
       const basic = r.basic || {};
       const firstName = (basic.first_name || '').trim();
       const lastName = (basic.last_name || '').trim();
-      const credential = (basic.credential || 'MD').trim();
-      if (!lastName) continue;
-
-      const fullName = `Dr. ${firstName} ${lastName}, ${credential}`.trim();
+      const credential = (basic.credential || (taxonomyDesc.includes('Dentist') ? 'DDS' : 'MD')).trim();
+      let fullName = '';
+      if (lastName) {
+        fullName = `Dr. ${firstName} ${lastName}, ${credential}`.trim();
+      } else if (basic.organization_name) {
+        fullName = basic.organization_name.trim();
+      }
+      if (!fullName) continue;
       const addr = (r.addresses || []).find((a) => a.address_purpose === 'LOCATION') || r.addresses?.[0] || {};
       const tax = (r.taxonomies || [])[0] || {};
       const phoneInfo = addr.telephone_number ? parsePhoneDetails(addr.telephone_number, 'US') : null;

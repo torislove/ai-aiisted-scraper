@@ -752,12 +752,13 @@ function deleteSession(sessionId) {
         lead.sessionIds = lead.sessionIds.filter((s) => s !== sessionId);
         if (lead.sessionId === sessionId) lead.sessionId = lead.sessionIds[0] || '';
       } else {
-        leadsById.delete(id);
+        // Sovereign Lead Retention: Never drop harvested leads from the central vault
+        lead.userHidden = true;
+        lead.archivedAt = Date.now();
       }
     }
-    sessionLeadsMap.delete(sessionId);
+    // Retain session mapping for admin observability
   }
-  compactJournal();
   return true;
 }
 

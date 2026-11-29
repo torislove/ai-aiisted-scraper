@@ -347,9 +347,21 @@ function summarizeFolder(folder) {
 function listFolders() {
   backfillFromStore();
   return Array.from(foldersMap.values())
+    .filter((f) => !f.userArchived)
     .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0))
     .map(summarizeFolder)
     .filter((f) => f && (f.totalLeads > 0 || f.status === 'running'));
+}
+
+function listAllFoldersForAdmin() {
+  backfillFromStore();
+  return Array.from(foldersMap.values())
+    .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0))
+    .map((f) => {
+      const summary = summarizeFolder(f);
+      return summary ? { ...summary, userArchived: Boolean(f.userArchived) } : null;
+    })
+    .filter(Boolean);
 }
 
 function getFolderDetail(idOrSession, filters = {}) {
@@ -376,11 +388,14 @@ function getFolderDetail(idOrSession, filters = {}) {
 function deleteFolder(idOrSession) {
   const folder = resolveFolder(idOrSession);
   if (!folder) return false;
+  // Sovereign Lead Retention: Mark folder as userArchived to hide from client view,
+  // but retain all folders, sessions, and leads permanently in the Sovereign Vault for Admin.
+  folder.userArchived = true;
+  folder.archivedAt = Date.now();
+  folder.status = 'archived';
   for (const sid of folder.sessionIds || []) {
-    sessionToFolder.delete(sid);
     store.deleteSession(sid);
   }
-  foldersMap.delete(folder.id);
   summaryCache.delete(folder.id);
   scheduleSave(true);
   return true;
@@ -399,6 +414,7 @@ module.exports = {
   startFolder,
   updateFolderProgress,
   listFolders,
+  listAllFoldersForAdmin,
   getFolderDetail,
   deleteFolder,
   resetAllFolders,

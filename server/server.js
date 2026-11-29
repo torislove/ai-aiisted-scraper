@@ -573,6 +573,146 @@ app.get('/api/admin/metrics/countries', (req, res) => {
   });
 });
 
+app.get('/api/admin/telemetry/live', (req, res) => {
+  const sseStats = sse.getClientStats ? sse.getClientStats() : { total: 0 };
+  const allLeads = store.getAllVendors();
+  const activeSessions = Array.from(orchestrator.activeSessions.values()).filter(s => s.status === 'running');
+  const now = Date.now();
+
+  const activeSweeps = activeSessions.map(s => {
+    const elapsedSec = Math.max(1, Math.round((now - (s.startTime || now)) / 1000));
+    const harvested = s.leadsHarvested || 0;
+    const leadsPerSec = Number((harvested / elapsedSec).toFixed(1));
+    const totalZones = s.totalZones || 1;
+    const completedZones = s.completedZones || 0;
+    const progressPct = Math.min(100, Math.round((completedZones / totalZones) * 100));
+    const zonesRemaining = Math.max(0, totalZones - completedZones);
+    const avgSecPerZone = completedZones > 0 ? elapsedSec / completedZones : 3;
+    const etaSec = Math.round(zonesRemaining * avgSecPerZone);
+
+    return {
+      sessionId: s.id,
+      query: s.query,
+      location: s.location || s.city,
+      country: s.country || 'IN',
+      currentZone: s.currentZone || 'Active Zone',
+      completedZones,
+      totalZones,
+      progressPct,
+      leadsHarvested: harvested,
+      leadsPerSec,
+      elapsedSec,
+      etaSec,
+      status: s.status,
+      isMaster: Boolean(s.isMaster),
+      engines: s.engineCounts || {}
+    };
+  });
+
+  const recentLeads = allLeads.slice(-30).reverse().map(l => ({
+    id: l.id,
+    name: l.name,
+    category: l.matchedSubcategory || l.category || 'General',
+    city: l.city || l.locality || 'Global',
+    country: l.country || 'IN',
+    phone: l.primaryMobile || l.phone || l.mobilePhone || '',
+    whatsapp: l.whatsappLink || l.whatsappAvailable || false,
+    entityType: l.entityType || 'establishment',
+    source: l.source || 'sweep',
+    verified: Boolean(l.verified),
+    scrapedAt: l.scrapedAt || l.createdAt || now
+  }));
+
+  let totalPhones = 0; let whatsappCount = 0; let emailCount = 0;
+  const countriesSet = new Set();
+  const categoriesSet = new Set();
+  for (const l of allLeads) {
+    if (l.primaryMobile || l.phone || l.mobilePhone) totalPhones++;
+    if (l.whatsappLink || l.whatsappAvailable || l.mobileVerified === 'Yes') whatsappCount++;
+    if (l.email) emailCount++;
+    if (l.country) countriesSet.add(String(l.country).toUpperCase());
+    if (l.category) categoriesSet.add(l.category);
+  }
+
+  const allFolders = folderStore.listAllFoldersForAdmin ? folderStore.listAllFoldersForAdmin() : [];
+  const archivedFoldersCount = allFolders.filter(f => f.userArchived).length;
+
+  res.json({
+    ok: true,
+    success: true,
+    onlineUsers: Math.max(1, sseStats.total || 0),
+    sseStats,
+    activeSweeps,
+    recentLeads,
+    vaultMetrics: {
+      totalLeads: allLeads.length,
+      totalPhones,
+      whatsappCount,
+      emailCount,
+      countriesCount: countriesSet.size,
+      categoriesCount: categoriesSet.size,
+      totalFolders: allFolders.length,
+      archivedFoldersCount
+    }
+  });
+});
+
+app.get('/api/admin/folders/all', (req, res) => {
+  let folders = folderStore.listAllFoldersForAdmin ? folderStore.listAllFoldersForAdmin() : [];
+  const search = String(req.query.search || req.query.q || '').trim().toLowerCase();
+  const country = String(req.query.country || 'ALL').toUpperCase();
+  const status = String(req.query.status || 'all').toLowerCase();
+  const sort = String(req.query.sort || 'date').toLowerCase();
+  const order = String(req.query.order || 'desc').toLowerCase();
+
+  if (search) {
+    folders = folders.filter(f =>
+      (f.title && f.title.toLowerCase().includes(search)) ||
+      (f.query && f.query.toLowerCase().includes(search)) ||
+      (f.city && f.city.toLowerCase().includes(search))
+    );
+  }
+
+  if (country && country !== 'ALL') {
+    folders = folders.filter(f => String(f.country || '').toUpperCase() === country);
+  }
+
+  if (status === 'active') {
+    folders = folders.filter(f => !f.userArchived);
+  } else if (status === 'archived') {
+    folders = folders.filter(f => Boolean(f.userArchived));
+  }
+
+  folders.sort((a, b) => {
+    let valA = 0; let valB = 0;
+    if (sort === 'leads' || sort === 'count') {
+      valA = a.totalLeads || a.leadCount || 0;
+      valB = b.totalLeads || b.leadCount || 0;
+    } else if (sort === 'mobiles' || sort === 'phone') {
+      valA = a.mobileCount || a.phoneCount || 0;
+      valB = b.mobileCount || b.phoneCount || 0;
+    } else if (sort === 'whatsapp') {
+      valA = a.whatsappCount || 0;
+      valB = b.whatsappCount || 0;
+    } else if (sort === 'city') {
+      return order === 'asc' ? String(a.city).localeCompare(String(b.city)) : String(b.city).localeCompare(String(a.city));
+    } else if (sort === 'title' || sort === 'query') {
+      return order === 'asc' ? String(a.query).localeCompare(String(b.query)) : String(b.query).localeCompare(String(a.query));
+    } else {
+      valA = a.updatedAt || a.createdAt || 0;
+      valB = b.updatedAt || b.createdAt || 0;
+    }
+    return order === 'asc' ? valA - valB : valB - valA;
+  });
+
+  res.json({
+    ok: true,
+    success: true,
+    total: folders.length,
+    folders
+  });
+});
+
 app.get('/api/admin/customers/activity', (req, res) => {
   const activities = Array.from(orchestrator.activeSessions.values()).map(s => ({
     id: s.id,
@@ -636,6 +776,34 @@ app.get('/api/admin/data/leads', (req, res) => {
   if (hasWebsite) {
     leads = leads.filter(l => Boolean(l.website));
   }
+
+  const sort = String(req.query.sort || 'newest').toLowerCase();
+  const order = String(req.query.order || 'desc').toLowerCase();
+
+  leads.sort((a, b) => {
+    let cmp = 0;
+    if (sort === 'name') {
+      cmp = String(a.name || '').localeCompare(String(b.name || ''));
+    } else if (sort === 'city') {
+      cmp = String(a.city || '').localeCompare(String(b.city || ''));
+    } else if (sort === 'phone' || sort === 'mobile') {
+      const aHas = Boolean(a.primaryMobile || a.phone);
+      const bHas = Boolean(b.primaryMobile || b.phone);
+      cmp = (bHas ? 1 : 0) - (aHas ? 1 : 0);
+    } else if (sort === 'whatsapp') {
+      const aHas = Boolean(a.whatsapp || a.whatsappLink || a.primaryMobile);
+      const bHas = Boolean(b.whatsapp || b.whatsappLink || b.primaryMobile);
+      cmp = (bHas ? 1 : 0) - (aHas ? 1 : 0);
+    } else if (sort === 'quality') {
+      cmp = (b.qualityScore || 0) - (a.qualityScore || 0);
+    } else {
+      // newest
+      const tsA = a.scrapedAt ? new Date(a.scrapedAt).getTime() : (a.createdAt || 0);
+      const tsB = b.scrapedAt ? new Date(b.scrapedAt).getTime() : (b.createdAt || 0);
+      cmp = tsB - tsA;
+    }
+    return order === 'asc' ? -cmp : cmp;
+  });
 
   const total = leads.length;
   const paged = leads.slice(offset, offset + limit);

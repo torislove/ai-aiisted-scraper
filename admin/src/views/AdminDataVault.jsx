@@ -57,6 +57,7 @@ export default function AdminDataVault() {
   const [hasPhoneOnly, setHasPhoneOnly] = useState(false);
   const [hasWhatsAppOnly, setHasWhatsAppOnly] = useState(false);
   const [hasWebsiteOnly, setHasWebsiteOnly] = useState(false);
+  const [sort, setSort] = useState('newest');
   const [page, setPage] = useState(1);
 
   const fetchLeads = async () => {
@@ -65,7 +66,8 @@ export default function AdminDataVault() {
       const params = new URLSearchParams({
         source,
         limit: '100',
-        page: String(page)
+        page: String(page),
+        sort
       });
       if (country !== 'ALL') params.set('country', country);
       if (selectedFamily !== 'ALL') params.set('family', selectedFamily);
@@ -92,7 +94,7 @@ export default function AdminDataVault() {
 
   useEffect(() => {
     fetchLeads();
-  }, [source, country, selectedFamily, hasPhoneOnly, hasWhatsAppOnly, hasWebsiteOnly, page]);
+  }, [source, country, selectedFamily, hasPhoneOnly, hasWhatsAppOnly, hasWebsiteOnly, sort, page]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
@@ -375,6 +377,29 @@ export default function AdminDataVault() {
           {COUNTRIES.map(c => (
             <option key={c.code} value={c.code}>{c.name}</option>
           ))}
+        </select>
+
+        {/* Sort Selector */}
+        <select
+          value={sort}
+          onChange={(e) => { setSort(e.target.value); setPage(1); }}
+          style={{
+            padding: '7px 12px',
+            borderRadius: 8,
+            border: '1px solid #cbd5e1',
+            background: '#ffffff',
+            fontSize: 12,
+            fontWeight: 750,
+            color: '#334155',
+            cursor: 'pointer'
+          }}
+        >
+          <option value="newest">Sort: Newest First</option>
+          <option value="name">Sort: Business Name</option>
+          <option value="city">Sort: Target City</option>
+          <option value="phone">Sort: Direct Phone Ready</option>
+          <option value="whatsapp">Sort: WhatsApp Ready</option>
+          <option value="quality">Sort: Highest Quality Score</option>
         </select>
 
         {/* Search Input Form */}

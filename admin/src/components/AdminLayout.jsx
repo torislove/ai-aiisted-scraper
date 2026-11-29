@@ -37,7 +37,7 @@ const pageVariants = {
   })
 };
 
-export default function AdminLayout() {
+export default function AdminLayout({ onLogout }) {
   const location = useLocation();
   const prevPathRef = useRef(location.pathname);
   const [routePulseKey, setRoutePulseKey] = useState(0);
@@ -57,7 +57,7 @@ export default function AdminLayout() {
       <AnimatedLiquidBackground />
 
       {/* 2. Flagship Glassmorphic Navigation (60px) */}
-      <AdminNavbar />
+      <AdminNavbar onLogout={onLogout} />
 
       {/* 2.1 Molten Liquid Gold Route Progress Hairline */}
       <motion.div
