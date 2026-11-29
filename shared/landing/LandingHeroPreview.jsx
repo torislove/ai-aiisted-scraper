@@ -8,7 +8,7 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { ArrowUpRight, CheckCircle2, Phone, Globe2, Tag, MapPin } from 'lucide-react';
-import LazyBrandPin from '../three/LazyBrandPin';
+import HeroBrandLockup from '../ui/HeroBrandLockup';
 import OmniSearchBar from '../search/OmniSearchBar';
 import SovereignOrbitBackdrop from './SovereignOrbitBackdrop';
 import LiquidButton from '../ui/LiquidButton';
@@ -82,21 +82,11 @@ export default function LandingHeroPreview({
           transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
           style={{ position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%' }}
         >
-          <LazyBrandPin size={84} speed={1.0} interactive className="mb-1" />
+          <HeroBrandLockup />
 
-          {/* Crisp Scraper.co.in Brand Lockup directly below the 3D Logo */}
-          <div style={{ display: 'inline-flex', alignItems: 'baseline', gap: 2, marginBottom: 6 }}>
-            <span style={{ fontSize: '1.65rem', fontWeight: 900, letterSpacing: '-0.03em', background: 'linear-gradient(135deg, #92400e 0%, #d97706 45%, #f59e0b 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
-              Scraper
-            </span>
-            <span style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--lp-ink-2)', letterSpacing: '-0.02em' }}>
-              .co.in
-            </span>
-          </div>
-
-          {/* Sovereign UI Control & Mode Switcher Strip below Scraper.co.in */}
+          {/* Sovereign UI Control & Mode Switcher Strip below Hero Brand Lockup */}
           <div
-            className="lp-glass-subtle"
+            className="lp-glass-pill-3d"
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -105,9 +95,7 @@ export default function LandingHeroPreview({
               gap: 10,
               padding: '5px 8px 5px 14px',
               borderRadius: 999,
-              background: 'rgba(255, 255, 255, 0.96)',
               border: '1px solid rgba(217, 119, 6, 0.3)',
-              boxShadow: 'var(--lp-shadow-1)',
               fontSize: 11.5,
               fontWeight: 700,
               color: 'var(--lp-ink-2)',
@@ -170,6 +158,7 @@ export default function LandingHeroPreview({
 
           {/* Live Typing Guide Strip across the 5 Sovereign Countries */}
           <div
+            className="lp-hero-examples no-scrollbar"
             style={{
               display: 'flex',
               flexWrap: 'wrap',
@@ -180,8 +169,8 @@ export default function LandingHeroPreview({
               maxWidth: 820
             }}
           >
-            <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--lp-ink-3)' }}>
-              Type naturally like &ldquo;&lt;category&gt; in &lt;city&gt;&rdquo;:
+            <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--lp-ink-3)', flexShrink: 0 }}>
+              Try:
             </span>
             {HERO_TYPING_EXAMPLES.map((ex) => {
               const activeChip = country === ex.cc && query.toLowerCase() === ex.q && city.toLowerCase() === ex.c.toLowerCase();

@@ -149,7 +149,7 @@ export default function LandingStorySections({
           <motion.div style={{ height: '100%', scaleX: lineScale, transformOrigin: 'left center', background: 'var(--lp-gold-gradient)' }} />
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16, marginBottom: 22 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: 16, marginBottom: 22 }}>
           {[
             {
               step: '01 · ZONE PRECISION',
@@ -214,7 +214,7 @@ export default function LandingStorySections({
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: 12 }}>
             <div style={{ padding: 14, borderRadius: 12, background: '#ecfdf5', border: '1px solid rgba(5,150,105,0.24)' }}>
               <div style={{ fontSize: 11, fontWeight: 800, color: '#047857', marginBottom: 8, textTransform: 'uppercase' }}>
                 Kept ({activeCase.mode})
@@ -260,7 +260,7 @@ export default function LandingStorySections({
           )}
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16, marginBottom: 16 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 16, marginBottom: 16 }}>
           <motion.article whileHover={{ y: -3 }} transition={{ duration: 0.16 }} className="lp-glass" style={{ padding: 24, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 16 }}>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
@@ -359,7 +359,7 @@ export default function LandingStorySections({
       {/* SECTION 6: METHODOLOGY & COMPLIANCE */}
       <section id="compliance" style={{ padding: '16px 16px 64px', maxWidth: 1080, margin: '0 auto', width: '100%' }}>
         <div className="lp-glass" style={{ padding: 24 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 24 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 24 }}>
             <div>
               <span style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#0369a1' }}>
                 Public Commercial Data Only

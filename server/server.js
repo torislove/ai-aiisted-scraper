@@ -49,12 +49,51 @@ app.use(express.urlencoded({ extended: true }));
 
 const authRateLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 120, message: 'Too many authentication attempts. Wait a few minutes.' });
 
-// Helper to extract Bearer token from header (query token permitted ONLY where explicitly requested, e.g. SSE)
+// Helper to extract Bearer token from header, optional query (SSE/export), or shared HttpOnly scraper_sid cookie
+function parseSessionCookie(req) {
+  const raw = String(req.headers.cookie || '');
+  if (!raw) return null;
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    if (part.slice(0, idx).trim() === 'scraper_sid') {
+      try {
+        return decodeURIComponent(part.slice(idx + 1).trim());
+      } catch (_) {
+        return part.slice(idx + 1).trim();
+      }
+    }
+  }
+  return null;
+}
+
+function setSessionCookie(res, req, token) {
+  if (!token) return;
+  const isHttps = req.secure || String(req.headers['x-forwarded-proto'] || '').includes('https');
+  res.cookie('scraper_sid', token, {
+    httpOnly: true,
+    sameSite: isHttps ? 'none' : 'lax',
+    secure: Boolean(isHttps),
+    path: '/',
+    maxAge: 30 * 24 * 3600 * 1000
+  });
+}
+
+function clearSessionCookie(res, req) {
+  const isHttps = req.secure || String(req.headers['x-forwarded-proto'] || '').includes('https');
+  res.clearCookie('scraper_sid', {
+    httpOnly: true,
+    sameSite: isHttps ? 'none' : 'lax',
+    secure: Boolean(isHttps),
+    path: '/'
+  });
+}
+
 function getBearerToken(req, { allowQuery = false } = {}) {
   const header = req.headers.authorization || '';
   if (header.startsWith('Bearer ')) return header.slice(7).trim();
   if (allowQuery && req.query?.token) return String(req.query.token).trim();
-  return null;
+  return parseSessionCookie(req);
 }
 
 function requireAuth(req, res, next) {
@@ -147,6 +186,7 @@ app.get('/api/auth/config', (req, res) => {
 app.post('/api/auth/login', authRateLimiter, (req, res) => {
   try {
     const result = auth.login(req.body);
+    setSessionCookie(res, req, result.token);
     res.json(result);
   } catch (err) {
     res.status(401).json({ success: false, message: err.message });
@@ -156,6 +196,7 @@ app.post('/api/auth/login', authRateLimiter, (req, res) => {
 app.post('/api/auth/register', authRateLimiter, (req, res) => {
   try {
     const result = auth.register(req.body);
+    setSessionCookie(res, req, result.token);
     res.json(result);
   } catch (err) {
     res.status(400).json({ success: false, message: err.message });
@@ -165,6 +206,27 @@ app.post('/api/auth/register', authRateLimiter, (req, res) => {
 app.post('/api/auth/firebase', authRateLimiter, async (req, res) => {
   try {
     const result = await auth.loginWithFirebase(req.body);
+    setSessionCookie(res, req, result.token);
+    res.json(result);
+  } catch (err) {
+    res.status(401).json({ success: false, message: err.message });
+  }
+});
+
+app.post('/api/auth/sso-ticket', (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) return res.status(401).json({ success: false, message: 'Authorization required' });
+  const payload = auth.verifyToken(token);
+  if (!payload || !payload.uid) return res.status(401).json({ success: false, message: 'Invalid session' });
+  const ticket = auth.issueSsoTicket(payload.uid);
+  if (!ticket) return res.status(401).json({ success: false, message: 'User not found' });
+  res.json({ success: true, ticket });
+});
+
+app.post('/api/auth/sso-exchange', authRateLimiter, (req, res) => {
+  try {
+    const result = auth.redeemSsoTicket(req.body?.ticket);
+    setSessionCookie(res, req, result.token);
     res.json(result);
   } catch (err) {
     res.status(401).json({ success: false, message: err.message });
@@ -190,7 +252,7 @@ app.get('/api/auth/me', (req, res) => {
   if (!user) {
     return res.status(401).json({ success: false, message: 'User not found' });
   }
-  res.json({ success: true, user });
+  res.json({ success: true, user, token, expiresAt: payload.exp ? new Date(payload.exp).toISOString() : undefined });
 });
 
 app.post('/api/auth/refresh', (req, res) => {
@@ -203,12 +265,14 @@ app.post('/api/auth/refresh', (req, res) => {
 
   // Issue new token via dedicated token refresh engine
   const refreshed = auth.issueTokenForUser(user, true);
+  setSessionCookie(res, req, refreshed.token);
   res.json(refreshed);
 });
 
 app.post('/api/auth/logout', (req, res) => {
   const token = getBearerToken(req);
   if (token) auth.revokeToken(token);
+  clearSessionCookie(res, req);
   res.json({ success: true, message: 'Logged out successfully' });
 });
 

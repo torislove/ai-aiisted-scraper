@@ -8,6 +8,7 @@ import CategoryAtlasDrawer from '@shared/cockpit/CategoryAtlasDrawer';
 import EditionSwitchPill from '@shared/ui/EditionSwitchPill';
 import EditionCompareModal, { shouldSkipEditionModal, buildEditionSwitchUrl } from '@shared/ui/EditionCompareModal';
 import useIsMobileViewport from '@shared/hooks/useIsMobileViewport';
+import { navigateUnifiedUrl } from '../utils/editionSwitch';
 
 export default function CommandCenterHeader({
   navigate,
@@ -31,7 +32,7 @@ export default function CommandCenterHeader({
   const handleRequestSwitch = (target) => {
     const current = isMaster ? 'master' : 'client';
     if (target !== current && shouldSkipEditionModal()) {
-      window.location.href = buildEditionSwitchUrl(target, { country: searchCountry });
+      void navigateUnifiedUrl(buildEditionSwitchUrl(target, { country: searchCountry }));
       return;
     }
     setSwitchTarget(target);
@@ -67,34 +68,153 @@ export default function CommandCenterHeader({
                 type="button"
                 onClick={() => setMobileMenuOpen((v) => !v)}
                 aria-label="Toggle workspace menu"
-                style={{ width: 34, height: 34, borderRadius: 10, border: '1px solid rgba(217,119,6,0.34)', background: '#fffbeb', color: '#92400e', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 10,
+                  border: '1px solid rgba(217,119,6,0.34)',
+                  background: '#fffbeb',
+                  color: '#92400e',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer'
+                }}
               >
                 {mobileMenuOpen ? <X size={16} /> : <Menu size={16} />}
               </button>
             </div>
           </div>
 
-          <div className="no-scrollbar" style={{ display: 'flex', alignItems: 'center', gap: 6, overflowX: 'auto', paddingTop: 4, borderTop: '1px solid rgba(15,23,42,0.08)' }}>
-            <button type="button" onClick={() => { if (navigate) navigate('/'); else onResetToHero?.(); }} style={{ minHeight: 34, flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 5, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff', padding: '0 10px', fontSize: 12, fontWeight: 700, color: '#334155' }}>
+          <div
+            className="no-scrollbar"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              overflowX: 'auto',
+              paddingTop: 6,
+              borderTop: '1px solid rgba(15,23,42,0.08)'
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                if (navigate) navigate('/');
+                else onResetToHero?.();
+              }}
+              style={{
+                minHeight: 36,
+                flexShrink: 0,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                borderRadius: 10,
+                border: '1px solid #e2e8f0',
+                background: '#ffffff',
+                padding: '0 10px',
+                fontSize: 12,
+                fontWeight: 700,
+                color: '#334155',
+                cursor: 'pointer'
+              }}
+            >
               <Search size={12} /> Search
             </button>
-            <button type="button" onClick={() => setActiveTab?.('leads')} style={{ minHeight: 34, flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 5, borderRadius: 10, border: `1px solid ${isCockpitActive ? '#d97706' : '#e2e8f0'}`, background: isCockpitActive ? '#fffbeb' : '#ffffff', padding: '0 10px', fontSize: 12, fontWeight: 700, color: isCockpitActive ? '#92400e' : '#334155' }}>
+            <button
+              type="button"
+              onClick={() => setActiveTab?.('leads')}
+              style={{
+                minHeight: 36,
+                flexShrink: 0,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                borderRadius: 10,
+                border: `1px solid ${isCockpitActive ? '#d97706' : '#e2e8f0'}`,
+                background: isCockpitActive ? '#fffbeb' : '#ffffff',
+                padding: '0 10px',
+                fontSize: 12,
+                fontWeight: 700,
+                color: isCockpitActive ? '#92400e' : '#334155',
+                cursor: 'pointer'
+              }}
+            >
               <LayoutDashboard size={12} /> Cockpit
             </button>
-            <button type="button" onClick={() => { if (typeof onOpenFolders === 'function') onOpenFolders(); else setActiveTab?.('sessions'); }} style={{ minHeight: 34, flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 5, borderRadius: 10, border: `1px solid ${isFoldersActive ? '#d97706' : '#e2e8f0'}`, background: isFoldersActive ? '#fffbeb' : '#ffffff', padding: '0 10px', fontSize: 12, fontWeight: 700, color: isFoldersActive ? '#92400e' : '#334155' }}>
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof onOpenFolders === 'function') onOpenFolders();
+                else setActiveTab?.('sessions');
+              }}
+              style={{
+                minHeight: 36,
+                flexShrink: 0,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                borderRadius: 10,
+                border: `1px solid ${isFoldersActive ? '#d97706' : '#e2e8f0'}`,
+                background: isFoldersActive ? '#fffbeb' : '#ffffff',
+                padding: '0 10px',
+                fontSize: 12,
+                fontWeight: 700,
+                color: isFoldersActive ? '#92400e' : '#334155',
+                cursor: 'pointer'
+              }}
+            >
               <FolderArchive size={12} /> Folders ({countBadge})
             </button>
-            <button type="button" onClick={() => setAtlasOpen(true)} style={{ minHeight: 34, flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 5, borderRadius: 10, border: 'none', background: '#0284c7', padding: '0 10px', fontSize: 12, fontWeight: 700, color: '#ffffff' }}>
+            <button
+              type="button"
+              onClick={() => setAtlasOpen(true)}
+              style={{
+                minHeight: 36,
+                flexShrink: 0,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                borderRadius: 10,
+                border: 'none',
+                background: '#0284c7',
+                padding: '0 10px',
+                fontSize: 12,
+                fontWeight: 700,
+                color: '#ffffff',
+                cursor: 'pointer'
+              }}
+            >
               <Layers size={12} /> Atlas
             </button>
           </div>
 
           {mobileMenuOpen && (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: 6, borderTop: '1px solid rgba(15,23,42,0.08)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', paddingTop: 6, borderTop: '1px solid rgba(15,23,42,0.08)' }}>
               <EditionSwitchPill isMaster={isMaster} onRequestSwitch={handleRequestSwitch} />
-              <span style={{ fontSize: 11, fontWeight: 700, color: '#64748b' }}>
-                {isEngineReady ? 'Engine Ready' : 'Connecting...'}
-              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  window.dispatchEvent(new CustomEvent('open-command-palette'));
+                }}
+                style={{
+                  minHeight: 34,
+                  padding: '0 10px',
+                  borderRadius: 10,
+                  border: '1px solid rgba(217,119,6,0.34)',
+                  background: '#fffbeb',
+                  color: '#92400e',
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  cursor: 'pointer'
+                }}
+              >
+                <Search size={12} /> Quick Jump
+              </button>
             </div>
           )}
         </header>
@@ -187,7 +307,6 @@ export default function CommandCenterHeader({
               {isEngineReady ? <Wifi size={11} /> : <WifiOff size={11} />}
               {isEngineReady ? 'LIVE' : sseStatus === 'connecting' ? 'CONNECTING' : 'RECONNECTING'}
             </StatusPill>
-
             <AccountMenu variant={isMaster ? 'master' : 'client'} />
           </div>
         </header>

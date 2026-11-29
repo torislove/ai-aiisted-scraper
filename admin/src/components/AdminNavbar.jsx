@@ -20,7 +20,7 @@ export default function AdminNavbar({ onLogout }) {
       try {
         const res = await adminFetch('/api/admin/overview');
         if (alive) setEngineAlive(res.ok);
-      } catch (e) {
+      } catch (_) {
         if (alive) setEngineAlive(false);
       }
     };

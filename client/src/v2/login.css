@@ -948,6 +948,50 @@
   }
 }
 
+@media (max-width: 640px) {
+  .login-shell {
+    min-height: 100dvh;
+  }
+
+  .login-topbar {
+    height: auto;
+    min-height: 56px;
+    padding: 10px 14px;
+    gap: 10px;
+  }
+
+  .login-secure-chip {
+    display: none;
+  }
+
+  .login-main {
+    width: calc(100% - 20px);
+    padding: 6px 0 28px;
+    gap: 18px;
+  }
+
+  .login-card {
+    padding: 18px 16px;
+    border-radius: 20px;
+  }
+
+  .login-card-head h2 {
+    font-size: 20px;
+  }
+
+  .login-input {
+    height: 46px;
+    font-size: 16px;
+  }
+
+  .login-portal-pill,
+  .login-mode-tab,
+  .login-google-btn,
+  .login-submit {
+    min-height: 44px;
+  }
+}
+
 
 /* ── 2-Portal Switcher Bar (Client / Master) ─────────────────────────────── */
 .login-portal-switcher {

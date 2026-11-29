@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, CheckCircle2, ArrowRight, Sparkles } from 'lucide-react';
 import LiquidButton from './LiquidButton';
 import { Pin3DIcon, TerritoryGlobe3DIcon } from './Sculpted3DIcons';
-import { CLIENT_ORIGIN, MASTER_ORIGIN } from '../../client/src/v2/utils/editionSwitch';
+import { CLIENT_ORIGIN, MASTER_ORIGIN, navigateUnifiedUrl } from '../../client/src/v2/utils/editionSwitch';
 
 const SKIP_KEY = 'lp_skip_edition_modal';
 
@@ -42,7 +42,7 @@ export default function EditionCompareModal({
     try { localStorage.setItem(SKIP_KEY, skipNext ? '1' : '0'); } catch (_) { }
     onClose?.();
     if (targetEdition !== currentEdition) {
-      window.location.href = buildEditionSwitchUrl(targetEdition, context);
+      void navigateUnifiedUrl(buildEditionSwitchUrl(targetEdition, context));
     }
   };
 
@@ -76,9 +76,11 @@ export default function EditionCompareModal({
             style={{
               width: '100%',
               maxWidth: 780,
+              maxHeight: '90dvh',
+              overflowY: 'auto',
               background: 'rgba(255, 255, 255, 0.98)',
               borderRadius: 24,
-              padding: 24,
+              padding: 20,
               boxShadow: '0 24px 60px rgba(15, 23, 42, 0.22)',
               border: '1px solid rgba(217, 119, 6, 0.25)'
             }}

@@ -72,7 +72,7 @@ export default function FoldersVaultPage() {
           top: 0,
           zIndex: 40,
           minHeight: 60,
-          padding: '8px 24px',
+          padding: '10px 16px',
           background: 'rgba(255, 255, 255, 0.94)',
           backdropFilter: 'blur(20px)',
           borderBottom: '1px solid rgba(226, 232, 240, 0.9)',
@@ -80,10 +80,11 @@ export default function FoldersVaultPage() {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 16
+          flexWrap: 'wrap',
+          gap: 10
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <LiquidButton
             size="sm"
             variant="glass-gold"
@@ -95,7 +96,7 @@ export default function FoldersVaultPage() {
           </LiquidButton>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <BrandLogo size={28} variant="compact" />
-            <h1 style={{ fontSize: 16, fontWeight: 800, margin: 0, letterSpacing: '-0.02em', color: '#0f172a' }}>
+            <h1 style={{ fontSize: 15.5, fontWeight: 800, margin: 0, letterSpacing: '-0.02em', color: '#0f172a' }}>
               Saved Folders Vault
             </h1>
           </div>
@@ -114,8 +115,8 @@ export default function FoldersVaultPage() {
           </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div style={{ position: 'relative', width: 260 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: '1 1 240px', justifyContent: 'flex-end', maxWidth: '100%' }}>
+          <div style={{ position: 'relative', flex: '1 1 180px', maxWidth: 280 }}>
             <Search size={14} style={{ position: 'absolute', left: 10, top: 10, color: '#94a3b8' }} />
             <input
               type="text"

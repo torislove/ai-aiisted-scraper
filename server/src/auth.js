@@ -34,10 +34,11 @@ const FIREBASE_CERTS_URL = 'https://www.googleapis.com/robot/v1/metadata/x509/se
 const PBKDF2_ITERATIONS = 310000;
 const LEGACY_PBKDF2_ITERATIONS = 1000;
 
-// In-memory users map (id -> user), persisted revoked token hashes (sha256 -> expMs), and reset codes
+// In-memory users map (id -> user), persisted revoked token hashes (sha256 -> expMs), reset codes & 60s SSO tickets
 const users = new Map();
 const revokedTokens = new Map();
 const resetCodes = new Map();
+const ssoTickets = new Map();
 let firebaseCertCache = { certs: null, expiresAt: 0 };
 
 function loadRevokedTokens() {
@@ -540,6 +541,30 @@ function updateUser(id, updates = {}) {
   return sanitizeUser(user);
 }
 
+function issueSsoTicket(userId) {
+  const user = users.get(userId);
+  if (!user) return null;
+  const now = Date.now();
+  for (const [k, v] of ssoTickets.entries()) {
+    if (!v || v.expiresAt < now) ssoTickets.delete(k);
+  }
+  const ticket = crypto.randomBytes(24).toString('base64url');
+  ssoTickets.set(ticket, { userId: user.id, expiresAt: now + 60 * 1000 });
+  return ticket;
+}
+
+function redeemSsoTicket(ticket) {
+  const clean = String(ticket || '').trim();
+  const entry = clean ? ssoTickets.get(clean) : null;
+  if (clean) ssoTickets.delete(clean); // single-use
+  if (!entry || entry.expiresAt < Date.now()) {
+    throw new Error('SSO handoff ticket invalid or expired');
+  }
+  const user = users.get(entry.userId);
+  if (!user) throw new Error('User not found');
+  return issueTokenForUser(user, true);
+}
+
 module.exports = {
   login,
   register,
@@ -549,6 +574,8 @@ module.exports = {
   verifyToken,
   revokeToken,
   issueTokenForUser,
+  issueSsoTicket,
+  redeemSsoTicket,
   issueResetCode,
   redeemResetCode,
   changePassword,

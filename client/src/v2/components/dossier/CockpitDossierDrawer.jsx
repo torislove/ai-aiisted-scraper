@@ -63,7 +63,7 @@ export default function CockpitDossierDrawer({
               enriching={enriching}
             />
 
-            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 16, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 14, alignItems: 'start' }}>
+            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 14, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 14, alignItems: 'start' }}>
               <DossierContactTelemetry vendor={vendor} country={country} />
               <DossierGeoIntelligence vendor={vendor} country={country} />
             </div>

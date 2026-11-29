@@ -9,14 +9,16 @@ import LoginBrandPane, { LoginTopbar, GoogleMark, passwordStrength, useGoogleGsi
 import { openPortalLogin } from './utils/editionSwitch';
 import {
   AUTH_REQUIRED, confirmPasswordReset, fetchAuthConfig, isLocalDev, loginLocalDevBypass,
-  loginWithFirebaseGoogle, loginWithGoogle, loginWithPassword, registerWithPassword, requestPasswordReset
+  loginWithFirebaseGoogle, loginWithGoogle, loginWithPassword, registerWithPassword, requestPasswordReset, useAuthSession
 } from './auth';
+import GoldenParticleCanvas from '@shared/ui/GoldenParticleCanvas';
 import './login.css';
 
 export default function LoginV2({ variant = 'client', initialMode = 'signin' }) {
   const isMaster = variant === 'master';
   const navigate = useNavigate();
   const location = useLocation();
+  const activeSession = useAuthSession();
 
   const [mode, setMode] = useState(isMaster ? 'signin' : (initialMode || 'signin'));
   const [name, setName] = useState('');
@@ -157,6 +159,7 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
 
   return (
     <div className={`login-shell login-shell--${variant}`}>
+      <GoldenParticleCanvas tone="light" intensity={0.9} />
       <div className="login-aurora" aria-hidden="true" />
       <LoginTopbar BrandLogoComp={BrandLogo} onHome={() => navigate('/')} />
 
@@ -165,6 +168,17 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
 
         <section className="login-card-wrap">
           <div className="login-card">
+            {activeSession?.token && activeSession?.user && (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, padding: '10px 12px', marginBottom: 14, borderRadius: 12, background: 'linear-gradient(135deg, #fffbeb 0%, #ecfdf5 100%)', border: '1px solid rgba(217, 119, 6, 0.35)' }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 10.5, fontWeight: 800, color: '#b45309', textTransform: 'uppercase' }}>Unified Session Ready</div>
+                  <div style={{ fontSize: 12.5, fontWeight: 700, color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{activeSession.user.name || activeSession.user.email}</div>
+                </div>
+                <button type="button" onClick={() => navigate(nextPath, { replace: true })} style={{ padding: '7px 12px', borderRadius: 10, border: 'none', background: '#d97706', color: '#ffffff', fontSize: 12, fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <span>Continue</span> <ArrowRight size={13} />
+                </button>
+              </div>
+            )}
             <div className="login-portal-switcher" role="navigation" aria-label="Switch Login Portal">
               <button
                 type="button"

@@ -17,6 +17,7 @@ import { useLeadsVault } from './hooks/useLeadsVault';
 import { useScrapedFolders } from '@shared/folders/useScrapedFolders';
 import ScrapedFoldersModal from '@shared/folders/ScrapedFoldersModal';
 import StatTile from '@shared/ui/StatTile';
+import GoldenParticleCanvas from '@shared/ui/GoldenParticleCanvas';
 import { safeLeadId } from './utils/safeTypes';
 import CommandCenterHeader from './components/CommandCenterHeader';
 import MasterOmniSearchBar from './components/MasterOmniSearchBar';
@@ -102,7 +103,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       setLoadingSessions(true);
       const data = await getSessions();
       if (Array.isArray(data)) setSessions(data);
-    } catch (_) {} finally { setLoadingSessions(false); }
+    } catch (_) { /* ignore */ } finally { setLoadingSessions(false); }
   }, []);
 
   useEffect(() => { refreshSessions(); }, [refreshSessions]);
@@ -223,7 +224,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       const raw = sessionStorage.getItem('lp_pending_launch');
       if (raw) pending = JSON.parse(raw);
       sessionStorage.removeItem('lp_pending_launch');
-    } catch (_) {}
+    } catch (_) { /* ignore */ }
     const qUrl = pending?.query || searchParams.get('q') || '';
     const cUrl = pending?.city || searchParams.get('city') || '';
     const ccUrl = (pending?.country || searchParams.get('country') || country).toUpperCase();
@@ -267,7 +268,8 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const quickExamples = getMasterExamplesForCountry(country);
 
   return (
-    <div className="lp-canvas-bg" style={{ height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+    <div className="lp-canvas-bg lp-cockpit-shell">
+      <GoldenParticleCanvas tone="light" intensity={0.65} />
       <CommandCenterHeader
         navigate={navigate} activeTab={activeTab} setActiveTab={setActiveTab}
         effectiveRuns={scrapedFolders.folders.length ? scrapedFolders.folders : sessions}
@@ -277,7 +279,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
         onOpenFolders={() => setIsFoldersModalOpen(true)} foldersCount={scrapedFolders.folders.length}
       />
 
-      <main style={{ flex: 1, maxWidth: 1380, width: '100%', margin: '0 auto', padding: '12px 16px', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+      <main className="lp-cockpit-main lp-cockpit-main--master">
         {isHeroMode ? (
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', maxWidth: 920, width: '100%', margin: '-8px auto 0' }}>
             <GoogleDoodleHero

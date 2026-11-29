@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import LandingNavbar from './LandingNavbar';
 import CommandPalette from '../components/CommandPalette';
+import GoldenParticleCanvas from '@shared/ui/GoldenParticleCanvas';
 
 export default function LandingLayout({ children }) {
   const location = useLocation();
@@ -19,9 +20,10 @@ export default function LandingLayout({ children }) {
   }, [location.pathname, location.hash]);
 
   return (
-    <div className="lp-canvas-bg" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+    <div className="lp-canvas-bg" style={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', position: 'relative' }}>
+      <GoldenParticleCanvas tone="light" intensity={1} />
       <LandingNavbar />
-      <main id="main-content" style={{ flex: 1, width: '100%' }}>
+      <main id="main-content" style={{ flex: 1, width: '100%', position: 'relative', zIndex: 1 }}>
         {children || <Outlet />}
       </main>
       <CommandPalette />

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Search, LogIn, Layers, Folder, Menu, X } from 'lucide-react';
 import BrandLogo from '../components/BrandLogo';
-import { isMasterRuntime } from '../utils/editionSwitch';
+import { isMasterRuntime, navigateUnifiedUrl } from '../utils/editionSwitch';
 import { useAuthSession } from '../auth';
 import AccountMenu from '../components/AccountMenu';
 import LiquidButton from '@shared/ui/LiquidButton';
@@ -33,7 +33,7 @@ export default function LandingNavbar() {
   const handleRequestSwitch = (target) => {
     const current = masterActive ? 'master' : 'client';
     if (target !== current && shouldSkipEditionModal()) {
-      window.location.href = buildEditionSwitchUrl(target, {});
+      void navigateUnifiedUrl(buildEditionSwitchUrl(target, {}));
       return;
     }
     setSwitchModalTarget(target);
@@ -99,13 +99,22 @@ export default function LandingNavbar() {
                   </button>
                 ))}
               </div>
-              <button
-                type="button"
-                onClick={() => { setMobileMenuOpen(false); setAtlasOpen(true); }}
-                style={{ minHeight: 40, width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 10, background: '#0284c7', color: '#ffffff', fontSize: 12, fontWeight: 700, border: 'none' }}
-              >
-                <Layers size={14} /> Services vs Stores Explorer
-              </button>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  onClick={() => { setMobileMenuOpen(false); setAtlasOpen(true); }}
+                  style={{ minHeight: 40, flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 10, background: '#0284c7', color: '#ffffff', fontSize: 12, fontWeight: 700, border: 'none', cursor: 'pointer' }}
+                >
+                  <Layers size={14} /> Services vs Stores
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setMobileMenuOpen(false); window.dispatchEvent(new CustomEvent('open-command-palette')); }}
+                  style={{ minHeight: 40, padding: '0 12px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5, borderRadius: 10, background: '#fffbeb', color: '#92400e', fontSize: 12, fontWeight: 700, border: '1px solid rgba(217,119,6,0.32)', cursor: 'pointer' }}
+                >
+                  <Search size={14} /> Quick Jump
+                </button>
+              </div>
             </div>
           )}
         </header>

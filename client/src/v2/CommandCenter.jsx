@@ -12,6 +12,7 @@ import ScrapedFoldersModal from '@shared/folders/ScrapedFoldersModal';
 import { useCityZones } from '@shared/cockpit/useCityZones';
 import CityZonesExplorer from '@shared/cockpit/CityZonesExplorer';
 import StatTile from '@shared/ui/StatTile';
+import GoldenParticleCanvas from '@shared/ui/GoldenParticleCanvas';
 import { safeLeadId } from './utils/safeTypes';
 import CommandCenterHeader from './components/CommandCenterHeader';
 import OmniSearchBar from './components/OmniSearchBar';
@@ -85,7 +86,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       setLoadingSessions(true);
       const data = await getSessions();
       if (Array.isArray(data)) setSessions(data);
-    } catch (_) {} finally {
+    } catch (_) { /* ignore */ } finally {
       setLoadingSessions(false);
     }
   }, []);
@@ -120,7 +121,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
             vault.replaceLeads(detail.leads);
             syncedCount = detail.leads.length;
           }
-        } catch (_) {}
+        } catch (_) { /* ignore */ }
       }
       toast.success(`Sweep finished: ${syncedCount} unique leads saved to Folders.`);
       setMissionCompleteRun({ query, city, leadsCount: syncedCount, mobilesCount: vault.metrics.mobiles });
@@ -201,7 +202,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       const raw = sessionStorage.getItem(PENDING_LAUNCH_KEY);
       if (raw) pending = JSON.parse(raw);
       sessionStorage.removeItem(PENDING_LAUNCH_KEY);
-    } catch (_) {}
+    } catch (_) { /* ignore */ }
 
     const qUrl = pending?.query || searchParams.get('q') || '';
     const cUrl = pending?.city || searchParams.get('city') || '';
@@ -274,7 +275,8 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const pageCount = vault.pageCount;
 
   return (
-    <div className="lp-canvas-bg" style={{ height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+    <div className="lp-canvas-bg lp-cockpit-shell">
+      <GoldenParticleCanvas tone="light" intensity={0.65} />
       <CommandCenterHeader
         navigate={navigate}
         activeTab={activeTab}
@@ -290,7 +292,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
         foldersCount={scrapedFolders.folders.length}
       />
 
-      <main style={{ flex: 1, maxWidth: 1360, width: '100%', margin: '0 auto', padding: '12px 16px', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+      <main className="lp-cockpit-main">
         {isHeroMode ? (
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', maxWidth: 880, width: '100%', margin: '-8px auto 0' }}>
             <GoogleDoodleHero

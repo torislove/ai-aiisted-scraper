@@ -9,6 +9,7 @@
 
 import { useEffect, useState } from 'react';
 import { API_URL, DIRECT_BACKEND_URL } from '../apiConfig';
+import { hydrateUnifiedSession } from '@shared/auth/unifiedSso';
 import {
   firebaseLogout,
   sendResetEmail,
@@ -112,7 +113,7 @@ export function clearSession() {
   try {
     localStorage.removeItem(SESSION_KEY);
     sessionStorage.removeItem(SESSION_KEY);
-  } catch (e) { }
+  } catch (_) { /* ignore */ }
   window.dispatchEvent(new CustomEvent('scraper:auth-changed', { detail: null }));
 }
 
@@ -180,7 +181,7 @@ export function getCachedAuthConfig() {
   try {
     const raw = sessionStorage.getItem(CONFIG_CACHE_KEY);
     if (raw) return JSON.parse(raw);
-  } catch (e) { }
+  } catch (_) { /* ignore */ }
   return {
     authRequired: AUTH_REQUIRED,
     allowSelfSignup: true,
@@ -195,7 +196,7 @@ export async function fetchAuthConfig() {
   const cfg = await request('/auth/config');
   try {
     sessionStorage.setItem(CONFIG_CACHE_KEY, JSON.stringify(cfg));
-  } catch (e) { }
+  } catch (_) { /* ignore */ }
   return cfg;
 }
 
@@ -380,7 +381,7 @@ export function logout() {
 export async function logoutAll() {
   try {
     await request('/auth/logout-all', { method: 'POST' });
-  } catch (e) { }
+  } catch (_) { /* ignore */ }
   firebaseLogout();
   clearSession();
 }
@@ -394,6 +395,9 @@ export function useAuthSession() {
 
   useEffect(() => {
     const sync = () => setLocalSession(getSession());
+    hydrateUnifiedSession({ apiUrl: API_URL, getSession, setSession }).then((hydrated) => {
+      if (hydrated) sync();
+    });
     window.addEventListener('scraper:auth-changed', sync);
     window.addEventListener('storage', sync);
     return () => {

@@ -12,6 +12,8 @@ import { IntentPill } from '../ui/Primitives';
 import { FlagSphere } from '../ui/FlagChip';
 import OmniCountryPicker from './OmniCountryPicker';
 import OmniSearchDropdown from './OmniSearchDropdown';
+import GoogleMobileSearchSheet from './GoogleMobileSearchSheet';
+import useIsMobileViewport from '../hooks/useIsMobileViewport';
 import { buildPrioritizedSuggestions } from './suggestionBuilder';
 import { readRecentSearches, saveRecentSearch, clearRecentSearches } from './searchRecent';
 import { API_URL } from '../utils/apiConfig';
@@ -37,8 +39,10 @@ export default function OmniSearchBar({
   const debounceRef = useRef(null);
   const classifyRef = useRef(null);
   const inputRef = useRef(null);
+  const mobileInputRef = useRef(null);
   const wrapRef = useRef(null);
   const selectedLocationMetaRef = useRef(null);
+  const isMobile = useIsMobileViewport(767);
 
   const activeCountry = useMemo(() => getCountryByCode(country), [country]);
 
@@ -328,6 +332,21 @@ export default function OmniSearchBar({
     setRecentList([]);
   };
 
+  const renderDropdown = (inlineSheet = false) => (
+    <OmniSearchDropdown
+      items={dropdownItems}
+      typedQuery={rawInput}
+      selectedIdx={selectedIdx}
+      isRecentMode={rawInput.trim().length < 2}
+      inlineSheet={inlineSheet}
+      headerLabel={rawInput.trim().length >= 2 ? 'Suggestions' : `Recent in ${activeCountry.name}`}
+      country={country}
+      onSelect={handleSelectItem}
+      onPopulate={(item) => { setRawInput(item.text || `${item.category || ''} in ${item.city || ''}`); if (!inlineSheet) inputRef.current?.focus(); }}
+      onClearRecents={clearRecents}
+    />
+  );
+
   return (
     <div ref={wrapRef} style={{ position: 'relative', zIndex: 40, marginBottom: 12 }}>
       <div className="lp-liquid-ring">
@@ -346,19 +365,10 @@ export default function OmniSearchBar({
                   onChange={(e) => handleInputChange(e.target.value)}
                   onFocus={() => setShowDropdown(true)}
                   onKeyDown={handleKeyDown}
-                  placeholder={activeCountry.placeholder}
+                  placeholder={isMobile ? 'Search category & city…' : activeCountry.placeholder}
                   disabled={scanning}
                   aria-label="Search category and city"
-                  style={{
-                    width: '100%',
-                    border: 'none',
-                    outline: 'none',
-                    background: 'transparent',
-                    fontSize: 14,
-                    fontWeight: 600,
-                    color: 'var(--lp-ink)',
-                    fontFamily: 'var(--lp-font-sans)'
-                  }}
+                  className="lp-search-field-input"
                 />
                 {!rawInput && !scanning && (
                   <kbd className="lp-search-kbd" title="Press / to focus search" style={{ fontFamily: 'var(--lp-font-mono)', fontSize: 10.5, fontWeight: 700, padding: '2px 6px', borderRadius: 6, background: '#f8fafc', border: '1px solid rgba(15, 23, 42, 0.12)', color: '#64748b', flexShrink: 0 }}>/</kbd>
@@ -391,7 +401,7 @@ export default function OmniSearchBar({
 
           {/* Row 2: Validation Hint / Typo Helper + Live Intent Pills + Taxonomy Mode */}
           {(inputHint || autoFixedNote || query || city || typoSuggestion) && (
-            <div className="no-scrollbar" style={{ display: 'flex', alignItems: 'center', gap: 6, paddingTop: 6, borderTop: '1px solid rgba(15, 23, 42, 0.06)', overflowX: 'auto' }}>
+            <div className="no-scrollbar lp-intent-strip">
               {inputHint && (
                 <span style={{ fontSize: 11.5, fontWeight: 700, color: '#be123c', padding: '2px 8px', borderRadius: 8, background: '#fff1f2', flexShrink: 0 }}>
                   {inputHint}
@@ -456,18 +466,25 @@ export default function OmniSearchBar({
         </div>
       </div>
 
-      {/* Dropdown: Smart Suggestions or Recent Searches */}
-      {showDropdown && dropdownItems.length > 0 && (
-        <OmniSearchDropdown
-          items={dropdownItems}
-          selectedIdx={selectedIdx}
-          isRecentMode={rawInput.trim().length < 2}
-          headerLabel={rawInput.trim().length >= 2 ? 'Search Suggestions · Full City & State' : `Recent in ${activeCountry.name}`}
-          headerRight="↑↓ select · Enter"
+      {isMobile ? (
+        <GoogleMobileSearchSheet
+          isOpen={showDropdown}
+          onClose={() => setShowDropdown(false)}
           country={country}
-          onSelect={handleSelectItem}
-          onClearRecents={clearRecents}
-        />
+          setCountry={setCountry}
+          rawInput={rawInput}
+          onChangeInput={handleInputChange}
+          onClear={() => { selfEmitRef.current = { q: '', c: '' }; setRawInput(''); setQuery?.(''); setCity?.(''); setSuggestions([]); mobileInputRef.current?.focus(); }}
+          onSubmit={() => { setShowDropdown(false); triggerSweep(); }}
+          placeholder="Search category & city…"
+          ctaLabel={ctaLabel}
+          scanning={scanning}
+          inputRef={mobileInputRef}
+        >
+          {renderDropdown(true)}
+        </GoogleMobileSearchSheet>
+      ) : (
+        showDropdown && dropdownItems.length > 0 && renderDropdown(false)
       )}
     </div>
   );

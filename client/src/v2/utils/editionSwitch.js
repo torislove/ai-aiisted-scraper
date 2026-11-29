@@ -57,6 +57,24 @@ export function isMasterRuntime() {
   return import.meta.env?.VITE_EDITION === 'master';
 }
 
+import { appendUnifiedSsoParam } from '@shared/auth/unifiedSso';
+
+function readStoredToken() {
+  try {
+    const raw = localStorage.getItem('scraper.session.v1') || sessionStorage.getItem('scraper.session.v1');
+    return raw ? JSON.parse(raw)?.token || null : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+export async function navigateUnifiedUrl(targetUrl) {
+  if (typeof window === 'undefined') return;
+  const apiUrl = `${API_ORIGIN}/api`;
+  const finalUrl = await appendUnifiedSsoParam(targetUrl, { apiUrl, token: readStoredToken() });
+  window.location.href = finalUrl;
+}
+
 export function openClientWorkspace(navigate, path = '/command?country=IN', ensureConnected) {
   if (!isMasterRuntime()) {
     if (typeof ensureConnected === 'function') {
@@ -67,7 +85,7 @@ export function openClientWorkspace(navigate, path = '/command?country=IN', ensu
     return;
   }
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
-  window.location.href = `${CLIENT_ORIGIN}${cleanPath}`;
+  void navigateUnifiedUrl(`${CLIENT_ORIGIN}${cleanPath}`);
 }
 
 export function openMasterWorkspace(navigate, path = '/command?country=IN') {
@@ -76,7 +94,7 @@ export function openMasterWorkspace(navigate, path = '/command?country=IN') {
     return;
   }
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
-  window.location.href = `${MASTER_ORIGIN}${cleanPath}`;
+  void navigateUnifiedUrl(`${MASTER_ORIGIN}${cleanPath}`);
 }
 
 export function openAdminWorkspace(navigate, path = '/') {
@@ -107,13 +125,13 @@ export function openPortalLogin(portal, navigate, mode = 'signin') {
     if (isMasterRuntime() && typeof navigate === 'function') {
       navigate('/login');
     } else {
-      window.location.href = `${MASTER_ORIGIN}/login`;
+      void navigateUnifiedUrl(`${MASTER_ORIGIN}/login`);
     }
     return;
   }
   if (!isMasterRuntime() && typeof navigate === 'function') {
     navigate(loginRoute);
   } else {
-    window.location.href = `${CLIENT_ORIGIN}${loginRoute}`;
+    void navigateUnifiedUrl(`${CLIENT_ORIGIN}${loginRoute}`);
   }
 }

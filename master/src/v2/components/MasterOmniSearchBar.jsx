@@ -19,6 +19,8 @@ import { IntentPill } from '@shared/ui/Primitives';
 import { FlagSphere } from '@shared/ui/FlagChip';
 import OmniCountryPicker from '@shared/search/OmniCountryPicker';
 import OmniSearchDropdown from '@shared/search/OmniSearchDropdown';
+import GoogleMobileSearchSheet from '@shared/search/GoogleMobileSearchSheet';
+import useIsMobileViewport from '@shared/hooks/useIsMobileViewport';
 import { suggestMasterLocationsApi, validateMasterLocationApi } from '../apiMaster';
 import { getMasterLabels, localSuggestMasterLocations } from '../data/masterLocations';
 import { API_URL } from '@shared/utils/apiConfig';
@@ -45,8 +47,10 @@ export default function MasterOmniSearchBar({
   const debounceRef = useRef(null);
   const classifyRef = useRef(null);
   const inputRef = useRef(null);
+  const mobileInputRef = useRef(null);
   const wrapRef = useRef(null);
   const selfEmitRef = useRef({ q: null, c: null });
+  const isMobile = useIsMobileViewport(767);
 
   const activeCountry = useMemo(() => getCountryByCode(country), [country]);
   const adminLabels = useMemo(() => getMasterLabels(country), [country]);
@@ -314,16 +318,19 @@ export default function MasterOmniSearchBar({
                   type="text"
                   value={rawInput}
                   onChange={(e) => handleInputChange(e.target.value)}
-                  onFocus={() => { loadSuggestions(rawInput); setShowDropdown(true); }}
+                  onFocus={() => {
+                    loadSuggestions(rawInput);
+                    setShowDropdown(true);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === 'ArrowDown') { e.preventDefault(); setShowDropdown(true); setSelectedIdx((p) => Math.min(dropdownItems.length - 1, p + 1)); }
                     else if (e.key === 'ArrowUp') { e.preventDefault(); setSelectedIdx((p) => Math.max(-1, p - 1)); }
                     else if (e.key === 'Enter') { e.preventDefault(); if (showDropdown && selectedIdx >= 0 && dropdownItems[selectedIdx]) applySuggestion(dropdownItems[selectedIdx]); else triggerSweep(); }
                     else if (e.key === 'Escape') setShowDropdown(false);
                   }}
-                  placeholder={`e.g. Hotels in ${adminLabels.hint.replace(/^e\.g\.\s*/i, '')}`}
+                  placeholder={isMobile ? 'Search category & district…' : `e.g. Hotels in ${adminLabels.hint.replace(/^e\.g\.\s*/i, '')}`}
                   disabled={scanning}
-                  style={{ width: '100%', border: 'none', outline: 'none', background: 'transparent', fontSize: 14, fontWeight: 600, color: 'var(--lp-ink)', fontFamily: 'var(--lp-font-sans)' }}
+                  className="lp-search-field-input"
                 />
                 {!rawInput && !scanning && <kbd className="lp-search-kbd" title="Press / to focus search" style={{ fontFamily: 'var(--lp-font-mono)', fontSize: 10.5, fontWeight: 700, padding: '2px 6px', borderRadius: 6, background: '#f8fafc', border: '1px solid rgba(15,23,42,0.12)', color: '#64748b' }}>/</kbd>}
                 {rawInput && !scanning && (
@@ -388,17 +395,61 @@ export default function MasterOmniSearchBar({
         </div>
       </div>
 
-      {showDropdown && dropdownItems.length > 0 && (
-        <OmniSearchDropdown
-          items={dropdownItems}
-          selectedIdx={selectedIdx}
-          isRecentMode={showingRecents}
-          headerLabel={showingRecents ? `Recent Master Sweeps (${activeCountry.name})` : `Master Fleet · ${adminLabels.level1} & ${adminLabels.level2} (${activeCountry.name})`}
-          headerRight={`HQ Wards → Towns → ${adminLabels.level3}`}
+      {isMobile ? (
+        <GoogleMobileSearchSheet
+          isOpen={showDropdown}
+          onClose={() => setShowDropdown(false)}
           country={country}
-          onSelect={applySuggestion}
-          onClearRecents={() => { clearRecentSearches(country, MASTER_RECENT_KEY); setRecentList([]); }}
-        />
+          setCountry={setCountry}
+          rawInput={rawInput}
+          onChangeInput={handleInputChange}
+          onClear={() => {
+            selfEmitRef.current = { q: '', c: '' };
+            setRawInput('');
+            setQuery?.('');
+            setCity?.('');
+            setInputError('');
+            mobileInputRef.current?.focus();
+          }}
+          onSubmit={() => {
+            setShowDropdown(false);
+            triggerSweep();
+          }}
+          placeholder="Search category & district…"
+          ctaLabel={validating ? 'Checking…' : ctaLabel}
+          scanning={scanning}
+          inputRef={mobileInputRef}
+        >
+          <OmniSearchDropdown
+            items={dropdownItems}
+            typedQuery={rawInput}
+            selectedIdx={selectedIdx}
+            isRecentMode={showingRecents}
+            inlineSheet
+            headerLabel={showingRecents ? `Recent (${activeCountry.name})` : `${adminLabels.level1} & ${adminLabels.level2}`}
+            country={country}
+            onSelect={applySuggestion}
+            onPopulate={(item) => setRawInput(item.text || `${item.category || ''} in ${item.city || ''}`)}
+            onClearRecents={() => { clearRecentSearches(country, MASTER_RECENT_KEY); setRecentList([]); }}
+          />
+        </GoogleMobileSearchSheet>
+      ) : (
+        showDropdown && dropdownItems.length > 0 && (
+          <OmniSearchDropdown
+            items={dropdownItems}
+            typedQuery={rawInput}
+            selectedIdx={selectedIdx}
+            isRecentMode={showingRecents}
+            headerLabel={showingRecents ? `Recent Master Sweeps (${activeCountry.name})` : `Master Fleet · ${adminLabels.level1} & ${adminLabels.level2} (${activeCountry.name})`}
+            country={country}
+            onSelect={applySuggestion}
+            onPopulate={(item) => {
+              setRawInput(item.text || `${item.category || ''} in ${item.city || ''}`);
+              inputRef.current?.focus();
+            }}
+            onClearRecents={() => { clearRecentSearches(country, MASTER_RECENT_KEY); setRecentList([]); }}
+          />
+        )
       )}
     </div>
   );

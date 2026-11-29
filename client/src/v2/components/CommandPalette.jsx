@@ -229,7 +229,7 @@ export default function CommandPalette({ workspaceActions = null }) {
             display: 'flex',
             alignItems: 'flex-start',
             justifyContent: 'center',
-            padding: '10vh 16px 20px'
+            padding: 'min(10vh, 48px) 12px 16px'
           }}
         >
           <motion.div
@@ -241,6 +241,9 @@ export default function CommandPalette({ workspaceActions = null }) {
             style={{
               width: '100%',
               maxWidth: 620,
+              maxHeight: '84dvh',
+              display: 'flex',
+              flexDirection: 'column',
               background: 'rgba(255, 255, 255, 0.96)',
               backdropFilter: 'blur(28px) saturate(190%)',
               borderRadius: 20,

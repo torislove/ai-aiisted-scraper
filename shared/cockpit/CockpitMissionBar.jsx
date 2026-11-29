@@ -17,22 +17,21 @@ export default function CockpitMissionBar({
 }) {
   return (
     <div
+      className="lp-glass-pill-3d"
       style={{
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
         flexWrap: 'wrap',
         gap: 8,
-        padding: '6px 12px',
+        padding: '8px 12px',
         marginBottom: 8,
-        background: '#ffffff',
-        borderRadius: 12,
-        border: '1px solid rgba(15,23,42,0.08)',
-        boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
+        borderRadius: 14,
+        border: '1px solid rgba(217, 119, 6, 0.24)',
         flexShrink: 0
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
         <LiquidButton
           variant="glass-gold"
           size="sm"
@@ -55,7 +54,7 @@ export default function CockpitMissionBar({
         </div>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         {scanning && (
           <LiquidButton
             variant="danger"

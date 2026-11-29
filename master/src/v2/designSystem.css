@@ -169,6 +169,54 @@ body {
   }
 }
 
+.mobile-only-ctrl {
+  display: none !important;
+}
+
+.lp-nav-header {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  min-height: 62px;
+  padding: 8px 18px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(24px) saturate(180%);
+  border-bottom: 1px solid rgba(217, 119, 6, 0.24);
+  box-shadow: var(--lp-shadow-1);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+@media (max-width: 767px) {
+  .desktop-only-nav {
+    display: none !important;
+  }
+
+  .mobile-only-ctrl {
+    display: inline-flex !important;
+  }
+
+  .lp-nav-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    gap: 8px;
+  }
+
+  .v2-cmd-top {
+    height: auto !important;
+    min-height: 54px !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    padding: 8px 12px !important;
+    gap: 6px !important;
+  }
+}
+
 .lx-top-nav.is-master .lx-nav-chip {
   white-space: nowrap;
   flex-shrink: 0;
@@ -1113,8 +1161,15 @@ body {
 }
 
 @keyframes v2PillPop {
-  from { opacity: 0; transform: scale(0.92); }
-  to { opacity: 1; transform: scale(1); }
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 .v2-entity-pill.is-category {
@@ -1417,7 +1472,7 @@ body {
   background: #f1f5f9 !important;
   border: 1px solid #cbd5e1 !important;
   border-radius: 4px !important;
-  box-shadow: 0 1px 0 rgba(0,0,0,0.05) !important;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.05) !important;
   margin-right: 3px !important;
 }
 
@@ -2895,10 +2950,13 @@ h4,
 }
 
 @keyframes v2ActiveZoneGlow {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: translateY(0px) scale(1.1);
     box-shadow: 0 4px 14px rgba(2, 6, 23, 0.6), 0 0 14px rgba(6, 182, 212, 0.7);
   }
+
   50% {
     transform: translateY(-3px) scale(1.14);
     box-shadow: 0 8px 24px rgba(2, 6, 23, 0.7), 0 0 28px rgba(6, 182, 212, 1);
@@ -2906,10 +2964,13 @@ h4,
 }
 
 @keyframes v2FloatingPulse {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: translateY(0);
     box-shadow: 0 12px 32px rgba(239, 68, 68, 0.25), 0 4px 16px rgba(0, 0, 0, 0.4);
   }
+
   50% {
     transform: translateY(-2px);
     box-shadow: 0 16px 38px rgba(239, 68, 68, 0.4), 0 6px 20px rgba(0, 0, 0, 0.5);
@@ -2917,8 +2978,17 @@ h4,
 }
 
 @keyframes v2BadgeBlink {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.4; transform: scale(1.25); }
+
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  50% {
+    opacity: 0.4;
+    transform: scale(1.25);
+  }
 }
 
 @keyframes v2ZonePulse {
@@ -2942,11 +3012,13 @@ h4,
     transform: translateY(-8px);
     background-color: rgba(16, 185, 129, 0.16);
   }
+
   45% {
     opacity: 1;
     transform: translateY(0);
     background-color: rgba(16, 185, 129, 0.10);
   }
+
   100% {
     opacity: 1;
     transform: translateY(0);
@@ -2959,10 +3031,12 @@ h4,
     transform: scale(0.92);
     box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55);
   }
+
   45% {
     transform: scale(1.04);
     box-shadow: 0 0 0 6px rgba(16, 185, 129, 0.18);
   }
+
   100% {
     transform: scale(1);
     box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
@@ -2970,8 +3044,17 @@ h4,
 }
 
 @keyframes lxPulseDot {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.45; transform: scale(0.72); }
+
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  50% {
+    opacity: 0.45;
+    transform: scale(0.72);
+  }
 }
 
 @keyframes lxWaterFlow {
@@ -2980,11 +3063,13 @@ h4,
     transform: translateY(-8px) scale(0.99);
     background-color: rgba(6, 182, 212, 0.16);
   }
+
   40% {
     opacity: 0.95;
     transform: translateY(-1px) scale(1.002);
     background-color: rgba(16, 185, 129, 0.10);
   }
+
   100% {
     opacity: 1;
     transform: translateY(0) scale(1);
@@ -3006,9 +3091,11 @@ tr.lx-row-water-enter {
     opacity: 0.8;
     box-shadow: 0 0 0 rgba(14, 165, 233, 0);
   }
+
   60% {
     box-shadow: 0 12px 36px rgba(14, 165, 233, 0.2);
   }
+
   100% {
     transform: translateY(0) scale(1);
     opacity: 1;
@@ -3022,9 +3109,20 @@ tr.lx-row-water-enter {
 }
 
 @keyframes lxPulsePump {
-  0% { opacity: 0.5; transform: scale(0.985); }
-  60% { opacity: 1; transform: scale(1.005); }
-  100% { opacity: 1; transform: scale(1); }
+  0% {
+    opacity: 0.5;
+    transform: scale(0.985);
+  }
+
+  60% {
+    opacity: 1;
+    transform: scale(1.005);
+  }
+
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 .lx-cockpit-pump-enter {
@@ -3119,8 +3217,15 @@ tr.lx-row-water-enter {
 }
 
 @keyframes lxTickerSlide {
-  0% { opacity: 0; transform: translateY(-4px); }
-  100% { opacity: 1; transform: translateY(0); }
+  0% {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .lx-phone-pill.lx-phone-pop {
@@ -3516,10 +3621,13 @@ tr.lx-row-water-enter {
    GPU-COMPOSITED 3D SOCIAL ICONS, HUNTER ANIMATIONS & TABLE CONTAINMENT
    ============================================================================ */
 @keyframes lx3dFloat {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: translate3d(0, 0, 0) scale(1);
     opacity: 0.94;
   }
+
   50% {
     transform: translate3d(0, -3px, 0) scale(1.07);
     opacity: 1;

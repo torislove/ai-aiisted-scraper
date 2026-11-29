@@ -46,25 +46,27 @@ export default function AdminLogin({ onLoginSuccess }) {
   return (
     <div
       style={{
-        minHeight: '100vh',
-        width: '100vw',
+        minHeight: '100dvh',
+        width: '100%',
         background: 'radial-gradient(ellipse at 50% 20%, #1c1917 0%, #090d16 65%, #030712 100%)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: '24px 16px',
+        padding: '20px 14px',
         position: 'relative',
-        overflow: 'hidden'
+        overflowX: 'hidden',
+        overflowY: 'auto',
+        boxSizing: 'border-box'
       }}
     >
       {/* Subtle background glow */}
       <div
         style={{
-          position: 'absolute',
-          width: 500,
-          height: 500,
+          position: 'fixed',
+          width: 420,
+          height: 420,
           borderRadius: '50%',
-          background: 'radial-gradient(circle, rgba(217, 119, 6, 0.12) 0%, transparent 70%)',
+          background: 'radial-gradient(circle, rgba(217, 119, 6, 0.14) 0%, transparent 70%)',
           top: '15%',
           left: '50%',
           transform: 'translateX(-50%)',
@@ -80,12 +82,12 @@ export default function AdminLogin({ onLoginSuccess }) {
         style={{
           width: '100%',
           maxWidth: 420,
-          background: 'rgba(15, 23, 42, 0.85)',
-          backdropFilter: 'blur(20px)',
-          border: '1px solid rgba(217, 119, 6, 0.35)',
+          background: 'rgba(15, 23, 42, 0.88)',
+          backdropFilter: 'blur(24px)',
+          border: '1px solid rgba(217, 119, 6, 0.38)',
           borderRadius: 20,
-          padding: '36px 30px',
-          boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.7), inset 0 1px 1px rgba(255, 255, 255, 0.12)',
+          padding: 'clamp(22px, 5vw, 36px) clamp(18px, 5vw, 30px)',
+          boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.7), inset 0 1px 1px rgba(255, 255, 255, 0.14)',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
@@ -130,12 +132,13 @@ export default function AdminLogin({ onLoginSuccess }) {
                 required
                 style={{
                   width: '100%',
+                  minHeight: 46,
                   padding: '11px 14px',
                   borderRadius: 10,
                   background: 'rgba(30, 41, 59, 0.7)',
                   border: '1px solid rgba(255, 255, 255, 0.12)',
                   color: '#f8fafc',
-                  fontSize: 13,
+                  fontSize: 16,
                   outline: 'none',
                   boxSizing: 'border-box',
                   transition: 'border-color 0.15s ease'
@@ -157,12 +160,13 @@ export default function AdminLogin({ onLoginSuccess }) {
                 required
                 style={{
                   width: '100%',
+                  minHeight: 46,
                   padding: '11px 14px',
                   borderRadius: 10,
                   background: 'rgba(30, 41, 59, 0.7)',
                   border: '1px solid rgba(255, 255, 255, 0.12)',
                   color: '#f8fafc',
-                  fontSize: 13,
+                  fontSize: 16,
                   outline: 'none',
                   boxSizing: 'border-box',
                   transition: 'border-color 0.15s ease'

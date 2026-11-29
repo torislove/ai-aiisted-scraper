@@ -86,6 +86,7 @@ export default function OmniCountryPicker({
             left: 0,
             top: 'calc(100% + 8px)',
             width: 244,
+            maxWidth: 'calc(100vw - 32px)',
             padding: 8,
             zIndex: 60,
             boxShadow: 'var(--lp-shadow-3)'
