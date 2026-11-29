@@ -53,7 +53,7 @@ class HardwareSafetyEngine {
       };
     }
 
-    if (totalGb >= 28 && freeGb >= 12) {
+    if (totalGb >= 28 && freeGb >= 5.5) {
       const workers = Math.min(10, Math.max(8, Math.floor(cpuCores * 0.55)));
       return {
         tier: '32gb_mega_parallel',
@@ -71,13 +71,13 @@ class HardwareSafetyEngine {
       };
     }
 
-    if (totalGb >= 14 && freeGb >= 6) {
+    if (totalGb >= 14 && freeGb >= 3.5) {
       const workers = Math.min(8, Math.max(6, Math.floor(cpuCores * 0.5)));
       return {
         tier: '16gb_turbo_parallel',
         totalGb: totalGb.toFixed(1),
         freeGb: freeGb.toFixed(1),
-        zoneConcurrency: 5,
+        zoneConcurrency: 6,
         gosomConcurrency: workers,
         gmapDirectConcurrency: 4,
         directoryConcurrency: 4,

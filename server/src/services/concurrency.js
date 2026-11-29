@@ -47,8 +47,8 @@ const rescueRpcSemaphore = createSemaphore(4);
 const justdialSemaphore = createSemaphore(12);
 const serpSemaphore = createSemaphore(8);
 
-const localHttpAgent = new http.Agent({ keepAlive: false, maxSockets: 48 });
-const sharedHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 48, maxFreeSockets: 16 });
+const localHttpAgent = new http.Agent({ keepAlive: true, maxSockets: 64, maxFreeSockets: 32 });
+const sharedHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 64, maxFreeSockets: 32 });
 
 module.exports = {
   createSemaphore,

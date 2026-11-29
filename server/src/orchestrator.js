@@ -238,18 +238,33 @@ class PolyglotOrchestrator {
     if (cachedLeads.length > 0) {
       store.bindLeadsToSession(sessionId, cachedLeads.map((l) => l.id));
       session.leadsHarvested = cachedLeads.length;
-      for (const lead of cachedLeads) {
-        sse.broadcastVendor(lead, sessionId, sseAudience);
-      }
+
+      // Broadcast initial warm cache summary immediately
       sse.broadcastProgress({
         sessionId,
         status: 'running',
-        currentZone: 'Database Warm Cache (Instant)',
+        currentZone: 'Database Instant Cache (Replay)',
         overallCompletedMandals: initialZIdx,
         totalMandalsAcrossAll: zones.length,
         vendorsFound: session.leadsHarvested,
         engineCounts: { cache: cachedLeads.length }
       }, sessionId, sseAudience);
+
+      // Smooth progressive streaming in chunks of 50 leads to avoid UI freezing
+      const CHUNK_SIZE = 50;
+      const streamWarmCache = async () => {
+        for (let i = 0; i < cachedLeads.length; i += CHUNK_SIZE) {
+          if (session.abortController?.signal?.aborted) break;
+          const chunk = cachedLeads.slice(i, i + CHUNK_SIZE);
+          for (const lead of chunk) {
+            sse.broadcastVendor(lead, sessionId, sseAudience);
+          }
+          if (i + CHUNK_SIZE < cachedLeads.length) {
+            await new Promise((resolve) => setImmediate(resolve));
+          }
+        }
+      };
+      streamWarmCache().catch(() => {});
     }
 
     const NON_HEALTHCARE_CAT_RE = /\b(furniture|manufacturer|hardware|restaurant|bakery|cafe|salon|beauty\s*parlo?ur|jewel|boutique|clothing|grocery|supermarket|real\s*estate|property|school|college|temple|church|mosque|petrol|fuel|car\s*wash|auto\s*repair|tire|tyre|atm|bank)\b/i;

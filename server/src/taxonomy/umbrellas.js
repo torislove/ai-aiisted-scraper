@@ -31,45 +31,51 @@ const {
 const HOSPITAL_SUBS_BY_COUNTRY = {
   IN: [
     'Multi-Speciality Hospitals', 'Super Speciality Hospitals', 'General Hospitals & Nursing Homes',
-    'Dental Hospitals', 'Orthopedic & Joint Replacement Hospitals', 'Eye Hospitals & Netralayam',
-    'Maternity, Gynecology & IVF Hospitals', 'Children & Pediatric Hospitals', 'Cardiac & Heart Hospitals',
-    'Cancer & Oncology Hospitals', 'Neurology, Brain & Spine Hospitals', 'ENT, Head & Neck Hospitals',
-    'Gastroenterology & Liver Hospitals', 'Kidney, Urology & Dialysis Hospitals', 'Trauma & Emergency Care Hospitals'
+    'Dental Clinics & Dental Hospitals', 'Eye Hospitals & Eye Clinics', 'Orthopedic Hospitals & Bone Joint Clinics',
+    'Maternity, Gynecology & IVF Centers', 'Children & Pediatric Hospitals & Clinics', 'Cardiac & Heart Care Hospitals',
+    'Cancer & Oncology Care Centers', 'Neurology, Brain & Spine Hospitals', 'ENT, Head & Neck Hospitals & Clinics',
+    'Gastroenterology & Liver Hospitals', 'Kidney, Urology & Dialysis Centers', 'Diagnostic Centers & Pathology Labs',
+    'Skin & Dermatology Clinics', 'Trauma & Emergency Care Hospitals'
   ],
   US: [
     'Regional Medical Centers', 'Acute Care & General Hospitals', 'Multi-Specialty Health Systems',
-    'Dental & Oral Surgery Hospitals', 'Orthopedic & Spine Centers', 'Ophthalmic & Eye Institutes',
-    'Women & Maternity Hospitals', 'Children\'s Hospitals', 'Heart & Vascular Institutes',
+    'Dental & Oral Surgery Clinics', 'Orthopedic & Spine Centers', 'Ophthalmic & Eye Institutes',
+    'Women & Maternity Hospitals', 'Children\'s Hospitals & Clinics', 'Heart & Vascular Institutes',
     'Cancer Treatment Centers', 'Neurology & Stroke Centers', 'ENT & Head-Neck Centers',
-    'Digestive & Liver Centers', 'Urology & Kidney Centers', 'Level I Trauma & Emergency Hospitals'
+    'Digestive & Liver Centers', 'Urology & Kidney Centers', 'Diagnostic & Imaging Centers',
+    'Dermatology & Skin Clinics', 'Level I Trauma & Emergency Hospitals'
   ],
   GB: [
     'Multi-Speciality Private Hospital', 'NHS Trust & Acute Hospital', 'General Hospital & Infirmary',
-    'Dental Hospital', 'Orthopaedic & Spine Hospital', 'Ophthalmic & Eye Hospital',
+    'Dental Practices & Dental Hospitals', 'Orthopaedic & Spine Hospital', 'Ophthalmic & Eye Clinics',
     'Maternity & Women Hospital', 'Children & Paediatric Hospital', 'Cardiac & Heart Hospital',
-    'Cancer & Oncology Centre', 'Neurology & Neurosurgery Hospital', 'ENT Hospital',
-    'Gastroenterology Hospital', 'Urology & Renal Hospital', 'Trauma & Urgent Care Hospital'
+    'Cancer & Oncology Centre', 'Neurology & Neurosurgery Hospital', 'ENT & Audiology Clinics',
+    'Gastroenterology Hospital', 'Urology & Renal Hospital', 'Diagnostic & Medical Imaging Centres',
+    'Dermatology & Skin Clinics', 'Trauma & Urgent Care Hospital'
   ],
   AU: [
     'Public & Private Hospitals', 'Regional Base Hospitals', 'Day Surgery & Specialist Hospitals',
-    'Dental Hospitals', 'Orthopaedic & Joint Replacement Hospitals', 'Eye & Ophthalmic Hospitals',
+    'Dental Surgeries & Dental Hospitals', 'Orthopaedic & Joint Replacement Hospitals', 'Eye & Ophthalmic Hospitals & Clinics',
     'Maternity & Women\'s Hospitals', 'Children\'s & Paediatric Hospitals', 'Cardiac & Heart Hospitals',
-    'Oncology & Cancer Centres', 'Neurology & Spine Hospitals', 'ENT Hospitals',
-    'Gastroenterology Hospitals', 'Urology & Renal Hospitals', 'Emergency & Trauma Hospitals'
+    'Oncology & Cancer Centres', 'Neurology & Spine Hospitals', 'ENT Hospitals & Clinics',
+    'Gastroenterology Hospitals', 'Urology & Renal Hospitals', 'Diagnostic Pathology & Imaging Centres',
+    'Dermatology Clinics', 'Emergency & Trauma Hospitals'
   ],
   AE: [
     'Multi-Specialty Hospitals', 'JCI Accredited Medical Centers', 'Private & Government Hospitals',
-    'Dental Hospitals & Surgical Centers', 'Orthopedic & Spine Centers', 'Eye & Ophthalmology Hospitals',
-    'Maternity & IVF Hospitals', 'Pediatric Hospitals', 'Cardiac & Heart Centers',
+    'Dental Clinics & Surgical Centers', 'Orthopedic & Spine Centers', 'Eye & Ophthalmology Hospitals & Clinics',
+    'Maternity & IVF Hospitals', 'Pediatric Hospitals & Clinics', 'Cardiac & Heart Centers',
     'Oncology & Cancer Hospitals', 'Neurology & Neurosurgery Centers', 'ENT & Sinus Hospitals',
-    'Gastroenterology Hospitals', 'Urology & Kidney Centers', '24/7 Emergency & Trauma Hospitals'
+    'Gastroenterology Hospitals', 'Urology & Kidney Centers', 'Diagnostic Labs & Scan Centers',
+    'Dermatology & Laser Clinics', '24/7 Emergency & Trauma Hospitals'
   ],
   default: [
-    'Multi-Speciality Hospitals', 'Super Speciality Medical Centers', 'General Hospitals',
-    'Dental Hospitals', 'Orthopedic & Spine Hospitals', 'Eye & Ophthalmic Hospitals',
+    'Multi-Speciality Hospitals', 'Super Speciality Medical Centers', 'General Hospitals & Clinics',
+    'Dental Clinics & Hospitals', 'Orthopedic & Spine Hospitals', 'Eye & Ophthalmic Hospitals & Clinics',
     'Maternity, Women & Fertility Hospitals', 'Children & Pediatric Hospitals', 'Cardiac & Heart Hospitals',
     'Cancer & Oncology Hospitals', 'Neurology & Neurosurgery Hospitals', 'ENT, Head & Neck Hospitals',
-    'Gastroenterology Hospitals', 'Kidney, Urology & Dialysis Hospitals', 'Trauma & Emergency Hospitals'
+    'Gastroenterology Hospitals', 'Kidney, Urology & Dialysis Centers', 'Diagnostic Centers & Labs',
+    'Skin & Dermatology Clinics', 'Trauma & Emergency Hospitals'
   ]
 };
 
@@ -78,7 +84,7 @@ const UMBRELLA_REGISTRY = [
     key: 'hospitals',
     label: 'Hospitals (All Specialties)',
     matchRe: /^(?:hospitals?(?:\s*(?:&|and|\/)\s*nursing\s*homes?)?|general\s*hospitals?|multi[\s-]*speciali?ty\s*hospitals?|super[\s-]*speciali?ty\s*hospitals?|krankenh(?:aus|äuser)|kliniken|h[oô]pitaux|h[oô]pital|medical\s+cent(?:er|re)s?)$/i,
-    strictFilterRe: /(hospital|krankenhaus|klinik|klinikum|h[oô]pital|clinique|medical\s*cent(?:er|re)|nursing\s*home|infirmary|netralaya|netralayam|trauma|maternity|herzzentrum|unfallklinik|sanatorium|health\s*cent(?:er|re)|medicity)/i,
+    strictFilterRe: /(hospital|nursing\s*home|super\s*special|multi\s*special|trauma|emergency\s*care|medical\s*cent(?:er|re)|health\s*cent(?:er|re)|medicity|clinic|polyclinic|doctor|physician|dental|dentist|eye|ophthalm|netralaya|maternity|fertility|ivf|pediatr|child|orthoped|cardio|heart|cancer|oncolog|neuro|brain|spine|ent\b|gastro|liver|kidney|urolog|dialysis|diagnost|patholog|scan\s*cent|dermatol|skin|ayurved|homeopath|physio|rehab|infirmary|sanatorium|krankenhaus|klinik|klinikum|h[oô]pital|clinique)/i,
     rejectRe: /(optician|lenskart|spectacle|eyewear|sunglass|eye\s*care\s*opticals|\bopticals\b|apollo\s*pharmacy|medplus|medical\s*store|\bchemist\b|pet\s*hospital|animal\s*hospital|veterinary|\bvet\s*clinic\b|dog\s*clinic|medical\s*equipment\s*supplier)/i,
     subcategoriesByCountry: HOSPITAL_SUBS_BY_COUNTRY
   },

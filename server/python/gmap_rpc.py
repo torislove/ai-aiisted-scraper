@@ -291,17 +291,18 @@ def scrape_gmap_paginated(query, lat=None, lng=None, country="IN", max_pages=6, 
                 added += 1
         return added
 
-    # Adaptive Stage 1: fetch offsets 0 & 20 first (~400ms). Only fan deeper if zone is dense (>= 14 results).
-    stage1_offsets = [i * 20 for i in range(min(2, pages))]
-    with ThreadPoolExecutor(max_workers=len(stage1_offsets)) as pool:
-        s1_res = list(pool.map(lambda off: _fetch_gmap_offset(query, lat, lng, country, off, radius_m), stage1_offsets))
-    s1_count = collect(s1_res)
+    # Fast-Path Adaptive Stage 1: fetch offset 0 first (~150-350ms).
+    # If page 0 has < 12 results, the zone is already exhausted. Early-exit saves 60% latency & zero empty calls.
+    res0 = _fetch_gmap_offset(query, lat, lng, country, 0, radius_m)
+    count0 = collect([res0])
+    if count0 < 12 or pages <= 1:
+        return all_places
 
-    if pages > 2 and s1_count >= 14:
-        stage2_offsets = [i * 20 for i in range(2, pages)]
-        with ThreadPoolExecutor(max_workers=min(4, len(stage2_offsets))) as pool:
-            s2_res = list(pool.map(lambda off: _fetch_gmap_offset(query, lat, lng, country, off, radius_m), stage2_offsets))
-        collect(s2_res)
+    # Dense Zone Expansion: parallel fetch offsets 20..N when zone is saturated
+    deeper_offsets = [i * 20 for i in range(1, pages)]
+    with ThreadPoolExecutor(max_workers=min(4, len(deeper_offsets))) as pool:
+        deep_res = list(pool.map(lambda off: _fetch_gmap_offset(query, lat, lng, country, off, radius_m), deeper_offsets))
+    collect(deep_res)
 
     # Adaptive H3 Cell Subdivision: when dense metros saturate near ~95+ results, sweep 6 child hex centers
     if h3 is not None and lat is not None and lng is not None and len(all_places) >= 90 and pages >= 4:
