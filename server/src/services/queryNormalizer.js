@@ -354,6 +354,7 @@ function normalizeScrapeIntent(input, locFallback = '', ccFallback = 'IN') {
     }
   }
 
+  let locCorrected = false;
   // 5. Preposition split or trailing city check if locRaw is still empty
   if (!locRaw && qRaw) {
     const prep = qRaw.match(/^(.*?)\s+(?:in|near|at|around|à|in\s+der)\s+(.*)$/i) || qRaw.match(/^(.*?),\s*(.*)$/);
@@ -373,6 +374,7 @@ function normalizeScrapeIntent(input, locFallback = '', ccFallback = 'IN') {
           if (norm.changed || KNOWN_CITY_NAMES.some((c) => c.toLowerCase() === norm.value.toLowerCase())) {
             qRaw = words.slice(0, -take).join(' ');
             locRaw = norm.value;
+            if (norm.changed) locCorrected = true;
             break;
           }
         }
@@ -384,6 +386,7 @@ function normalizeScrapeIntent(input, locFallback = '', ccFallback = 'IN') {
   if (locRaw) {
     const normFull = normalizeLocation(locRaw);
     if (normFull.changed || KNOWN_CITY_NAMES.some((c) => c.toLowerCase() === normFull.value.toLowerCase())) {
+      if (normFull.changed) locCorrected = true;
       locRaw = normFull.value;
     } else {
       const prep = locRaw.match(/^(?:.*?\s+)?(?:in|near|at|around)\s+(.*)$/i);
@@ -411,7 +414,7 @@ function normalizeScrapeIntent(input, locFallback = '', ccFallback = 'IN') {
     country: String(country || 'IN').toUpperCase(),
     directives,
     correctedQuery: normQ.changed,
-    correctedLocation: normL.changed
+    correctedLocation: locCorrected || normL.changed
   };
 }
 

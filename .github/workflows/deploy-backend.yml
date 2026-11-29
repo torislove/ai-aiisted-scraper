@@ -1,0 +1,112 @@
+name: deploy-backend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "server/**"
+      - "Dockerfile.server"
+      - "Dockerfile.sidecar"
+      - "railway.json"
+      - ".github/workflows/deploy-backend.yml"
+  workflow_dispatch:
+    inputs:
+      service:
+        description: "Optional Railway service name override"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-backend-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+jobs:
+  verify-backend:
+    name: Verify Server & Python Sidecars
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install Server production dependencies
+        run: npm install --prefix server --omit=dev --no-audit --no-fund
+
+      - name: Check Python sidecar syntax
+        run: python3 -m py_compile server/python/*.py
+
+      - name: Run Backend & Security Test Suites
+        env:
+          STORAGE_ROOT: ${{ runner.temp }}/scraper-backend-ci
+        run: |
+          mkdir -p "$STORAGE_ROOT"
+          node tests/audit_remediation.test.js
+          node tests/rigorous_e2e_audit.test.js
+          node tests/contract_phones.test.js
+          node scripts/verify/precision-benchmark.test.cjs
+
+  deploy-railway:
+    name: Deploy Engine to Railway
+    needs: verify-backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check Railway credentials
+        id: creds
+        env:
+          RW_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: |
+          if [ -n "$RW_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Railway Token Not Configured Yet::Server verification passed! Add RAILWAY_TOKEN in GitHub Secrets (or connect torislove/scraper directly in Railway Dashboard) to enable automatic backend deploys."
+          fi
+
+      - name: Deploy Server to Railway
+        if: steps.creds.outputs.enabled == 'true'
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          RAILWAY_SERVICE_VAR: ${{ inputs.service || vars.RAILWAY_SERVICE }}
+          RAILWAY_ENV_VAR: ${{ vars.RAILWAY_ENVIRONMENT }}
+        run: |
+          ARGS="--detach"
+          if [ -n "$RAILWAY_SERVICE_VAR" ]; then
+            ARGS="$ARGS --service $RAILWAY_SERVICE_VAR"
+          fi
+          if [ -n "$RAILWAY_ENV_VAR" ]; then
+            ARGS="$ARGS --environment $RAILWAY_ENV_VAR"
+          fi
+          npx --yes @railway/cli@latest up $ARGS
+
+      - name: Check Live Backend Health
+        if: steps.creds.outputs.enabled == 'true'
+        env:
+          HEALTH_URL: ${{ vars.VITE_BACKEND_URL || 'https://api.scraper.co.in' }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if curl -fsS "${HEALTH_URL}/api/health"; then
+              echo ""
+              echo "Railway backend healthcheck passed!"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::warning::Railway deployment uploaded, but ${HEALTH_URL}/api/health did not respond within 60s."

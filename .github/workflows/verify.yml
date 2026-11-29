@@ -18,6 +18,26 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 
 jobs:
+  repo-parity-ci:
+    name: Code Parity, Line Budget & Python Syntax
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify <= 500 line budget (shared, client/src, master/src)
+        run: node scripts/check-lines.mjs
+
+      - name: Verify @shared parity & zero indigo/violet theme drift
+        run: node scripts/check-parity.mjs
+
+      - name: Verify Python sidecar scripts syntax
+        run: python3 -m py_compile server/python/*.py
+
   client-ci:
     name: Client Lint & Build
     runs-on: ubuntu-latest
@@ -164,8 +184,18 @@ jobs:
           console.log('All ' + all.length + ' server modules passed syntax check cleanly.');
           "
 
-      - name: Run Precision Benchmark & Cross-Sector Leakage Verification
-        run: node scripts/verify/precision-benchmark.test.cjs
+      - name: Run Precision Benchmark & Regression Suites
+        env:
+          STORAGE_ROOT: ${{ runner.temp }}/scraper-ci-storage
+        run: |
+          mkdir -p "$STORAGE_ROOT"
+          node scripts/verify/precision-benchmark.test.cjs
+          node tests/audit_remediation.test.js
+          node tests/rigorous_e2e_audit.test.js
+          node tests/omni_ai_normalizer.test.js
+          node tests/contract_phones.test.js
+          node tests/dual_track_precision.test.js
+          node tests/angel_investor_precision.test.js
 
       - name: Optional Desktop syntax check
         run: |

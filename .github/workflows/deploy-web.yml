@@ -47,8 +47,25 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 
 jobs:
+  quality-gate:
+    name: Parity & Line Budget Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify line budget & parity rules
+        run: |
+          node scripts/check-lines.mjs
+          node scripts/check-parity.mjs
+
   deploy-client:
     name: Build & Deploy Client + Landing
+    needs: quality-gate
     if: github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'client'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -123,6 +140,7 @@ jobs:
 
   deploy-master:
     name: Build & Deploy Master Fleet
+    needs: quality-gate
     if: github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'master'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -201,6 +219,7 @@ jobs:
 
   deploy-admin:
     name: Build & Deploy Admin Panel
+    needs: quality-gate
     if: github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'admin'
     runs-on: ubuntu-latest
     timeout-minutes: 15

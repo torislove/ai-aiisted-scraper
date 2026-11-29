@@ -671,7 +671,9 @@ function classifyQuery(query, countryCode = 'IN') {
         isGeneric: isUmbrella,
         isParticular: !isUmbrella,
         mode: isUmbrella ? 'umbrella' : 'laser_domain_purity',
-        intentType: brainHit.intentType || resolveIntentForUmbrellaKey(brainHit.key),
+        intentType: (brainHit.isLearned && (intent.intentType === 'b2b' || intent.intentType === 'store'))
+          ? intent.intentType
+          : (brainHit.intentType || resolveIntentForUmbrellaKey(brainHit.key)),
         businessModelLabel: intent.businessModelLabel || (brainHit.intentType === 'store' ? 'Retail Store' : 'Service Provider')
       };
     }

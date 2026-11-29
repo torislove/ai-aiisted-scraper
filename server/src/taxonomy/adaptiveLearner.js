@@ -63,8 +63,8 @@ function deduceIntentType(cleanQuery = '') {
   if (/\b(repair|service|services|installation|maintenance|cleaning|contractor|contractors|consultant|consultants|clinic|clinics|doctor|doctors|physician|designer|designers|agency|agencies|care|grooming|trainer|training|studio|photography|lawyer|advocate)\b/.test(low)) {
     return 'service';
   }
-  if (/\b(wholesale|wholesaler|wholesalers|trader|traders|supplier|suppliers|distributor|distributors|exporter|exporters|importer|importers|mill|mills|factory|factories|manufacturer|manufacturers|producer|producers|bulk|stockist|stockists)\b/.test(low)) {
-    return 'wholesale';
+  if (/\b(wholesale|wholesaler|wholesalers|trader|traders|supplier|suppliers|distributor|distributors|exporter|exporters|importer|importers|mill|mills|factory|factories|manufacturer|manufacturers|producer|producers|bulk|stockist|stockists|tooling|equipment|equipamento\w*|min(?:ing|era\w*)|machin\w*|cnc|industrial|cold\s*chain)\b/.test(low)) {
+    return 'b2b';
   }
   if (/\b(store|stores|shop|shops|dealer|dealers|mart|marts|boutique|boutiques|retail|retailer|retailers|outlet|outlets|showroom|showrooms|sales|supermarket)\b/.test(low)) {
     return 'store';
