@@ -8,7 +8,7 @@
 const crypto = require('crypto');
 const { parsePhoneDetails, isDummyPhoneDigits, isVirtualProxyInPhone, BLACKLISTED_PHONES } = require('./phoneUtils');
 const { parseAddress } = require('../services/addressParser');
-const { sanitizeSocialUrl } = require('../taxonomy/safetyFilter');
+const { sanitizeSocialUrl, getRegistrableDomain } = require('../taxonomy/safetyFilter');
 
 function generateLeadId(lead) {
   const parts = [
@@ -145,6 +145,10 @@ function normalizeLead(raw = {}, source = 'unknown') {
     mapsLink: mapsUrl,
     googleMapsUrl: mapsUrl,
     placeId: String(raw.placeId || raw.place_id || '').trim(),
+    photo: String(raw.photo || raw.featured_image || raw.image || raw.thumbnail || '').trim(),
+    photos: Array.isArray(raw.photos)
+      ? Array.from(new Set(raw.photos.filter((p) => typeof p === 'string' && p.startsWith('http'))))
+      : (raw.photo && typeof raw.photo === 'string' && raw.photo.startsWith('http') ? [raw.photo] : []),
     logo: raw.logo || raw.avatar || '',
     verified: Boolean(raw.verified || raw.isMobile),
     aiVerified: Boolean(raw.aiVerified),
@@ -154,6 +158,22 @@ function normalizeLead(raw = {}, source = 'unknown') {
     qualityScore: Number(raw.qualityScore || 0),
     scrapedAt: raw.scrapedAt || new Date().toISOString()
   };
+
+  if (!lead.logo && lead.website) {
+    const regHost = getRegistrableDomain(lead.website);
+    if (regHost && !/facebook|instagram|youtube|twitter|x\.com|linkedin|justdial|google/i.test(regHost)) {
+      lead.logo = `https://www.google.com/s2/favicons?domain=${regHost}&sz=128`;
+    }
+  }
+  if (!lead.logo && lead.photo) {
+    lead.logo = lead.photo;
+  }
+  if (!lead.photo && lead.logo && !/google\.com\/s2\/favicons/i.test(lead.logo)) {
+    lead.photo = lead.logo;
+  }
+  if (lead.photo && !lead.photos.includes(lead.photo)) {
+    lead.photos = [lead.photo, ...lead.photos];
+  }
 
   if (!lead.id) lead.id = generateLeadId(lead);
 

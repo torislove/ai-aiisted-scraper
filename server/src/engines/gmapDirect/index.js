@@ -96,6 +96,9 @@ function classifyAndBuildGmapLead(raw, zone, baseCity, countryCode, matchedCateg
     mapsLink: raw.mapsLink || '',
     category: String(raw.category || '').trim(),
     matchedSubcategory: matchedCategory,
+    photo: raw.photo || '',
+    logo: raw.logo || '',
+    photos: Array.isArray(raw.photos) ? raw.photos : (raw.photo ? [raw.photo] : []),
     source: 'gmap_direct_rpc',
     verified: Boolean(mobile || primary)
   }, 'gmap_direct_rpc');

@@ -228,6 +228,9 @@ function normalizeGosomPlace(p, zone, baseCity, countryCode = 'IN', category = '
   const fullAddr = p.address || `${zoneName}, ${baseCity}`;
   const locality = p.complete_address?.borough || zoneName;
   const city = p.complete_address?.city || baseCity;
+  const gosomPhoto = p.featured_image || p.thumbnailUrl || p.thumbnail || (Array.isArray(p.images) && p.images[0]) || '';
+  const gosomPhotos = Array.isArray(p.images) ? p.images.filter(Boolean) : (gosomPhoto ? [gosomPhoto] : []);
+  const gosomLogo = p.logo || (p.thumbnailUrl && !p.featured_image ? p.thumbnailUrl : '') || gosomPhoto;
 
   return normalizeLead({
     name: cleanName,
@@ -255,6 +258,9 @@ function normalizeGosomPlace(p, zone, baseCity, countryCode = 'IN', category = '
     reviewsCount: p.review_count || null,
     placeId: String(p.place_id || p.placeId || '').trim(),
     mapsLink: p.link || (p.place_id ? `https://www.google.com/maps/place/?q=place_id:${p.place_id}` : ''),
+    photo: gosomPhoto,
+    logo: gosomLogo,
+    photos: gosomPhotos,
     source: 'gosom_google_maps_fast',
     verified: Boolean(phoneInfo.primary)
   }, 'gosom_google_maps_fast');

@@ -96,6 +96,14 @@ function extractJsonLdSignals(html, signals) {
         signals.objects.push(obj);
         if (obj.telephone) signals.phones.push(String(obj.telephone));
         if (obj.email) signals.emails.push(String(obj.email).replace(/^mailto:/i, '').trim().toLowerCase());
+        if (obj.logo) {
+          const lUrl = typeof obj.logo === 'string' ? obj.logo : (obj.logo?.url || '');
+          if (lUrl) signals.logos.push(String(lUrl).trim());
+        }
+        if (obj.image) {
+          const iUrl = typeof obj.image === 'string' ? obj.image : (obj.image?.url || (Array.isArray(obj.image) ? obj.image[0] : ''));
+          if (iUrl) signals.photos.push(String(iUrl).trim());
+        }
         const sameAs = Array.isArray(obj.sameAs) ? obj.sameAs : (obj.sameAs ? [obj.sameAs] : []);
         for (const s of sameAs) signals.links.push(String(s));
       }
@@ -117,7 +125,7 @@ function matchSocialHandle(html, extraLinksText, regex, ignoredSet) {
 
 function parseContactDataFromHtml(html, countryCode = 'IN') {
   if (!html) return null;
-  const ldSignals = { phones: [], emails: [], links: [], objects: [] };
+  const ldSignals = { phones: [], emails: [], links: [], objects: [], logos: [], photos: [] };
   extractJsonLdSignals(html, ldSignals);
 
   const mailtoMatches = [];
@@ -201,12 +209,21 @@ function parseContactDataFromHtml(html, countryCode = 'IN') {
   const twMatch = `${extraLinksText}\n${html}`.match(/(?:twitter|x)\.com\/([a-zA-Z0-9_]{2,})/i);
   const ytMatch = `${extraLinksText}\n${html}`.match(/youtube\.com\/(?:@|channel\/|c\/)([a-zA-Z0-9_.-]+)/i);
 
+  const ogM = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)
+    || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
+  const ogImage = ogM ? ogM[1].trim() : '';
+
+  const photoCandidate = ldSignals.photos[0] || ogImage || '';
+  const logoCandidate = ldSignals.logos[0] || '';
+
   return {
     emails,
     mobilePhone,
     landlinePhone,
     whatsappLink,
     decisionMaker,
+    photo: photoCandidate,
+    logo: logoCandidate,
     instagram: igHandle ? sanitizeSocialUrl(`https://instagram.com/${igHandle}`, 'instagram') || null : null,
     facebook: fbHandle ? sanitizeSocialUrl(`https://facebook.com/${fbHandle}`, 'facebook') || null : null,
     linkedin: liMatch ? sanitizeSocialUrl(`https://linkedin.com/${liMatch[1]}`, 'linkedin') || null : null,
@@ -264,6 +281,14 @@ async function mergeParsedContacts(lead, parsed, countryCode) {
   }
   if (parsed.decisionMaker && !lead.decisionMaker) {
     lead.decisionMaker = parsed.decisionMaker;
+    changed = true;
+  }
+  if (parsed.photo && !lead.photo) {
+    lead.photo = parsed.photo;
+    changed = true;
+  }
+  if (parsed.logo && !lead.logo) {
+    lead.logo = parsed.logo;
     changed = true;
   }
   for (const field of ['instagram', 'facebook', 'linkedin', 'twitter', 'youtube']) {

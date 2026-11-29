@@ -217,6 +217,26 @@ def _parse_gmap_items(raw_text, country="IN", default_category=""):
             f"https://www.google.com/maps/search/?api=1&query={urllib.parse.quote(name + ' ' + locality)}"
         )
 
+        # Extract authentic business photo from Google Maps protobuf p[157]
+        raw_photo = str(p[157]).strip() if len(p) > 157 and isinstance(p[157], str) and p[157].startswith("http") else ""
+        photo = ""
+        if raw_photo:
+            photo = re.sub(r"/s\d+-[a-z0-9-]+/", "/s400-p-k-no-ns-nd/", raw_photo)
+            photo = re.sub(r"(=s\d+.*$)", "=w400-h300-k-no", photo)
+            if "/s44-" in photo:
+                photo = photo.replace("/s44-", "/s400-")
+
+        domain = ""
+        if website:
+            try:
+                parsed_u = urllib.parse.urlparse(website if "://" in website else f"http://{website}")
+                domain = (parsed_u.netloc or "").lower().split(":")[0]
+                if domain.startswith("www."):
+                    domain = domain[4:]
+            except Exception:
+                domain = ""
+        logo = f"https://www.google.com/s2/favicons?domain={domain}&sz=128" if domain else photo
+
         places.append({
             "name": name,
             "phone": primary_phone,
@@ -233,6 +253,9 @@ def _parse_gmap_items(raw_text, country="IN", default_category=""):
             "mapsLink": maps_link,
             "category": category,
             "country": country.upper(),
+            "photo": photo,
+            "logo": logo,
+            "photos": [photo] if photo else [],
             "source": "gmap_direct_rpc",
         })
     return places
@@ -400,10 +423,20 @@ def scrape_justdial_web_tls(category, city, max_pages=3):
             rating_el = card.select_one(".resultbox_totalrate, .star_val")
             r_txt = rating_el.get_text(strip=True) if rating_el else ""
             rating = float(r_txt) if re.match(r"^\d+(\.\d+)?$", r_txt) else None
+
+            img_el = card.select_one("img.resultbox_image, img.comp-logo, img.thumb, .resultbox_image img, img[data-src]")
+            img_url = ""
+            if img_el:
+                img_url = img_el.get("data-src") or img_el.get("src") or ""
+                if img_url.startswith("//"):
+                    img_url = "https:" + img_url
+
             out.append({
                 "name": name, "phone": phone, "address": address,
                 "locality": city, "city": city, "country": "IN",
-                "category": "", "matchedSubcategory": category, "rating": rating, "source": "justdial_tls",
+                "category": "", "matchedSubcategory": category, "rating": rating,
+                "photo": img_url, "logo": img_url, "photos": [img_url] if img_url else [],
+                "source": "justdial_tls",
             })
         return out
 

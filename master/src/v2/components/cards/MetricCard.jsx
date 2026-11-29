@@ -7,17 +7,19 @@ export function vendorInitial(vendor) {
 }
 
 export function hasValidLogo(vendor) {
-  return Boolean(vendor?.logo) && !/ui-avatars|google\.com\/s2\/favicons/i.test(vendor.logo);
+  const img = vendor?.logo || vendor?.photo;
+  return Boolean(img) && typeof img === 'string' && img.startsWith('http') && !/ui-avatars/i.test(img);
 }
 
 export function VendorAvatar({ vendor, size = 36 }) {
   const [imgFailed, setImgFailed] = useState(false);
-  useEffect(() => { setImgFailed(false); }, [vendor?.logo]);
+  const imgSrc = vendor?.logo || vendor?.photo;
+  useEffect(() => { setImgFailed(false); }, [imgSrc]);
   const showLogo = !imgFailed && hasValidLogo(vendor);
   return (
-    <span className="v2-vendor-avatar" style={{ width: size, height: size }}>
+    <span className="v2-vendor-avatar" style={{ width: size, height: size, borderRadius: 8, overflow: 'hidden', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
       {showLogo
-        ? <img src={vendor.logo} alt="" loading="lazy" onError={() => setImgFailed(true)} />
+        ? <img src={imgSrc} alt="" loading="lazy" onError={() => setImgFailed(true)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
         : <b>{vendorInitial(vendor)}</b>}
     </span>
   );

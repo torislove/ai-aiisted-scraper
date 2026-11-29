@@ -302,6 +302,21 @@ function mergeIntoExisting(existing, incoming) {
     enriched = true;
   }
   if (!existing.website && incoming.website) { existing.website = incoming.website; enriched = true; }
+  if (!existing.photo && incoming.photo) { existing.photo = incoming.photo; enriched = true; }
+  if (!existing.logo && incoming.logo) {
+    existing.logo = incoming.logo;
+    enriched = true;
+  } else if (existing.logo && /google\.com\/s2\/favicons/i.test(existing.logo) && incoming.logo && !/google\.com\/s2\/favicons/i.test(incoming.logo)) {
+    existing.logo = incoming.logo;
+    enriched = true;
+  }
+  if (Array.isArray(incoming.photos) && incoming.photos.length > 0) {
+    const combinedPhotos = Array.from(new Set([...(existing.photos || []), ...incoming.photos].filter(Boolean))).slice(0, 8);
+    if (combinedPhotos.length > (existing.photos?.length || 0)) {
+      existing.photos = combinedPhotos;
+      enriched = true;
+    }
+  }
   if (!existing.instagram && incoming.instagram) { existing.instagram = incoming.instagram; enriched = true; }
   if (!existing.facebook && incoming.facebook) { existing.facebook = incoming.facebook; enriched = true; }
   if (!existing.linkedin && incoming.linkedin) { existing.linkedin = incoming.linkedin; enriched = true; }
@@ -671,6 +686,7 @@ function getAllVendors(filters = {}) {
 function buildCsvForLeads(leads = []) {
   const headers = [
     'Name', 'Category', 'Subcategory', 'Ward', 'Phone', 'Mobile', 'Mobile Verified', 'WhatsApp', 'Email', 'Email Verified', 'Website',
+    'Photo', 'Logo',
     'Address', 'Area', 'City', 'State', 'Postal Code', 'Country',
     'Rating', 'ReviewsCount', 'Quality Score', 'Relevance Score', 'Source Count', 'Sources Found',
     'Instagram', 'Facebook', 'LinkedIn', 'YouTube', 'MapsLink', 'Source'
@@ -691,6 +707,8 @@ function buildCsvForLeads(leads = []) {
       escape(l.email),
       escape(l.emailVerified ? 'Yes' : 'No'),
       escape(l.website),
+      escape(l.photo || ''),
+      escape(l.logo || ''),
       escape(l.address),
       escape(l.area || l.locality),
       escape(l.city),

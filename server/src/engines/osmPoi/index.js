@@ -79,7 +79,7 @@ async function scrapeOsmCommercialPois({
   const sparql = `PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
 PREFIX geo: <http://www.opengis.net/ont/geosparql#>
 PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
-SELECT DISTINCT ?name ?tagVal ?phone ?cphone ?cmobile ?website ?cwebsite ?email ?cemail ?street ?geom WHERE {
+SELECT DISTINCT ?name ?tagVal ?phone ?cphone ?cmobile ?website ?cwebsite ?email ?cemail ?street ?image ?wikimedia ?geom WHERE {
   ${unionBlock}
   ?osm osmkey:name ?name .
   ?osm geo:hasGeometry/geo:asWKT ?geom .
@@ -91,6 +91,8 @@ SELECT DISTINCT ?name ?tagVal ?phone ?cphone ?cmobile ?website ?cwebsite ?email 
   OPTIONAL { ?osm osmkey:email ?email . }
   OPTIONAL { ?osm <https://www.openstreetmap.org/wiki/Key:contact:email> ?cemail . }
   OPTIONAL { ?osm <https://www.openstreetmap.org/wiki/Key:addr:street> ?street . }
+  OPTIONAL { ?osm osmkey:image ?image . }
+  OPTIONAL { ?osm <https://www.openstreetmap.org/wiki/Key:wikimedia_commons> ?wikimedia . }
   FILTER(geof:sfIntersects(?geom, "POLYGON((${w} ${s}, ${e} ${s}, ${e} ${n}, ${w} ${n}, ${w} ${s}))"^^geo:wktLiteral))
 } LIMIT 1200`;
 
@@ -116,6 +118,14 @@ SELECT DISTINCT ?name ?tagVal ?phone ?cphone ?cmobile ?website ?cwebsite ?email 
       const website = String(row.website?.value || row.cwebsite?.value || '').trim();
       const email = String(row.email?.value || row.cemail?.value || '').trim().toLowerCase();
       const tagVal = String(row.tagVal?.value || '').replace(/_/g, ' ').trim();
+      let osmPhoto = String(row.image?.value || '').trim();
+      const wikimedia = String(row.wikimedia?.value || '').trim();
+      if (!osmPhoto && wikimedia) {
+        const cleanWiki = wikimedia.replace(/^File:/i, '').trim();
+        if (cleanWiki) {
+          osmPhoto = `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(cleanWiki)}`;
+        }
+      }
 
       const lead = normalizeLead({
         name,
@@ -129,6 +139,8 @@ SELECT DISTINCT ?name ?tagVal ?phone ?cphone ?cmobile ?website ?cwebsite ?email 
         email,
         emails: email ? [email] : [],
         website,
+        photo: osmPhoto,
+        photos: osmPhoto ? [osmPhoto] : [],
         address: street ? `${street}, ${city}` : `${zone?.name || city}, ${city}`,
         locality: zone?.name || city,
         city,

@@ -208,7 +208,11 @@ function parseJustdialRow(row, city, category) {
     lng: Number(row[5]) || null,
     rating: Number(row[7]) || null,
     reviewsCount: Number(row[16] || row[20]) || null,
+    photo: (typeof row[19] === 'string' && row[19].startsWith('http') ? row[19] : '')
+      || (typeof row[18] === 'string' && row[18].startsWith('http') ? row[18] : '')
+      || (row[51]?.thumbnail && typeof row[51].thumbnail === 'string' ? row[51].thumbnail : '') || '',
     logo: typeof row[19] === 'string' && row[19].startsWith('http') ? row[19] : '',
+    photos: (typeof row[19] === 'string' && row[19].startsWith('http') ? [row[19]] : []),
     category: String(row[14] || '').trim(),
     matchedSubcategory: String(category || '').trim(),
     source: 'justdial_turbo',

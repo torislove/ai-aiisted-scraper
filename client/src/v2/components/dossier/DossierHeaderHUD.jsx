@@ -15,22 +15,44 @@ export default function DossierHeaderHUD({ vendor, country = 'IN', onClose }) {
   const quality = qualityOf(vendor) ?? 50;
   const srcMeta = leadSourceMeta(vendor);
   const isStore = String(vendor.intentType || vendor.businessModel || '').toLowerCase().includes('store');
+  const vendorImg = (vendor.photo || vendor.logo) && typeof (vendor.photo || vendor.logo) === 'string' && (vendor.photo || vendor.logo).startsWith('http') && !/ui-avatars/i.test(vendor.photo || vendor.logo) ? (vendor.photo || vendor.logo) : '';
+  const [imgFailed, setImgFailed] = React.useState(false);
+  React.useEffect(() => { setImgFailed(false); }, [vendorImg]);
 
   return (
     <div style={{ padding: '16px 18px 14px', background: 'linear-gradient(155deg, #ffffff 0%, #fffbeb 100%)', borderBottom: '1px solid rgba(217, 119, 6, 0.22)', flexShrink: 0 }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-        {/* 3D Monogram Badge */}
-        <div
-          style={{
-            width: 46, height: 46, borderRadius: 14, flexShrink: 0,
-            background: 'linear-gradient(145deg, #fbbf24 0%, #d97706 65%, #92400e 100%)',
-            boxShadow: 'inset 0 2px 2px rgba(255,255,255,0.6), 0 6px 14px -4px rgba(180,83,9,0.45)',
-            color: '#ffffff', fontSize: 16, fontWeight: 900,
-            display: 'grid', placeItems: 'center', letterSpacing: '-0.02em'
-          }}
-        >
-          {initials}
-        </div>
+        {/* Authentic Business Photo / Logo or 3D Monogram Badge */}
+        {vendorImg && !imgFailed ? (
+          <div
+            style={{
+              width: 52, height: 52, borderRadius: 14, flexShrink: 0,
+              overflow: 'hidden', border: '1.5px solid rgba(217, 119, 6, 0.35)',
+              boxShadow: '0 4px 12px -2px rgba(180,83,9,0.25)',
+              background: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center'
+            }}
+          >
+            <img
+              src={vendorImg}
+              alt={cleanTitle}
+              loading="lazy"
+              onError={() => setImgFailed(true)}
+              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+            />
+          </div>
+        ) : (
+          <div
+            style={{
+              width: 46, height: 46, borderRadius: 14, flexShrink: 0,
+              background: 'linear-gradient(145deg, #fbbf24 0%, #d97706 65%, #92400e 100%)',
+              boxShadow: 'inset 0 2px 2px rgba(255,255,255,0.6), 0 6px 14px -4px rgba(180,83,9,0.45)',
+              color: '#ffffff', fontSize: 16, fontWeight: 900,
+              display: 'grid', placeItems: 'center', letterSpacing: '-0.02em'
+            }}
+          >
+            {initials}
+          </div>
+        )}
 
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 5 }}>
