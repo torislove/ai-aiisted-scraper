@@ -226,6 +226,32 @@ class PolyglotOrchestrator {
     sse.broadcastStatus(startPayload, sessionId, sseAudience);
     sse.broadcastProgress(startPayload, sessionId, sseAudience);
 
+    // Instant Warm Database Pre-Hydration:
+    // If the database already contains matching leads for this city & category,
+    // immediately bind them to this session and stream them live to the client in <50ms!
+    const cachedLeads = store.findExistingLeadsForSearch({
+      city: resolvedCity,
+      query: cleanQuery,
+      umbrellaKey: umbrella?.key || ''
+    });
+
+    if (cachedLeads.length > 0) {
+      store.bindLeadsToSession(sessionId, cachedLeads.map((l) => l.id));
+      session.leadsHarvested = cachedLeads.length;
+      for (const lead of cachedLeads) {
+        sse.broadcastVendor(lead, sessionId, sseAudience);
+      }
+      sse.broadcastProgress({
+        sessionId,
+        status: 'running',
+        currentZone: 'Database Warm Cache (Instant)',
+        overallCompletedMandals: initialZIdx,
+        totalMandalsAcrossAll: zones.length,
+        vendorsFound: session.leadsHarvested,
+        engineCounts: { cache: cachedLeads.length }
+      }, sessionId, sseAudience);
+    }
+
     const NON_HEALTHCARE_CAT_RE = /\b(furniture|manufacturer|hardware|restaurant|bakery|cafe|salon|beauty\s*parlo?ur|jewel|boutique|clothing|grocery|supermarket|real\s*estate|property|school|college|temple|church|mosque|petrol|fuel|car\s*wash|auto\s*repair|tire|tyre|atm|bank)\b/i;
     const HEALTHCARE_FAMILIES = new Set(['hospital', 'hospital_specific', 'clinics', 'dental', 'eye', 'ortho', 'maternity', 'pediatric', 'cardiac', 'oncology', 'ent']);
 

@@ -771,6 +771,54 @@ function resetLeads() {
   return true;
 }
 
+function findExistingLeadsForSearch({ city, query = '', umbrellaKey = '' }) {
+  const cleanCity = String(city || '').trim().toLowerCase();
+  const cleanQ = String(query || '').trim().toLowerCase();
+  const cleanU = String(umbrellaKey || '').trim().toLowerCase();
+  if (!cleanCity) return [];
+
+  const results = [];
+  for (const lead of leadsById.values()) {
+    const leadCity = String(lead.city || '').trim().toLowerCase();
+    if (leadCity !== cleanCity && !leadCity.includes(cleanCity) && !cleanCity.includes(leadCity)) {
+      continue;
+    }
+    const leadCat = String(lead.category || '').toLowerCase();
+    const leadSub = String(lead.matchedSubcategory || lead.subcategory || '').toLowerCase();
+    const leadQuery = String(lead.query || '').toLowerCase();
+
+    let matched = false;
+    if (cleanU && (leadCat.includes(cleanU) || leadSub.includes(cleanU) || leadQuery.includes(cleanU))) {
+      matched = true;
+    } else if (cleanQ && (leadCat.includes(cleanQ) || leadSub.includes(cleanQ) || leadQuery.includes(cleanQ) || cleanQ.includes(leadCat))) {
+      matched = true;
+    }
+    if (matched) {
+      results.push(lead);
+    }
+  }
+  return results;
+}
+
+function bindLeadsToSession(sessionId, leadIds = []) {
+  if (!sessionId || !Array.isArray(leadIds) || leadIds.length === 0) return 0;
+  if (!sessionLeadsMap.has(sessionId)) sessionLeadsMap.set(sessionId, new Set());
+  const set = sessionLeadsMap.get(sessionId);
+  let added = 0;
+  for (const id of leadIds) {
+    if (!set.has(id)) {
+      set.add(id);
+      added++;
+      const lead = leadsById.get(id);
+      if (lead) {
+        if (!Array.isArray(lead.sessionIds)) lead.sessionIds = [lead.sessionId || sessionId];
+        if (!lead.sessionIds.includes(sessionId)) lead.sessionIds.push(sessionId);
+      }
+    }
+  }
+  return added;
+}
+
 function persistVendorUpdate(lead) {
   if (!lead) return;
   indexLeadKeys(lead);
@@ -785,6 +833,8 @@ module.exports = {
   getVendorById,
   getVendorsBySession,
   getVendorsBySessionIds,
+  findExistingLeadsForSearch,
+  bindLeadsToSession,
   getSessionIds: () => Array.from(sessionLeadsMap.keys()),
   getAllVendors,
   buildCsvForLeads,
