@@ -7,11 +7,9 @@
 
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowDown, ArrowUpRight, CheckCircle2, Phone, Globe2, Tag, MapPin } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2, Phone, Globe2, Tag, MapPin } from 'lucide-react';
 import LazyBrandPin from '../three/LazyBrandPin';
 import OmniSearchBar from '../search/OmniSearchBar';
-import CityZonesExplorer from '../cockpit/CityZonesExplorer';
-import SovereignFlagStrip from '../cockpit/SovereignFlagStrip';
 import SovereignOrbitBackdrop from './SovereignOrbitBackdrop';
 import LiquidButton from '../ui/LiquidButton';
 
@@ -185,39 +183,45 @@ export default function LandingHeroPreview({
             <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--lp-ink-3)' }}>
               Type naturally like &ldquo;&lt;category&gt; in &lt;city&gt;&rdquo;:
             </span>
-            {HERO_TYPING_EXAMPLES.map((ex) => (
-              <button
-                key={ex.label}
-                type="button"
-                onClick={() => {
-                  setCountry?.(ex.cc);
-                  setQuery?.(ex.q);
-                  setCity?.(ex.c);
-                }}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 5,
-                  padding: '3px 9px',
-                  borderRadius: 999,
-                  background: country === ex.cc && query.toLowerCase() === ex.q && city.toLowerCase() === ex.c.toLowerCase()
-                    ? 'rgba(217, 119, 6, 0.14)'
-                    : 'rgba(255, 255, 255, 0.88)',
-                  border: '1px solid rgba(217, 119, 6, 0.28)',
-                  fontSize: 11,
-                  fontWeight: 700,
-                  color: '#475569',
-                  cursor: 'pointer'
-                }}
-              >
-                <FlagSphere code={ex.cc} size={12} />
-                <span>&ldquo;{ex.label}&rdquo;</span>
-              </button>
-            ))}
+            {HERO_TYPING_EXAMPLES.map((ex) => {
+              const activeChip = country === ex.cc && query.toLowerCase() === ex.q && city.toLowerCase() === ex.c.toLowerCase();
+              return (
+                <motion.button
+                  key={ex.label}
+                  type="button"
+                  whileHover={{ y: -2, scale: 1.03 }}
+                  whileTap={{ scale: 0.97 }}
+                  onClick={() => {
+                    setCountry?.(ex.cc);
+                    setQuery?.(ex.q);
+                    setCity?.(ex.c);
+                  }}
+                  className="lp-glass-pill-3d"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '5px 11px',
+                    borderRadius: 999,
+                    background: activeChip
+                      ? 'linear-gradient(135deg, rgba(254, 243, 199, 0.95) 0%, rgba(255, 251, 235, 0.98) 100%)'
+                      : undefined,
+                    border: activeChip ? '1px solid rgba(217, 119, 6, 0.65)' : '1px solid rgba(217, 119, 6, 0.28)',
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    color: activeChip ? '#92400e' : '#334155',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <FlagSphere code={ex.cc} size={13} />
+                  <span>&ldquo;{ex.label}&rdquo;</span>
+                </motion.button>
+              );
+            })}
           </div>
 
-          {/* THE MAIN SEARCH POD + ZONES EXPLORER + CENTERED 5-COUNTRY FLAGS */}
-          <div style={{ width: '100%', maxWidth: 860, textAlign: 'left' }}>
+          {/* THE SINGLE PRIMARY SEARCH POD (Desktop & Mobile — clean focus with zero clutter underneath) */}
+          <div style={{ width: '100%', maxWidth: 820, textAlign: 'left' }}>
             {customSearchBar || (
               <OmniSearchBar
                 query={query}
@@ -238,66 +242,6 @@ export default function LandingHeroPreview({
                 suggestFn={suggestFn}
                 ctaLabel="Sweep Leads in Cockpit"
               />
-            )}
-
-            {customZoneExplorer !== undefined ? customZoneExplorer : (
-              <CityZonesExplorer
-                city={city}
-                country={country}
-                zoneData={cityZones?.zoneData}
-                loading={cityZones?.loading}
-                zoneMode={cityZones?.zoneMode}
-                onChangeMode={cityZones?.setZoneMode}
-                effectiveZones={cityZones?.effectiveZones || []}
-                selectedZoneNames={cityZones?.selectedZoneNames}
-                onToggleZone={cityZones?.toggleZoneName}
-                onSelectAllZones={cityZones?.selectAllZones}
-                onSetZoneSubset={cityZones?.setZoneSubset}
-                onSweepSelected={(zonesSubset) => onSearchToCockpit?.({ selectedZones: zonesSubset })}
-              />
-            )}
-
-            <SovereignFlagStrip
-              selectedCountry={country}
-              onSelectCountry={(nextCode) => {
-                setCountry(nextCode);
-                if (city) setCity(getCountryByCode(nextCode).defaultCity);
-              }}
-              selectedCity={city}
-              onSelectCity={(ct) => setCity(ct)}
-              countriesOverview={cityZones?.countriesOverview}
-            />
-          </div>
-
-          {/* Subtle Secondary Sample Preview Trigger */}
-          <div style={{ marginTop: 18, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              disabled={previewState.loading}
-              onClick={() => onRunPreview(query || activeCountry.vocabulary[0]?.category, city || activeCountry.defaultCity, country)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '7px 14px',
-                borderRadius: 999,
-                background: 'rgba(255,255,255,0.88)',
-                border: '1px solid rgba(15,23,42,0.1)',
-                color: 'var(--lp-ink-2)',
-                fontSize: 12,
-                fontWeight: 700,
-                cursor: 'pointer'
-              }}
-            >
-              <ArrowDown size={13} color="#d97706" />
-              {previewState.loading ? 'Running Sample Preview…' : `Or preview 10 live leads in ${city || activeCountry.defaultCity}`}
-            </button>
-
-            {liveStats?.ok && (
-              <span className="lp-tabular" style={{ fontSize: 12, fontWeight: 700, padding: '6px 12px', borderRadius: 999, background: 'rgba(255,255,255,0.88)', border: '1px solid rgba(15,23,42,0.08)', color: 'var(--lp-ink-2)' }}>
-                <b>{liveStats.marketsOnline}</b> markets online
-                {liveStats.leadsHarvestedToday > 0 ? ` · ${liveStats.leadsHarvestedToday.toLocaleString()} leads today` : ''}
-              </span>
             )}
           </div>
         </motion.div>

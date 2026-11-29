@@ -158,6 +158,17 @@ body {
   flex-wrap: nowrap;
 }
 
+@media (max-width: 767px) {
+  .v2-cmd-top {
+    height: auto !important;
+    min-height: 54px !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    padding: 8px 12px !important;
+    gap: 6px !important;
+  }
+}
+
 .lx-top-nav.is-master .lx-nav-chip {
   white-space: nowrap;
   flex-shrink: 0;

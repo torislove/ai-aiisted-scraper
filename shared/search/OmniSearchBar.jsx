@@ -331,56 +331,58 @@ export default function OmniSearchBar({
   return (
     <div ref={wrapRef} style={{ position: 'relative', zIndex: 40, marginBottom: 12 }}>
       <div className="lp-liquid-ring">
-        <div style={{ background: 'rgba(255, 255, 255, 0.96)', backdropFilter: 'blur(24px) saturate(180%)', borderRadius: 18.5, padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div className="lp-liquid-pod-surface">
           {/* Row 1: Country Picker + Search Input + Sweep CTA */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <OmniCountryPicker country={country} setCountry={setCountry} disabled={scanning} />
+          <div className="lp-search-row">
+            <div className="lp-search-input-group">
+              <OmniCountryPicker country={country} setCountry={setCountry} disabled={scanning} />
 
-            <div style={{ position: 'relative', flex: '1 1 220px', display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-              <Search size={16} color="#d97706" style={{ flexShrink: 0, marginLeft: 4 }} />
-              <input
-                ref={inputRef}
-                type="text"
-                value={rawInput}
-                onChange={(e) => handleInputChange(e.target.value)}
-                onFocus={() => setShowDropdown(true)}
-                onKeyDown={handleKeyDown}
-                placeholder={activeCountry.placeholder}
-                disabled={scanning}
-                aria-label="Search category and city"
-                style={{
-                  width: '100%',
-                  border: 'none',
-                  outline: 'none',
-                  background: 'transparent',
-                  fontSize: 14,
-                  fontWeight: 600,
-                  color: 'var(--lp-ink)',
-                  fontFamily: 'var(--lp-font-sans)'
-                }}
-              />
-              {!rawInput && !scanning && (
-                <kbd title="Press / to focus search" style={{ fontFamily: 'var(--lp-font-mono)', fontSize: 10.5, fontWeight: 700, padding: '2px 6px', borderRadius: 6, background: '#f8fafc', border: '1px solid rgba(15, 23, 42, 0.12)', color: '#64748b', flexShrink: 0 }}>/</kbd>
-              )}
-              {rawInput && !scanning && (
-                <button type="button" onClick={() => { selfEmitRef.current = { q: '', c: '' }; setRawInput(''); setQuery?.(''); setCity?.(''); setSuggestions([]); inputRef.current?.focus(); }} title="Clear search" style={{ border: 'none', background: 'transparent', color: '#94a3b8', cursor: 'pointer', padding: 4, display: 'inline-flex' }}>
-                  <X size={14} />
-                </button>
-              )}
+              <div style={{ position: 'relative', flex: '1 1 160px', display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                <Search size={16} color="#d97706" style={{ flexShrink: 0, marginLeft: 4 }} />
+                <input
+                  ref={inputRef}
+                  type="text"
+                  value={rawInput}
+                  onChange={(e) => handleInputChange(e.target.value)}
+                  onFocus={() => setShowDropdown(true)}
+                  onKeyDown={handleKeyDown}
+                  placeholder={activeCountry.placeholder}
+                  disabled={scanning}
+                  aria-label="Search category and city"
+                  style={{
+                    width: '100%',
+                    border: 'none',
+                    outline: 'none',
+                    background: 'transparent',
+                    fontSize: 14,
+                    fontWeight: 600,
+                    color: 'var(--lp-ink)',
+                    fontFamily: 'var(--lp-font-sans)'
+                  }}
+                />
+                {!rawInput && !scanning && (
+                  <kbd className="lp-search-kbd" title="Press / to focus search" style={{ fontFamily: 'var(--lp-font-mono)', fontSize: 10.5, fontWeight: 700, padding: '2px 6px', borderRadius: 6, background: '#f8fafc', border: '1px solid rgba(15, 23, 42, 0.12)', color: '#64748b', flexShrink: 0 }}>/</kbd>
+                )}
+                {rawInput && !scanning && (
+                  <button type="button" onClick={() => { selfEmitRef.current = { q: '', c: '' }; setRawInput(''); setQuery?.(''); setCity?.(''); setSuggestions([]); inputRef.current?.focus(); }} title="Clear search" style={{ border: 'none', background: 'transparent', color: '#94a3b8', cursor: 'pointer', padding: 4, display: 'inline-flex' }}>
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, marginLeft: 'auto' }}>
+            <div className="lp-search-actions">
               {leadCount > 0 && onExport && (
-                <LiquidButton variant="glass-gold" size="sm" icon={Download} onClick={onExport} badge={leadCount}>
+                <LiquidButton variant="glass-gold" size="sm" icon={Download} onClick={onExport} badge={leadCount} className="lp-search-cta">
                   Export CSV
                 </LiquidButton>
               )}
               {scanning ? (
-                <LiquidButton variant="rose" size="md" icon={Square} onClick={onStop}>
+                <LiquidButton variant="rose" size="md" icon={Square} onClick={onStop} className="lp-search-cta">
                   Halt Sweep
                 </LiquidButton>
               ) : (
-                <LiquidButton variant="gold" size="md" icon={Play} onClick={triggerSweep}>
+                <LiquidButton variant="gold" size="md" icon={Play} onClick={triggerSweep} className="lp-search-cta">
                   {ctaLabel}
                 </LiquidButton>
               )}

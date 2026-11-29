@@ -1,0 +1,19 @@
+{
+  "name": "Scraper.co.in Master Fleet",
+  "short_name": "Scraper Master",
+  "description": "Mobile Territory Fleet Command across IN, US, GB, AU, and AE with bounded mobile RAM + IDB vault.",
+  "start_url": "/command",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#faf9f6",
+  "theme_color": "#d97706",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

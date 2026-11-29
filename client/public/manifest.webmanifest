@@ -1,0 +1,19 @@
+{
+  "name": "Scraper.co.in — Sovereign B2B Leads",
+  "short_name": "Scraper",
+  "description": "Mobile Command Cockpit for sovereign B2B lead discovery, phone verification, and CSV/vCard export.",
+  "start_url": "/command",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#faf9f6",
+  "theme_color": "#d97706",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

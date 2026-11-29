@@ -5,6 +5,8 @@ import { downloadLeadCsv, leadSourceKey } from '../utils/leadSource';
 import { exportLeadsToVcf } from '../../utils/whatsappCatalog';
 import { getSessionVault, getVendors } from '../api';
 import { safeStr, safeLeadId } from '../utils/safeTypes';
+import { getMobileRamProfile } from '@shared/utils/deviceDetect';
+import { spillLeadsToVault } from '@shared/utils/idbLeadVault';
 
 const GENERIC_NAMES = new Set([
   'plumber', 'plumbers', 'plumbing', 'hospital', 'hospitals', 'clinic', 'clinics',
@@ -83,7 +85,10 @@ export function useLeadsVault({ country = 'IN' } = {}) {
   const [minRating, setMinRating] = useState(0);
   const [sortOrder, setSortOrder] = useState('newest');
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(250);
+  const [pageSize, setPageSize] = useState(() => {
+    const mobileProfile = getMobileRamProfile();
+    return mobileProfile.isMobile ? mobileProfile.scrollWindow : 250;
+  });
   const [freshLeadIds, setFreshLeadIds] = useState(new Set());
   const [phoneJustFoundIds, setPhoneJustFoundIds] = useState(new Set());
   const [latestLead, setLatestLead] = useState(null);
@@ -177,12 +182,19 @@ export function useLeadsVault({ country = 'IN' } = {}) {
             return next;
           });
         }, 900);
-        return [...brandNew, ...updatedPrev];
+        const combined = [...brandNew, ...updatedPrev];
+        const mobileProfile = getMobileRamProfile();
+        if (mobileProfile.isMobile && mobileProfile.inMemoryCap && combined.length > mobileProfile.inMemoryCap) {
+          const overflow = combined.slice(mobileProfile.inMemoryCap);
+          void spillLeadsToVault(`cockpit_${country}`, overflow);
+          return combined.slice(0, mobileProfile.inMemoryCap);
+        }
+        return combined;
       }
 
       return updatedPrev;
     });
-  }, []);
+  }, [country]);
 
   const ingestLead = useCallback(
     (lead) => {
@@ -231,7 +243,7 @@ export function useLeadsVault({ country = 'IN' } = {}) {
       }
       setCurrentPage(1);
       setSyncNonce((n) => n + 1);
-    } catch (_) {}
+    } catch (_) { /* ignore */ }
   }, []);
 
   const filteredVendors = useMemo(() => {

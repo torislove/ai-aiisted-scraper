@@ -22,6 +22,8 @@ import {
   ALL_BUILTIN_ENGINES,
   DEVICE_REQUIREMENTS
 } from '../../utils/deviceRamEngine';
+import { isMobileDevice } from '@shared/utils/deviceDetect';
+import MobilePwaModeCard from '@shared/ui/MobilePwaModeCard';
 
 /**
  * ExtensionGatewayModal.jsx (Master Workspace)
@@ -290,6 +292,9 @@ export default function ExtensionGatewayModal() {
               <ArrowRight size={16} />
             </button>
           </div>
+        ) : isMobileDevice() ? (
+          /* Case 3M (Mobile-Only PWA + Bounded RAM Mode — Desktop stays 100% Extension-first) */
+          <MobilePwaModeCard hardware={hardware} onContinueMobile={handleContinueOnWeb} />
         ) : (
           /* Case 3: High-Retention Store Onboarding View */
           <div className="lx-ext-setup-flow">

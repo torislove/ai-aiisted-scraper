@@ -4,6 +4,7 @@ import { Folder, FolderOpen, X, Search, Sparkles } from 'lucide-react';
 import FilterBar from '../cards/FilterBar';
 import FloatingActionDock from '../cards/FloatingActionDock';
 import LeadTableRow from './LeadTableRow';
+import LeadMobileCard from './LeadMobileCard';
 import TablePagination from './TablePagination';
 import { EmptyState } from '@shared/ui/Primitives';
 import { exportLeadsToVcf } from '../../../utils/whatsappCatalog';
@@ -295,43 +296,73 @@ export default function LeadsTableView({
             description={scanning ? 'Leads stream into this table as each ward completes.' : 'Adjust your filters above or start a new sweep.'}
           />
         ) : (
-          <table className="data-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
-              <tr>
-                <th style={{ width: 42, padding: '8px 10px' }}>
-                  <input
-                    type="checkbox"
-                    checked={selectedIds.size > 0 && selectedIds.size === pageRows.length}
-                    onChange={toggleSelectAll}
-                    aria-label="Select page rows"
-                  />
-                </th>
-                <th style={{ textAlign: 'left', padding: '8px 12px', fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  Business & Locality
-                </th>
-                <th style={{ textAlign: 'left', padding: '8px 12px', fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  Contacts & Socials
-                </th>
-                <th style={{ width: 112, textAlign: 'right', padding: '8px 12px', fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  Reviews &amp; Dossier
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {topSpacer > 0 && (
-                <tr aria-hidden="true">
-                  <td colSpan={4} style={{ height: topSpacer, padding: 0, border: 'none' }} />
+          <>
+            <table className="data-table hidden lg:table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
+                <tr>
+                  <th style={{ width: 42, padding: '8px 10px' }}>
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.size > 0 && selectedIds.size === pageRows.length}
+                      onChange={toggleSelectAll}
+                      aria-label="Select page rows"
+                    />
+                  </th>
+                  <th style={{ textAlign: 'left', padding: '8px 12px', fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    Business & Locality
+                  </th>
+                  <th style={{ textAlign: 'left', padding: '8px 12px', fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    Contacts & Socials
+                  </th>
+                  <th style={{ width: 112, textAlign: 'right', padding: '8px 12px', fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    Reviews &amp; Dossier
+                  </th>
                 </tr>
-              )}
-              {visibleRows.map((v, idx) => {
+              </thead>
+              <tbody>
+                {topSpacer > 0 && (
+                  <tr aria-hidden="true">
+                    <td colSpan={4} style={{ height: topSpacer, padding: 0, border: 'none' }} />
+                  </tr>
+                )}
+                {visibleRows.map((v, idx) => {
+                  const id = safeLeadId(v);
+                  return (
+                    <LeadTableRow
+                      key={id}
+                      vendor={v}
+                      index={idx}
+                      selected={selectedIds.has(id)}
+                      selectedIds={selectedIds}
+                      onToggleSelect={() => toggleSelectOne(id)}
+                      onClick={() => setSelectedVendor?.(v)}
+                      onCopyPhone={handleCopyPhone}
+                      originLat={originLat}
+                      originLng={originLng}
+                      country={country}
+                      isFresh={Boolean(freshLeadIds?.has(id))}
+                      isPhonePop={Boolean(phoneJustFoundIds?.has(id))}
+                      isLiveHunting={isLiveHunting}
+                    />
+                  );
+                })}
+                {bottomSpacer > 0 && (
+                  <tr aria-hidden="true">
+                    <td colSpan={4} style={{ height: bottomSpacer, padding: 0, border: 'none' }} />
+                  </tr>
+                )}
+              </tbody>
+            </table>
+
+            {/* Mobile & Tablet Touch Card Feed (< 1024px) */}
+            <div className="flex flex-col gap-2.5 p-2.5 lg:hidden bg-slate-50/70">
+              {pageRows.slice(0, 120).map((v) => {
                 const id = safeLeadId(v);
                 return (
-                  <LeadTableRow
+                  <LeadMobileCard
                     key={id}
                     vendor={v}
-                    index={idx}
                     selected={selectedIds.has(id)}
-                    selectedIds={selectedIds}
                     onToggleSelect={() => toggleSelectOne(id)}
                     onClick={() => setSelectedVendor?.(v)}
                     onCopyPhone={handleCopyPhone}
@@ -339,18 +370,11 @@ export default function LeadsTableView({
                     originLng={originLng}
                     country={country}
                     isFresh={Boolean(freshLeadIds?.has(id))}
-                    isPhonePop={Boolean(phoneJustFoundIds?.has(id))}
-                    isLiveHunting={isLiveHunting}
                   />
                 );
               })}
-              {bottomSpacer > 0 && (
-                <tr aria-hidden="true">
-                  <td colSpan={4} style={{ height: bottomSpacer, padding: 0, border: 'none' }} />
-                </tr>
-              )}
-            </tbody>
-          </table>
+            </div>
+          </>
         )}
       </div>
 

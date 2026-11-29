@@ -58,7 +58,11 @@ The Sovereign Lead Harvester is a zero-Chromium, multi-engine lead extraction, e
    - `server/src/middleware/security.js`: Security headers, origin allowlist CORS (`buildCorsOptions()`), sliding-window `authRateLimiter`.
    - `requireAdmin` locks `/api/admin/*` strictly behind admin JWT; local dev bypass only when `ALLOW_DEV_AUTO_AUTH=1` in non-production.
 
-5. **UI, Modularity & Fast Refresh Standards**:
+5. **Desktop Extension-First vs. Mobile-Only PWA & Bounded RAM**:
+   - **Desktop PCs**: Always remain 100% **Browser Extension-First** (`extension/` + Blind Ticket Relay via `deviceRamEngine.js`). Desktop NEVER registers `mobile-sw.js`, `manifest.webmanifest`, or PWA install prompts.
+   - **Mobile Devices (`isMobileDevice()`)**: Desktop browser extensions are unsupported on mobile phones, so mobile activates **Mobile-Only PWA** (`shared/utils/mobilePwa.js`, `/manifest.webmanifest`, `/mobile-sw.js`) combined with **Bounded Mobile RAM** (`getMobileRamProfile()`: `200` / `300` / `600` active lead caps + IndexedDB spill vault `shared/utils/idbLeadVault.js` + off-thread Web Worker CSV/dedupe `shared/utils/leadWorkerClient.js`) so iOS Safari and Android Chrome stay fast without OOM crashes.
+
+6. **UI, Modularity & Fast Refresh Standards**:
    - **500-Line Ceiling**: Every `.js` / `.jsx` file in `shared/`, `client/src/`, `master/src/` MUST stay `<= 500` lines (`node scripts/check-lines.mjs`).
    - **Liquid Pearl Theme**: Zero `indigo-*` or `violet-*` Tailwind classes in JS/JSX (`node scripts/check-parity.mjs`).
    - **Fast Refresh & Windows Case Safety**: Keep hooks/state (`extensionState.js`) and pure formatters (`uiFormatters.js`) in separate distinctly named `.js` files from React component modules (`ExtensionContext.jsx`, `ui.jsx`).

@@ -1,9 +1,10 @@
-import React from 'react';
-import { CheckCircle2, Globe2, Mail, Phone, Search, Smartphone, Star, X, RotateCcw, MessageSquare, UserCheck } from 'lucide-react';
+import React, { useState } from 'react';
+import { CheckCircle2, Globe2, Mail, Phone, Search, Smartphone, Star, X, RotateCcw, MessageSquare, UserCheck, SlidersHorizontal } from 'lucide-react';
 import { cx, formatNumber } from '../../uiFormatters';
 import { LEAD_SORT_OPTIONS, LEAD_SOURCE_OPTIONS } from '@shared/cockpit/sortOptions';
 
 export default function FilterBar({ filters = {}, onChange = () => {}, onReset, total = 0, shown = 0, compact = false }) {
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const safeFilters = filters || {};
   const currentQuery = safeFilters.query || '';
   const hasActiveFilter = Boolean(
@@ -15,21 +16,36 @@ export default function FilterBar({ filters = {}, onChange = () => {}, onReset, 
 
   return (
     <div className={cx('v2-filter-bar', compact && 'is-compact')}>
-      <div className="v2-filter-search" style={{ minWidth: 265, flex: '1 1 265px' }}>
-        <Search size={14} />
-        <input
-          value={currentQuery}
-          onChange={event => onChange('query', event.target.value)}
-          placeholder="Filter by business name, category, phone or area…"
-        />
-        {currentQuery && (
-          <button type="button" onClick={() => onChange('query', '')} aria-label="Clear filter">
-            <X size={13} />
-          </button>
-        )}
+      <div className="flex w-full sm:w-auto items-center gap-2 sm:flex-1">
+        <div className="v2-filter-search flex-1 min-w-0 sm:min-w-[265px]">
+          <Search size={14} />
+          <input
+            value={currentQuery}
+            onChange={event => onChange('query', event.target.value)}
+            placeholder="Filter by name, phone or area…"
+          />
+          {currentQuery && (
+            <button type="button" onClick={() => onChange('query', '')} aria-label="Clear filter">
+              <X size={13} />
+            </button>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => setMobileFiltersOpen((v) => !v)}
+          className={cx(
+            'inline-flex sm:hidden h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold',
+            mobileFiltersOpen || hasActiveFilter
+              ? 'border-amber-400 bg-amber-50 text-amber-900'
+              : 'border-slate-200 bg-white text-slate-700'
+          )}
+        >
+          <SlidersHorizontal size={13} />
+          <span>Filters</span>
+        </button>
       </div>
 
-      <div className="v2-filter-toggles">
+      <div className={cx('v2-filter-toggles', mobileFiltersOpen ? 'flex' : 'hidden sm:flex')}>
         <button
           type="button"
           className={cx('v2-btn-prime-filter', safeFilters.primeOnly && 'is-active')}
@@ -102,7 +118,7 @@ export default function FilterBar({ filters = {}, onChange = () => {}, onReset, 
         </button>
       </div>
 
-      <div className="v2-filter-selects">
+      <div className={cx('v2-filter-selects', mobileFiltersOpen ? 'flex' : 'hidden sm:flex')}>
         <select value={safeFilters.source || 'all'} onChange={event => onChange('source', event.target.value)} aria-label="Filter by scrape source">
           {LEAD_SOURCE_OPTIONS.map(([val, label]) => <option value={val} key={val}>{label}</option>)}
         </select>

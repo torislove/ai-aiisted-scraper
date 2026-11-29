@@ -1,12 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { NavLink } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ExternalLink, Laptop, Server, LogOut } from 'lucide-react';
+import { ExternalLink, Laptop, Server, LogOut, Menu, X } from 'lucide-react';
 import BrandLogo from './BrandLogo';
 import { adminFetch, MASTER_URL, CLIENT_URL } from '../apiConfig';
+import useIsMobileViewport from '../hooks/useIsMobileViewport';
 
 export default function AdminNavbar({ onLogout }) {
   const [engineAlive, setEngineAlive] = useState(true);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const isMobile = useIsMobileViewport(980);
 
   const masterUrl = `${MASTER_URL}/command`;
   const clientUrl = `${CLIENT_URL}/command`;
@@ -32,7 +35,7 @@ export default function AdminNavbar({ onLogout }) {
   const navLinks = [
     { to: '/', label: '01 Fleet Overview', end: true },
     { to: '/data-vault', label: '02 Universal Data Vault' },
-    { to: '/countries', label: '03 11 Sovereign Nations' },
+    { to: '/countries', label: '03 5 Sovereign Nations' },
     { to: '/clients', label: '04 Client Accounts' }
   ];
 
@@ -44,60 +47,62 @@ export default function AdminNavbar({ onLogout }) {
           <BrandLogo size={32} />
         </NavLink>
 
-        {/* Zone 2 (Center): Liquid 3D Gold Navigation Capsule */}
-        <nav
-          aria-label="Admin Navigation"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 2,
-            padding: '4px',
-            borderRadius: 999,
-            background: 'rgba(255, 251, 235, 0.72)',
-            border: '1px solid rgba(217, 119, 6, 0.25)',
-            boxShadow: 'inset 0 1px 1px rgba(255, 255, 255, 0.95)'
-          }}
-        >
-          {navLinks.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              style={({ isActive }) => ({
-                position: 'relative',
-                textDecoration: 'none',
-                fontSize: 11.5,
-                fontWeight: isActive ? 850 : 650,
-                color: isActive ? '#92400e' : '#475569',
-                padding: '5px 12px',
-                borderRadius: 999,
-                whiteSpace: 'nowrap',
-                transition: 'color 0.16s ease'
-              })}
-            >
-              {({ isActive }) => (
-                <>
-                  {isActive && (
-                    <motion.span
-                      layoutId="adminGoldNavPill"
-                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                      style={{
-                        position: 'absolute',
-                        inset: 0,
-                        borderRadius: 999,
-                        background: 'linear-gradient(135deg, #ffffff 0%, #fffbeb 100%)',
-                        border: '1.5px solid rgba(217, 119, 6, 0.45)',
-                        boxShadow: '0 2px 10px rgba(217, 119, 6, 0.18)',
-                        zIndex: 0
-                      }}
-                    />
-                  )}
-                  <span style={{ position: 'relative', zIndex: 1 }}>{item.label}</span>
-                </>
-              )}
-            </NavLink>
-          ))}
-        </nav>
+        {/* Zone 2 (Center): Liquid 3D Gold Navigation Capsule (Desktop) */}
+        {!isMobile && (
+          <nav
+            aria-label="Admin Navigation"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 2,
+              padding: '4px',
+              borderRadius: 999,
+              background: 'rgba(255, 251, 235, 0.72)',
+              border: '1px solid rgba(217, 119, 6, 0.25)',
+              boxShadow: 'inset 0 1px 1px rgba(255, 255, 255, 0.95)'
+            }}
+          >
+            {navLinks.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                style={({ isActive }) => ({
+                  position: 'relative',
+                  textDecoration: 'none',
+                  fontSize: 11.5,
+                  fontWeight: isActive ? 850 : 650,
+                  color: isActive ? '#92400e' : '#475569',
+                  padding: '5px 12px',
+                  borderRadius: 999,
+                  whiteSpace: 'nowrap',
+                  transition: 'color 0.16s ease'
+                })}
+              >
+                {({ isActive }) => (
+                  <>
+                    {isActive && (
+                      <motion.span
+                        layoutId="adminGoldNavPill"
+                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                        style={{
+                          position: 'absolute',
+                          inset: 0,
+                          borderRadius: 999,
+                          background: 'linear-gradient(135deg, #ffffff 0%, #fffbeb 100%)',
+                          border: '1.5px solid rgba(217, 119, 6, 0.45)',
+                          boxShadow: '0 2px 10px rgba(217, 119, 6, 0.18)',
+                          zIndex: 0
+                        }}
+                      />
+                    )}
+                    <span style={{ position: 'relative', zIndex: 1 }}>{item.label}</span>
+                  </>
+                )}
+              </NavLink>
+            ))}
+          </nav>
+        )}
 
         {/* Zone 3 (Right): Live Telemetry + Master & Client Launchers */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
@@ -127,76 +132,149 @@ export default function AdminNavbar({ onLogout }) {
             <span>{engineAlive ? 'LIVE' : 'OFFLINE'}</span>
           </div>
 
-          <a
-            href={masterUrl}
-            target="_blank"
-            rel="noreferrer"
-            style={{
-              textDecoration: 'none',
-              padding: '5px 10px',
-              borderRadius: 9,
-              background: '#0b1120',
-              border: '1px solid rgba(251, 191, 36, 0.5)',
-              color: '#fde68a',
-              fontSize: 11,
-              fontWeight: 750,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5
-            }}
-            title={`Open Territory Fleet Command (${masterUrl})`}
-          >
-            <Server size={11} color="#fbbf24" />
-            <span>Territory Fleet</span>
-            <ExternalLink size={10} />
-          </a>
+          {!isMobile ? (
+            <>
+              <a
+                href={masterUrl}
+                target="_blank"
+                rel="noreferrer"
+                style={{
+                  textDecoration: 'none',
+                  padding: '5px 10px',
+                  borderRadius: 9,
+                  background: '#0b1120',
+                  border: '1px solid rgba(251, 191, 36, 0.5)',
+                  color: '#fde68a',
+                  fontSize: 11,
+                  fontWeight: 750,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5
+                }}
+                title={`Open Territory Fleet Command (${masterUrl})`}
+              >
+                <Server size={11} color="#fbbf24" />
+                <span>Territory Fleet</span>
+                <ExternalLink size={10} />
+              </a>
 
-          <a
-            href={clientUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="admin-btn-gold"
-            style={{
-              textDecoration: 'none',
-              padding: '5px 10px',
-              borderRadius: 9,
-              fontSize: 11,
-              fontWeight: 800,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5
-            }}
-            title={`Open City Cockpit (${clientUrl})`}
-          >
-            <Laptop size={11} />
-            <span>City Cockpit</span>
-            <ExternalLink size={10} />
-          </a>
+              <a
+                href={clientUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="admin-btn-gold"
+                style={{
+                  textDecoration: 'none',
+                  padding: '5px 10px',
+                  borderRadius: 9,
+                  fontSize: 11,
+                  fontWeight: 800,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5
+                }}
+                title={`Open City Cockpit (${clientUrl})`}
+              >
+                <Laptop size={11} />
+                <span>City Cockpit</span>
+                <ExternalLink size={10} />
+              </a>
 
-          {onLogout && (
+              {onLogout && (
+                <button
+                  onClick={onLogout}
+                  style={{
+                    background: 'rgba(239, 68, 68, 0.08)',
+                    border: '1px solid rgba(239, 68, 68, 0.25)',
+                    color: '#ef4444',
+                    borderRadius: 9,
+                    padding: '5px 10px',
+                    fontSize: 11,
+                    fontWeight: 750,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5
+                  }}
+                  title="Sign Out of Admin Console"
+                >
+                  <LogOut size={11} />
+                  <span>Sign Out</span>
+                </button>
+              )}
+            </>
+          ) : (
             <button
-              onClick={onLogout}
+              type="button"
+              onClick={() => setMobileOpen((v) => !v)}
+              aria-label="Toggle Admin Menu"
               style={{
-                background: 'rgba(239, 68, 68, 0.08)',
-                border: '1px solid rgba(239, 68, 68, 0.25)',
-                color: '#ef4444',
-                borderRadius: 9,
-                padding: '5px 10px',
-                fontSize: 11,
-                fontWeight: 750,
-                cursor: 'pointer',
+                width: 38,
+                height: 38,
+                borderRadius: 10,
+                border: '1px solid rgba(217, 119, 6, 0.32)',
+                background: '#fffbeb',
+                color: '#92400e',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: 5
+                justifyContent: 'center',
+                cursor: 'pointer'
               }}
-              title="Sign Out of Admin Console"
             >
-              <LogOut size={11} />
-              <span>Sign Out</span>
+              {mobileOpen ? <X size={18} /> : <Menu size={18} />}
             </button>
           )}
         </div>
       </div>
+
+      {isMobile && mobileOpen && (
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+            padding: '12px 16px 14px',
+            borderTop: '1px solid rgba(217, 119, 6, 0.22)',
+            background: 'rgba(255, 255, 255, 0.98)'
+          }}
+        >
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 }}>
+            {navLinks.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                onClick={() => setMobileOpen(false)}
+                style={({ isActive }) => ({
+                  textDecoration: 'none',
+                  padding: '10px 12px',
+                  borderRadius: 10,
+                  fontSize: 12,
+                  fontWeight: 750,
+                  background: isActive ? '#fffbeb' : '#f8fafc',
+                  border: `1px solid ${isActive ? '#d97706' : '#e2e8f0'}`,
+                  color: isActive ? '#92400e' : '#334155'
+                })}
+              >
+                {item.label}
+              </NavLink>
+            ))}
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', paddingTop: 4 }}>
+            <a href={masterUrl} target="_blank" rel="noreferrer" style={{ flex: 1, textAlign: 'center', textDecoration: 'none', padding: '9px 10px', borderRadius: 10, background: '#0b1120', color: '#fde68a', fontSize: 11.5, fontWeight: 750 }}>
+              Territory Fleet
+            </a>
+            <a href={clientUrl} target="_blank" rel="noreferrer" className="admin-btn-gold" style={{ flex: 1, textAlign: 'center', textDecoration: 'none', padding: '9px 10px', borderRadius: 10, fontSize: 11.5, fontWeight: 800 }}>
+              City Cockpit
+            </a>
+            {onLogout && (
+              <button onClick={() => { setMobileOpen(false); onLogout(); }} style={{ padding: '9px 12px', borderRadius: 10, border: '1px solid rgba(239,68,68,0.3)', background: '#fef2f2', color: '#dc2626', fontSize: 11.5, fontWeight: 800, cursor: 'pointer' }}>
+                Sign Out
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </header>
   );
 }

@@ -159,6 +159,17 @@ html, body {
   transition: transform 0.14s var(--lx-ease), all 0.15s var(--lx-ease);
 }
 
+@media (max-width: 767px) {
+  .v2-cmd-top {
+    height: auto !important;
+    min-height: 54px !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    padding: 8px 12px !important;
+    gap: 6px !important;
+  }
+}
+
 .lx-nav-chip:hover {
   color: var(--lx-ink);
   background: #ffffff;

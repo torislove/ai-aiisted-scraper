@@ -113,7 +113,7 @@ export default function MasterOmniSearchBar({
         if (cls && (cls.subcategories?.length > 1 || cls.mode === 'direct_passthrough')) {
           setBackendTax({ query: qClean, country, mode: cls.mode === 'umbrella' ? 'umbrella' : (cls.mode === 'direct_passthrough' ? 'passthrough' : 'niche'), subcategories: cls.subcategories || [] });
         }
-      } catch (_) {}
+      } catch (_) { /* ignore */ }
     }, 320);
     return () => clearTimeout(classifyRef.current);
   }, [query, country]);
@@ -186,7 +186,7 @@ export default function MasterOmniSearchBar({
           const data = await res.json();
           catItems = (data?.suggestions || []).filter((s) => s.type !== 'location').slice(0, 4);
         }
-      } catch (_) {}
+      } catch (_) { /* ignore */ }
     }
     setSuggestions([...typedItem, ...correctionItem, ...territoryItems, ...catItems].slice(0, 10));
   };
@@ -299,45 +299,47 @@ export default function MasterOmniSearchBar({
   return (
     <div ref={wrapRef} style={{ position: 'relative', zIndex: 40, marginBottom: 12 }}>
       <div className="lp-liquid-ring">
-        <div style={{ background: 'rgba(255,255,255,0.97)', backdropFilter: 'blur(24px) saturate(180%)', borderRadius: 18.5, padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <OmniCountryPicker country={country} setCountry={setCountry} disabled={scanning} />
-            <span style={{ padding: '4px 9px', borderRadius: 10, fontSize: 11, fontWeight: 800, background: '#fffbeb', color: '#92400e', border: '1px solid rgba(217,119,6,0.28)', flexShrink: 0 }}>
-              {adminLabels.level2} &amp; {adminLabels.level1} Only
-            </span>
+        <div className="lp-liquid-pod-surface">
+          <div className="lp-search-row">
+            <div className="lp-search-input-group">
+              <OmniCountryPicker country={country} setCountry={setCountry} disabled={scanning} />
+              <span className="lp-desktop-pill-tag" style={{ padding: '4px 9px', borderRadius: 10, fontSize: 11, fontWeight: 800, background: '#fffbeb', color: '#92400e', border: '1px solid rgba(217,119,6,0.28)', flexShrink: 0 }}>
+                {adminLabels.level2} &amp; {adminLabels.level1} Only
+              </span>
 
-            <div style={{ position: 'relative', flex: '1 1 220px', display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-              <Search size={16} color="#d97706" style={{ flexShrink: 0 }} />
-              <input
-                ref={inputRef}
-                type="text"
-                value={rawInput}
-                onChange={(e) => handleInputChange(e.target.value)}
-                onFocus={() => { loadSuggestions(rawInput); setShowDropdown(true); }}
-                onKeyDown={(e) => {
-                  if (e.key === 'ArrowDown') { e.preventDefault(); setShowDropdown(true); setSelectedIdx((p) => Math.min(dropdownItems.length - 1, p + 1)); }
-                  else if (e.key === 'ArrowUp') { e.preventDefault(); setSelectedIdx((p) => Math.max(-1, p - 1)); }
-                  else if (e.key === 'Enter') { e.preventDefault(); if (showDropdown && selectedIdx >= 0 && dropdownItems[selectedIdx]) applySuggestion(dropdownItems[selectedIdx]); else triggerSweep(); }
-                  else if (e.key === 'Escape') setShowDropdown(false);
-                }}
-                placeholder={`e.g. Hotels in ${adminLabels.hint.replace(/^e\.g\.\s*/i, '')}`}
-                disabled={scanning}
-                style={{ width: '100%', border: 'none', outline: 'none', background: 'transparent', fontSize: 14, fontWeight: 600, color: 'var(--lp-ink)', fontFamily: 'var(--lp-font-sans)' }}
-              />
-              {!rawInput && !scanning && <kbd title="Press / to focus search" style={{ fontFamily: 'var(--lp-font-mono)', fontSize: 10.5, fontWeight: 700, padding: '2px 6px', borderRadius: 6, background: '#f8fafc', border: '1px solid rgba(15,23,42,0.12)', color: '#64748b' }}>/</kbd>}
-              {rawInput && !scanning && (
-                <button type="button" onClick={() => { selfEmitRef.current = { q: '', c: '' }; setRawInput(''); setQuery?.(''); setCity?.(''); setInputError(''); inputRef.current?.focus(); }} style={{ border: 'none', background: 'transparent', color: '#94a3b8', cursor: 'pointer', padding: 4 }}>
-                  <X size={14} />
-                </button>
-              )}
+              <div style={{ position: 'relative', flex: '1 1 160px', display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                <Search size={16} color="#d97706" style={{ flexShrink: 0 }} />
+                <input
+                  ref={inputRef}
+                  type="text"
+                  value={rawInput}
+                  onChange={(e) => handleInputChange(e.target.value)}
+                  onFocus={() => { loadSuggestions(rawInput); setShowDropdown(true); }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowDown') { e.preventDefault(); setShowDropdown(true); setSelectedIdx((p) => Math.min(dropdownItems.length - 1, p + 1)); }
+                    else if (e.key === 'ArrowUp') { e.preventDefault(); setSelectedIdx((p) => Math.max(-1, p - 1)); }
+                    else if (e.key === 'Enter') { e.preventDefault(); if (showDropdown && selectedIdx >= 0 && dropdownItems[selectedIdx]) applySuggestion(dropdownItems[selectedIdx]); else triggerSweep(); }
+                    else if (e.key === 'Escape') setShowDropdown(false);
+                  }}
+                  placeholder={`e.g. Hotels in ${adminLabels.hint.replace(/^e\.g\.\s*/i, '')}`}
+                  disabled={scanning}
+                  style={{ width: '100%', border: 'none', outline: 'none', background: 'transparent', fontSize: 14, fontWeight: 600, color: 'var(--lp-ink)', fontFamily: 'var(--lp-font-sans)' }}
+                />
+                {!rawInput && !scanning && <kbd className="lp-search-kbd" title="Press / to focus search" style={{ fontFamily: 'var(--lp-font-mono)', fontSize: 10.5, fontWeight: 700, padding: '2px 6px', borderRadius: 6, background: '#f8fafc', border: '1px solid rgba(15,23,42,0.12)', color: '#64748b' }}>/</kbd>}
+                {rawInput && !scanning && (
+                  <button type="button" onClick={() => { selfEmitRef.current = { q: '', c: '' }; setRawInput(''); setQuery?.(''); setCity?.(''); setInputError(''); inputRef.current?.focus(); }} style={{ border: 'none', background: 'transparent', color: '#94a3b8', cursor: 'pointer', padding: 4 }}>
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>
-              {leadCount > 0 && onExport && <LiquidButton variant="glass-gold" size="sm" icon={Download} onClick={onExport} badge={leadCount}>Export CSV</LiquidButton>}
+            <div className="lp-search-actions">
+              {leadCount > 0 && onExport && <LiquidButton variant="glass-gold" size="sm" icon={Download} onClick={onExport} badge={leadCount} className="lp-search-cta">Export CSV</LiquidButton>}
               {scanning ? (
-                <LiquidButton variant="rose" size="md" icon={Square} onClick={onStop}>Halt Sweep</LiquidButton>
+                <LiquidButton variant="rose" size="md" icon={Square} onClick={onStop} className="lp-search-cta">Halt Sweep</LiquidButton>
               ) : (
-                <LiquidButton variant="gold" size="md" icon={Play} onClick={triggerSweep} disabled={validating}>{validating ? 'Checking…' : ctaLabel}</LiquidButton>
+                <LiquidButton variant="gold" size="md" icon={Play} onClick={triggerSweep} disabled={validating} className="lp-search-cta">{validating ? 'Checking…' : ctaLabel}</LiquidButton>
               )}
             </div>
           </div>

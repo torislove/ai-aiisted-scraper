@@ -6,9 +6,11 @@ import './index.css'
 import App from './App.jsx'
 import { IS_DESKTOP } from './desktop'
 import { installChunkErrorRecovery } from './v2/lazyRetry'
+import { initMobilePwaIfEligible } from '@shared/utils/mobilePwa'
 import './firebase'
 
 installChunkErrorRecovery()
+initMobilePwaIfEligible({ isMaster: false })
 
 // The Windows shell is a product, not a website.
 if (IS_DESKTOP) {

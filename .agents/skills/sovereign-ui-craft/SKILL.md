@@ -30,7 +30,16 @@ Whenever changing props or handlers on shared drawers/tables/hooks:
 - Zero `indigo-*` or `violet-*` Tailwind utility classes anywhere in `.js`/`.jsx` (`node scripts/check-parity.mjs`).
 - Palette accents: Pearl `#faf9f6`, Gold `#d97706`/`#f59e0b`, Sapphire `#0284c7`, Emerald `#10b981`, Rose `#e11d48`.
 
-## 5. Fast Edit Verification
+## 5. Desktop vs Mobile Separation Contract
+- **Desktop (`>= 768px` / non-mobile UA)**:
+  - Relies exclusively on Desktop Chrome/Edge/Firefox MV3 Browser Extensions (`extension/`) + Desktop table/header layouts.
+  - **NEVER** register `manifest.webmanifest`, `mobile-sw.js`, or PWA install banners on Desktop (`isMobileDevice()` must gate all PWA initialization).
+  - Never alter Desktop header padding or grid structure; use `useIsMobileViewport()` when rendering dedicated mobile drawers so Desktop JSX stays untouched.
+- **Mobile (`isMobileDevice()` / `< 768px`)**:
+  - Uses Mobile-Only PWA (`shared/utils/mobilePwa.js`, `manifest.webmanifest`, `mobile-sw.js`) and Bounded Mobile RAM caps (`200 / 300 / 600` in-RAM leads + `shared/utils/idbLeadVault.js` IndexedDB overflow + `shared/utils/leadWorkerClient.js` off-thread processing).
+  - Cockpit `LeadsTableView.jsx` renders touch `LeadMobileCard` cards with 44px targets below `lg` (`< 1024px`) and preserves full `<table>` on Desktop (`lg+`).
+
+## 6. Fast Edit Verification
 After UI edits, run:
 ```powershell
 node scripts/check-lines.mjs; node scripts/check-parity.mjs
