@@ -406,18 +406,42 @@ function getFolderDetail(idOrSession, filters = {}) {
 
 function deleteFolder(idOrSession) {
   const folder = resolveFolder(idOrSession);
-  if (!folder) return false;
-  // Sovereign Lead Retention: Mark folder as userArchived to hide from client view,
-  // but retain all folders, sessions, and leads permanently in the Sovereign Vault for Admin.
+  if (!folder) return null;
+  const meta = {
+    deleted: true,
+    folderId: folder.id,
+    query: folder.query,
+    city: folder.city,
+    country: folder.country,
+    sessionIds: [...(folder.sessionIds || [])]
+  };
+  // Hide from Client/Master cockpit & replay immediately, retain metadata for Admin vault unless purged
   folder.userArchived = true;
   folder.archivedAt = Date.now();
   folder.status = 'archived';
-  for (const sid of folder.sessionIds || []) {
+  for (const sid of meta.sessionIds) {
     store.deleteSession(sid);
   }
   summaryCache.delete(folder.id);
   scheduleSave(true);
-  return true;
+  return meta;
+}
+
+function purgeFoldersByQuery(rawQuery) {
+  const qTarget = String(rawQuery || '').trim().toLowerCase();
+  if (!qTarget) return 0;
+  let removed = 0;
+  for (const [fid, f] of Array.from(foldersMap.entries())) {
+    const fq = String(f?.query || '').trim().toLowerCase();
+    if (fq === qTarget || fq.includes(qTarget) || fid.includes(slugKey(qTarget))) {
+      for (const sid of f.sessionIds || []) sessionToFolder.delete(sid);
+      summaryCache.delete(fid);
+      foldersMap.delete(fid);
+      removed += 1;
+    }
+  }
+  if (removed > 0) flushToDisk();
+  return removed;
 }
 
 function resetAllFolders() {
@@ -436,6 +460,7 @@ module.exports = {
   listAllFoldersForAdmin,
   getFolderDetail,
   deleteFolder,
+  purgeFoldersByQuery,
   resetAllFolders,
   makeCanonicalFolderId,
   slugKey

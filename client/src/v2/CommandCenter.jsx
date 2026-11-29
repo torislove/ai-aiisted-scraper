@@ -452,7 +452,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
           if (detail?.leads?.length) exportLeadsToVcf(detail.leads, `${folder.query}_${folder.city}_contacts`);
         }}
         onResumeFolder={async (id) => { const r = await scrapedFolders.resumeFolder(id); if (r?.sessionId) activeSessionIdRef.current = r.sessionId; setHasExecutedSearch(true); toast.success('Resumed remaining zones into folder.'); }}
-        onDeleteFolder={async (id) => { const activeMatch = scrapedFolders.activeSelection?.folderId === id; await scrapedFolders.deleteFolder(id); if (activeMatch) vault.clearVault(); }}
+        onDeleteFolder={async (id) => { const r = await scrapedFolders.deleteFolder(id, { activeSessionId: activeSessionIdRef.current, query, city }); if (r?.shouldClearCockpit) { if (stream.scanning) stream.stopSweep?.(); activeSessionIdRef.current = ''; vault.clearVault(); setSelectedVendor(null); } }}
       />
 
       {selectedVendor && (

@@ -242,7 +242,19 @@ function getCachedCity(location, countryCode, zoneMode = 'all') {
   return entry ? formatModeResult(entry, zoneMode, true) : null;
 }
 
+function clearDynamicZoneCache() {
+  memoryCache.clear();
+  inFlight.clear();
+  for (const fname of ['geo_cache.json', 'master_geo_cache.json']) {
+    try {
+      const f = path.join(DB_DIR, fname);
+      if (fs.existsSync(f)) fs.unlinkSync(f);
+    } catch (_) {}
+  }
+}
+
 module.exports = {
   resolveDynamicCity,
-  getCachedCity
+  getCachedCity,
+  clearDynamicZoneCache
 };

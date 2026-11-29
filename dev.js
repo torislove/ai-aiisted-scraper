@@ -206,7 +206,7 @@ async function main() {
   startNode('client', path.join(root, 'client'), [clientVite], true, 5173);
 
   if (!skipMaster) {
-    console.log('[dev.js] Starting Master Scraper (11 Countries) on http://localhost:5174 ...');
+    console.log('[dev.js] Starting Master Scraper (5 Sovereign + Admin) on http://localhost:5174 ...');
     startNode('master', path.join(root, 'master'), [masterVite], true, 5174);
   }
 
@@ -247,7 +247,7 @@ async function main() {
   console.log('│  TLS Sidecar    : http://127.0.0.1:5003/health           │');
   console.log('│  Client Scraper : http://localhost:5173/command          │');
   if (!skipMaster) {
-    console.log('│  Master Scraper : http://localhost:5174/command (11 Ctr) │');
+    console.log('│  Master Scraper : http://localhost:5174/command (5 Sov.) │');
   }
   if (!skipAdmin) {
     console.log('│  Admin Panel    : http://localhost:5175/                 │');

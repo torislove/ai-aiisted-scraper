@@ -300,4 +300,11 @@ async function scrapeOsmCommercialPois({
   return leads;
 }
 
-module.exports = { scrapeOsmCommercialPois, resolveOsmTagFilter };
+function clearOsmCache() {
+  OSM_CACHE.clear();
+  IN_FLIGHT_OSM.clear();
+  _qleverFailures = 0;
+  _qleverCooldownUntil = 0;
+}
+
+module.exports = { scrapeOsmCommercialPois, resolveOsmTagFilter, clearOsmCache };

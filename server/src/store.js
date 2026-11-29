@@ -786,6 +786,41 @@ function deleteSession(sessionId) {
   return true;
 }
 
+function rebuildAllIndexes() {
+  dedupeIndex.clear();
+  geoBuckets.clear();
+  cityIndex.clear();
+  sessionLeadsMap.clear();
+  for (const lead of leadsById.values()) {
+    indexLeadKeys(lead);
+  }
+}
+
+function purgeLeadsByQuery(rawQuery) {
+  const qTarget = String(rawQuery || '').trim().toLowerCase();
+  if (!qTarget) return { removedCount: 0, affectedSessions: [] };
+  const affectedSessions = new Set();
+  const toDelete = [];
+  for (const [id, lead] of leadsById.entries()) {
+    const qLead = String(lead?.query || lead?.searchCategory || '').trim().toLowerCase();
+    const subLead = String(lead?.matchedSubcategory || lead?.subcategory || '').trim().toLowerCase();
+    if (qLead === qTarget || qLead.includes(qTarget) || subLead.includes(qTarget)) {
+      toDelete.push(id);
+      if (lead.sessionId) affectedSessions.add(lead.sessionId);
+      if (Array.isArray(lead.sessionIds)) {
+        for (const s of lead.sessionIds) affectedSessions.add(s);
+      }
+    }
+  }
+  for (const id of toDelete) leadsById.delete(id);
+  if (toDelete.length > 0) {
+    rebuildAllIndexes();
+    flushSync();
+    notifyChange(Array.from(affectedSessions));
+  }
+  return { removedCount: toDelete.length, affectedSessions: Array.from(affectedSessions) };
+}
+
 function resetLeads() {
   leadsById.clear();
   dedupeIndex.clear();
@@ -848,7 +883,7 @@ function findExistingLeadsForSearch({ city, query = '', umbrellaKey = '' }) {
   const results = [];
   for (const id of candidateIds) {
     const lead = leadsById.get(id);
-    if (!lead) continue;
+    if (!lead || lead.userHidden) continue;
     const leadCat = String(lead.category || '').toLowerCase();
     const leadSub = String(lead.matchedSubcategory || lead.subcategory || '').toLowerCase();
     const leadQuery = String(lead.query || '').toLowerCase();
@@ -923,6 +958,7 @@ module.exports = {
   buildCsvForLeads,
   exportCsv,
   deleteSession,
+  purgeLeadsByQuery,
   resetLeads,
   registerChangeListener,
   mergeIntoExisting,

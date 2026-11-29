@@ -210,10 +210,19 @@ function getOrLearnCategory(rawQuery = '', countryCode = 'IN') {
   return newEntry;
 }
 
+function clearLearnedCategories() {
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+  learnedMap = new Map();
+  try {
+    if (fs.existsSync(LEARNED_FILE)) fs.unlinkSync(LEARNED_FILE);
+  } catch (_) {}
+}
+
 module.exports = {
   getOrLearnCategory,
   deduceIntentType,
   deduceSector,
   generateSemanticSubcategories,
-  loadLearnedCategories
+  loadLearnedCategories,
+  clearLearnedCategories
 };

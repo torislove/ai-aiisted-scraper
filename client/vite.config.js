@@ -21,10 +21,10 @@ function createCleanViteLogger() {
   logger.error = (msg, options) => {
     const text = String(msg || '')
     const errDetail = String(options?.error?.message || options?.error?.code || '')
-    if (
-      text.includes('http proxy error') &&
-      /ECONNREFUSED|ECONNRESET|EPIPE|ETIMEDOUT|EADDRINUSE/i.test(`${text} ${errDetail}`)
-    ) {
+    if (text.includes('http proxy error') && /ECONNRESET|EPIPE|ECONNABORTED|ETIMEDOUT/i.test(`${text} ${errDetail}`)) {
+      return
+    }
+    if (text.includes('http proxy error') && /ECONNREFUSED|EADDRINUSE/i.test(`${text} ${errDetail}`)) {
       const now = Date.now()
       if (now - lastProxyWarnAt > 15000) {
         lastProxyWarnAt = now

@@ -703,23 +703,44 @@ function classifyQuery(query, countryCode = 'IN') {
   }
 
   // Deduplicate domain tokens and form clean search stems (min length 3, strip trailing suffixes)
-  const uniqueStems = [];
-  for (const w of Array.from(new Set(domainTokens))) {
+  const CONTAINER_NOUN_TOKENS = new Set([
+    'school', 'schools', 'college', 'colleges', 'institute', 'institutes', 'academy', 'academies',
+    'hotel', 'hotels', 'lab', 'labs', 'club', 'clubs', 'center', 'centre', 'centers', 'centres',
+    'clinic', 'clinics', 'hospital', 'hospitals', 'store', 'stores', 'shop', 'shops',
+    'park', 'parks', 'kitchen', 'kitchens', 'agency', 'agencies', 'studio', 'studios',
+    'farm', 'farms', 'mill', 'mills', 'class', 'classes'
+  ]);
+  const toStem = (w) => {
     const stripped = w.replace(/(?:ing|ers?|ies|ed|s)$/i, '');
-    const baseStem = (stripped.length >= 3 ? stripped : w).slice(0, 6).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    uniqueStems.push(baseStem);
+    return (stripped.length >= 3 ? stripped : w).slice(0, 6).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  };
+
+  const uniqueTokens = Array.from(new Set(domainTokens));
+  const qualifierTokens = uniqueTokens.filter((w) => !CONTAINER_NOUN_TOKENS.has(w));
+  const containerTokens = uniqueTokens.filter((w) => CONTAINER_NOUN_TOKENS.has(w));
+  const hasModifiedContainer = clauses.length === 1 && qualifierTokens.length >= 1 && containerTokens.length >= 1;
+
+  const uniqueStems = [];
+  for (const w of (hasModifiedContainer ? qualifierTokens : uniqueTokens)) {
+    uniqueStems.push(toStem(w));
     if (w.startsWith('semiconductor')) uniqueStems.push('semi');
+  }
+  if (hasModifiedContainer && /\bbusiness\b/i.test(lower) && /\bschools?\b/i.test(lower)) {
+    uniqueStems.push('mba', 'pgdm', 'b[\\s-]*school', 'managem', 'commer');
   }
   const stems = uniqueStems.length > 0 ? uniqueStems : ['commercial'];
 
-  // Build OR-based filter: matches ANY valid domain noun (never force simultaneous AND-lookaheads on multiple domains)
+  // When searching "<modifier> <container>" (e.g. "business schools", "driving schools", "pet hotels"),
+  // require the modifier/qualifier stem so bare generic schools/hotels/labs never leak in.
   const customFilter = new RegExp(stems.map((s) => `(?:${s})`).join('|'), 'i');
 
-  // Sector-aware reject regex: if chemical/paint/construction, strictly block book stores, electronics, saw mills, seeds
+  // Sector-aware reject regex
   let sectorRejectRe = null;
   const isChemicalPaintQuery = /(?:paint|waterproof|chemi|coat|hardware|tile|marble|granite|cement|steel)/i.test(lower);
   if (isChemicalPaintQuery) {
     sectorRejectRe = /\b(book\s*(?:store|shop)|stationery|computer|laptop|mobile\s*phone|electronics\s*store|saw\s*mill|timber|seed\s*store|fertilizer|pesticide|pharmacy|chemist|dental|hospital|clinic|doctor|jewell?er|clothing|apparel|shoe\s*store|bakery|restaurant|hotel)\b/i;
+  } else if (hasModifiedContainer && containerTokens.some((t) => /^schools?$/i.test(t)) && !/\b(high|primary|elementary|pre|play|montessori|cbse|icse|public|international)\b/i.test(lower)) {
+    sectorRejectRe = /\b(kindergarten|preschool|pre[\s-]*school|play\s*school|montessori|elementary\s*school|primary\s*school|high\s*school|highschool|junior\s*college|nursery\s*school|cbse|icse)\b/i;
   }
 
   // 6. Clean Direct Pass-Through for specialized/uncataloged queries (e.g. "business schools", "culinary schools", "driving schools"):

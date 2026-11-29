@@ -76,11 +76,18 @@ function registerFolderRoutes(app, orchestrator) {
     }
   });
 
-  // Delete a Root Folder and its stored leads
+  // Delete a Root Folder, abort any active sweep session, and hide its stored leads from Cockpit
   app.delete('/api/folders/:id', (req, res) => {
+    const meta = folderStore.deleteFolder(req.params.id);
+    if (meta && Array.isArray(meta.sessionIds)) {
+      for (const sid of meta.sessionIds) {
+        try { orchestrator?.stopSweep?.(sid); } catch (_) {}
+        orchestrator?.activeSessions?.delete(sid);
+      }
+    }
+    try { orchestrator?.stopSweep?.(req.params.id); } catch (_) {}
     orchestrator?.activeSessions?.delete(req.params.id);
-    const deleted = folderStore.deleteFolder(req.params.id);
-    res.json({ ok: true, deleted });
+    res.json({ ok: true, deleted: Boolean(meta), folder: meta });
   });
 
   // Compatibility endpoint for getSessionVault(sessionId)

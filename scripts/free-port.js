@@ -160,7 +160,25 @@ async function freePort(port) {
   if (numPort === 5002) cleanupStaleStoreLock();
 }
 
+function terminateOrphanLaunchers() {
+  if (process.platform !== 'win32') return;
+  const selfPids = new Set([0, process.pid, process.ppid].filter(Boolean));
+  try {
+    const cmd = 'Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match "run-frontend\\.js|dev\\.js|tls_engine\\.py" } | Select-Object -ExpandProperty ProcessId';
+    const out = execFileSync('powershell', ['-NoProfile', '-Command', cmd], { encoding: 'utf8', windowsHide: true });
+    for (const line of out.split(/\r?\n/)) {
+      const pid = Number(line.trim());
+      if (Number.isInteger(pid) && pid > 0 && !selfPids.has(pid)) {
+        if (terminatePid(pid)) console.log(`[port] Stopped stale dev launcher/sidecar (PID ${pid})`);
+      }
+    }
+  } catch (_) {}
+}
+
 async function freePorts(ports = []) {
+  if (ports.includes(5002) || ports.length >= 3) {
+    terminateOrphanLaunchers();
+  }
   for (const port of ports) {
     await freePort(port);
   }

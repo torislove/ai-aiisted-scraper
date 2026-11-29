@@ -140,6 +140,13 @@ const STOP_QUERY_WORDS = new Set(['stores', 'store', 'shops', 'shop', 'dealers',
 
 const COMMODITY_QUERY_RE = /\b(?:turmeric|chilli|cotton|grain|flour|dall|spice|spices|agro|oil|rice|seed|seeds|pulses|paddy|tobacco|copra|coffee|tea|wheat|corn|maize)\b/i;
 const COMMODITY_CONTAINER_CAT_RE = /\b(?:flour\s*mill|oil\s*mill|rice\s*mill|dall\s*mill|grain\s*mill|spice|mandi|wholesaler|wholesalers|trader|traders|agro|food\s*processing|processing\s*plant|commodity|produce)\b/i;
+const GENERIC_CONTAINER_TOKENS = new Set([
+  'school', 'schools', 'college', 'colleges', 'institute', 'institutes', 'academy', 'academies',
+  'hotel', 'hotels', 'lab', 'labs', 'clinic', 'clinics', 'hospital', 'hospitals', 'club', 'clubs',
+  'center', 'centre', 'centers', 'centres', 'store', 'stores', 'shop', 'shops', 'service', 'services',
+  'company', 'companies', 'agency', 'agencies', 'studio', 'studios', 'kitchen', 'kitchens', 'mill', 'mills',
+  'contractor', 'contractors', 'dealer', 'dealers', 'supplier', 'suppliers', 'park', 'parks'
+]);
 
 function computeRelevanceScore(lead = {}, queryContext = {}) {
   const query = String(queryContext.query || lead.query || lead.searchCategory || '').trim().toLowerCase();
@@ -156,21 +163,34 @@ function computeRelevanceScore(lead = {}, queryContext = {}) {
     .split(/\s+/)
     .filter((t) => (t.length >= 3 || /^(?:it|ac|ca|pg|tv|ev|hr|ai|ux|ui|pr)$/i.test(t)) && !STOP_QUERY_WORDS.has(t));
 
+  const qualifierTokens = queryTokens.filter((t) => !GENERIC_CONTAINER_TOKENS.has(t));
+  const containerTokens = queryTokens.filter((t) => GENERIC_CONTAINER_TOKENS.has(t));
+  const isCompoundOr = /(?:&|\/|\band\b|,)/i.test(query);
+  const enforceQualifier = !isCompoundOr && qualifierTokens.length >= 1 && containerTokens.length >= 1 && !COMMODITY_QUERY_RE.test(query);
+  const combinedLeadText = `${leadName} ${leadCat}`;
+  const hasBizSchoolSyn = /\bbusiness\b/i.test(query) && /\bschools?\b/i.test(query) && /\b(business|mba|pgdm|b[\s-]*school|management|iim|isb|commerce)\b/i.test(combinedLeadText);
+  const qualifierMatched = !enforceQualifier || hasBizSchoolSyn || qualifierTokens.some((tok) =>
+    combinedLeadText.includes(tok) || (tok.length >= 4 && combinedLeadText.includes(tok.slice(0, 4)))
+  );
+
   const isNoiseCat = UNIVERSAL_MISMATCH_RE.test(leadCat);
   const queryWantsNoise = UNIVERSAL_MISMATCH_RE.test(query);
 
   let hasMismatchedCat = false;
   if (isNoiseCat && !queryWantsNoise) {
     hasMismatchedCat = true;
-  } else if (queryContext.rejectRe && queryContext.rejectRe instanceof RegExp && queryContext.rejectRe.test(leadCat)) {
+  } else if (queryContext.rejectRe && queryContext.rejectRe instanceof RegExp && queryContext.rejectRe.test(combinedLeadText)) {
+    hasMismatchedCat = true;
+  } else if (enforceQualifier && !qualifierMatched) {
     hasMismatchedCat = true;
   }
 
-  // 1. Category alignment (+45 or -50)
+  // 1. Category alignment (+45 or -65)
   if (hasMismatchedCat) {
-    score -= 50;
+    score -= 65;
   } else if (leadCat) {
-    const catMatchesQuery = queryTokens.some((tok) => leadCat.includes(tok) || (tok.length >= 4 && leadCat.includes(tok.slice(0, 4))));
+    const matchPool = enforceQualifier ? qualifierTokens : queryTokens;
+    const catMatchesQuery = hasBizSchoolSyn || matchPool.some((tok) => leadCat.includes(tok) || (tok.length >= 4 && leadCat.includes(tok.slice(0, 4))));
     if (catMatchesQuery) {
       score += 45;
     } else if (lead.matchedSubcategory) {
@@ -181,15 +201,13 @@ function computeRelevanceScore(lead = {}, queryContext = {}) {
   }
 
   // 1.5. Commodity / Agribusiness Container Category Boost (+25)
-  // When searching for an agricultural commodity (e.g. turmeric, chilli, grain, rice),
-  // businesses categorized as container terms ("Flour mill", "Wholesaler", "Traders", "Mandi", "Agro")
-  // receive a +25 boost so legitimate processors are not discarded below the 40 threshold.
   if (COMMODITY_QUERY_RE.test(query) && (COMMODITY_CONTAINER_CAT_RE.test(leadCat) || COMMODITY_CONTAINER_CAT_RE.test(leadName))) {
     score += 25;
   }
 
   // 2. Core query keyword in business name (+35)
-  const nameMatchesQuery = queryTokens.some((tok) => leadName.includes(tok) || (tok.length >= 4 && leadName.includes(tok.slice(0, 4))));
+  const namePool = enforceQualifier ? qualifierTokens : queryTokens;
+  const nameMatchesQuery = !hasMismatchedCat && (hasBizSchoolSyn || namePool.some((tok) => leadName.includes(tok) || (tok.length >= 4 && leadName.includes(tok.slice(0, 4)))));
   if (nameMatchesQuery) {
     score += 35;
   }

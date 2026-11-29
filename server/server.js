@@ -741,6 +741,23 @@ app.post('/api/admin/countries/:code/toggle', (req, res) => {
   }
 });
 
+app.post('/api/admin/data/purge-query', (req, res) => {
+  try {
+    const q = String(req.body?.query || '').trim();
+    const clearCaches = req.body?.clearCaches !== false;
+    const purged = q ? store.purgeLeadsByQuery(q) : { removedCount: 0, affectedSessions: [] };
+    const removedFolders = q && folderStore.purgeFoldersByQuery ? folderStore.purgeFoldersByQuery(q) : 0;
+    if (clearCaches) {
+      try { require('./src/engines/osmPoi').clearOsmCache?.(); } catch (_) {}
+      try { require('./src/geo/dynamicZones').clearDynamicZoneCache?.(); } catch (_) {}
+      try { require('./src/taxonomy/adaptiveLearner').clearLearnedCategories?.(); } catch (_) {}
+    }
+    res.json({ ok: true, success: true, removedLeads: purged.removedCount, removedFolders, clearedCaches: clearCaches });
+  } catch (err) {
+    res.status(500).json({ ok: false, success: false, message: err.message });
+  }
+});
+
 app.get('/api/admin/telemetry/live', (req, res) => {
   const sseStats = sse.getClientStats ? sse.getClientStats() : { total: 0 };
   const vault = store.getVaultSummary({ recentLimit: 30 });

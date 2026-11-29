@@ -87,12 +87,29 @@ export function useScrapedFolders() {
   );
 
   const deleteFolder = useCallback(
-    async (folderId) => {
-      await deleteScrapedFolder(folderId);
+    async (folderId, cockpitCtx = {}) => {
+      const target = folders.find((f) => f.id === folderId);
+      const res = await deleteScrapedFolder(folderId);
       setFolders((prev) => prev.filter((f) => f.id !== folderId));
+      const { activeSessionId = '', query = '', city = '' } = cockpitCtx || {};
+      const qLow = String(query || '').trim().toLowerCase();
+      const cLow = String(city || '').trim().toLowerCase();
+      const folderMeta = res?.folder || target;
+      const sessionIds = folderMeta?.sessionIds || target?.sessionIds || [];
+      const sameQueryCity = Boolean(
+        folderMeta && qLow && cLow &&
+        String(folderMeta.query || '').trim().toLowerCase() === qLow &&
+        String(folderMeta.city || '').trim().toLowerCase() === cLow
+      );
+      const shouldClearCockpit = Boolean(
+        activeSelection?.folderId === folderId ||
+        (activeSessionId && (activeSessionId === folderId || sessionIds.includes(activeSessionId))) ||
+        sameQueryCity
+      );
       setActiveSelection((curr) => (curr?.folderId === folderId ? null : curr));
+      return { ...res, shouldClearCockpit };
     },
-    []
+    [folders, activeSelection]
   );
 
   return useMemo(() => ({

@@ -13,7 +13,8 @@ const { isSharedDirectoryHost } = require('../server/src/taxonomy/safetyFilter')
 const { extractBrandCore, cleanBusinessNameForDedupe } = require('../server/src/services/goldenMerger');
 const { normalizeScrapeIntent } = require('../server/src/services/queryNormalizer');
 const { resolveQuerySync } = require('../server/src/taxonomy/universalBrain');
-const { classifyQuery } = require('../server/src/taxonomy/classifier');
+const { classifyQuery, passesUniversalPurityGate } = require('../server/src/taxonomy/classifier');
+const { computeRelevanceScore } = require('../server/src/services/goldenMerger');
 const { getSubvectorsForQuery } = require('../server/src/taxonomy');
 const { resolveOsmTagFilter } = require('../server/src/engines/osmPoi');
 const { getOrLearnCategory } = require('../server/src/taxonomy/adaptiveLearner');
@@ -193,7 +194,26 @@ async function run() {
     const sugBiz = await req(server, 'GET', '/api/search/suggest?q=business%20schools%20in%20hyderabad&country=IN');
     assert.strictEqual(sugBiz.status, 200);
     assert.notStrictEqual(sugBiz.json.parsedCategory, 'Schools');
-    console.log('5. Direct spell-corrected pass-through & OSM specialized exclusion verified.');
+
+    // 6. Qualifier-required AND gate: K-12 schools must NEVER leak into "business schools"
+    for (const k12 of [
+      { name: 'Delhi Public School', category: 'High school', city: 'Hyderabad' },
+      { name: 'Oakridge International School', category: 'School', city: 'Hyderabad' },
+      { name: 'Little Millennium Preschool', category: 'Preschool', city: 'Hyderabad' }
+    ]) {
+      const pass = passesUniversalPurityGate(k12, bizCls) && computeRelevanceScore(k12, { query: 'business schools', city: 'Hyderabad', rejectRe: bizCls.rejectRe }) >= 40;
+      assert.strictEqual(pass, false, `K-12 lead must be rejected: ${k12.name}`);
+    }
+    for (const bSchool of [
+      { name: 'Indian School of Business', category: 'Business school', city: 'Hyderabad' },
+      { name: 'ICFAI Business School (IBS)', category: 'Business management institute', city: 'Hyderabad' },
+      { name: 'Woxsen School of Business', category: 'University', city: 'Hyderabad' },
+      { name: 'Siva Sivani Institute of Management', category: 'Graduate school', city: 'Hyderabad' }
+    ]) {
+      const pass = passesUniversalPurityGate(bSchool, bizCls) && computeRelevanceScore(bSchool, { query: 'business schools', city: 'Hyderabad', rejectRe: bizCls.rejectRe }) >= 40;
+      assert.strictEqual(pass, true, `Valid B-school must be kept: ${bSchool.name}`);
+    }
+    console.log('5. Direct spell-corrected pass-through, qualifier-required K-12 rejection, & OSM isolation verified.');
   } finally {
     await new Promise((r) => server.close(r));
   }
