@@ -128,43 +128,29 @@ export default function OmniSearchBar({
   };
 
   const handleInputChange = (val) => {
-    const inlineFix = autoCorrectTypedQuery(val, { commitFinalToken: false });
-    const nextVal = inlineFix.changed ? inlineFix.text : val;
-    setRawInput(nextVal);
+    // Keep user's typed text completely pristine (never forcefully mutate or jump cursor while typing)
+    setRawInput(val);
     setSelectedIdx(-1);
     setDisabledSubs(new Set());
-    setAutoFixedNote(inlineFix.changed ? `Auto-corrected "${inlineFix.replacements[0].from}" → "${inlineFix.replacements[0].to}"` : '');
-    const parsed = parseIntent(nextVal);
-    // A previously picked suggestion pin belongs to its city only. Editing the
-    // location must not silently keep biasing every later search.
+    setAutoFixedNote('');
+
+    const parsed = strictParseSearchIntent(val, city);
     if (selectedLocationMetaRef.current && !metaCityMatches(selectedLocationMetaRef.current, parsed.c)) {
       selectedLocationMetaRef.current = null;
     }
 
-    const det = detectCountryForText(parsed.c || nextVal);
+    const det = detectCountryForText(parsed.c || val);
     const effectiveCountry = det?.country || country;
-    if (det && det.country !== country) {
-      setCountry?.(det.country);
-      const targetMeta = getCountryByCode(det.country);
-      setAutoFixedNote(`Auto-switched to ${targetMeta.flag} ${targetMeta.name} (${det.place.label}, ${det.place.state})`);
-    }
 
-    if (nextVal.trim().length < 2) {
+    if (val.trim().length < 2) {
       setSuggestions([]);
       return;
     }
 
     clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(async () => {
-      const idleFix = autoCorrectTypedQuery(nextVal, { commitFinalToken: true });
-      if (idleFix.changed && idleFix.text !== nextVal) {
-        const fixParsed = parseIntent(idleFix.text);
-        setRawInput(idleFix.text);
-        setAutoFixedNote(`Auto-corrected "${idleFix.replacements[0].from}" → "${idleFix.replacements[0].to}"`);
-        const fixDet = detectCountryForText(fixParsed.c || idleFix.text);
-        if (fixDet && fixDet.country !== country) setCountry?.(fixDet.country);
-      }
-      const suggestQ = idleFix.changed ? idleFix.text : nextVal;
+      const idleFix = autoCorrectTypedQuery(val, { commitFinalToken: true });
+      const suggestQ = val;
       const suggestCc = detectCountryForText(strictParseSearchIntent(suggestQ, '').c || suggestQ)?.country || effectiveCountry;
       try {
         const data = await activeSuggestFn({ q: suggestQ, country: suggestCc });
@@ -174,7 +160,7 @@ export default function OmniSearchBar({
           setAutoFixedNote(`Auto-switched to ${data.detectedCountryMismatch.flag || ''} ${data.detectedCountryMismatch.countryName}`);
         }
         const built = buildPrioritizedSuggestions({
-          rawInput: nextVal,
+          rawInput: val,
           city,
           country,
           effectiveCountry: suggestCc,
@@ -185,7 +171,7 @@ export default function OmniSearchBar({
         setSuggestions(built);
         setShowDropdown(built.length > 0);
       } catch (_) { }
-    }, 320);
+    }, 280);
   };
 
   const liveParsed = useMemo(() => strictParseSearchIntent(rawInput, city), [rawInput, city]);

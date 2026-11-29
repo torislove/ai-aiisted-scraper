@@ -38,7 +38,7 @@ const MASTER_ENTRIES = [
 
   { key: 'dental', sector: 'healthcare', intentType: 'service',
     label: 'Dental Clinics & Hospitals',
-    aliases: ['dental','dentist','dentists','dental clinic','dental hospital','teeth','tooth','orthodontist','braces','implant','root canal','zahnartz','dentiste'],
+    aliases: ['dental','dentist','dentists','dental doctors','dental doctor','dentist doctor','dentist doctors','dental surgeons','dental surgeon','dental clinic','dental clinics','dental hospital','dental hospitals','teeth','tooth','orthodontist','braces','implant','root canal','zahnartz','dentiste'],
     subvectors: { IN: ['Dental Clinics & Orthodontists','Dental Hospitals & Implant Centers','Root Canal & Cosmetic Dentistry','Pediatric Dental Specialists','Smile Care & Whitening Clinics'], default: ['Dental Clinics & Orthodontists','Dental Implant Centers','Root Canal Specialists','Cosmetic & Smile Dentistry'] }
   },
 
@@ -599,6 +599,13 @@ function resolveQuerySync(rawQuery = '', countryCode = 'IN') {
       }
     } catch (_) { /* FTS5 syntax edge case — ignore */ }
   }
+
+  // Step 3: 100% Proprietary Adaptive Learner for novel/uncataloged categories
+  try {
+    const { getOrLearnCategory } = require('./adaptiveLearner');
+    const learned = getOrLearnCategory(term, cc);
+    if (learned) return learned;
+  } catch (_) { }
 
   return null;
 }

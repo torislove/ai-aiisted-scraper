@@ -14,7 +14,9 @@ const WORD_TYPOS = {
   hsopital: 'hospitals', hospiotal: 'hospitals', hospiotals: 'hospitals', hispitals: 'hospitals',
   hostpitals: 'hospitals', hosptls: 'hospitals', hospitol: 'hospitals', hospital: 'hospitals',
   clink: 'clinics', clinc: 'clinics', clincs: 'clinics', clinik: 'clinics',
+  ental: 'dental', entist: 'dentists', entists: 'dentists', dntist: 'dentists', dntists: 'dentists',
   dentl: 'dental', dantal: 'dental', denatl: 'dental', denist: 'dentists', dentits: 'dentists', dentst: 'dentists',
+  octor: 'doctors', octer: 'doctors', docter: 'doctors', docotr: 'doctors', doctrs: 'doctors',
   implnts: 'dental implants', implant: 'dental implants', implants: 'dental implants',
   optican: 'opticians', opthalmologist: 'ophthalmologists', opthalmology: 'ophthalmology',
   cardiologst: 'cardiologist', gynecolgist: 'gynecologist', orthopediccs: 'orthopedic',
@@ -87,18 +89,20 @@ const CITY_ALIASES = {
   andhra: 'Andhra Pradesh', andhrapradesh: 'Andhra Pradesh', telngana: 'Telangana', maharastra: 'Maharashtra',
   texa: 'Texas', txas: 'Texas', texs: 'Texas', texsa: 'Texas', texas: 'Texas', tx: 'Texas',
   calfornia: 'California', califonia: 'California', florda: 'Florida',
-  dals: 'Dallas', houstn: 'Houston', austn: 'Austin', chicgo: 'Chicago',
+  dals: 'Dallas', dalls: 'Dallas', houstn: 'Houston', austn: 'Austin', chicgo: 'Chicago',
+  sanantonio: 'San Antonio', forthworth: 'Fort Worth', miamii: 'Miami', phx: 'Phoenix',
   newyrok: 'New York', nyc: 'New York', losangeles: 'Los Angeles', sanfrancisco: 'San Francisco',
-  londn: 'London', lndn: 'London', londo: 'London', manchesterr: 'Manchester', manchestr: 'Manchester', birmingam: 'Birmingham', engalnd: 'England',
-  sydeny: 'Sydney', sydny: 'Sydney', melborn: 'Melbourne', melborne: 'Melbourne', tornto: 'Toronto', vancuver: 'Vancouver',
-  singapoor: 'Singapore', dubay: 'Dubai', dubi: 'Dubai', abudabi: 'Abu Dhabi', munic: 'Munich', francfurt: 'Frankfurt'
+  londn: 'London', lndn: 'London', londo: 'London', manchesterr: 'Manchester', manchestr: 'Manchester', birmingam: 'Birmingham', engalnd: 'England', edinburg: 'Edinburgh',
+  sydeny: 'Sydney', sydny: 'Sydney', melborn: 'Melbourne', melborne: 'Melbourne', brisban: 'Brisbane', brisbne: 'Brisbane', tornto: 'Toronto', vancuver: 'Vancouver',
+  singapoor: 'Singapore', dubay: 'Dubai', dubi: 'Dubai', abudabi: 'Abu Dhabi', abudhabi: 'Abu Dhabi', sharja: 'Sharjah',
+  businessbay: 'Business Bay', dubaimarina: 'Dubai Marina', deira: 'Deira', jlt: 'JLT', munic: 'Munich', francfurt: 'Frankfurt'
 };
 
 const CANONICAL_CATEGORIES = [
-  'hospitals', 'clinics', 'doctors', 'dental', 'dentists', 'dental implants', 'dental clinic', 'orthopedic', 'eye hospital',
+  'hospitals', 'clinics', 'doctors', 'dental', 'dentists', 'dental doctors', 'dental implants', 'dental clinic', 'dental clinics', 'orthopedic', 'eye hospital',
   'maternity', 'pediatric', 'cardiology', 'oncology', 'neurology', 'ent', 'gastroenterology', 'urology',
   'schools', 'colleges', 'universities', 'intermediate', 'degree', 'junior colleges', 'intermediate colleges', 'degree colleges', 'engineering colleges', 'medical colleges', 'polytechnic', 'contractors', 'builders', 'plumbers', 'electricians', 'roofing',
-  'lawyers', 'attorneys', 'solicitors', 'advocates', 'restaurants', 'hotels', 'automotive', 'salons', 'real estate', 'accountants',
+  'lawyers', 'attorneys', 'solicitors', 'advocates', 'restaurants', 'hotels', 'automotive', 'salons', 'real estate', 'realtors', 'accountants',
   'manufacturing', 'wholesale', 'pharmacies', 'chemists', 'diagnostics', 'pathology',
   'retail', 'supermarkets', 'electronics', 'jewellery', 'furniture', 'clothing',
   'software', 'digital marketing', 'logistics', 'packers and movers', 'warehousing',
@@ -111,8 +115,8 @@ const CANONICAL_CATEGORIES = [
   'kirana', 'grocery stores', 'tiffin centers', 'sweet shops', 'rice mills', 'flour mills', 'oil mills',
   'cold storage', 'borewell contractors', 'hardware stores', 'fertilizer dealers', 'steel dealers',
   'coaching centers', 'tuition centers', 'pg accommodation', 'wedding decorators',
-  // UK colloquials
-  'chemist', 'estate agents', 'solicitors', 'plumbers merchant', 'panel beaters',
+  // UK & AU & AE colloquials
+  'chemist', 'estate agents', 'solicitors', 'plumbers merchant', 'panel beaters', 'smash repairs', 'tradies', 'typing centers', 'pro services', 'rent a car'
 ];
 
 const KNOWN_CITY_NAMES = Array.from(
@@ -175,8 +179,10 @@ function fuzzyMatchWord(token, candidates) {
     if (cand.includes(' ') || Math.abs(cand.length - clean.length) > maxDist) continue;
     const candLow = cand.toLowerCase();
     const sameFirst = clean[0] === candLow[0] ? 0 : 1;
-    if (sameFirst !== 0 && clean.length <= 6) continue;
     const d = damerauLevenshtein(clean, candLow);
+    if (d > maxDist) continue;
+    if (sameFirst !== 0 && clean.length <= 4 && d > 1) continue;
+    if (sameFirst !== 0 && clean.length <= 6 && d > 1) continue;
     let prefixLen = 0;
     while (prefixLen < clean.length && prefixLen < candLow.length && clean[prefixLen] === candLow[prefixLen]) prefixLen++;
     const effectiveMax = clean.length >= 5 && prefixLen >= 2 ? 2 : maxDist;
@@ -230,32 +236,120 @@ function normalizeLocation(raw = '') {
   return { value: clean, changed: false };
 }
 
-function normalizeScrapeIntent({ query = '', location = '', country = 'IN' } = {}) {
-  let qRaw = String(query || '').trim();
-  let locRaw = String(location || '').trim();
+function normalizeScrapeIntent(input, locFallback = '', ccFallback = 'IN') {
+  let qRaw = '';
+  let locRaw = '';
+  let country = 'IN';
 
-  // Handle combined single-field query if caller omitted separate location
-  if (qRaw && !locRaw) {
-    const m = qRaw.match(/^(.*?)\s+(?:in|near|at|,|around)\s+(.*)$/i) || qRaw.match(/^([a-z]{4,}?)(?:in|at|near)\s+([a-z][a-z\s-]{2,})$/i);
-    if (m) {
-      qRaw = m[1].trim();
-      locRaw = m[2].trim();
-    } else {
-      const parts = qRaw.split(/\s+/);
-      const lastWord = parts[parts.length - 1];
-      const twoWords = parts.length >= 2 ? parts.slice(-2).join(' ') : '';
-      if (parts.length >= 3 && (CITY_ALIASES[twoWords.toLowerCase().replace(/\s+/g, '')] || KNOWN_CITY_NAMES.some((c) => c.toLowerCase() === twoWords.toLowerCase()))) {
-        qRaw = parts.slice(0, -2).join(' ');
-        locRaw = twoWords;
-      } else if (parts.length >= 2 && (CITY_ALIASES[lastWord.toLowerCase().replace(/\s+/g, '')] || KNOWN_CITY_NAMES.some((c) => c.toLowerCase() === lastWord.toLowerCase()))) {
-        qRaw = parts.slice(0, -1).join(' ');
-        locRaw = lastWord;
+  if (typeof input === 'string') {
+    qRaw = String(input || '').trim();
+    locRaw = String(locFallback || '').trim();
+    country = String(ccFallback || 'IN').toUpperCase();
+  } else if (input && typeof input === 'object') {
+    qRaw = String(input.query || input.q || '').trim();
+    locRaw = String(input.location || input.city || input.c || locFallback || '').trim();
+    country = String(input.country || ccFallback || 'IN').toUpperCase();
+  }
+
+  // 1. Extract and strip Sovereign Country suffix (IN, US, GB, AU, AE, UK, UAE, CA, DE, FR, SG, NZ, IE)
+  const ccMatch = (qRaw + ' ' + locRaw).match(/(?:^|[\s,·•|–—-]+)(IN|US|GB|AU|AE|UK|UAE|CA|DE|FR|SG|NZ|IE)\b/i);
+  if (ccMatch) {
+    let code = ccMatch[1].toUpperCase();
+    if (code === 'UK') code = 'GB';
+    if (code === 'UAE') code = 'AE';
+    country = code;
+    qRaw = qRaw.replace(new RegExp(`(?:^|[\\s,·•|–—-]+)${ccMatch[1]}\\b`, 'ig'), ' ').trim();
+    if (locRaw) locRaw = locRaw.replace(new RegExp(`(?:^|[\\s,·•|–—-]+)${ccMatch[1]}\\b`, 'ig'), ' ').trim();
+  }
+
+  // 2. State codes for US and AU
+  const usStateMatch = (qRaw + ' ' + locRaw).match(/\b(TX|CA|FL|NY|IL|GA|WA|AZ|CO|NC|OH|MI|PA|NJ|VA|MA)\b/i);
+  if (usStateMatch && (country === 'IN' || country === 'US')) {
+    country = 'US';
+    qRaw = qRaw.replace(new RegExp(`(?:^|[\\s,·•|–—-]+)${usStateMatch[1]}\\b`, 'ig'), ' ').trim();
+    if (locRaw) locRaw = locRaw.replace(new RegExp(`(?:^|[\\s,·•|–—-]+)${usStateMatch[1]}\\b`, 'ig'), ' ').trim();
+  }
+  const auStateMatch = (qRaw + ' ' + locRaw).match(/\b(NSW|VIC|QLD|WA|SA|ACT|TAS)\b/i);
+  if (auStateMatch && (country === 'IN' || country === 'AU')) {
+    country = 'AU';
+    qRaw = qRaw.replace(new RegExp(`(?:^|[\\s,·•|–—-]+)${auStateMatch[1]}\\b`, 'ig'), ' ').trim();
+    if (locRaw) locRaw = locRaw.replace(new RegExp(`(?:^|[\\s,·•|–—-]+)${auStateMatch[1]}\\b`, 'ig'), ' ').trim();
+  }
+
+  // 3. Strip UI noise tokens (e.g. '346 Zones', '107 Wards', '12 Mandals', etc.)
+  qRaw = qRaw.replace(/\b\d+\s+(?:zones?|wards?|mandals?|localities?|districts?)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+  if (locRaw) locRaw = locRaw.replace(/\b\d+\s+(?:zones?|wards?|mandals?|localities?|districts?)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+
+  // 4. Delimiter split if locRaw is empty: middle dot (·), bullet (•), pipe (|), em-dash (—), en-dash (–), hyphen (-)
+  if (!locRaw && qRaw) {
+    const delimMatch = qRaw.match(/\s*(?:·|•|\||–|—|-)\s*/);
+    if (delimMatch) {
+      const parts = qRaw.split(/\s*(?:·|•|\||–|—|-)\s*/).map((p) => p.trim()).filter(Boolean);
+      if (parts.length >= 2) {
+        qRaw = parts[0];
+        locRaw = parts.slice(1).join(' ');
       }
+    }
+  }
+
+  // 5. Preposition split or trailing city check if locRaw is still empty
+  if (!locRaw && qRaw) {
+    const prep = qRaw.match(/^(.*?)\s+(?:in|near|at|around)\s+(.*)$/i) || qRaw.match(/^(.*?),\s*(.*)$/);
+    if (prep) {
+      qRaw = prep[1].trim();
+      locRaw = prep[2].trim();
+    } else {
+      const glued = qRaw.match(/^([a-z]{4,}?)(?:in|at|near)\s+([a-z][a-z\s-]{2,})$/i);
+      if (glued) {
+        qRaw = glued[1].trim();
+        locRaw = glued[2].trim();
+      } else {
+        const words = qRaw.split(/\s+/);
+        for (let take = Math.min(3, words.length - 1); take >= 1; take--) {
+          const tail = words.slice(-take).join(' ');
+          const norm = normalizeLocation(tail);
+          if (norm.changed || KNOWN_CITY_NAMES.some((c) => c.toLowerCase() === norm.value.toLowerCase())) {
+            qRaw = words.slice(0, -take).join(' ');
+            locRaw = norm.value;
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  // 6. Clean locRaw of embedded prepositions or repeated category words
+  if (locRaw) {
+    const prep = locRaw.match(/^(?:.*?\s+)?(?:in|near|at|around)\s+(.*)$/i);
+    if (prep) {
+      locRaw = prep[1].trim();
+    } else {
+      const words = locRaw.split(/\s+/);
+      for (let take = Math.min(3, words.length); take >= 1; take--) {
+        const head = words.slice(0, take).join(' ');
+        const norm = normalizeLocation(head);
+        if (norm.changed || KNOWN_CITY_NAMES.some((c) => c.toLowerCase() === norm.value.toLowerCase())) {
+          locRaw = norm.value;
+          break;
+        }
+      }
+    }
+    locRaw = locRaw.replace(/^[,\s·•|–—-]+|[,\s·•|–—-]+$/g, '').trim();
+  }
+
+  // 7. Clean and deduplicate qRaw
+  qRaw = qRaw.replace(/^[,\s·•|–—-]+|[,\s·•|–—-]+$/g, '').trim();
+  const qWords = qRaw.split(/\s+/).filter(Boolean);
+  if (qWords.length >= 4 && qWords.length % 2 === 0) {
+    const half = qWords.length / 2;
+    if (qWords.slice(0, half).join(' ').toLowerCase() === qWords.slice(half).join(' ').toLowerCase()) {
+      qRaw = qWords.slice(0, half).join(' ');
     }
   }
 
   const normQ = normalizeCategory(qRaw);
   const normL = normalizeLocation(locRaw);
+
   return {
     query: normQ.value || qRaw,
     location: normL.value || locRaw,

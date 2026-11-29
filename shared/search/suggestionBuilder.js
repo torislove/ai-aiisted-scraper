@@ -42,6 +42,7 @@ export function buildPrioritizedSuggestions({
 
   if (normFix) {
     const parsedFix = strictParseSearchIntent(normFix, '');
+    const placeContext = parsedFix.c ? ` · ${parsedFix.c}, ${effectiveCountry || country}` : '';
     built.push({
       type: 'correction',
       isCorrection: true,
@@ -50,7 +51,7 @@ export function buildPrioritizedSuggestions({
       city: parsedFix.c || parsedTyped.c || city,
       country: effectiveCountry || country,
       badge: 'Did you mean',
-      subtitle: `Auto-corrected: "${normFix}"`
+      subtitle: `Did you mean: "${normFix}"${placeContext}`
     });
   }
 

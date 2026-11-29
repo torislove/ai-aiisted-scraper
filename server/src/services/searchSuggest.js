@@ -13,6 +13,7 @@ const { resolveQuerySync } = require('../taxonomy/universalBrain');
 const { normalizeScrapeIntent } = require('./queryNormalizer');
 const { KNOWN_CITIES } = require('../geo');
 const { disambiguateLocation } = require('../geo/locationDisambiguator');
+const store = require('../store');
 
 const COUNTRY_FLAGS = {
   IN: { name: 'India', flag: '🇮🇳' },
@@ -80,7 +81,22 @@ const SOVEREIGN_PLACES = [
   { name: 'Dubai', label: 'Dubai', country: 'AE', state: 'Dubai Emirate', district: 'Dubai Emirate' },
   { name: 'Abu Dhabi', label: 'Abu Dhabi', country: 'AE', state: 'Abu Dhabi Emirate', district: 'Abu Dhabi Region' },
   { name: 'Sharjah', label: 'Sharjah', country: 'AE', state: 'Sharjah Emirate', district: 'Sharjah Emirate' },
-  { name: 'Ajman', label: 'Ajman', country: 'AE', state: 'Ajman Emirate', district: 'Ajman Emirate' }
+  { name: 'Ajman', label: 'Ajman', country: 'AE', state: 'Ajman Emirate', district: 'Ajman Emirate' },
+
+  // Specific areas & localities within major cities
+  { name: 'Kukatpally', label: 'Kukatpally, Hyderabad', city: 'Hyderabad', parentCity: 'Hyderabad', locality: 'Kukatpally', country: 'IN', state: 'Telangana', district: 'Hyderabad Urban' },
+  { name: 'Banjara Hills', label: 'Banjara Hills, Hyderabad', city: 'Hyderabad', parentCity: 'Hyderabad', locality: 'Banjara Hills', country: 'IN', state: 'Telangana', district: 'Hyderabad Urban' },
+  { name: 'Jubilee Hills', label: 'Jubilee Hills, Hyderabad', city: 'Hyderabad', parentCity: 'Hyderabad', locality: 'Jubilee Hills', country: 'IN', state: 'Telangana', district: 'Hyderabad Urban' },
+  { name: 'Hitec City', label: 'Hitec City, Hyderabad', city: 'Hyderabad', parentCity: 'Hyderabad', locality: 'Hitec City', country: 'IN', state: 'Telangana', district: 'Hyderabad Urban' },
+  { name: 'Gachibowli', label: 'Gachibowli, Hyderabad', city: 'Hyderabad', parentCity: 'Hyderabad', locality: 'Gachibowli', country: 'IN', state: 'Telangana', district: 'Hyderabad Urban' },
+  { name: 'Madhapur', label: 'Madhapur, Hyderabad', city: 'Hyderabad', parentCity: 'Hyderabad', locality: 'Madhapur', country: 'IN', state: 'Telangana', district: 'Hyderabad Urban' },
+  { name: 'Secunderabad', label: 'Secunderabad, Hyderabad', city: 'Hyderabad', parentCity: 'Hyderabad', locality: 'Secunderabad', country: 'IN', state: 'Telangana', district: 'Hyderabad Urban' },
+  { name: 'Ameerpet', label: 'Ameerpet, Hyderabad', city: 'Hyderabad', parentCity: 'Hyderabad', locality: 'Ameerpet', country: 'IN', state: 'Telangana', district: 'Hyderabad Urban' },
+  { name: 'Plano', label: 'Plano, Dallas', city: 'Dallas', parentCity: 'Dallas', locality: 'Plano', country: 'US', state: 'Texas', district: 'Collin/Denton County' },
+  { name: 'Camden', label: 'Camden, London', city: 'London', parentCity: 'London', locality: 'Camden', country: 'GB', state: 'Greater London', district: 'Inner London' },
+  { name: 'Bondi', label: 'Bondi, Sydney', city: 'Sydney', parentCity: 'Sydney', locality: 'Bondi', country: 'AU', state: 'New South Wales', district: 'Waverley Council' },
+  { name: 'Deira', label: 'Deira, Dubai', city: 'Dubai', parentCity: 'Dubai', locality: 'Deira', country: 'AE', state: 'Dubai Emirate', district: 'Dubai Creek' },
+  { name: 'Business Bay', label: 'Business Bay, Dubai', city: 'Dubai', parentCity: 'Dubai', locality: 'Business Bay', country: 'AE', state: 'Dubai Emirate', district: 'Downtown Dubai' }
 ];
 
 function extractPowerDirectives(rawQuery) {
@@ -148,8 +164,19 @@ function cleanNaturalLanguageIntent(raw) {
   return text.trim();
 }
 
-async function suggest({ q = '', country = 'IN' }) {
+async function suggest(input = {}, countryFallback = 'IN') {
   const t0 = Date.now();
+  let q = '';
+  let country = 'IN';
+
+  if (typeof input === 'string') {
+    q = input;
+    country = countryFallback || 'IN';
+  } else if (input && typeof input === 'object') {
+    q = input.q || input.query || '';
+    country = input.country || countryFallback || 'IN';
+  }
+
   const activeCountry = String(country || 'IN').toUpperCase();
   const { cleanedQuery: rawCleaned, directives } = extractPowerDirectives(cleanNaturalLanguageIntent(q));
   const norm = normalizeScrapeIntent({ query: rawCleaned, country: activeCountry });
@@ -250,9 +277,12 @@ async function suggest({ q = '', country = 'IN' }) {
   if (!purePlaceMatch && suggestions.length < 8) {
     for (const sub of subvectors.slice(0, 5)) {
       if (sub.toLowerCase() !== primaryLabel.toLowerCase()) {
+        const flag = COUNTRY_FLAGS[effectiveCountry]?.flag || '';
+        const countryName = COUNTRY_FLAGS[effectiveCountry]?.name || effectiveCountry;
         suggestions.push({
           type: 'subvector',
           text: fullDisplayLoc ? `${sub} in ${fullDisplayLoc}` : sub,
+          subtitle: matchedPlace ? `${matchedPlace.label || matchedPlace.name}, ${matchedPlace.state} · ${flag} ${countryName}` : (fullDisplayLoc ? `${fullDisplayLoc} · ${flag} ${countryName}` : undefined),
           category: sub,
           city: matchedPlace ? matchedPlace.name : (locationPart || ''),
           country: effectiveCountry,
@@ -261,6 +291,37 @@ async function suggest({ q = '', country = 'IN' }) {
         });
       }
     }
+  }
+
+  // 4. Attach instant lead cache count and ensure complete State & Country transparency
+  for (const s of suggestions) {
+    const sCountry = s.country || effectiveCountry;
+    const flag = COUNTRY_FLAGS[sCountry]?.flag || '';
+    const countryName = COUNTRY_FLAGS[sCountry]?.name || sCountry;
+
+    if (!s.subtitle && s.city) {
+      const p = SOVEREIGN_PLACES.find((sp) => sp.name.toLowerCase() === s.city.toLowerCase());
+      if (p) {
+        s.subtitle = `${p.label || p.name}, ${p.state} · ${flag} ${countryName}${p.district ? ` (${p.district})` : ''}`;
+      } else {
+        s.subtitle = `${s.city} · ${flag} ${countryName}`;
+      }
+    }
+
+    try {
+      const searchTargetCity = s.parentCity || s.city || locationPart;
+      const searchTargetQuery = s.category || primaryLabel;
+      const cached = store.findExistingLeadsForSearch({
+        city: searchTargetCity,
+        query: searchTargetQuery,
+        umbrellaKey: umbrella?.key || ''
+      });
+      if (Array.isArray(cached) && cached.length > 0) {
+        s.cachedLeadCount = cached.length;
+        s.badge = `⚡ Instant (${cached.length.toLocaleString()} Leads)`;
+        s.isInstantCache = true;
+      }
+    } catch (_) { }
   }
 
   return {

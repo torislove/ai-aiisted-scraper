@@ -73,6 +73,7 @@ export default function OmniSearchDropdown({
           const isTyped = s.type === 'typed' || s.isTypedQuery;
           const isCorrection = s.type === 'correction' || s.isCorrection;
           const isLocation = s.type === 'location' || s.type === 'district' || s.type === 'state';
+          const isInstant = Boolean(s.cachedLeadCount > 0 || (s.badge && s.badge.includes('⚡')));
           const badgeLabel = s.badge || (
             isTyped ? 'Search Typed' :
             isCorrection ? 'Did you mean' :
@@ -91,7 +92,7 @@ export default function OmniSearchDropdown({
                 justifyContent: 'space-between',
                 gap: 12,
                 cursor: 'pointer',
-                background: active ? '#fffbeb' : isCorrection ? 'rgba(254, 243, 199, 0.35)' : 'transparent',
+                background: active ? '#fffbeb' : isCorrection ? 'rgba(254, 243, 199, 0.35)' : isInstant ? 'rgba(236, 253, 245, 0.35)' : 'transparent',
                 color: active ? '#78350f' : 'var(--lp-ink)',
                 borderBottom: '1px solid rgba(15, 23, 42, 0.05)'
               }}
@@ -101,6 +102,8 @@ export default function OmniSearchDropdown({
                   <Search size={14} color="#0284c7" style={{ flexShrink: 0 }} />
                 ) : isCorrection ? (
                   <Sparkles size={14} color="#d97706" style={{ flexShrink: 0 }} />
+                ) : isInstant ? (
+                  <Sparkles size={14} color="#059669" style={{ flexShrink: 0 }} />
                 ) : s.type === 'recent' ? (
                   <Clock size={14} color="#94a3b8" style={{ flexShrink: 0 }} />
                 ) : isLocation ? (
@@ -113,7 +116,7 @@ export default function OmniSearchDropdown({
                     {s.text || `${s.category} in ${s.city}`}
                   </div>
                   {s.subtitle && (
-                    <div style={{ fontSize: 11.5, fontWeight: 600, color: isCorrection ? '#b45309' : '#64748b', marginTop: 1 }}>
+                    <div style={{ fontSize: 11.5, fontWeight: 600, color: isCorrection ? '#b45309' : isInstant ? '#047857' : '#64748b', marginTop: 1 }}>
                       {s.subtitle}
                     </div>
                   )}
@@ -126,7 +129,7 @@ export default function OmniSearchDropdown({
                     <Globe2 size={10} /> Switch {itemCountry}
                   </span>
                 )}
-                <span style={{ fontSize: 10.5, fontWeight: 750, padding: '3px 8px', borderRadius: 8, background: isLocation ? '#f0f9ff' : '#fffbeb', color: isLocation ? '#0369a1' : '#92400e', border: `1px solid ${isLocation ? 'rgba(2,132,199,0.2)' : 'rgba(217,119,6,0.2)'}`, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <span style={{ fontSize: 10.5, fontWeight: 750, padding: '3px 8px', borderRadius: 8, background: isInstant ? '#ecfdf5' : isLocation ? '#f0f9ff' : '#fffbeb', color: isInstant ? '#065f46' : isLocation ? '#0369a1' : '#92400e', border: `1px solid ${isInstant ? 'rgba(5,150,105,0.3)' : isLocation ? 'rgba(2,132,199,0.2)' : 'rgba(217,119,6,0.2)'}`, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                   <FlagSphere code={itemCountry} size={12} />
                   <span>{badgeLabel}</span>
                   <CornerDownLeft size={10} />

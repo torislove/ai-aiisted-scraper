@@ -13,7 +13,9 @@ export const STATIC_WORD_TYPOS = {
   hostpitals: 'hospitals', hosptls: 'hospitals', hospitol: 'hospitals', hospitla: 'hospitals',
   hospitlas: 'hospitals', hspital: 'hospitals', hspitals: 'hospitals',
   clink: 'clinics', clinc: 'clinics', clincs: 'clinics', clinik: 'clinics', clinicks: 'clinics', policlinic: 'polyclinics',
+  ental: 'dental', entist: 'dentists', entists: 'dentists', dntist: 'dentists', dntists: 'dentists',
   dentl: 'dental', dantal: 'dental', denatl: 'dental', denist: 'dentists', dentits: 'dentists', dentst: 'dentists',
+  octor: 'doctors', octer: 'doctors', docter: 'doctors', docotr: 'doctors', doctrs: 'doctors',
   implnts: 'dental implants', implant: 'dental implants', implants: 'dental implants',
   optican: 'opticians', opthalmologist: 'ophthalmologists', opthalmology: 'ophthalmology',
   cardiologst: 'cardiologist', gynecolgist: 'gynecologist', orthopediccs: 'orthopedic',
@@ -161,12 +163,14 @@ function fuzzyMatchWord(token, candidates) {
     if (cand.includes(' ') || Math.abs(cand.length - clean.length) > maxDist) continue;
     const candLow = cand.toLowerCase();
     const sameFirst = clean[0] === candLow[0] ? 0 : 1;
-    if (sameFirst !== 0 && clean.length <= 6) continue;
     const d = damerauLevenshtein(clean, candLow);
+    if (d > maxDist) continue;
+    if (sameFirst !== 0 && clean.length <= 4 && d > 1) continue;
+    if (sameFirst !== 0 && clean.length <= 6 && d > 1) continue;
     let prefixLen = 0;
     while (prefixLen < clean.length && prefixLen < candLow.length && clean[prefixLen] === candLow[prefixLen]) prefixLen++;
     const effectiveMax = clean.length >= 5 && prefixLen >= 2 ? 2 : maxDist;
-    if (d <= effectiveMax) {
+    if (d <= effectiveMax && (sameFirst === 0 || d === 1)) {
       const score = d * 10 + sameFirst * 3 - prefixLen;
       if (score < bestScore) {
         bestScore = score;
@@ -256,35 +260,88 @@ export function strictParseSearchIntent(rawInput, currentCity = '') {
   text = text.replace(/^(?:the|all|top|best)\s+/i, '');
   if (!text) return { q: '', c: '', rawQ: '', rawC: '', didCorrect: false };
 
+  // 1. Strip country suffix if present (e.g. ', IN', ' UK', ' UAE', ' US')
+  const ccMatch = text.match(/(?:^|[\s,·•|–—-]+)(IN|US|GB|AU|AE|UK|UAE|CA|DE|FR|SG|NZ|IE)\b/i);
+  if (ccMatch) {
+    text = text.replace(new RegExp(`(?:^|[\\s,·•|–—-]+)${ccMatch[1]}\\b`, 'ig'), ' ').trim();
+  }
+
+  // 2. Strip UI noise tokens (e.g. '346 Zones', '107 Wards')
+  text = text.replace(/\b\d+\s+(?:zones?|wards?|mandals?|localities?|districts?)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+
   let rawQ = '';
   let rawC = '';
 
-  const m = text.match(/^(.*?)\s+(?:in|near|at|,|around|à|in\s+der)\s+(.*)$/i);
-  if (m) {
-    rawQ = m[1].trim();
-    rawC = m[2].trim();
-  } else {
-    const glued = text.match(/^([a-z]{4,}?)(?:in|at|near)\s+([a-z][a-z\s-]{2,})$/i);
-    if (glued) {
-      rawQ = glued[1].trim();
-      rawC = glued[2].trim();
-    } else {
-      const parts = text.split(/\s+/);
-      const lastWord = parts[parts.length - 1];
-      const twoWords = parts.length >= 2 ? parts.slice(-2).join(' ') : '';
-      const matchedTwo = twoWords ? normalizeCityName(twoWords) : null;
-      const matchedOne = lastWord ? normalizeCityName(lastWord) : null;
+  // 3. Delimiter split: middle dot (·), bullet (•), pipe (|), em-dash (—), en-dash (–), hyphen (-)
+  const delim = text.match(/\s*(?:·|•|\||–|—|-)\s*/);
+  if (delim) {
+    const parts = text.split(/\s*(?:·|•|\||–|—|-)\s*/).map((p) => p.trim()).filter(Boolean);
+    if (parts.length >= 2) {
+      rawQ = parts[0];
+      rawC = parts.slice(1).join(' ');
+    }
+  }
 
-      if (parts.length >= 3 && matchedTwo && (matchedTwo.changed || ALL_KNOWN_CITIES.some((c) => c.toLowerCase() === matchedTwo.value.toLowerCase()))) {
-        rawQ = parts.slice(0, -2).join(' ');
-        rawC = twoWords;
-      } else if (parts.length >= 2 && matchedOne && (CITY_ALIASES[lastWord.toLowerCase()] || ALL_KNOWN_CITIES.some((c) => c.toLowerCase() === matchedOne.value.toLowerCase()))) {
-        rawQ = parts.slice(0, -1).join(' ');
-        rawC = lastWord;
+  // 4. Preposition split if rawC is not yet resolved
+  if (!rawC && text) {
+    const m = text.match(/^(.*?)\s+(?:in|near|at|,|around|à|in\s+der)\s+(.*)$/i);
+    if (m) {
+      rawQ = m[1].trim();
+      rawC = m[2].trim();
+    } else {
+      const glued = text.match(/^([a-z]{4,}?)(?:in|at|near)\s+([a-z][a-z\s-]{2,})$/i);
+      if (glued) {
+        rawQ = glued[1].trim();
+        rawC = glued[2].trim();
       } else {
-        rawQ = text;
-        rawC = currentCity || '';
+        const parts = text.split(/\s+/);
+        let matched = false;
+        for (let take = Math.min(3, parts.length - 1); take >= 1; take--) {
+          const tail = parts.slice(-take).join(' ');
+          const norm = normalizeCityName(tail);
+          if (norm.changed || ALL_KNOWN_CITIES.some((c) => c.toLowerCase() === norm.value.toLowerCase())) {
+            rawQ = parts.slice(0, -take).join(' ');
+            rawC = norm.value;
+            matched = true;
+            break;
+          }
+        }
+        if (!matched) {
+          rawQ = text;
+          rawC = currentCity || '';
+        }
       }
+    }
+  } else if (!rawQ && text) {
+    rawQ = text;
+  }
+
+  // 5. Clean rawC of embedded prepositions or repeated category words
+  if (rawC) {
+    const prep = rawC.match(/^(?:.*?\s+)?(?:in|near|at|around)\s+(.*)$/i);
+    if (prep) {
+      rawC = prep[1].trim();
+    } else {
+      const words = rawC.split(/\s+/);
+      for (let take = Math.min(3, words.length); take >= 1; take--) {
+        const head = words.slice(0, take).join(' ');
+        const norm = normalizeCityName(head);
+        if (norm.changed || ALL_KNOWN_CITIES.some((c) => c.toLowerCase() === norm.value.toLowerCase())) {
+          rawC = norm.value;
+          break;
+        }
+      }
+    }
+    rawC = rawC.replace(/^[,\s·•|–—-]+|[,\s·•|–—-]+$/g, '').trim();
+  }
+
+  // 6. Clean and deduplicate rawQ
+  rawQ = rawQ.replace(/^[,\s·•|–—-]+|[,\s·•|–—-]+$/g, '').trim();
+  const qWords = rawQ.split(/\s+/).filter(Boolean);
+  if (qWords.length >= 4 && qWords.length % 2 === 0) {
+    const half = qWords.length / 2;
+    if (qWords.slice(0, half).join(' ').toLowerCase() === qWords.slice(half).join(' ').toLowerCase()) {
+      rawQ = qWords.slice(0, half).join(' ');
     }
   }
 
