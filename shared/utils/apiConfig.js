@@ -92,9 +92,12 @@ export function getAuthToken() {
  * Automatically attaches Authorization header if token exists.
  */
 export async function adminFetch(endpoint, options = {}) {
-  const url = endpoint.startsWith('http')
+  const cleanEp = String(endpoint || '').startsWith('/api/')
+    ? String(endpoint).slice(4)
+    : (endpoint === '/api' ? '' : (String(endpoint || '').startsWith('/') ? endpoint : `/${endpoint}`));
+  const url = String(endpoint || '').startsWith('http')
     ? endpoint
-    : `${API_URL}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
+    : `${String(API_URL || '/api').replace(/\/+$/, '')}${cleanEp}`;
 
   const headers = new Headers(options.headers || {});
   const token = getAuthToken();
