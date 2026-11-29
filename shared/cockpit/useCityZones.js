@@ -7,7 +7,7 @@ function keyFor(city, country, mode) {
   return `${String(country || 'IN').toUpperCase()}:${String(city || '').toLowerCase().trim()}:${mode}`;
 }
 
-export function useCityZones({ city = '', country = 'IN', initialMode = 'smart' } = {}) {
+export function useCityZones({ city = '', country = 'IN', initialMode = 'all' } = {}) {
   const [zoneMode, setZoneMode] = useState(initialMode);
   const [zoneData, setZoneData] = useState(null);
   const [loading, setLoading] = useState(false);

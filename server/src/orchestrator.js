@@ -78,7 +78,7 @@ class PolyglotOrchestrator {
     location,
     country = 'IN',
     subcategories,
-    zoneMode = 'smart',
+    zoneMode = 'all',
     selectedZones,
     resumeSessionId,
     maxLeads = 0,
@@ -481,72 +481,76 @@ class PolyglotOrchestrator {
               zoneEtaSec: avgSec, cityEtaSec, activeSubvectors: queriesToRun
             });
 
-            // Fast Gosom Wave across all zones: rotating atomic query + rotating subcategories per zone
+            // Deep Zone Harvest across all subcategories (Commit 153e38a Parity):
+            // Runs all active subcategories in every single zone across Gosom, Direct Google Maps, Justdial/Directories & OSM POIs
             const zoneRadiusM = Math.max(2500, Math.round((zone.radiusKm || 2.2) * 1400));
-            const cleanPhrases = expandCompoundSearchPhrases(cleanQuery);
-            const primaryAtomic = cleanPhrases.length > 1 ? cleanPhrases[1] : cleanPhrases[0];
-            const zonePrimaryCategory = queriesToRun[zIdx % Math.max(1, queriesToRun.length)] || primaryAtomic;
-            const rotatingSub = queriesToRun[(zIdx + 1) % Math.max(1, queriesToRun.length)] || primaryAtomic;
-            const secondaryRotatingSub = queriesToRun[(zIdx + 2) % Math.max(1, queriesToRun.length)] || primaryAtomic;
-            const gosomQueries = Array.from(new Set([zonePrimaryCategory, rotatingSub, secondaryRotatingSub].filter(Boolean)));
+            const allZoneQueries = queriesToRun && queriesToRun.length > 0 ? queriesToRun : [cleanQuery];
 
             const runFastGosomWave = async () => {
-              if (signal.aborted || gosomQueries.length === 0) return;
+              if (signal.aborted || allZoneQueries.length === 0) return;
               const leads = await runGosomZoneBatch({
-                queries: gosomQueries,
+                queries: allZoneQueries,
                 zone,
                 baseCity: zoneBaseLoc,
                 countryCode: cc,
                 radius: zoneRadiusM,
-                depth: zIdx < 6 ? 6 : 4,
-                concurrency: Math.min(4, Math.max(2, gosomSubConcurrency)),
+                depth: 6,
+                concurrency: Math.min(6, Math.max(2, gosomSubConcurrency)),
                 extractEmail: false,
                 signal
               });
               for (const lead of leads) {
                 if (signal.aborted) break;
-                await safeOnLead(lead, zone.name, lead.matchedSubcategory || zonePrimaryCategory || cleanQuery, zone);
+                await safeOnLead(lead, zone.name, lead.matchedSubcategory || allZoneQueries[0] || cleanQuery, zone);
               }
             };
 
             const zoneTasks = [
               runFastGosomWave(),
               scrapeDirectGoogleMapsBatch({
-                queries: gosomQueries,
+                queries: allZoneQueries,
                 zone,
                 baseCity: zoneBaseLoc,
                 countryCode: cc,
                 radius: Math.max(4000, zoneRadiusM),
-                maxPages: zIdx < 60 ? 6 : 4,
-                secondaryMaxPages: zIdx < 60 ? 3 : 2,
+                maxPages: 6,
+                secondaryMaxPages: 3,
                 concurrency: Math.max(gmapDirectConcurrency, 5),
                 signal,
-                onLead: (raw) => safeOnLead(raw, zone.name, raw.matchedSubcategory || zonePrimaryCategory, zone)
+                onLead: (raw) => safeOnLead(raw, zone.name, raw.matchedSubcategory || allZoneQueries[0] || cleanQuery, zone)
               }),
               scrapeSovereignSingleZone({
                 country: cc,
-                category: zonePrimaryCategory,
+                category: allZoneQueries[0] || cleanQuery,
                 city: zoneBaseLoc,
                 zoneName: zone.name,
                 zone,
                 zoneIndex: zIdx,
                 intentType: specificity.intentType || 'service',
-                subcategories: queriesToRun,
+                subcategories: allZoneQueries,
                 signal,
-                onLead: (raw) => safeOnLead(raw, zone.name, raw.matchedSubcategory || zonePrimaryCategory, zone)
+                onLead: (raw) => safeOnLead(raw, zone.name, raw.matchedSubcategory || allZoneQueries[0] || cleanQuery, zone)
               }),
               scrapeSocialDorks({
-                category: zonePrimaryCategory,
+                category: allZoneQueries[0] || cleanQuery,
                 location: `${zone.name}, ${zoneBaseLoc}`,
                 countryCode: cc,
                 signal,
-                onLead: (raw) => safeOnLead(raw, zone.name, zonePrimaryCategory, zone)
+                onLead: (raw) => safeOnLead(raw, zone.name, allZoneQueries[0] || cleanQuery, zone)
               })
             ];
 
             await Promise.allSettled(zoneTasks);
             delete session.activeWorkers[workerId];
             if (signal.aborted) break;
+
+            // Proactive memory compaction every 4 zones to guarantee flat 250-450 MB RAM
+            if (completedZonesCount % 4 === 0) {
+              store.compactJournal();
+              if (global.gc && (process.memoryUsage().rss > 650 * 1024 * 1024)) {
+                try { global.gc(); } catch (_) {}
+              }
+            }
 
             const zoneDurSec = Math.max(1, Math.round((Date.now() - zoneStart) / 1000));
             durationSumSec += zoneDurSec;

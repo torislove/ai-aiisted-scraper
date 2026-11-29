@@ -32,7 +32,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const initialCountry = (searchParams.get('country') || 'IN').toUpperCase();
   const initialQuery = searchParams.get('q') || searchParams.get('query') || '';
   const initialCity = searchParams.get('city') || '';
-  const initialZoneMode = searchParams.get('zoneMode') === 'all' ? 'all' : 'smart';
+  const initialZoneMode = searchParams.get('zoneMode') === 'smart' ? 'smart' : 'all';
   const [query, setQuery] = useState(initialQuery);
   const [city, setCity] = useState(initialCity);
   const [country, setCountry] = useState(initialCountry);
@@ -205,7 +205,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
     const qUrl = pending?.query || searchParams.get('q') || '';
     const cUrl = pending?.city || searchParams.get('city') || '';
     const ccUrl = (pending?.country || searchParams.get('country') || 'IN').toUpperCase();
-    const modeUrl = pending?.zoneMode || (searchParams.get('zoneMode') === 'all' ? 'all' : 'smart');
+    const modeUrl = pending?.zoneMode || (searchParams.get('zoneMode') === 'smart' ? 'smart' : 'all');
 
     if (qUrl) setQuery(qUrl);
     if (cUrl) setCity(cUrl);

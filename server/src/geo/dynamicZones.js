@@ -51,8 +51,8 @@ function cacheKey(city, countryCode) {
   return `${cc}:${c}`;
 }
 
-function formatModeResult(entry, zoneMode = 'smart', cached = false) {
-  const mode = zoneMode === 'all' ? 'all' : 'smart';
+function formatModeResult(entry, zoneMode = 'all', cached = false) {
+  const mode = zoneMode === 'smart' ? 'smart' : 'all';
   const zones = mode === 'all' ? entry.allZones : entry.smartZones;
   return {
     cityName: entry.cityName,
@@ -75,7 +75,7 @@ function formatModeResult(entry, zoneMode = 'smart', cached = false) {
 async function resolveDynamicCity(
   location,
   countryCode = 'IN',
-  { zoneMode = 'smart', curatedCity = null, fallbackCentroid = { lat: 20.5937, lng: 78.9629 } } = {}
+  { zoneMode = 'all', curatedCity = null, fallbackCentroid = { lat: 20.5937, lng: 78.9629 } } = {}
 ) {
   const cleanCity = String(location || curatedCity?.city || '').trim();
   const cc = String(countryCode || curatedCity?.country || 'IN').toUpperCase();
@@ -217,7 +217,7 @@ async function resolveDynamicCity(
   }
 }
 
-function getCachedCity(location, countryCode, zoneMode = 'smart') {
+function getCachedCity(location, countryCode, zoneMode = 'all') {
   const key = cacheKey(location, countryCode);
   const entry = memoryCache.get(key);
   return entry ? formatModeResult(entry, zoneMode, true) : null;

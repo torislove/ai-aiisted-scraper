@@ -122,7 +122,7 @@ function prioritizeTargetWard(zones, location) {
 /**
  * Synchronous zone resolver (reads disk/memory OSM cache first, then KNOWN_CITIES fallback).
  */
-function resolveZones(location, countryCode = 'IN', zoneMode = 'smart') {
+function resolveZones(location, countryCode = 'IN', zoneMode = 'all') {
   const normCountry = String(countryCode || 'IN').toUpperCase();
   const key = resolveCityKey(location, normCountry) || resolveCityKey(location);
   const cityData = key ? KNOWN_CITIES[key] : null;
@@ -170,7 +170,7 @@ function resolveZones(location, countryCode = 'IN', zoneMode = 'smart') {
  * Full Async Zero-Cost OSM Planet + Nominatim Polygon + Offline GeoNames resolver.
  * Merges authoritative curated landmark seeds with full municipal QLever OSM + GeoNames coverage.
  */
-async function resolveZonesAsync(location, countryCode = 'IN', { zoneMode = 'smart' } = {}) {
+async function resolveZonesAsync(location, countryCode = 'IN', { zoneMode = 'all' } = {}) {
   let normCountry = String(countryCode || 'IN').toUpperCase();
   const sameCountryKey = resolveCityKey(location, normCountry);
   const globalKey = sameCountryKey || resolveCityKey(location);

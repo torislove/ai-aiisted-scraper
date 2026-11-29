@@ -123,7 +123,7 @@ export default function SinglePageLanding({
       params.set('country', cc);
       if (qFinal) params.set('q', qFinal);
       if (cFinal) params.set('city', cFinal);
-      if (cityZones.zoneMode === 'all') params.set('zoneMode', 'all');
+      params.set('zoneMode', cityZones.zoneMode || 'all');
       if (autoStart && qFinal && cFinal) params.set('autoStart', '1');
 
       const path = `/command?${params.toString()}`;
