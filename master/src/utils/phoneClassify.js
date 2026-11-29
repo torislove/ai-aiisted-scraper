@@ -91,3 +91,72 @@ export function getAllDisplayPhones(vendor, defaultCountry = 'IN') {
   const primary = mobile || landline || all[0] || null;
   return { mobile, landline, primary, all };
 }
+
+export function formatLeadPhone(phoneVal, countryHint = 'IN') {
+  if (!phoneVal) return null;
+  const cc = safeStr(countryHint || 'IN').toUpperCase();
+  if (cc === 'IN') {
+    const parsed = parseIndianPhone(phoneVal);
+    if (parsed) return parsed;
+  }
+  return parseAdaptivePhone(phoneVal, cc);
+}
+
+export function isMobilePhone(phoneStr, countryHint = 'IN') {
+  if (!phoneStr) return false;
+  const resolved = formatLeadPhone(phoneStr, countryHint);
+  if (resolved) return Boolean(resolved.isMobile);
+  const text = safeStr(phoneStr);
+  if (text.startsWith('0') || text.startsWith('+910')) return false;
+  return false;
+}
+
+export function whatsappNumber(phoneStr, countryHint = 'IN') {
+  if (!phoneStr) return '';
+  const resolved = formatLeadPhone(phoneStr, countryHint);
+  if (resolved && resolved.isMobile) {
+    if (resolved.whatsappUrl) return resolved.whatsappUrl.replace(/^https:\/\/wa\.me\//, '');
+    return safeStr(resolved.e164).replace(/\D/g, '');
+  }
+  return '';
+}
+
+export function classifyPhone(phoneStr, countryHint = null) {
+  const safePhoneStr = safeStr(phoneStr);
+  if (!safePhoneStr || safePhoneStr.toLowerCase().includes('requires')) {
+    return { type: 'none', phoneType: 'none', raw: '', digits: '', display: 'No contact', isMobile: false, isLandline: false, hasWhatsapp: false };
+  }
+  const resolved = formatLeadPhone(phoneStr, countryHint || 'IN');
+  if (resolved) {
+    const isMobile = Boolean(resolved.isMobile);
+    const digits = resolved.e164 ? safeStr(resolved.e164).replace(/\D/g, '') : safePhoneStr.replace(/\D/g, '');
+    return {
+      type: isMobile ? 'mobile' : 'landline',
+      phoneType: isMobile ? 'mobile' : 'landline',
+      isMobile,
+      isLandline: !isMobile,
+      hasWhatsapp: isMobile,
+      raw: safePhoneStr,
+      digits,
+      display: resolved.display || safePhoneStr,
+      callUrl: resolved.callUrl || `tel:${digits || safePhoneStr}`,
+      whatsappUrl: isMobile
+        ? (name, city, category, rating) => {
+            const text = `Hi ${safeStr(name) || 'there'}, I found your ${safeStr(category) || 'business'} listing${city ? ` in ${safeStr(city)}` : ''}${rating ? ` (${rating}★)` : ''} and wanted to connect.`;
+            return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+          }
+        : undefined
+    };
+  }
+  return {
+    type: 'landline',
+    phoneType: 'landline',
+    isMobile: false,
+    isLandline: true,
+    hasWhatsapp: false,
+    raw: safePhoneStr,
+    digits: safePhoneStr.replace(/\D/g, ''),
+    display: safePhoneStr,
+    callUrl: `tel:${safePhoneStr}`
+  };
+}
