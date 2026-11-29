@@ -74,7 +74,7 @@ export function createLiveStream({ url, fallbackUrl = '', onSource, onStatus, on
     }
     let next;
     try {
-      next = new EventSource(activeUrl());
+      next = new EventSource(activeUrl(), { withCredentials: true });
     } catch (e) {
       scheduleReconnect(false);
       return;

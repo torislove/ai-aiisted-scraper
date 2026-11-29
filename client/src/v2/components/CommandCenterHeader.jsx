@@ -6,7 +6,8 @@ import AccountMenu from './AccountMenu';
 import LiquidButton from '@shared/ui/LiquidButton';
 import CategoryAtlasDrawer from '@shared/cockpit/CategoryAtlasDrawer';
 import EditionSwitchPill from '@shared/ui/EditionSwitchPill';
-import EditionCompareModal, { shouldSkipEditionModal, buildEditionSwitchUrl } from '@shared/ui/EditionCompareModal';
+import EditionCompareModal from '@shared/ui/EditionCompareModal';
+import { shouldSkipEditionModal, buildEditionSwitchUrl } from '@shared/utils/editionCompareHelpers';
 import useIsMobileViewport from '@shared/hooks/useIsMobileViewport';
 import { navigateUnifiedUrl } from '../utils/editionSwitch';
 

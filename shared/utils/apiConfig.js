@@ -54,26 +54,38 @@ export const API_URL = envApi || (
       : `${BACKEND_URL}/api`
 );
 
+const isNonLoopbackDevHost =
+  isBrowser &&
+  isLocalOrPrivateHost &&
+  host !== 'localhost' &&
+  host !== '127.0.0.1' &&
+  host !== '::1' &&
+  host !== '[::1]';
+
 export const SSE_STREAM_BASE = (
   isBrowser &&
   !sameOriginBackend &&
+  !isNonLoopbackDevHost &&
   ['5173', '5174', '5175', '3000', '4173', '4174'].includes(port)
 )
   ? `${BACKEND_URL}/api`
   : API_URL;
 
+const isFirebasePreviewHost = isBrowser && (host.endsWith('.web.app') || host.endsWith('.firebaseapp.com'));
+const fbDomain = host.endsWith('.firebaseapp.com') ? 'firebaseapp.com' : 'web.app';
+
 // Cross-product Navigation URLs
-export const CLIENT_URL = import.meta.env?.VITE_CLIENT_URL || (
-  isLocalOrPrivateHost ? `${protocol}//${host}:5173` : 'https://scraper.co.in'
-);
+export const CLIENT_URL = isFirebasePreviewHost
+  ? `https://scraper-37c72.${fbDomain}`
+  : (import.meta.env?.VITE_CLIENT_URL || (isLocalOrPrivateHost ? `${protocol}//${host}:5173` : 'https://scraper.co.in'));
 
-export const MASTER_URL = import.meta.env?.VITE_MASTER_URL || (
-  isLocalOrPrivateHost ? `${protocol}//${host}:5174` : 'https://master.scraper.co.in'
-);
+export const MASTER_URL = isFirebasePreviewHost
+  ? `https://scraper-37c72-master.${fbDomain}`
+  : (import.meta.env?.VITE_MASTER_URL || (isLocalOrPrivateHost ? `${protocol}//${host}:5174` : 'https://master.scraper.co.in'));
 
-export const ADMIN_URL = import.meta.env?.VITE_ADMIN_URL || (
-  isLocalOrPrivateHost ? `${protocol}//${host}:5175` : 'https://admin.scraper.co.in'
-);
+export const ADMIN_URL = isFirebasePreviewHost
+  ? `https://scraper-37c72-admin.${fbDomain}`
+  : (import.meta.env?.VITE_ADMIN_URL || (isLocalOrPrivateHost ? `${protocol}//${host}:5175` : 'https://admin.scraper.co.in'));
 
 export function getAuthToken() {
   if (!isBrowser) return null;

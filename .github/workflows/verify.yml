@@ -196,6 +196,9 @@ jobs:
           node tests/contract_phones.test.js
           node tests/dual_track_precision.test.js
           node tests/angel_investor_precision.test.js
+          node tests/store_cross_merge.test.js
+          node tests/enrichment_drain.test.js
+          node tests/pincode_and_virtual_quarantine.test.js
 
       - name: Optional Desktop syntax check
         run: |

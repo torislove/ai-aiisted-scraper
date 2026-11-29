@@ -51,6 +51,32 @@ function cacheKey(city, countryCode) {
   return `${cc}:${c}`;
 }
 
+function mergeCuratedIntoEntry(entry, curatedCity) {
+  if (!entry || !curatedCity || !Array.isArray(curatedCity.zones)) return entry;
+  const existingNames = new Set((entry.allZones || []).map((z) => z.name.toLowerCase()));
+  const smartNames = new Set((entry.smartZones || []).map((z) => z.name.toLowerCase()));
+  for (const cz of curatedCity.zones) {
+    const low = cz.name.toLowerCase();
+    if (!existingNames.has(low)) {
+      entry.allZones.push(cz);
+      existingNames.add(low);
+    }
+    if (!smartNames.has(low)) {
+      entry.smartZones.push(cz);
+      smartNames.add(low);
+    }
+  }
+  if (curatedCity.bounds) {
+    entry.bounds = {
+      minLat: Math.min(entry.bounds?.minLat ?? curatedCity.bounds.minLat, curatedCity.bounds.minLat),
+      maxLat: Math.max(entry.bounds?.maxLat ?? curatedCity.bounds.maxLat, curatedCity.bounds.maxLat),
+      minLng: Math.min(entry.bounds?.minLng ?? curatedCity.bounds.minLng, curatedCity.bounds.minLng),
+      maxLng: Math.max(entry.bounds?.maxLng ?? curatedCity.bounds.maxLng, curatedCity.bounds.maxLng)
+    };
+  }
+  return entry;
+}
+
 function formatModeResult(entry, zoneMode = 'all', cached = false) {
   const mode = zoneMode === 'smart' ? 'smart' : 'all';
   const zones = mode === 'all' ? entry.allZones : entry.smartZones;
@@ -97,25 +123,7 @@ async function resolveDynamicCity(
 
   const key = cacheKey(cleanCity, cc);
   if (memoryCache.has(key)) {
-    const entry = memoryCache.get(key);
-    if (curatedCity && Array.isArray(curatedCity.zones)) {
-      const existingNames = new Set(entry.allZones.map((z) => z.name.toLowerCase()));
-      for (const cz of curatedCity.zones) {
-        if (!existingNames.has(cz.name.toLowerCase())) {
-          entry.allZones.push(cz);
-          entry.smartZones.push(cz);
-          existingNames.add(cz.name.toLowerCase());
-        }
-      }
-      if (curatedCity.bounds) {
-        entry.bounds = {
-          minLat: Math.min(entry.bounds?.minLat ?? curatedCity.bounds.minLat, curatedCity.bounds.minLat),
-          maxLat: Math.max(entry.bounds?.maxLat ?? curatedCity.bounds.maxLat, curatedCity.bounds.maxLat),
-          minLng: Math.min(entry.bounds?.minLng ?? curatedCity.bounds.minLng, curatedCity.bounds.minLng),
-          maxLng: Math.max(entry.bounds?.maxLng ?? curatedCity.bounds.maxLng, curatedCity.bounds.maxLng)
-        };
-      }
-    }
+    const entry = mergeCuratedIntoEntry(memoryCache.get(key), curatedCity);
     return formatModeResult(entry, zoneMode, true);
   }
 
@@ -218,6 +226,8 @@ async function resolveDynamicCity(
         }
       }
     };
+
+    mergeCuratedIntoEntry(entry, curatedCity);
 
     // Cache permanently if QLever resolved places OR non-OSM fallback is strong (don't freeze 0-QLever transient failures)
     if (entry.allZones.length >= 2 && (qlever.length > 0 || !boundary)) {

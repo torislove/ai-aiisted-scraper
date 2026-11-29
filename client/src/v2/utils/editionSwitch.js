@@ -16,32 +16,41 @@ function isLocalRuntimeHost(hostname = '') {
   );
 }
 
-function resolvePortalOrigin(envValue, prodOrigin, devPort) {
+function resolvePortalOrigin(envValue, prodOrigin, devPort, firebaseTargetSuffix = '') {
+  if (typeof window !== 'undefined') {
+    const { protocol, hostname } = window.location;
+    if (isLocalRuntimeHost(hostname)) {
+      return `${protocol === 'https:' ? 'https:' : 'http:'}//${hostname || 'localhost'}:${devPort}`;
+    }
+    if (hostname.endsWith('.web.app') || hostname.endsWith('.firebaseapp.com')) {
+      const domain = hostname.endsWith('.firebaseapp.com') ? 'firebaseapp.com' : 'web.app';
+      return `https://scraper-37c72${firebaseTargetSuffix}.${domain}`;
+    }
+  }
   if (envValue) return envValue.replace(/\/$/, '');
   if (typeof window === 'undefined') return `http://localhost:${devPort}`;
-  const { protocol, hostname } = window.location;
-  if (isLocalRuntimeHost(hostname)) {
-    return `${protocol === 'https:' ? 'https:' : 'http:'}//${hostname || 'localhost'}:${devPort}`;
-  }
   return prodOrigin;
 }
 
 export const CLIENT_ORIGIN = resolvePortalOrigin(
   import.meta.env?.VITE_CLIENT_URL,
   'https://scraper.co.in',
-  5173
+  5173,
+  ''
 );
 
 export const MASTER_ORIGIN = resolvePortalOrigin(
   import.meta.env?.VITE_MASTER_URL,
   'https://master.scraper.co.in',
-  5174
+  5174,
+  '-master'
 );
 
 export const ADMIN_ORIGIN = resolvePortalOrigin(
   import.meta.env?.VITE_ADMIN_URL,
   'https://admin.scraper.co.in',
-  5175
+  5175,
+  '-admin'
 );
 
 export const API_ORIGIN = resolvePortalOrigin(

@@ -13,8 +13,22 @@ const IS_PROD = process.env.NODE_ENV === 'production';
 
 const DEFAULT_DEV_ORIGIN_RE = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(?::\d+)?$/i;
 
+const DEFAULT_PRODUCTION_ORIGINS = [
+  'https://scraper.co.in',
+  'https://www.scraper.co.in',
+  'https://master.scraper.co.in',
+  'https://admin.scraper.co.in',
+  'https://scraper-37c72.web.app',
+  'https://scraper-37c72.firebaseapp.com',
+  'https://scraper-37c72-master.web.app',
+  'https://scraper-37c72-master.firebaseapp.com',
+  'https://scraper-37c72-admin.web.app',
+  'https://scraper-37c72-admin.firebaseapp.com'
+];
+
 function getAllowedOriginsSet() {
   const raw = [
+    ...DEFAULT_PRODUCTION_ORIGINS,
     process.env.CLIENT_URL,
     process.env.MASTER_URL,
     process.env.ADMIN_URL,

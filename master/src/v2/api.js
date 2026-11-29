@@ -1,10 +1,11 @@
 import axios from 'axios';
 import { API_URL, BACKEND_URL, DIRECT_BACKEND_URL, SSE_STREAM_BASE } from '../apiConfig';
-import { getToken, withStreamToken } from './auth';
+import { getToken, withStreamToken, clearSession } from './auth';
 
 const client = axios.create({
   baseURL: API_URL,
   timeout: 30000,
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
     'x-workspace-scope': 'master',
@@ -83,6 +84,9 @@ client.interceptors.response.use(
         markOffline(retryError);
         return Promise.reject(retryError);
       }
+    }
+    if (error?.response?.status === 401 && getToken()) {
+      clearSession();
     }
     markOffline(error);
     return Promise.reject(error);

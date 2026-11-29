@@ -16,6 +16,7 @@ import {
 const masterHttp = axios.create({
   baseURL: API_URL,
   timeout: 45000,
+  withCredentials: true,
   headers: { 'Content-Type': 'application/json', 'x-workspace-scope': 'master', 'x-user-id': 'master' }
 });
 

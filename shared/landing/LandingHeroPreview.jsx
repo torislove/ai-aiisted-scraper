@@ -11,6 +11,7 @@ import { ArrowUpRight, CheckCircle2, Phone, Globe2, Tag, MapPin } from 'lucide-r
 import HeroBrandLockup from '../ui/HeroBrandLockup';
 import OmniSearchBar from '../search/OmniSearchBar';
 import SovereignOrbitBackdrop from './SovereignOrbitBackdrop';
+import SovereignFlagCards from '../ui/SovereignFlagCards';
 import LiquidButton from '../ui/LiquidButton';
 
 const HERO_TYPING_EXAMPLES = [
@@ -23,7 +24,8 @@ const HERO_TYPING_EXAMPLES = [
 import { FlagSphere } from '../ui/FlagChip';
 import { IntentPill, Skeleton } from '../ui/Primitives';
 import EditionSwitchPill from '../ui/EditionSwitchPill';
-import EditionCompareModal, { shouldSkipEditionModal, buildEditionSwitchUrl } from '../ui/EditionCompareModal';
+import EditionCompareModal from '../ui/EditionCompareModal';
+import { shouldSkipEditionModal, buildEditionSwitchUrl } from '../utils/editionCompareHelpers';
 import { navigateUnifiedUrl } from '../../client/src/v2/utils/editionSwitch';
 import { getCountryByCode } from '../data/countries';
 import useIsMobileViewport from '../hooks/useIsMobileViewport';
@@ -234,6 +236,12 @@ export default function LandingHeroPreview({
                 ctaLabel="Sweep Leads in Cockpit"
               />
             )}
+            <SovereignFlagCards
+              country={country}
+              onSelectCountry={(c) => {
+                setCountry?.(c.code);
+              }}
+            />
           </div>
         </motion.div>
       </section>

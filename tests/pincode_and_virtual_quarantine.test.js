@@ -140,21 +140,25 @@ assert.strictEqual(afterBranches.length, 3, `Expected 3 records (1 Aster Ramesh 
 console.log('  -> Test 3 PASSED: Campus and coordinate-free entity deduplication succeeded without collapsing distinct branches.\n');
 
 console.log('=== TEST 4: OUTER CORRIDOR EXPANSION ===');
-const fs = require('fs');
-const geoCache = JSON.parse(fs.readFileSync('./server/db/geo_cache.json', 'utf8'));
-const vjaEntry = geoCache['IN:vijayawada'];
-assert.ok(vjaEntry, 'IN:vijayawada must exist in geo_cache.json');
-const zoneNames = new Set(vjaEntry.allZones.map(z => z.name.toLowerCase()));
+const geo = require('../server/src/geo');
+(async () => {
+  const vjaEntry = await geo.resolveZonesAsync('Vijayawada', 'IN', { zoneMode: 'all', lockCountry: true });
+  assert.ok(vjaEntry && Array.isArray(vjaEntry.zones), 'IN:vijayawada must resolve via live geo engine');
+  const zoneNames = new Set(vjaEntry.zones.map(z => z.name.toLowerCase()));
 
-const expectedCorridors = [
-  'poranki', 'penamaluru', 'tadigadapa', 'kanuru', 'ramavarappadu',
-  'prasadampadu', 'enikepadu', 'nidamanuru', 'gannavaram', 'gollapudi',
-  'ibrahimpatnam', 'vidyadharapuram', 'nunna', 'kankipadu', 'tadepalli', 'mangalagiri'
-];
+  const expectedCorridors = [
+    'poranki', 'penamaluru', 'tadigadapa', 'kanuru', 'ramavarappadu',
+    'prasadampadu', 'enikepadu', 'nidamanuru', 'gannavaram', 'gollapudi',
+    'ibrahimpatnam', 'vidyadharapuram', 'nunna', 'kankipadu', 'tadepalli', 'mangalagiri'
+  ];
 
-for (const corridor of expectedCorridors) {
-  assert.ok(zoneNames.has(corridor), `Outer corridor "${corridor}" must be present in IN:vijayawada zones`);
-}
-console.log(`  -> Test 4 PASSED: All 16 outer corridors verified in IN:vijayawada (${vjaEntry.allZones.length} total zones).\n`);
+  for (const corridor of expectedCorridors) {
+    assert.ok(zoneNames.has(corridor), `Outer corridor "${corridor}" must be present in IN:vijayawada zones`);
+  }
+  console.log(`  -> Test 4 PASSED: All 16 outer corridors verified in IN:vijayawada (${vjaEntry.zones.length} total zones).\n`);
 
-console.log('ALL TESTS PASSED CLEANLY (100% PASS RATE).');
+  console.log('ALL TESTS PASSED CLEANLY (100% PASS RATE).');
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

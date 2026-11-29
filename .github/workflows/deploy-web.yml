@@ -74,6 +74,7 @@ jobs:
       VITE_BACKEND_URL: ${{ vars.VITE_BACKEND_URL || 'https://api.scraper.co.in' }}
       VITE_CLIENT_URL: ${{ vars.VITE_CLIENT_URL || 'https://scraper.co.in' }}
       VITE_MASTER_URL: ${{ vars.VITE_MASTER_URL || 'https://master.scraper.co.in' }}
+      VITE_ADMIN_URL: ${{ vars.VITE_ADMIN_URL || 'https://admin.scraper.co.in' }}
       VITE_AUTH_REQUIRED: ${{ vars.VITE_AUTH_REQUIRED || '1' }}
     steps:
       - uses: actions/checkout@v4
@@ -149,6 +150,7 @@ jobs:
       VITE_BACKEND_URL: ${{ vars.VITE_BACKEND_URL || 'https://api.scraper.co.in' }}
       VITE_CLIENT_URL: ${{ vars.VITE_CLIENT_URL || 'https://scraper.co.in' }}
       VITE_MASTER_URL: ${{ vars.VITE_MASTER_URL || 'https://master.scraper.co.in' }}
+      VITE_ADMIN_URL: ${{ vars.VITE_ADMIN_URL || 'https://admin.scraper.co.in' }}
       VITE_AUTH_REQUIRED: ${{ vars.VITE_AUTH_REQUIRED || '1' }}
     steps:
       - uses: actions/checkout@v4
@@ -228,6 +230,7 @@ jobs:
       VITE_BACKEND_URL: ${{ vars.VITE_BACKEND_URL || 'https://api.scraper.co.in' }}
       VITE_CLIENT_URL: ${{ vars.VITE_CLIENT_URL || 'https://scraper.co.in' }}
       VITE_MASTER_URL: ${{ vars.VITE_MASTER_URL || 'https://master.scraper.co.in' }}
+      VITE_ADMIN_URL: ${{ vars.VITE_ADMIN_URL || 'https://admin.scraper.co.in' }}
       VITE_AUTH_REQUIRED: ${{ vars.VITE_AUTH_REQUIRED || '1' }}
     steps:
       - uses: actions/checkout@v4
