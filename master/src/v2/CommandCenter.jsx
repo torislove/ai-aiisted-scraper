@@ -7,7 +7,7 @@
 
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import toast from 'react-hot-toast';
+import toast from '@shared/ui/toast';
 import { Users, MessageCircle, Phone, Mail, RefreshCw, FolderArchive } from 'lucide-react';
 import EDITION_CONFIG from '../edition.config';
 import { IS_DESKTOP } from '../desktop';

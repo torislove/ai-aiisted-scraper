@@ -7,6 +7,8 @@
  */
 
 import { strictParseSearchIntent } from '../data/searchNormalize.js';
+import { formatPlaceDisplay, findSovereignPlace } from '../data/sovereignPlaces.js';
+import { getCountryByCode } from '../data/countries.js';
 
 export function buildPrioritizedSuggestions({
   rawInput = '',
@@ -22,6 +24,8 @@ export function buildPrioritizedSuggestions({
 
   const built = [];
   const parsedTyped = strictParseSearchIntent(trimmed, city);
+  const targetCc = (effectiveCountry || country || 'IN').toUpperCase();
+  const cMeta = getCountryByCode(targetCc);
 
   // 1. Slot 1 (Always on Top): Exact query what the user typed
   built.push({
@@ -30,7 +34,7 @@ export function buildPrioritizedSuggestions({
     text: trimmed,
     category: parsedTyped.q || trimmed,
     city: parsedTyped.c || city,
-    country: effectiveCountry || country,
+    country: targetCc,
     badge: 'Search Typed',
     subtitle: `Search exact: "${trimmed}"`
   });
@@ -42,14 +46,20 @@ export function buildPrioritizedSuggestions({
 
   if (normFix) {
     const parsedFix = strictParseSearchIntent(normFix, '');
-    const placeContext = parsedFix.c ? ` · ${parsedFix.c}, ${effectiveCountry || country}` : '';
+    const fixCity = parsedFix.c || parsedTyped.c || city;
+    const hitPlace = fixCity ? findSovereignPlace(fixCity) : null;
+    const dispLoc = hitPlace
+      ? `${hitPlace.label || hitPlace.name}, ${hitPlace.state} · ${cMeta.flag || ''} ${cMeta.name || targetCc}`
+      : (fixCity ? `${formatPlaceDisplay(fixCity, targetCc, false)} · ${cMeta.flag || ''} ${cMeta.name || targetCc}` : '');
+    const placeContext = dispLoc ? ` · ${dispLoc}` : '';
+
     built.push({
       type: 'correction',
       isCorrection: true,
       text: normFix,
       category: parsedFix.q || normFix,
-      city: parsedFix.c || parsedTyped.c || city,
-      country: effectiveCountry || country,
+      city: fixCity,
+      country: targetCc,
       badge: 'Did you mean',
       subtitle: `Did you mean: "${normFix}"${placeContext}`
     });

@@ -11,6 +11,7 @@
 const { resolveZonesAsync, isWithinCityBounds } = require('./geo');
 const { getSubvectorsForQuery } = require('./taxonomy');
 const { classifyQuery, passesUniversalPurityGate } = require('./taxonomy/classifier');
+const { resolveUmbrella } = require('./taxonomy/umbrellas');
 const { expandCompoundSearchPhrases, normalizeScrapeIntent } = require('./services/queryNormalizer');
 const { runGosomZoneBatch } = require('./engines/gosom');
 const { scrapeDirectGoogleMapsBatch } = require('./engines/gmapDirect');
@@ -229,10 +230,11 @@ class PolyglotOrchestrator {
     // Instant Warm Database Pre-Hydration:
     // If the database already contains matching leads for this city & category,
     // immediately bind them to this session and stream them live to the client in <50ms!
+    const umbrella = resolveUmbrella ? resolveUmbrella(cleanQuery, cc) : null;
     const cachedLeads = store.findExistingLeadsForSearch({
       city: resolvedCity,
       query: cleanQuery,
-      umbrellaKey: umbrella?.key || ''
+      umbrellaKey: umbrella?.key || (specificity?.isUmbrella ? specificity?.umbrellaKey : '') || ''
     });
 
     if (cachedLeads.length > 0) {

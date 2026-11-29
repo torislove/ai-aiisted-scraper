@@ -113,7 +113,9 @@ export const ALL_KNOWN_CITIES = Array.from(
       'Dallas County', 'Harris County', 'Travis County', 'Guntur District', 'NTR District', 'Hyderabad District',
       'Visakhapatnam', 'Tirupati', 'Warangal', 'Kolkata', 'Ahmedabad', 'Surat', 'Jaipur', 'Coimbatore',
       'Kochi', 'Gurugram', 'Secunderabad', 'San Francisco', 'Seattle', 'Boston', 'Phoenix', 'San Antonio', 'Fort Worth',
-      'Liverpool', 'Bristol', 'Sheffield', 'Oxford', 'Cambridge', 'Brighton', 'Gold Coast', 'Canberra', 'Wellington', 'Christchurch'
+      'Liverpool', 'Bristol', 'Sheffield', 'Oxford', 'Cambridge', 'Brighton', 'Gold Coast', 'Canberra', 'Wellington', 'Christchurch',
+      'Kukatpally', 'Banjara Hills', 'Jubilee Hills', 'Hitec City', 'Madhapur', 'Gachibowli', 'Ameerpet', 'Dilsukhnagar', 'Kondapur', 'Miyapur', 'Begumpet', 'LB Nagar', 'KPHB', 'Manikonda',
+      'Plano', 'Frisco', 'Irving', 'Arlington', 'Garland', 'Camden', 'Westminster', 'Greenwich', 'Kensington', 'Bondi', 'Parramatta', 'Manly', 'Deira', 'Business Bay', 'Jumeirah', 'Bur Dubai', 'Dubai Marina'
     ])
   )
 ).sort((a, b) => b.length - a.length);
@@ -260,10 +262,13 @@ export function strictParseSearchIntent(rawInput, currentCity = '') {
   text = text.replace(/^(?:the|all|top|best)\s+/i, '');
   if (!text) return { q: '', c: '', rawQ: '', rawC: '', didCorrect: false };
 
-  // 1. Strip country suffix if present (e.g. ', IN', ' UK', ' UAE', ' US')
-  const ccMatch = text.match(/(?:^|[\s,·•|–—-]+)(IN|US|GB|AU|AE|UK|UAE|CA|DE|FR|SG|NZ|IE)\b/i);
+  // 1. Strip country suffix if present, but NEVER eat the preposition "in <location>"
+  const delimCC = text.match(/(?:,\s*|\s*[·•|–—-]\s*|\(\s*)(IN|US|GB|AU|AE|UK|UAE|CA|DE|FR|SG|NZ|IE)\b/i);
+  const endCC = text.match(/[\s,]+(IN|US|GB|AU|AE|UK|UAE|CA|DE|FR|SG|NZ|IE)$/i);
+  const ccMatch = delimCC || endCC;
   if (ccMatch) {
-    text = text.replace(new RegExp(`(?:^|[\\s,·•|–—-]+)${ccMatch[1]}\\b`, 'ig'), ' ').trim();
+    text = text.replace(new RegExp(`(?:,\\s*|\\s*[·•|–—-]\\s*|\\(\\s*)${ccMatch[1]}\\b`, 'ig'), ' ')
+      .replace(new RegExp(`[\\s,]+${ccMatch[1]}$`, 'ig'), ' ').trim();
   }
 
   // 2. Strip UI noise tokens (e.g. '346 Zones', '107 Wards')
@@ -318,18 +323,21 @@ export function strictParseSearchIntent(rawInput, currentCity = '') {
 
   // 5. Clean rawC of embedded prepositions or repeated category words
   if (rawC) {
-    const prep = rawC.match(/^(?:.*?\s+)?(?:in|near|at|around)\s+(.*)$/i);
-    if (prep) {
-      rawC = prep[1].trim();
-    } else {
-      const words = rawC.split(/\s+/);
-      for (let take = Math.min(3, words.length); take >= 1; take--) {
-        const head = words.slice(0, take).join(' ');
-        const norm = normalizeCityName(head);
-        if (norm.changed || ALL_KNOWN_CITIES.some((c) => c.toLowerCase() === norm.value.toLowerCase())) {
-          rawC = norm.value;
-          break;
-        }
+    const words = rawC.split(/\s+/).filter(Boolean);
+    let matchedHead = false;
+    for (let take = Math.min(3, words.length); take >= 1; take--) {
+      const head = words.slice(0, take).join(' ');
+      const norm = normalizeCityName(head);
+      if (norm.changed || ALL_KNOWN_CITIES.some((c) => c.toLowerCase() === norm.value.toLowerCase())) {
+        rawC = norm.value;
+        matchedHead = true;
+        break;
+      }
+    }
+    if (!matchedHead) {
+      const prep = rawC.match(/^(?:.*?\s+)?(?:in|near|at|around)\s+(.*)$/i);
+      if (prep) {
+        rawC = prep[1].trim();
       }
     }
     rawC = rawC.replace(/^[,\s·•|–—-]+|[,\s·•|–—-]+$/g, '').trim();
