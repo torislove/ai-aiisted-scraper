@@ -1,7 +1,16 @@
 import React, { useEffect } from 'react';
-import { ArrowLeft, Search, X, Play } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { ArrowLeft, Search, X, Play, Sparkles } from 'lucide-react';
 import OmniCountryPicker from './OmniCountryPicker';
 import LiquidButton from '../ui/LiquidButton';
+
+const QUICK_STARTERS = [
+  { label: 'Photographers in Dallas', cc: 'US', q: 'photographers', c: 'Dallas' },
+  { label: 'Business Schools in Hyderabad', cc: 'IN', q: 'business schools', c: 'Hyderabad' },
+  { label: 'Solicitors in London', cc: 'GB', q: 'solicitors', c: 'London' },
+  { label: 'Dental Implants in Sydney', cc: 'AU', q: 'dental implants', c: 'Sydney' },
+  { label: 'Real Estate in Dubai', cc: 'AE', q: 'real estate', c: 'Dubai' }
+];
 
 export default function GoogleMobileSearchSheet({
   isOpen,
@@ -12,6 +21,8 @@ export default function GoogleMobileSearchSheet({
   onChangeInput,
   onClear,
   onSubmit,
+  onQuickPick,
+  hasDropdownItems = false,
   placeholder,
   ctaLabel = 'Search',
   scanning = false,
@@ -24,16 +35,17 @@ export default function GoogleMobileSearchSheet({
     window.addEventListener('keydown', onKey);
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    setTimeout(() => inputRef?.current?.focus(), 40);
+    const focusTimer = setTimeout(() => inputRef?.current?.focus(), 60);
     return () => {
+      clearTimeout(focusTimer);
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKey);
     };
   }, [isOpen, onClose, inputRef]);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -41,16 +53,17 @@ export default function GoogleMobileSearchSheet({
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 220,
+        zIndex: 9999,
         paddingTop: 'env(safe-area-inset-top)',
         background: 'rgba(250, 249, 246, 0.99)',
-        backdropFilter: 'blur(24px) saturate(180%)',
+        backdropFilter: 'blur(26px) saturate(185%)',
+        WebkitBackdropFilter: 'blur(26px) saturate(185%)',
         display: 'flex',
         flexDirection: 'column',
         height: '100dvh'
       }}
     >
-      {/* Top Google-Mobile Search Header Bar */}
+      {/* Top Search Bar pinned above keyboard & above sticky headers */}
       <div
         style={{
           display: 'flex',
@@ -58,7 +71,7 @@ export default function GoogleMobileSearchSheet({
           gap: 8,
           padding: '10px 12px',
           background: '#ffffff',
-          borderBottom: '1px solid rgba(217, 119, 6, 0.22)',
+          borderBottom: '1px solid rgba(217, 119, 6, 0.24)',
           boxShadow: '0 4px 16px -6px rgba(15, 23, 42, 0.08)',
           flexShrink: 0
         }}
@@ -86,7 +99,7 @@ export default function GoogleMobileSearchSheet({
 
         <OmniCountryPicker country={country} setCountry={setCountry} disabled={scanning} />
 
-        <div style={{ flex: 1, display: 'flex', alignItems: 'center', minWidth: 0, background: '#f8fafc', borderRadius: 999, padding: '6px 12px', border: '1px solid rgba(217, 119, 6, 0.3)' }}>
+        <div style={{ flex: 1, display: 'flex', alignItems: 'center', minWidth: 0, background: '#f8fafc', borderRadius: 999, padding: '6px 12px', border: '1px solid rgba(217, 119, 6, 0.34)' }}>
           <Search size={15} color="#d97706" style={{ flexShrink: 0, marginRight: 7 }} />
           <input
             ref={inputRef}
@@ -124,9 +137,44 @@ export default function GoogleMobileSearchSheet({
         </div>
       </div>
 
-      {/* Scrollable Google Autocomplete & Intent Body */}
+      {/* Live Scrollable Suggestions Body */}
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '10px 12px 16px' }}>
         {children}
+
+        {!hasDropdownItems && (
+          <div className="lp-glass" style={{ padding: 14, borderRadius: 16 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 800, color: '#92400e', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 10 }}>
+              <Sparkles size={13} color="#d97706" /> Popular Searches
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {QUICK_STARTERS.map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={() => onQuickPick?.(item)}
+                  style={{
+                    minHeight: 44,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '8px 12px',
+                    borderRadius: 12,
+                    border: '1px solid rgba(15, 23, 42, 0.07)',
+                    background: '#ffffff',
+                    color: '#0f172a',
+                    fontSize: 13.5,
+                    fontWeight: 700,
+                    textAlign: 'left',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <Search size={14} color="#d97706" />
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Sticky Bottom Search Action */}
@@ -141,6 +189,7 @@ export default function GoogleMobileSearchSheet({
           {ctaLabel}
         </LiquidButton>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

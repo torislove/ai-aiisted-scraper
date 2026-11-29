@@ -23,7 +23,7 @@ export default function LandingLayout({ children }) {
     <div className="lp-canvas-bg" style={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', position: 'relative' }}>
       <GoldenParticleCanvas tone="light" intensity={1} />
       <LandingNavbar />
-      <main id="main-content" style={{ flex: 1, width: '100%', position: 'relative', zIndex: 1 }}>
+      <main id="main-content" style={{ flex: 1, width: '100%' }}>
         {children || <Outlet />}
       </main>
       <CommandPalette />

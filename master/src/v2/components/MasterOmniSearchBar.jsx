@@ -415,6 +415,13 @@ export default function MasterOmniSearchBar({
             setShowDropdown(false);
             triggerSweep();
           }}
+          hasDropdownItems={dropdownItems.length > 0}
+          onQuickPick={(item) => {
+            setCountry?.(item.cc);
+            selfEmitRef.current = { q: item.q, c: item.c };
+            setQuery?.(item.q); setCity?.(item.c); setRawInput(`${item.q} in ${item.c}`);
+            setShowDropdown(false);
+          }}
           placeholder="Search category & district…"
           ctaLabel={validating ? 'Checking…' : ctaLabel}
           scanning={scanning}
