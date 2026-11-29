@@ -257,6 +257,16 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
     }
   }, [scrapedFolders, vault]);
 
+  const autoFolderRef = useRef(false);
+  useEffect(() => {
+    if (autoFolderRef.current) return;
+    const targetFolderId = searchParams.get('folderId') || searchParams.get('resumeFolder');
+    if (!targetFolderId) return;
+
+    autoFolderRef.current = true;
+    handleLoadFolderScope(targetFolderId);
+  }, [searchParams, handleLoadFolderScope]);
+
   const isHeroMode = IS_DESKTOP && !hasExecutedSearch;
   const displayedVendors = vault.filteredVendors;
   const pageRows = vault.pageRows;

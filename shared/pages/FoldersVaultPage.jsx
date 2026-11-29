@@ -37,7 +37,7 @@ export default function FoldersVaultPage() {
   }, [folders, search]);
 
   const totalLeads = useMemo(() => {
-    return folders.reduce((sum, f) => sum + (Number(f.leadCount || f.count || 0)), 0);
+    return folders.reduce((sum, f) => sum + (Number(f.leadCount ?? f.totalLeads ?? f.count ?? 0)), 0);
   }, [folders]);
 
   const handleOpenPreview = async (folder) => {
@@ -189,7 +189,8 @@ export default function FoldersVaultPage() {
             }}
           >
             {filteredFolders.map((f) => {
-              const leadCount = Number(f.leadCount || f.count || 0);
+              const leadCount = Number(f.leadCount ?? f.totalLeads ?? f.count ?? 0);
+              const phoneCount = Number(f.phoneCount ?? f.mobileCount ?? 0);
               const title = f.title || f.name || `${f.query || 'Scrape'} · ${f.location || ''}`;
               const dateStr = f.createdAt ? new Date(f.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
               return (
@@ -210,7 +211,11 @@ export default function FoldersVaultPage() {
                 >
                   <div>
                     <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, marginBottom: 8 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <div
+                        onClick={() => navigate(`/command?folderId=${encodeURIComponent(f.id)}&country=${encodeURIComponent(f.country || 'IN')}`)}
+                        title="Click to open mission in Cockpit"
+                        style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
+                      >
                         <div
                           style={{
                             width: 32,
@@ -239,12 +244,13 @@ export default function FoldersVaultPage() {
                           borderRadius: 6,
                           fontSize: 11,
                           fontWeight: 700,
-                          background: '#f1f5f9',
-                          color: '#475569',
+                          background: leadCount > 0 ? '#ecfdf5' : '#f1f5f9',
+                          color: leadCount > 0 ? '#047857' : '#475569',
+                          border: leadCount > 0 ? '1px solid rgba(5,150,105,0.25)' : '1px solid #e2e8f0',
                           flexShrink: 0
                         }}
                       >
-                        {leadCount} leads
+                        {leadCount.toLocaleString()} leads
                       </span>
                     </div>
 
@@ -252,6 +258,11 @@ export default function FoldersVaultPage() {
                       {f.country && (
                         <span style={{ fontSize: 11, padding: '2px 6px', background: '#e0f2fe', color: '#0369a1', borderRadius: 4, fontWeight: 600 }}>
                           {f.country.toUpperCase()}
+                        </span>
+                      )}
+                      {phoneCount > 0 && (
+                        <span style={{ fontSize: 11, padding: '2px 6px', background: '#ecfdf5', color: '#047857', borderRadius: 4, fontWeight: 700, border: '1px solid rgba(5,150,105,0.2)' }}>
+                          📞 {phoneCount.toLocaleString()} Phones
                         </span>
                       )}
                       {f.location && (

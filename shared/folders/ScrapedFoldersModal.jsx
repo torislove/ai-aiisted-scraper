@@ -224,7 +224,7 @@ export default function ScrapedFoldersModal({
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                         <StatusBadge folder={f} />
                         <span className="lp-tabular" style={{ fontSize: 11, fontWeight: 700, color: 'var(--lp-ink-3)' }}>
-                          {(f.totalLeads || 0).toLocaleString()} leads
+                          {(f.leadCount || f.totalLeads || 0).toLocaleString()} leads
                         </span>
                       </div>
                     </button>

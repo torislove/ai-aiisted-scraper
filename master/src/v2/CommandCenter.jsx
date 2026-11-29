@@ -231,8 +231,19 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       vault.replaceLeads(detail.leads);
       setHasExecutedSearch(true);
       setActiveTab('leads');
+      toast.success(`Loaded ${detail.leads.length} leads from "${detail.folder?.title || 'Folder'}"`);
     }
   }, [scrapedFolders, vault]);
+
+  const autoFolderRef = useRef(false);
+  useEffect(() => {
+    if (autoFolderRef.current) return;
+    const targetFolderId = searchParams.get('folderId') || searchParams.get('resumeFolder');
+    if (!targetFolderId) return;
+
+    autoFolderRef.current = true;
+    handleLoadFolderScope(targetFolderId);
+  }, [searchParams, handleLoadFolderScope]);
 
   const handleNewSearch = useCallback(() => {
     navigate('/');

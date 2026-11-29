@@ -47,7 +47,7 @@ export default function LandingFoldersSection({ isMaster = false }) {
   }, [folders, filterQuery]);
 
   const totalLeads = useMemo(() => {
-    return folders.reduce((sum, f) => sum + (Number(f.leadCount) || 0), 0);
+    return folders.reduce((sum, f) => sum + (Number(f.leadCount ?? f.totalLeads ?? f.count ?? 0)), 0);
   }, [folders]);
 
   const handleOpenInCockpit = (folder) => {
@@ -183,14 +183,19 @@ export default function LandingFoldersSection({ isMaster = false }) {
       >
         {filtered.slice(0, 12).map((folder) => {
           const cc = String(folder.country || 'IN').toUpperCase();
-          const lCount = Number(folder.leadCount || 0);
-          const pCount = Number(folder.phoneCount || 0);
+          const lCount = Number(folder.leadCount ?? folder.totalLeads ?? folder.count ?? 0);
+          const pCount = Number(folder.phoneCount ?? folder.mobileCount ?? 0);
           const zCount = Number(folder.totalZones || 1);
 
           return (
             <div
               key={folder.id}
               className="lp-glass-subtle"
+              onClick={(e) => {
+                if (e.target.closest('button')) return;
+                handleOpenInCockpit(folder);
+              }}
+              title="Click to inspect scraped leads in Cockpit"
               style={{
                 padding: 14,
                 borderRadius: 12,
@@ -200,6 +205,7 @@ export default function LandingFoldersSection({ isMaster = false }) {
                 flexDirection: 'column',
                 justifyContent: 'space-between',
                 gap: 10,
+                cursor: 'pointer',
                 transition: 'transform 180ms ease, box-shadow 180ms ease'
               }}
             >

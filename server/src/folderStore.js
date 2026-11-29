@@ -326,6 +326,9 @@ function summarizeFolder(folder) {
   const summary = {
     ...folder,
     totalLeads: leads.length,
+    leadCount: leads.length,
+    count: leads.length,
+    phoneCount: mobileCount,
     mobileCount,
     whatsappCount,
     emailCount,
