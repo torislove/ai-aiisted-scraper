@@ -61,6 +61,12 @@ export const STATIC_WORD_TYPOS = {
   'intermediate college': 'intermediate colleges', 'junior college': 'junior colleges',
   'degree college': 'degree colleges', 'engineering college': 'engineering colleges',
   'medical college': 'medical colleges', 'polytechnic college': 'polytechnic colleges',
+  // Financial, Creative & Individual professional typos
+  invester: 'investors', investers: 'investors', invsetor: 'investor', invsetors: 'investors',
+  'angle investor': 'angel investors', 'angle investers': 'angel investors',
+  phtogrpher: 'photographers', phtographer: 'photographers', phtography: 'photography',
+  phtostudio: 'photo studio', 'wedding phtography': 'wedding photography',
+  dentst: 'dentists', dentsts: 'dentists', docter: 'doctors', doctrs: 'doctors'
 };
 
 export const CITY_ALIASES = {
@@ -94,6 +100,12 @@ const CANONICAL_CATEGORIES = [
   'fitness', 'gyms', 'yoga', 'events', 'wedding planners', 'photographers', 'catering',
   'veterinary', 'pet clinics', 'physiotherapy', 'pest control', 'interior design', 'architects', 'solar',
   'turmeric', 'spices', 'mills', 'flour mills', 'chilli', 'paint', 'waterproofing', 'chemicals',
+  // Investment, Venture Capital & Financial categories
+  'investors', 'investor', 'angel investors', 'angel investor', 'venture capital', 'private equity', 'seed funds', 'seed capital', 'family offices', 'wealth management', 'startup investors',
+  // Individual medical & healthcare specialists
+  'doctor', 'dentist', 'physicians', 'pediatricians', 'gynecologists', 'cardiologists', 'dermatologists', 'orthopedics', 'neurologists', 'surgeons',
+  // Creative, legal & accounting specialists
+  'photographer', 'videographers', 'cinematographers', 'lawyer', 'attorney', 'advocate', 'cpa', 'chartered accountants', 'architect',
   // Photography & events variants
   'photography', 'photo studios', 'photographers', 'videographers', 'cinematographers',
   'banquet halls', 'function halls', 'tent house', 'event decoration', 'wedding decorators',
@@ -150,7 +162,12 @@ const PROTECTED_MODIFIERS = new Set([
   'traders', 'agent', 'agents', 'maker', 'makers',
   'wholesale', 'wholesaler', 'wholesalers', 'distributor', 'distributors',
   'manufacturer', 'manufacturers', 'supplier', 'suppliers', 'merchant', 'merchants',
-  'exporter', 'exporters', 'importer', 'importers', 'broker', 'brokers', 'commission', 'agencies'
+  'exporter', 'exporters', 'importer', 'importers', 'broker', 'brokers', 'commission', 'agencies',
+  // Financial, Corporate & Individual Professional Protected Tokens
+  'investor', 'investors', 'capital', 'equity', 'venture', 'fund', 'funds', 'angel', 'angels',
+  'syndicate', 'syndicates', 'doctor', 'doctors', 'dentist', 'dentists', 'surgeon', 'surgeons',
+  'physician', 'physicians', 'pediatrician', 'pediatricians', 'photographer', 'photographers',
+  'photography', 'advocate', 'advocates', 'lawyer', 'lawyers', 'attorney', 'attorneys', 'cpa', 'architect'
 ]);
 
 function fuzzyMatchWord(token, candidates) {
@@ -396,4 +413,65 @@ export function expandCompoundSearchPhrases(rawQuery = '') {
   });
 
   return Array.from(new Set([clean, ...expanded]));
+}
+
+export function disambiguateEntity(raw = '') {
+  const clean = String(raw || '').toLowerCase().trim();
+  if (!clean) return { entityType: 'establishment', vertical: 'general', isIndividual: false, isEstablishment: true };
+
+  const individualPatterns = [
+    /\b(doctors?|dentists?|surgeons?|physicians?|pediatricians?|gynecologists?|cardiologists?|dermatologists?|orthopedics?|orthopedists?|neurologists?|oncologists?)\b/i,
+    /\b(photographers?|cinematographers?|videographers?)\b/i,
+    /\b(angel\s*investors?|investors?|venture\s*partners?|seed\s*angels?|syndicate\s*leads?)\b/i,
+    /\b(lawyers?|advocates?|attorneys?|solicitors?|barristers?)\b/i,
+    /\b(cpa|chartered\s*accountants?|statutory\s*auditors?|tax\s*consultants?)\b/i,
+    /\b(architects?|interior\s*designers?)\b/i,
+    /\b(realtors?|real\s*estate\s*agents?|brokers?)\b/i
+  ];
+
+  const establishmentPatterns = [
+    /\b(hospitals?|clinics?|nursing\s*homes?|diagnostic\s*centers?|labs?)\b/i,
+    /\b(studios?|agencies?|companies?|firms?|houses?)\b/i,
+    /\b(venture\s*capital\s*firms?|seed\s*funds?|private\s*equity\s*firms?|family\s*offices?|accelerators?)\b/i,
+    /\b(schools?|colleges?|universities?|institutes?|academies?)\b/i,
+    /\b(restaurants?|hotels?|cafes?|resorts?)\b/i
+  ];
+
+  const hasIndividual = individualPatterns.some(p => p.test(clean));
+  const hasEstablishment = establishmentPatterns.some(p => p.test(clean));
+
+  let vertical = 'general';
+  if (/(?:doctor|dentist|cardiolog|pediatr|gynecol|dermatol|ortho|surgeon|physician|hospital|clinic)/i.test(clean)) vertical = 'medical';
+  else if (/(?:photograph|cinematograph|videograph|studio)/i.test(clean)) vertical = 'creative';
+  else if (/(?:investor|venture|seed fund|private equity|syndicate|capital)/i.test(clean)) vertical = 'investment';
+  else if (/(?:lawyer|advocate|attorney|solicitor|barrister|law firm)/i.test(clean)) vertical = 'legal';
+  else if (/(?:cpa|chartered accountant|accounting firm|auditor)/i.test(clean)) vertical = 'finance';
+
+  if (hasIndividual && !hasEstablishment) {
+    return {
+      entityType: 'individual',
+      vertical,
+      isIndividual: true,
+      isEstablishment: false,
+      isHybrid: false
+    };
+  }
+
+  if (hasIndividual && hasEstablishment) {
+    return {
+      entityType: 'hybrid',
+      vertical,
+      isIndividual: true,
+      isEstablishment: true,
+      isHybrid: true
+    };
+  }
+
+  return {
+    entityType: 'establishment',
+    vertical,
+    isIndividual: false,
+    isEstablishment: true,
+    isHybrid: false
+  };
 }

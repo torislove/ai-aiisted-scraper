@@ -124,6 +124,19 @@ export default function OmniSearchDropdown({
               </div>
 
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                {s.entityBadge && (
+                  <span style={{
+                    fontSize: 9.5,
+                    fontWeight: 800,
+                    padding: '2px 6px',
+                    borderRadius: 6,
+                    background: s.entityType === 'individual' ? '#eff6ff' : '#f8fafc',
+                    color: s.entityType === 'individual' ? '#1d4ed8' : '#475569',
+                    border: `1px solid ${s.entityType === 'individual' ? 'rgba(59,130,246,0.3)' : 'rgba(148,163,184,0.3)'}`
+                  }}>
+                    {s.entityBadge}
+                  </span>
+                )}
                 {s.autoSwitchCountry && (
                   <span style={{ fontSize: 10, fontWeight: 800, padding: '2px 7px', borderRadius: 99, background: '#ecfdf5', color: '#047857', border: '1px solid rgba(5,150,105,0.25)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                     <Globe2 size={10} /> Switch {itemCountry}

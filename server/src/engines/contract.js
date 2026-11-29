@@ -150,6 +150,11 @@ function normalizeLead(raw = {}, source = 'unknown') {
       ? Array.from(new Set(raw.photos.filter((p) => typeof p === 'string' && p.startsWith('http'))))
       : (raw.photo && typeof raw.photo === 'string' && raw.photo.startsWith('http') ? [raw.photo] : []),
     logo: raw.logo || raw.avatar || '',
+    entityType: raw.entityType || 'establishment',
+    practitionerTitle: String(raw.practitionerTitle || raw.credential || '').trim(),
+    clinicAffiliation: String(raw.clinicAffiliation || '').trim(),
+    npi: String(raw.npi || '').trim(),
+    practoUrl: String(raw.practoUrl || '').trim(),
     verified: Boolean(raw.verified || raw.isMobile),
     aiVerified: Boolean(raw.aiVerified),
     source: srcName,

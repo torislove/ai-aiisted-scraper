@@ -12,13 +12,14 @@ const { resolveZonesAsync, isWithinCityBounds } = require('./geo');
 const { getSubvectorsForQuery } = require('./taxonomy');
 const { classifyQuery, passesUniversalPurityGate } = require('./taxonomy/classifier');
 const { resolveUmbrella } = require('./taxonomy/umbrellas');
-const { expandCompoundSearchPhrases, normalizeScrapeIntent } = require('./services/queryNormalizer');
+const { expandCompoundSearchPhrases, normalizeScrapeIntent, disambiguateEntity } = require('./services/queryNormalizer');
 const { runGosomZoneBatch } = require('./engines/gosom');
 const { scrapeDirectGoogleMapsBatch } = require('./engines/gmapDirect');
 const { scrapeSovereignDirectory, scrapeSovereignSingleZone } = require('./engines/directories');
 const { prewarmNcatIds } = require('./engines/justdial');
 const { scrapeSocialDorks } = require('./engines/socialDork');
 const { scrapeDeepWebSerp } = require('./engines/serp');
+const { scrapeSovereignRegistries } = require('./engines/registries');
 const { queueLeadEnrichment, drainPhoneRescue, drainSessionEnrichment, abortSessionEnrichment, getEnricherStats } = require('./services/leadEnricher');
 const { normalizeLead } = require('./engines/contract');
 const { parseAddress } = require('./services/addressParser');
@@ -61,6 +62,13 @@ class PolyglotOrchestrator {
       status: 'stopped',
       totalZones: session.totalSteps
     });
+    if (session.companionSessionId) {
+      folderStore.updateFolderProgress(session.companionSessionId, {
+        completedZones: session.completedSteps,
+        status: 'stopped',
+        totalZones: session.totalSteps
+      });
+    }
     sse.broadcastProgress({
       sessionId: session.id,
       status: 'stopped',
@@ -216,6 +224,33 @@ class PolyglotOrchestrator {
       totalZones: zones.length, completedZones: initialZIdx, subcategoriesPlanned: queriesToRun,
       isMaster: isMasterSweep, scope: geoData?.scope || (isMasterSweep ? 'district' : 'city')
     });
+
+    // Dual-Harvest Multi-Folder Auto-Segregation:
+    // If the search is in a dual-entity vertical (medical, creative, investment),
+    // automatically register the companion folder so establishments and individual practitioners
+    // are segregated into dedicated folders side-by-side!
+    const entityInfo = disambiguateEntity(cleanQuery);
+    let companionQuery = '';
+    if (entityInfo.vertical === 'medical') {
+      companionQuery = entityInfo.isIndividual ? 'Dental Clinics' : 'Dental Doctors';
+      if (/hospital/i.test(cleanQuery)) companionQuery = entityInfo.isIndividual ? 'Hospitals' : 'Doctors';
+    } else if (entityInfo.vertical === 'creative') {
+      companionQuery = entityInfo.isIndividual ? 'Photography Studios' : 'Photographers';
+    } else if (entityInfo.vertical === 'investment') {
+      companionQuery = entityInfo.isIndividual ? 'Venture Capital Firms' : 'Angel Investors';
+    }
+
+    if (companionQuery) {
+      const companionSessionId = `${sessionId}_companion`;
+      folderStore.startFolder({
+        sessionId: companionSessionId, query: companionQuery, city: resolvedCity, country: cc,
+        totalZones: zones.length, completedZones: initialZIdx, subcategoriesPlanned: [companionQuery],
+        isMaster: isMasterSweep, scope: geoData?.scope || (isMasterSweep ? 'district' : 'city')
+      });
+      session.companionSessionId = companionSessionId;
+      session.companionQuery = companionQuery;
+      session.companionIsIndividual = !entityInfo.isIndividual;
+    }
 
     const startPayload = {
       sessionId, status: 'running', query: cleanQuery, location: resolvedCity, country: cc,
@@ -390,6 +425,12 @@ class PolyglotOrchestrator {
       lead.country = cc;
 
       const saveResult = store.saveVendor(lead, sessionId);
+      if (session.companionSessionId) {
+        const isInd = lead.entityType === 'individual' || lead.entityType === 'doctor';
+        if ((isInd && session.companionIsIndividual) || (!isInd && !session.companionIsIndividual)) {
+          store.saveVendor(lead, session.companionSessionId);
+        }
+      }
       if (saveResult && saveResult.isNewForSession) {
         session.leadsHarvested++;
         const targetLead = saveResult.lead || lead;
@@ -505,6 +546,14 @@ class PolyglotOrchestrator {
             maxPages: 3,
             signal,
             onLead: (raw) => safeOnLead(raw, wave0City, primarySplit)
+          }),
+          scrapeSovereignRegistries({
+            category: cleanQuery,
+            city: wave0City,
+            countryCode: cc,
+            maxResults: 60,
+            signal,
+            onLead: (raw) => safeOnLead(raw, raw.locality || wave0City, raw.matchedSubcategory || primarySplit)
           })
         ]);
 
@@ -651,6 +700,9 @@ class PolyglotOrchestrator {
         session.status = signal.aborted ? 'stopped' : 'complete';
         store.compactJournal();
         folderStore.updateFolderProgress(sessionId, { completedZones: session.completedSteps, status: session.status, totalZones: zones.length });
+        if (session.companionSessionId) {
+          folderStore.updateFolderProgress(session.companionSessionId, { completedZones: session.completedSteps, status: session.status, totalZones: zones.length });
+        }
         sse.broadcastProgress({
           sessionId, status: session.status, serverConfirmed: true,
           overallCompletedMandals: session.completedSteps, totalMandalsAcrossAll: zones.length,
@@ -660,6 +712,9 @@ class PolyglotOrchestrator {
       } catch (fatalErr) {
         session.status = 'error';
         folderStore.updateFolderProgress(sessionId, { status: 'error', totalZones: zones.length });
+        if (session?.companionSessionId) {
+          folderStore.updateFolderProgress(session.companionSessionId, { status: 'error', totalZones: zones.length });
+        }
         sse.broadcastProgress({ sessionId, status: 'error', error: fatalErr.message }, sessionId, sseAudience);
       }
     })();

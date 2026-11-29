@@ -448,6 +448,60 @@ const MASTER_ENTRIES = [
     subvectors: { IN: ['Commercial Banks & ATMs','Home & Business Loan Agents','Chit Fund & Microfinance Companies','NBFCs & Investment Companies'], default: ['Banks & Financial Institutions','Loan & Mortgage Services','Investment & Wealth Management'] }
   },
 
+  { key: 'angel_investors', sector: 'financial', intentType: 'service',
+    label: 'Angel Investors & Venture Capital',
+    aliases: [
+      'angel investor', 'angel investors', 'venture capital', 'venture capital firm', 'venture capital firms',
+      'venture capital funds', 'seed fund', 'seed funds', 'seed capital', 'angel network', 'angel networks',
+      'angel syndicate', 'angel syndicates', 'startup investor', 'startup investors', 'early stage investor',
+      'private equity', 'private equity firm', 'family office', 'family offices', 'venture partner', 'venture partners'
+    ],
+    subvectors: {
+      IN: [
+        'Angel Investors & Networks (IAN, Hyderabad Angels)',
+        'Early-Stage Venture Capital Funds',
+        'Startup Incubator & Accelerator Mentors (T-Hub)',
+        'Seed & Pre-Seed Capital Funds',
+        'Private Equity & Family Offices',
+        'Fintech & Tech Startup Angels'
+      ],
+      US: [
+        'Angel Investors & AngelList Syndicates',
+        'Early-Stage Venture Capital (Seed & Series A)',
+        'Angel Capital Association Networks',
+        'Silicon Valley & Texas Angel Groups',
+        'Healthcare & Biotech Angel Backers',
+        'Private Equity & Family Offices'
+      ],
+      GB: [
+        'UK Business Angels Association (UKBAA) Members',
+        'SEIS & EIS Angel Investor Syndicates',
+        'London Tech Venture Capital Funds',
+        'Early-Stage Startup Seed Funds',
+        'Family Offices & Private Equity'
+      ],
+      AU: [
+        'Australian Angel Investors & Syndicates (Angel Loop)',
+        'Early-Stage Venture Capital (ESVCLP Funds)',
+        'Sydney & Melbourne Tech Angels',
+        'Startup Accelerators & Seed Funds'
+      ],
+      AE: [
+        'Dubai Angel Investors (DAI) & Syndicates',
+        'Hub71 & DIFC FinTech Hive Venture Partners',
+        'Abu Dhabi & Dubai Family Offices',
+        'MENA Early-Stage Venture Capital Funds',
+        'Tech & AI Startup Investors'
+      ],
+      default: [
+        'Angel Investors & Seed Syndicates',
+        'Venture Capital Funds',
+        'Startup Accelerators & Seed Incubators',
+        'Private Equity & Family Offices'
+      ]
+    }
+  },
+
   // ══ ACCOMMODATION ════════════════════════════════════════════════════════
   { key: 'pg_hostel', sector: 'accommodation', intentType: 'service',
     label: 'PG, Hostel & Rental Accommodation',
@@ -513,7 +567,8 @@ function _getSqliteDb() {
       );
     `);
     const count = db.prepare('SELECT COUNT(*) AS n FROM taxonomy').get().n;
-    if (count === 0) {
+    if (count !== MASTER_ENTRIES.length) {
+      db.exec('DELETE FROM taxonomy;');
       const insert = db.prepare('INSERT INTO taxonomy(key, label, aliasText) VALUES (?, ?, ?)');
       const insertAll = db.transaction(() => {
         for (const e of MASTER_ENTRIES) {

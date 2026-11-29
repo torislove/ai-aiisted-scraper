@@ -120,10 +120,11 @@ async function scrapeSocialDorks({
   signal
 }) {
   const baseCity = String(location || '').split(',')[0].trim();
+  const isIndividual = /(?:doctor|dentist|surgeon|physician|pediatr|gynecol|cardiolog|dermatol|photographer|cinematographer|investor|partner|advocate|lawyer|cpa|architect)/i.test(category);
   const platforms = [
     { name: 'Instagram', site: 'instagram.com', field: 'instagram' },
     { name: 'Facebook', site: 'facebook.com', field: 'facebook' },
-    { name: 'LinkedIn', site: 'linkedin.com/company', field: 'linkedin' }
+    { name: 'LinkedIn', site: isIndividual ? 'linkedin.com/in' : 'linkedin.com/company', field: 'linkedin' }
   ];
 
   await Promise.all(

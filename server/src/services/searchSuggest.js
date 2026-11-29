@@ -10,7 +10,7 @@
 const { resolveNaics, resolveCommodity, resolveNiche, getSubvectorsForQuery } = require('../taxonomy');
 const { resolveUmbrella } = require('../taxonomy/umbrellas');
 const { resolveQuerySync } = require('../taxonomy/universalBrain');
-const { normalizeScrapeIntent } = require('./queryNormalizer');
+const { normalizeScrapeIntent, disambiguateEntity } = require('./queryNormalizer');
 const { KNOWN_CITIES } = require('../geo');
 const { disambiguateLocation } = require('../geo/locationDisambiguator');
 const store = require('../store');
@@ -235,6 +235,8 @@ async function suggest(input = {}, countryFallback = 'IN') {
   const matchedPlace = SOVEREIGN_PLACES.find((p) => p.name.toLowerCase() === String(locationPart || '').toLowerCase());
   const fullDisplayLoc = matchedPlace ? `${matchedPlace.label}, ${matchedPlace.state}` : locationPart;
   const purePlaceMatch = !locationPart && (SOVEREIGN_PLACES.find((p) => p.name.toLowerCase() === String(categoryPart || '').toLowerCase()) || disambiguated.length > 0);
+  const entityInfo = disambiguateEntity(categoryPart || cleanedQuery);
+  const entityLabel = entityInfo.isIndividual ? 'Individual Practitioner' : 'Business Establishment';
 
   // 1. Direct matched parsed intent with full City + State + Country context
   if (!purePlaceMatch && suggestions.length < 4) {
@@ -248,6 +250,8 @@ async function suggest(input = {}, countryFallback = 'IN') {
       badge: matchedPlace ? `${matchedPlace.label} · ${matchedPlace.state}` : (COUNTRY_FLAGS[effectiveCountry]?.name || effectiveCountry),
       subtitle: matchedPlace ? `${matchedPlace.label}, ${matchedPlace.state} · ${COUNTRY_FLAGS[effectiveCountry]?.name || effectiveCountry}` : undefined,
       autoSwitchCountry: Boolean(mismatch),
+      entityType: entityInfo.entityType,
+      entityBadge: entityLabel,
       naics,
       subvectors: subvectors.slice(0, 4)
     });
@@ -328,6 +332,8 @@ async function suggest(input = {}, countryFallback = 'IN') {
     query: cleanedQuery,
     parsedCategory: primaryLabel,
     parsedCity: locationPart,
+    entityType: entityInfo.entityType,
+    entityBadge: entityLabel,
     directives,
     detectedCountryMismatch: mismatch,
     category: { label: primaryLabel, naics, subvectors },

@@ -114,6 +114,20 @@ function LeadTableRow({
                 <span>{vendor.decisionMaker.title || 'Owner'}: <b>{vendor.decisionMaker.name}</b></span>
               </div>
             )}
+
+            {(vendor.clinicAffiliation || vendor.practitionerTitle || vendor.npi || vendor.practoUrl) && (
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '2px 8px', borderRadius: 6, background: '#f0fdf4', border: '1px solid rgba(5,150,105,0.25)', color: '#047857', fontSize: 10.5, fontWeight: 750, width: 'fit-content' }}>
+                <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#059669', display: 'inline-block' }} />
+                {vendor.practitionerTitle && <span>{vendor.practitionerTitle}</span>}
+                {vendor.clinicAffiliation && <span>· Clinic: <b>{vendor.clinicAffiliation}</b></span>}
+                {vendor.npi && <span>· NPI: <b style={{ fontFamily: 'var(--lp-font-mono)' }}>{vendor.npi}</b></span>}
+                {vendor.practoUrl && (
+                  <a href={vendor.practoUrl} target="_blank" rel="noopener noreferrer" style={{ color: '#047857', textDecoration: 'underline' }}>
+                    Practo Verified
+                  </a>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </td>
