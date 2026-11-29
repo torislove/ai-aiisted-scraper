@@ -15,6 +15,7 @@
  */
 
 const store = require('./store');
+const { isOriginAllowed } = require('./middleware/security');
 
 const clients = new Set();
 let telemetryTimer = null;
@@ -89,10 +90,12 @@ function addClient(req, res) {
     'Cache-Control': 'no-cache, no-transform',
     'Connection': 'keep-alive',
     'X-Accel-Buffering': 'no',
-    'Access-Control-Allow-Credentials': 'true',
     'Vary': 'Origin'
   };
-  if (origin) headers['Access-Control-Allow-Origin'] = origin;
+  if (origin && isOriginAllowed(origin)) {
+    headers['Access-Control-Allow-Origin'] = origin;
+    headers['Access-Control-Allow-Credentials'] = 'true';
+  }
 
   res.writeHead(200, headers);
   if (typeof res.flushHeaders === 'function') res.flushHeaders();
@@ -154,8 +157,8 @@ function isAudienceMatch(client, audience) {
   if (!audience) return true;
   if (audience.isMaster === true && !client.isMaster) return false;
   if (audience.isMaster === false && client.isMaster) return false;
-  if (audience.sessionId && client.sessionId) {
-    if (client.sessionId !== audience.sessionId) return false;
+  if (audience.sessionId && client.sessionId !== audience.sessionId) {
+    return false;
   }
   return true;
 }

@@ -3,7 +3,7 @@ import {
   AlertTriangle, CheckSquare, FolderArchive, GitMerge, MapPin, Search, Square, Trash2, X,
   ShieldCheck, UploadCloud
 } from 'lucide-react';
-import { formatNumber, relativeTime, cx } from '../../ui';
+import { formatNumber, relativeTime, cx } from '../../uiFormatters';
 import RunCard from '../cards/RunCard';
 import { EmptyState } from '../cards/MetricCard';
 

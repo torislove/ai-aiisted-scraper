@@ -567,9 +567,13 @@ function _getSqliteDb() {
         aliasText,
         tokenize='trigram'
       );
+      CREATE TABLE IF NOT EXISTS taxonomy_meta (k TEXT PRIMARY KEY, v TEXT);
     `);
+    const crypto = require('crypto');
+    const catalogHash = crypto.createHash('sha1').update(JSON.stringify(MASTER_ENTRIES.map(e => [e.key, e.label, e.aliases]))).digest('hex');
+    const storedHash = db.prepare("SELECT v FROM taxonomy_meta WHERE k = 'hash'").get()?.v;
     const count = db.prepare('SELECT COUNT(*) AS n FROM taxonomy').get().n;
-    if (count !== MASTER_ENTRIES.length) {
+    if (count !== MASTER_ENTRIES.length || storedHash !== catalogHash) {
       db.exec('DELETE FROM taxonomy;');
       const insert = db.prepare('INSERT INTO taxonomy(key, label, aliasText) VALUES (?, ?, ?)');
       const insertAll = db.transaction(() => {
@@ -577,6 +581,7 @@ function _getSqliteDb() {
           const aliasText = [e.label, ...e.aliases].join(' ');
           insert.run(e.key, e.label, aliasText);
         }
+        db.prepare("INSERT OR REPLACE INTO taxonomy_meta(k, v) VALUES ('hash', ?)").run(catalogHash);
       });
       insertAll();
     }
@@ -630,31 +635,35 @@ function resolveQuerySync(rawQuery = '', countryCode = 'IN') {
   const exactEntry = _aliasMap.get(term);
   if (exactEntry) return _buildResult(exactEntry, cc);
 
-  // Also try partial: prefer longest matching alias
+  // Step 1b: word-boundary partial match (never let 2-3 char 'ac'/'car'/'pet' match 'bachelor accommodation'/'carpet cleaning')
   let bestEntry = null;
   let bestLen = 0;
   for (const [alias, entry] of _aliasMap) {
-    if (alias.length >= 3 && (term.includes(alias) || alias.includes(term))) {
-      if (alias.length > bestLen) {
-        bestLen = alias.length;
-        bestEntry = entry;
-      }
+    if (alias.length < 3) continue;
+    const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const boundaryHit = new RegExp(`(?:^|\\s)${escaped}(?:$|\\s)`, 'i').test(term);
+    if (boundaryHit && alias.length > bestLen) {
+      bestLen = alias.length;
+      bestEntry = entry;
     }
   }
   if (bestEntry) return _buildResult(bestEntry, cc);
 
-  // Step 2: SQLite FTS5 trigram match
+  // Step 2: SQLite FTS5 trigram match (require >= 4 chars so 3-letter 'pet'/'car'/'art' don't trigram-match inside 'carpet'/'cart')
   const db = _getSqliteDb();
-  if (db && term.length >= 3) {
+  if (db && term.length >= 4) {
     try {
-      const row = db.prepare(
-        "SELECT key FROM taxonomy WHERE taxonomy MATCH ? ORDER BY rank LIMIT 1"
-      ).get(term);
+      const ftsSafe = `"${term.replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim()}"`;
+      const row = ftsSafe.length > 4
+        ? db.prepare("SELECT key FROM taxonomy WHERE taxonomy MATCH ? ORDER BY rank LIMIT 1").get(ftsSafe)
+        : null;
       if (row) {
         const entry = MASTER_ENTRIES.find((e) => e.key === row.key);
         if (entry) return _buildResult(entry, cc);
       }
-    } catch (_) { /* FTS5 syntax edge case — ignore */ }
+    } catch (err) {
+      console.warn('[universalBrain] FTS5 query error:', err?.message || err);
+    }
   }
 
   // Step 3: 100% Proprietary Adaptive Learner for novel/uncataloged categories

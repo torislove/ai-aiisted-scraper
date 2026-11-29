@@ -14,6 +14,7 @@ import OmniCountryPicker from './OmniCountryPicker';
 import OmniSearchDropdown from './OmniSearchDropdown';
 import { buildPrioritizedSuggestions } from './suggestionBuilder';
 import { readRecentSearches, saveRecentSearch, clearRecentSearches } from './searchRecent';
+import { API_URL } from '../utils/apiConfig';
 
 const RECENT_STORAGE_KEY = 'lp_recent_searches_v1';
 const readRecent = (country) => readRecentSearches(country, RECENT_STORAGE_KEY);
@@ -192,7 +193,7 @@ export default function OmniSearchBar({
     clearTimeout(classifyRef.current);
     classifyRef.current = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/search/classify?q=${encodeURIComponent(qClean)}&country=${encodeURIComponent(country || 'IN')}`);
+        const res = await fetch(`${API_URL}/search/classify?q=${encodeURIComponent(qClean)}&country=${encodeURIComponent(country || 'IN')}`);
         if (!res.ok) return;
         const data = await res.json();
         const cls = data?.classification;
@@ -248,7 +249,9 @@ export default function OmniSearchBar({
       setAutoFixedNote('');
     }
 
-    const resolvedTax = classifyClientQuery(finalQ, effectiveCountry);
+    const resolvedTax = (taxonomyInfo?.query === finalQ && taxonomyInfo?.country === effectiveCountry && taxonomyInfo?.subcategories?.length)
+      ? taxonomyInfo
+      : classifyClientQuery(finalQ, effectiveCountry);
     const activeSubcategories = resolvedTax.mode === 'umbrella'
       ? resolvedTax.subcategories.filter((s) => !disabledSubs.has(s))
       : undefined;

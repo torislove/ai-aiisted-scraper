@@ -17,21 +17,24 @@ import {
 } from 'lucide-react';
 import { adminFetch } from '../apiConfig';
 
-const COUNTRIES = [
-  { code: 'ALL', name: '🌍 All 11 Countries' },
+const BASE_COUNTRIES = [
+  { code: 'ALL', name: '🌍 Active Countries (5)' },
   { code: 'IN', name: '🇮🇳 India' },
   { code: 'US', name: '🇺🇸 United States' },
   { code: 'GB', name: '🇬🇧 United Kingdom' },
-  { code: 'CA', name: '🇨🇦 Canada' },
   { code: 'AU', name: '🇦🇺 Australia' },
-  { code: 'AE', name: '🇦🇪 United Arab Emirates' },
-  { code: 'SG', name: '🇸🇬 Singapore' },
-  { code: 'NZ', name: '🇳🇿 New Zealand' },
-  { code: 'ZA', name: '🇿🇦 South Africa' },
-  { code: 'IE', name: '🇮🇪 Ireland' },
-  { code: 'MY', name: '🇲🇾 Malaysia' },
-  { code: 'DE', name: '🇩🇪 Germany' }
+  { code: 'AE', name: '🇦🇪 United Arab Emirates' }
 ];
+
+function sanitizeCsvCell(val) {
+  let s = String(val ?? '');
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
+function isSafeWhatsappUrl(url) {
+  return /^https:\/\/(?:wa\.me|api\.whatsapp\.com|whatsapp\.com)\//i.test(String(url || '').trim());
+}
 
 const KNOWN_FAMILY_ICONS = {
   'Healthcare & Medical': '🏥',
@@ -47,7 +50,24 @@ export default function AdminDataVault() {
   const [leads, setLeads] = useState([]);
   const [total, setTotal] = useState(0);
   const [availableFamilies, setAvailableFamilies] = useState({});
+  const [COUNTRIES, setCountries] = useState(BASE_COUNTRIES);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
+
+  useEffect(() => {
+    adminFetch('/api/admin/metrics/countries')
+      .then((r) => r.json())
+      .then((j) => {
+        if (j.success && Array.isArray(j.countries)) {
+          const enabled = j.countries.filter((c) => c.enabled);
+          setCountries([
+            { code: 'ALL', name: `🌍 All Active (${enabled.length})` },
+            ...enabled.map((c) => ({ code: c.code, name: `${c.flag} ${c.name}` }))
+          ]);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Filters
   const [source, setSource] = useState('all'); // 'all' | 'master' | 'client'
@@ -102,48 +122,72 @@ export default function AdminDataVault() {
     fetchLeads();
   };
 
-  const handleExportCSV = () => {
-    if (!leads.length) return;
-    const headers = [
-      'Business Name',
-      'Category Family',
-      'Category',
-      'Scraper Source',
-      'Country',
-      'City / Sub-vector',
-      'Phone Number',
-      'WhatsApp Available',
-      'WhatsApp Direct Link',
-      'Website',
-      'Quality Score',
-      'Address'
-    ];
+  const handleExportCSV = async () => {
+    if (!total && !leads.length) return;
+    setExporting(true);
+    try {
+      const allExportLeads = [];
+      let p = 1;
+      const maxPages = Math.max(1, Math.ceil((total || leads.length) / 200));
+      while (p <= maxPages) {
+        const params = new URLSearchParams({ source, limit: '200', page: String(p), sort });
+        if (country !== 'ALL') params.set('country', country);
+        if (selectedFamily !== 'ALL') params.set('family', selectedFamily);
+        if (query.trim()) params.set('q', query.trim());
+        if (hasPhoneOnly) params.set('hasPhone', 'true');
+        if (hasWhatsAppOnly) params.set('hasWhatsApp', 'true');
+        if (hasWebsiteOnly) params.set('hasWebsite', 'true');
+        const res = await adminFetch(`/api/admin/data/leads?${params.toString()}`);
+        const json = await res.json();
+        const batch = Array.isArray(json?.leads) ? json.leads : [];
+        allExportLeads.push(...batch);
+        if (batch.length < 200) break;
+        p += 1;
+      }
+      const rowsSource = allExportLeads.length > 0 ? allExportLeads : leads;
+      const headers = [
+        'Business Name',
+        'Category Family',
+        'Category',
+        'Scraper Source',
+        'Country',
+        'City / Sub-vector',
+        'Phone Number',
+        'WhatsApp Available',
+        'WhatsApp Direct Link',
+        'Website',
+        'Quality Score',
+        'Address'
+      ];
 
-    const rows = leads.map(l => [
-      `"${(l.name || '').replace(/"/g, '""')}"`,
-      `"${l.family || ''}"`,
-      `"${(l.category || '').replace(/"/g, '""')}"`,
-      `"${l.scraperSource === 'master' ? 'Master Fleet Scraper' : 'Client Desk Scraper'}"`,
-      `"${l.country || 'IN'}"`,
-      `"${(l.city || l.subVector || '').replace(/"/g, '""')}"`,
-      `"${l.phone || ''}"`,
-      `"${l.hasWhatsApp ? 'YES' : 'NO'}"`,
-      `"${l.whatsappLink || ''}"`,
-      `"${l.website || ''}"`,
-      `"${l.qualityScore || ''}"`,
-      `"${(l.address || '').replace(/"/g, '""')}"`
-    ]);
+      const rows = rowsSource.map(l => [
+        sanitizeCsvCell(l.name || ''),
+        sanitizeCsvCell(l.family || ''),
+        sanitizeCsvCell(l.category || ''),
+        sanitizeCsvCell(l.scraperSource === 'master' ? 'Master Fleet Scraper' : 'Client Desk Scraper'),
+        sanitizeCsvCell(l.country || 'IN'),
+        sanitizeCsvCell(l.city || l.subVector || ''),
+        sanitizeCsvCell(l.phone || ''),
+        sanitizeCsvCell(l.hasWhatsApp ? 'YES' : 'NO'),
+        sanitizeCsvCell(isSafeWhatsappUrl(l.whatsappLink) ? l.whatsappLink : ''),
+        sanitizeCsvCell(l.website || ''),
+        sanitizeCsvCell(l.qualityScore || ''),
+        sanitizeCsvCell(l.address || '')
+      ]);
 
-    const csvString = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\r\n');
-    const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', `Scraper_Vault_${source}_${country}_${Date.now()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+      const csvString = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\r\n');
+      const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.setAttribute('href', url);
+      link.setAttribute('download', `Scraper_Vault_${source}_${country}_${Date.now()}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } finally {
+      setExporting(false);
+    }
   };
 
   const handleResetLeads = async () => {
@@ -589,7 +633,7 @@ export default function AdminDataVault() {
                             {l.phone}
                           </span>
 
-                          {l.whatsappLink ? (
+                          {isSafeWhatsappUrl(l.whatsappLink) ? (
                             <a
                               href={l.whatsappLink}
                               target="_blank"
@@ -661,9 +705,9 @@ export default function AdminDataVault() {
             <span style={{ padding: '4px 8px', fontWeight: 800, color: '#0f172a' }}>Page {page}</span>
             <button
               type="button"
-              disabled={leads.length < 100}
+              disabled={page * 100 >= total || leads.length < 100}
               onClick={() => setPage(p => p + 1)}
-              style={{ padding: '4px 10px', borderRadius: 6, border: '1px solid #cbd5e1', background: '#ffffff', cursor: leads.length < 100 ? 'not-allowed' : 'pointer', fontSize: 11, fontWeight: 700 }}
+              style={{ padding: '4px 10px', borderRadius: 6, border: '1px solid #cbd5e1', background: '#ffffff', cursor: (page * 100 >= total || leads.length < 100) ? 'not-allowed' : 'pointer', fontSize: 11, fontWeight: 700 }}
             >
               Next
             </button>

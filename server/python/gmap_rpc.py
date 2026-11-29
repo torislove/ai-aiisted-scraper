@@ -470,17 +470,17 @@ def scrape_yellowpages_paginated(category, city, state="", country="US", max_pag
             return []
         soup = BeautifulSoup(html, "html.parser")
         out = []
-        for item in soup.select(".result, .v-card"):
-            name_el = item.select_one(".business-name")
+        for item in soup.select(".result, .v-card, .listing"):
+            name_el = item.select_one(".business-name, .listing__name--link")
             if not name_el:
                 continue
             name = name_el.get_text(strip=True)
-            phone_el = item.select_one(".phones")
+            phone_el = item.select_one(".phones, .mlr__item--phone")
             phone = phone_el.get_text(strip=True) if phone_el else ""
-            street_el = item.select_one(".street-address")
+            street_el = item.select_one(".street-address, .listing__address")
             locality_el = item.select_one(".locality")
             addr = ", ".join([el.get_text(strip=True) for el in (street_el, locality_el) if el]) or f"{city}, {state}".strip(", ")
-            site_el = item.select_one("a.track-visit-website")
+            site_el = item.select_one("a.track-visit-website, a.listing__mlr__link--website")
             website = site_el.get("href", "") if site_el else ""
             out.append({
                 "name": name, "phone": phone, "address": addr,

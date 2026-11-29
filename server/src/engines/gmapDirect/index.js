@@ -144,7 +144,7 @@ async function scrapeDirectGoogleMapsBatch({
           radius,
           country: cc,
           maxPages: pagesForQuery
-        }, 12000);
+        }, 24000);
       });
 
       for (const raw of res?.leads || []) {
@@ -165,7 +165,7 @@ async function scrapeDirectGoogleMapsBatch({
 async function lookupPlaceInGoogleMaps({ name, locality = '', city = '', lat = null, lng = null, country = 'IN', placeId = '' }) {
   if ((!name && !placeId) || !(await isTlsSidecarHealthy())) return null;
   const res = await rescueRpcSemaphore.run(() =>
-    postSidecarJson('/lookup/gmap-place', { name, locality, city, lat, lng, country, placeId }, 7500)
+    postSidecarJson('/lookup/gmap-place', { name, locality, city, lat, lng, country, placeId }, 12000)
   );
   if (!res?.place) return null;
   return classifyAndBuildGmapLead(res.place, { name: locality, lat, lng }, city, country, res.place.category || '');

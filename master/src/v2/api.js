@@ -351,7 +351,7 @@ export async function restoreTrash(ids, sessionId = '') {
 
 export function sessionExportUrl(sessionId, format = 'csv', options = {}) {
   const actualFormat = format === 'area-csv' ? 'csv' : format;
-  let url = `${API_URL}/sessions/export/${encodeURIComponent(sessionId)}?format=${actualFormat}`;
+  let url = `${API_URL}/sessions/export?sessionId=${encodeURIComponent(sessionId)}&format=${actualFormat}`;
   if (format === 'area-csv' || options?.divided) url += '&divided=true';
   if (options && options.area && options.area !== 'all') url += `&area=${encodeURIComponent(options.area)}`;
   return url;

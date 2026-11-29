@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Check, Edit3, Loader2, X } from 'lucide-react';
-import { cx } from '../../ui';
+import { cx } from '../../uiFormatters';
 
 const COLOR_OPTIONS = ['#00f0ff', '#39ff14', '#ff007f', '#ffaa00', '#a855f7', '#3b82f6'];
 

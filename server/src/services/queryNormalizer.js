@@ -189,7 +189,8 @@ const PROTECTED_MODIFIERS = new Set([
   'investor', 'investors', 'capital', 'equity', 'venture', 'fund', 'funds', 'angel', 'angels',
   'syndicate', 'syndicates', 'doctor', 'doctors', 'dentist', 'dentists', 'surgeon', 'surgeons',
   'physician', 'physicians', 'pediatrician', 'pediatricians', 'photographer', 'photographers',
-  'photography', 'advocate', 'advocates', 'lawyer', 'lawyers', 'attorney', 'attorneys', 'cpa', 'architect'
+  'photography', 'advocate', 'advocates', 'lawyer', 'lawyers', 'attorney', 'attorneys', 'cpa', 'architect',
+  'space', 'spaces', 'working', 'coworking', 'hospital', 'orthodontist', 'orthodontists', 'speciality', 'specialty', 'multispeciality'
 ]);
 
 function fuzzyMatchWord(token, candidates) {
@@ -278,20 +279,38 @@ function normalizeScrapeIntent(input, locFallback = '', ccFallback = 'IN') {
     country = String(input.country || ccFallback || 'IN').toUpperCase();
   }
 
-  // 1. Extract and strip Sovereign Country suffix (IN, US, GB, AU, AE, UK, UAE, CA, DE, FR, SG, NZ, IE)
+  // Strip natural-language prefixes & trailing intent/directive tokens
+  const directives = {};
+  qRaw = qRaw
+    .replace(/^(?:can\s+you\s+(?:please\s+)?(?:find|get|search|show)|could\s+you\s+find|please\s+(?:find|get)|find\s+me|search\s+for|look\s+for|show\s+me)\s+/i, '')
+    .replace(/^(?:the|all|top(?:\s+\d+)?|best)\s+/i, '');
+  if (/\b(?:phones?:\s*(?:yes|true|only)|has:phones?)\b/i.test(qRaw)) {
+    directives.phonesOnly = true;
+    qRaw = qRaw.replace(/\b(?:phones?:\s*(?:yes|true|only)|has:phones?)\b/gi, ' ');
+  }
+  if (/\b(?:(?:site|web|website):\s*(?:yes|true|only)|has:(?:site|website|web))\b/i.test(qRaw)) {
+    directives.websiteOnly = true;
+    qRaw = qRaw.replace(/\b(?:(?:site|web|website):\s*(?:yes|true|only)|has:(?:site|website|web))\b/gi, ' ');
+  }
+  const targetM = qRaw.match(/\b(?:target|min|max|goal):(\d+)\b/i);
+  if (targetM) { directives.target = Number(targetM[1]); qRaw = qRaw.replace(/\b(?:target|min|max|goal):\d+\b/gi, ' '); }
+  qRaw = qRaw.replace(/\b(?:open\s+now|24\s*hours?|24\s*\/\s*7|near\s+me|with\s+phone\s*(?:number|no)?)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+  if (locRaw) locRaw = locRaw.replace(/\b(?:open\s+now|24\s*hours?|24\s*\/\s*7|near\s+me)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+
+  // 1. Extract and strip Sovereign Country suffix
   const fullLocString = `${qRaw} ${locRaw}`.trim();
-  const delimCC = fullLocString.match(/(?:,\s*|\s*[·•|–—-]\s*|\(\s*)(IN|US|GB|AU|AE|UK|UAE|CA|DE|FR|SG|NZ|IE)\b/i);
-  const endCC = fullLocString.match(/[\s,]+(IN|US|GB|AU|AE|UK|UAE|CA|DE|FR|SG|NZ|IE)$/i);
+  const delimCC = fullLocString.match(/(?:,\s*|\s*[·•|–—]\s*|\s+-\s+|\(\s*)(IN|US|GB|AU|AE|UK|UAE)\b/i);
+  const endCC = fullLocString.match(/[\s,]+(IN|US|GB|AU|AE|UK|UAE)$/i);
   const ccMatch = delimCC || endCC;
   if (ccMatch) {
     let code = ccMatch[1].toUpperCase();
     if (code === 'UK') code = 'GB';
     if (code === 'UAE') code = 'AE';
     country = code;
-    qRaw = qRaw.replace(new RegExp(`(?:,\\s*|\\s*[·•|–—-]\\s*|\\(\\s*)${ccMatch[1]}\\b`, 'ig'), ' ')
+    qRaw = qRaw.replace(new RegExp(`(?:,\\s*|\\s*[·•|–—]\\s*|\\s+-\\s+|\\(\\s*)${ccMatch[1]}\\b`, 'ig'), ' ')
       .replace(new RegExp(`[\\s,]+${ccMatch[1]}$`, 'ig'), ' ').trim();
     if (locRaw) {
-      locRaw = locRaw.replace(new RegExp(`(?:,\\s*|\\s*[·•|–—-]\\s*|\\(\\s*)${ccMatch[1]}\\b`, 'ig'), ' ')
+      locRaw = locRaw.replace(new RegExp(`(?:,\\s*|\\s*[·•|–—]\\s*|\\s+-\\s+|\\(\\s*)${ccMatch[1]}\\b`, 'ig'), ' ')
         .replace(new RegExp(`[\\s,]+${ccMatch[1]}$`, 'ig'), ' ').trim();
     }
   }
@@ -323,11 +342,11 @@ function normalizeScrapeIntent(input, locFallback = '', ccFallback = 'IN') {
   qRaw = qRaw.replace(/\b\d+\s+(?:zones?|wards?|mandals?|localities?|districts?)\b/gi, ' ').replace(/\s+/g, ' ').trim();
   if (locRaw) locRaw = locRaw.replace(/\b\d+\s+(?:zones?|wards?|mandals?|localities?|districts?)\b/gi, ' ').replace(/\s+/g, ' ').trim();
 
-  // 4. Delimiter split if locRaw is empty: middle dot (·), bullet (•), pipe (|), em-dash (—), en-dash (–), hyphen (-)
+  // 4. Delimiter split if locRaw is empty: whitespace-bound hyphen (\s+-\s+) or symbol delimiters (preserves 'multi-speciality', 'co-working')
   if (!locRaw && qRaw) {
-    const delimMatch = qRaw.match(/\s*(?:·|•|\||–|—|-)\s*/);
-    if (delimMatch) {
-      const parts = qRaw.split(/\s*(?:·|•|\||–|—|-)\s*/).map((p) => p.trim()).filter(Boolean);
+    const delimRe = /\s*(?:·|•|\||–|—)\s*|\s+-\s+/;
+    if (delimRe.test(qRaw)) {
+      const parts = qRaw.split(delimRe).map((p) => p.trim()).filter(Boolean);
       if (parts.length >= 2) {
         qRaw = parts[0];
         locRaw = parts.slice(1).join(' ');
@@ -337,7 +356,7 @@ function normalizeScrapeIntent(input, locFallback = '', ccFallback = 'IN') {
 
   // 5. Preposition split or trailing city check if locRaw is still empty
   if (!locRaw && qRaw) {
-    const prep = qRaw.match(/^(.*?)\s+(?:in|near|at|around)\s+(.*)$/i) || qRaw.match(/^(.*?),\s*(.*)$/);
+    const prep = qRaw.match(/^(.*?)\s+(?:in|near|at|around|à|in\s+der)\s+(.*)$/i) || qRaw.match(/^(.*?),\s*(.*)$/);
     if (prep) {
       qRaw = prep[1].trim();
       locRaw = prep[2].trim();
@@ -361,24 +380,14 @@ function normalizeScrapeIntent(input, locFallback = '', ccFallback = 'IN') {
     }
   }
 
-  // 6. Clean locRaw of embedded prepositions or repeated category words
+  // 6. Clean locRaw while keeping multi-word localities intact
   if (locRaw) {
-    const words = locRaw.split(/\s+/).filter(Boolean);
-    let matchedHead = false;
-    for (let take = Math.min(3, words.length); take >= 1; take--) {
-      const head = words.slice(0, take).join(' ');
-      const norm = normalizeLocation(head);
-      if (norm.changed || KNOWN_CITY_NAMES.some((c) => c.toLowerCase() === norm.value.toLowerCase())) {
-        locRaw = norm.value;
-        matchedHead = true;
-        break;
-      }
-    }
-    if (!matchedHead) {
+    const normFull = normalizeLocation(locRaw);
+    if (normFull.changed || KNOWN_CITY_NAMES.some((c) => c.toLowerCase() === normFull.value.toLowerCase())) {
+      locRaw = normFull.value;
+    } else {
       const prep = locRaw.match(/^(?:.*?\s+)?(?:in|near|at|around)\s+(.*)$/i);
-      if (prep) {
-        locRaw = prep[1].trim();
-      }
+      if (prep) locRaw = prep[1].trim();
     }
     locRaw = locRaw.replace(/^[,\s·•|–—-]+|[,\s·•|–—-]+$/g, '').trim();
   }
@@ -400,6 +409,7 @@ function normalizeScrapeIntent(input, locFallback = '', ccFallback = 'IN') {
     query: normQ.value || qRaw,
     location: normL.value || locRaw,
     country: String(country || 'IN').toUpperCase(),
+    directives,
     correctedQuery: normQ.changed,
     correctedLocation: normL.changed
   };

@@ -110,7 +110,8 @@ async function scrapeIntlPractitioners({
           landlinePhone: ph.landlinePhone || '',
           whatsappLink: ph.whatsappLink || '',
           whatsappAvailable: Boolean(ph.whatsappLink),
-          website: targetUrl.split('?')[0],
+          practoUrl: targetUrl.split('?')[0],
+          website: '',
           entityType: 'individual',
           source: reg.source,
           verified: true

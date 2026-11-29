@@ -52,7 +52,9 @@ function flushToDisk() {
   try {
     if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
     const list = Array.from(foldersMap.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-    fs.writeFileSync(FOLDERS_FILE, JSON.stringify({ version: 2, folders: list }, null, 2), 'utf8');
+    const tmp = `${FOLDERS_FILE}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ version: 2, folders: list }, null, 2), 'utf8');
+    fs.renameSync(tmp, FOLDERS_FILE);
   } catch (_) {}
 }
 
@@ -138,8 +140,9 @@ function backfillFromStore() {
     changed = true;
   }
 
-  // Group orphan leads missing sessionId into canonical folder
-  const orphans = new Map();
+  // Group orphan leads missing sessionId into canonical folder & bind into store index
+  const orphanIds = new Map();
+  const orphanMeta = new Map();
   for (const l of store.getAllVendors()) {
     if (l.sessionId) continue;
     const query = cleanLabel(l.query || l.category, 'Leads');
@@ -147,9 +150,15 @@ function backfillFromStore() {
     const country = String(l.country || 'IN').toUpperCase();
     const sid = `legacy_${slugKey(query)}_${slugKey(city)}_${country.toLowerCase()}`;
     l.sessionId = sid;
-    if (!orphans.has(sid)) orphans.set(sid, { query, city, country });
+    if (!orphanMeta.has(sid)) orphanMeta.set(sid, { query, city, country });
+    if (!orphanIds.has(sid)) orphanIds.set(sid, []);
+    if (l.id) orphanIds.get(sid).push(l.id);
   }
-  for (const [sid, meta] of orphans.entries()) {
+  for (const [sid, meta] of orphanMeta.entries()) {
+    const ids = orphanIds.get(sid) || [];
+    if (ids.length > 0 && typeof store.bindLeadsToSession === 'function') {
+      store.bindLeadsToSession(sid, ids);
+    }
     const fid = makeCanonicalFolderId(meta.query, meta.city, meta.country);
     attachSessionToFolder({ folderId: fid, sessionId: sid, ...meta, status: 'complete' });
     changed = true;
@@ -187,6 +196,9 @@ function initFolderStore() {
             isMaster: Boolean(f.isMaster), scope: f.scope || '',
             status, ts: f.updatedAt || f.createdAt || Date.now()
           });
+          if (restored && f.runsMeta && typeof f.runsMeta === 'object') {
+            restored.runsMeta = { ...(restored.runsMeta || {}), ...f.runsMeta };
+          }
           if (restored && f.userArchived) {
             restored.userArchived = true;
             restored.archivedAt = f.archivedAt || f.updatedAt || Date.now();
@@ -227,10 +239,11 @@ function startFolder({ sessionId, query, city, country, totalZones = 1, complete
 function updateFolderProgress(sessionIdOrFolderId, { completedZones, status, totalZones } = {}) {
   const folder = resolveFolder(sessionIdOrFolderId);
   if (!folder) return null;
-  // A stopped/error run with zero leads is still a record worth keeping: it holds
-  // the resume cursor and the failure reason. Deleting it silently broke "Resume".
-  if (folder.runsMeta?.[sessionIdOrFolderId] && Number.isFinite(completedZones)) {
-    folder.runsMeta[sessionIdOrFolderId].completedZones = Number(completedZones);
+  const runSid = folder.runsMeta?.[sessionIdOrFolderId]
+    ? sessionIdOrFolderId
+    : (Array.isArray(folder.sessionIds) && folder.sessionIds.length ? folder.sessionIds[folder.sessionIds.length - 1] : null);
+  if (runSid && folder.runsMeta?.[runSid] && Number.isFinite(completedZones)) {
+    folder.runsMeta[runSid].completedZones = Number(completedZones);
   }
   if (Number.isFinite(completedZones)) folder.completedZones = Math.max(folder.completedZones || 0, Number(completedZones));
   if (Number.isFinite(totalZones)) folder.totalZones = Math.max(folder.totalZones || 1, Number(totalZones));

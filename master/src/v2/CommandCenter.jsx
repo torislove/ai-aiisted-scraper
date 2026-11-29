@@ -65,15 +65,24 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const masterZones = useMasterZones(city, country);
 
   const [filterState, setFilterState] = useState({
-    query: '', phoneOnly: false, landlineOnly: false, websiteOnly: false, noWebsiteOnly: false, emailOnly: false, deepOnly: false, primeOnly: false, minRating: 0, sort: 'newest'
+    query: '', source: 'all', phoneOnly: false, landlineOnly: false, whatsAppOnly: false, dmOnly: false, websiteOnly: false, noWebsiteOnly: false, emailOnly: false, deepOnly: false, primeOnly: false, minRating: 0, sort: 'newest'
   });
 
   const handleFilterChange = useCallback((key, val) => {
-    setFilterState((prev) => ({ ...prev, [key]: val }));
+    setFilterState((prev) => {
+      const next = { ...prev, [key]: val };
+      if (key === 'phoneOnly' && val) next.landlineOnly = false;
+      if (key === 'landlineOnly' && val) next.phoneOnly = false;
+      if (key === 'websiteOnly' && val) next.noWebsiteOnly = false;
+      if (key === 'noWebsiteOnly' && val) next.websiteOnly = false;
+      return next;
+    });
     if (key === 'query') vault.setSearchQuery(val);
     if (key === 'source') vault.setSourceFilter(val || 'all');
     if (key === 'phoneOnly') { vault.setMobileOnly(val); if (val) vault.setLandlineOnly(false); }
     if (key === 'landlineOnly') { vault.setLandlineOnly(val); if (val) vault.setMobileOnly(false); }
+    if (key === 'whatsAppOnly') vault.setWhatsappOnly(Boolean(val));
+    if (key === 'dmOnly') vault.setDecisionMakerOnly(Boolean(val));
     if (key === 'websiteOnly') { vault.setWebsiteOnly(val); if (val) vault.setNoWebsiteOnly(false); }
     if (key === 'noWebsiteOnly') { vault.setNoWebsiteOnly(val); if (val) vault.setWebsiteOnly(false); }
     if (key === 'emailOnly') vault.setEmailOnly(Boolean(val));
@@ -84,7 +93,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   }, [vault]);
 
   const handleResetFilters = useCallback(() => {
-    setFilterState({ query: '', source: 'all', phoneOnly: false, landlineOnly: false, websiteOnly: false, noWebsiteOnly: false, emailOnly: false, deepOnly: false, primeOnly: false, minRating: 0, sort: 'newest' });
+    setFilterState({ query: '', source: 'all', phoneOnly: false, landlineOnly: false, whatsAppOnly: false, dmOnly: false, websiteOnly: false, noWebsiteOnly: false, emailOnly: false, deepOnly: false, primeOnly: false, minRating: 0, sort: 'newest' });
     vault.resetFilters();
   }, [vault]);
 
@@ -125,11 +134,16 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   scanningRef.current = stream.scanning;
 
   useEffect(() => {
-    const next = new URLSearchParams();
-    if (query) next.set('q', query);
-    if (city) next.set('city', city);
-    if (country && country !== 'IN') next.set('country', country);
-    setSearchParams(next, { replace: true });
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (query) next.set('q', query);
+      else next.delete('q');
+      if (city) next.set('city', city);
+      else next.delete('city');
+      if (country && country !== 'IN') next.set('country', country);
+      else next.delete('country');
+      return next;
+    }, { replace: true });
   }, [query, city, country, setSearchParams]);
 
   const handleStartSweep = useCallback(async (subs, explicitZones, overrideParams = {}) => {
@@ -375,7 +389,9 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
                       const ids = (rows || []).map((r) => r.id).filter(Boolean);
                       if (ids.length === 0) return;
                       const res = await deepEnrichBatch(ids, stream.currentRun?.sessionId || null);
-                      if (res?.updatedVendors?.length) {
+                      if (res?.queued > 0) {
+                        toast.success(`Queued ${res.queued} leads for deep contact enrichment!`);
+                      } else if (res?.updatedVendors?.length) {
                         for (const uv of res.updatedVendors) vault.ingestLead(uv);
                         toast.success(`Deep enriched ${res.updatedVendors.length} visible leads!`);
                       } else {
@@ -430,13 +446,24 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
           const detail = await scrapedFolders.loadFolderScope(folder.id, {});
           if (detail?.leads?.length) exportLeadsToVcf(detail.leads, `${folder.query}_${folder.city}_contacts`);
         }}
-        onResumeFolder={async (id) => { await scrapedFolders.resumeFolder(id); toast.success('Resumed remaining zones into folder.'); }}
-        onDeleteFolder={(id) => scrapedFolders.deleteFolder(id)}
+        onResumeFolder={async (id) => {
+          const res = await scrapedFolders.resumeFolder(id);
+          if (res?.sessionId) activeSessionIdRef.current = res.sessionId;
+          setHasExecutedSearch(true);
+          setActiveTab('leads');
+          toast.success('Resumed remaining zones into folder.');
+        }}
+        onDeleteFolder={async (id) => {
+          const activeMatch = scrapedFolders.activeSelection?.folderId === id;
+          await scrapedFolders.deleteFolder(id);
+          if (activeMatch) vault.clearVault();
+        }}
       />
 
       <CockpitDossierDrawer
         vendor={selectedVendor} country={country} onClose={() => setSelectedVendor(null)} enriching={enrichingVendor}
-        onEnrich={async (v) => {
+        onSaveToFolder={() => setIsFoldersModalOpen(true)}
+        onDeepEnrich={async (v) => {
           setEnrichingVendor(true);
           try {
             const res = await deepEnrichVendor(v.id);
@@ -445,7 +472,15 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
         }}
       />
 
-      <MissionCompleteDrawer run={missionCompleteRun} onClose={() => setMissionCompleteRun(null)} onExport={() => vault.exportCsv(`${query}_${city}_leads.csv`)} />
+      <MissionCompleteDrawer
+        isOpen={Boolean(missionCompleteRun)}
+        leadsCount={vault.metrics.total}
+        mobilesCount={vault.metrics.mobiles}
+        whatsappCount={vault.metrics.whatsapps}
+        onExportCsv={() => vault.exportCsv(`${query || 'master'}_${city || 'territory'}_leads.csv`)}
+        onOpenFolder={() => setIsFoldersModalOpen(true)}
+        onClose={() => setMissionCompleteRun(null)}
+      />
     </div>
   );
 }

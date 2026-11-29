@@ -46,10 +46,16 @@ export default function AdminClients() {
       });
       const json = await res.json();
       if (json.success) {
-        toast.success(`Client ${json.client.name} created!`);
+        const extra = json.tempPassword ? ` (Temp Password: ${json.tempPassword})` : '';
+        if (json.tempPassword && navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText(json.tempPassword).catch(() => {});
+        }
+        toast.success(`Client ${json.client.name} created!${extra}`, { duration: 7000 });
         setNewClientName('');
         setNewClientEmail('');
         fetchClients();
+      } else {
+        toast.error(json.message || json.error || 'Failed to create client');
       }
     } catch (e) {
       toast.error('Failed to create client');
@@ -79,9 +85,29 @@ export default function AdminClients() {
       if (json.success) {
         toast.success(`Client ${clientName} deleted`);
         fetchClients();
+      } else {
+        toast.error(json.message || 'Cannot delete client');
       }
     } catch (e) {
       toast.error('Failed to delete client');
+    }
+  };
+
+  const handlePlanChange = async (clientId, plan) => {
+    try {
+      const res = await adminFetch(`/api/admin/clients/${clientId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ plan })
+      });
+      const json = await res.json();
+      if (json.success) {
+        toast.success(`Workspace plan updated to ${plan.toUpperCase()}`);
+        fetchClients();
+      } else {
+        toast.error(json.message || 'Failed to update plan');
+      }
+    } catch (_) {
+      toast.error('Failed to update plan');
     }
   };
 
@@ -151,10 +177,9 @@ export default function AdminClients() {
             onChange={(e) => setNewClientPlan(e.target.value)}
             style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid rgba(217, 119, 6, 0.3)', fontSize: 12.5, fontWeight: 700 }}
           >
-            <option value="standard">Standard Edge Node</option>
-            <option value="dedicated">Dedicated Compute Node</option>
+            <option value="starter">Starter Edge Node</option>
+            <option value="pro">Professional Compute Node</option>
             <option value="enterprise">Fleet Enterprise Node</option>
-            <option value="unlimited">Master Unlimited</option>
           </select>
           <button
             type="submit"
@@ -204,9 +229,15 @@ export default function AdminClients() {
                       <div style={{ fontSize: 10.5, color: '#94a3b8', fontWeight: 600 }}>ID: {c.id}</div>
                     </td>
                     <td style={{ padding: '12px 18px' }}>
-                      <span className="admin-badge admin-badge-amber">
-                        {(c.plan === 'starter' ? 'STANDARD NODE' : (c.plan || 'ENTERPRISE')).toUpperCase()}
-                      </span>
+                      <select
+                        value={c.plan || 'starter'}
+                        onChange={(e) => handlePlanChange(c.id, e.target.value)}
+                        style={{ padding: '3px 8px', borderRadius: 6, border: '1px solid rgba(217,119,6,0.35)', background: '#fffbeb', color: '#92400e', fontSize: 11, fontWeight: 800, cursor: 'pointer' }}
+                      >
+                        <option value="starter">STARTER</option>
+                        <option value="pro">PRO</option>
+                        <option value="enterprise">ENTERPRISE</option>
+                      </select>
                     </td>
                     <td style={{ padding: '12px 18px', color: '#334155' }}>
                       {c.loginEmail || c.email || '—'}

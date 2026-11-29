@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Search, LayoutDashboard, FolderArchive, Wifi, WifiOff, Layers } from 'lucide-react';
-import { Logo, StatusPill, formatNumber } from '../ui';
+import { Logo, StatusPill } from '../ui';
+import { formatNumber } from '../uiFormatters';
 import { HOME_ROUTE } from '../../desktop';
 import AccountMenu from './AccountMenu';
 import LiquidButton from '@shared/ui/LiquidButton';

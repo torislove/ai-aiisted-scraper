@@ -36,19 +36,19 @@ async function scrapeSovereignSingleZone({
     tasks.push(scrapeJustdialSingleZone({ category, city, zoneName, zone, zoneIndex, subcategories: jdSubcats, onLead, signal }).catch(() => null));
     tasks.push(scrapeDeepWebSerp({ category, city: fullLoc, country: cc, maxPages: 2, onLead, signal }).catch(() => null));
   } else if (cc === 'US' || cc === 'CA') {
-    const queries = Array.from(new Set([category, ...(subcategories || [])].filter(Boolean)));
+    const queries = Array.from(new Set([category, ...(subcategories || [])].filter(Boolean))).slice(0, 4);
     for (const q of queries) {
-      tasks.push(scrapeYellowpagesTls({ category: q, city: fullLoc, country: cc, maxPages: 4, onLead, log }).catch(() => null));
+      tasks.push(scrapeYellowpagesTls({ category: q, city: fullLoc, country: cc, maxPages: 3, signal, onLead, log }).catch(() => null));
     }
     tasks.push(scrapeDeepWebSerp({ category, city: fullLoc, country: cc, maxPages: 2, onLead, signal }).catch(() => null));
   } else {
-    // Sovereign Directories & SERP across GB, AU, AE, DE, FR, SG, NZ, IE in every zone
-    const intlQueries = Array.from(new Set([category, ...(subcategories || [])].filter(Boolean)));
+    // Sovereign Directories & SERP across GB, AU, AE (plus any admin-enabled market) in every zone
+    const intlQueries = Array.from(new Set([category, ...(subcategories || [])].filter(Boolean))).slice(0, 4);
     for (const q of intlQueries) {
       if (cc === 'GB' || cc === 'AU' || cc === 'AE') {
-        tasks.push(scrapeDirectoryTls({ category: q, city: zoneName || city, country: cc, maxPages: 2, onLead, log }).catch(() => null));
+        tasks.push(scrapeDirectoryTls({ category: q, city: fullLoc, country: cc, maxPages: 2, signal, onLead, log }).catch(() => null));
       }
-      tasks.push(scrapeDirectoryTls({ category: q, city: fullLoc, country: 'BING_LOCAL', maxPages: 2, onLead, log }).catch(() => null));
+      tasks.push(scrapeDirectoryTls({ category: q, city: fullLoc, country: cc, engine: 'bing_local', maxPages: 2, signal, onLead, log }).catch(() => null));
       tasks.push(scrapeDeepWebSerp({ category: q, city: fullLoc, country: cc, maxPages: 2, onLead, signal }).catch(() => null));
     }
   }
@@ -113,10 +113,10 @@ async function scrapeSovereignDirectory({
       poiPromise,
       ...serpBurst,
       ...topQueries.slice(0, 4).map((q) =>
-        scrapeDirectoryTls({ category: q, city, country: cc, maxPages: 2, onLead, log }).catch(() => null)
+        scrapeDirectoryTls({ category: q, city, country: cc, maxPages: 2, signal, onLead, log }).catch(() => null)
       ),
       ...topQueries.slice(0, 2).map((q) =>
-        scrapeDirectoryTls({ category: q, city, country: 'BING_LOCAL', maxPages: 1, onLead, log }).catch(() => null)
+        scrapeDirectoryTls({ category: q, city, country: cc, engine: 'bing_local', maxPages: 1, signal, onLead, log }).catch(() => null)
       )
     ]);
     return { success: true };

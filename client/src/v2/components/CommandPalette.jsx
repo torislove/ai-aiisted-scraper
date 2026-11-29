@@ -8,7 +8,7 @@ import {
 import {
   isMasterRuntime, openClientWorkspace, openMasterWorkspace, openPortalLogin
 } from '../utils/editionSwitch';
-import { useExtension } from '../context/ExtensionContext';
+import { useExtension } from '../context/extensionState';
 
 const MARKETS = [
   { code: 'IN', label: 'India — 633 Districts & Tech Corridors', icon: '🇮🇳' },

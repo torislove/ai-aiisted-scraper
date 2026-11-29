@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { RotateCcw, Trash2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { cx, formatNumber } from '../ui';
+import { cx, formatNumber } from '../uiFormatters';
 import { getTrash, restoreTrash } from '../api';
 
 /**

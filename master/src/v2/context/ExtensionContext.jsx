@@ -1,5 +1,5 @@
 import React, {
-  createContext, useCallback, useContext, useEffect, useMemo, useRef, useState
+  useCallback, useEffect, useMemo, useRef, useState
 } from 'react';
 import { API_URL } from '../../apiConfig';
 import { authHeaders, getSession } from '../auth';
@@ -7,32 +7,11 @@ import { detectDeviceHardware } from '../utils/deviceRamEngine';
 import { detectExtension, pairExtension, startRelayAgent } from '../utils/relayAgent';
 import { detectUserBrowser } from '../utils/browserDetect';
 import ExtensionGatewayModal from '../components/modals/ExtensionGatewayModal';
+import { ExtensionContext } from './extensionState';
 
 const VERIFIED_KEY = 'scraper_master_ext_verified_v1';
 const SKIP_EXTENSION_KEY = 'scraper_skip_extension';
 const EASY_SCRAPE_MODE = import.meta.env.VITE_EASY_SCRAPE !== '0';
-
-const DEFAULT_EXTENSION_CONTEXT = {
-  ext: { installed: false, version: null, ready: false, transport: 'none' },
-  userBrowser: { name: 'Microsoft Edge', badge: 'Edge', storeUrl: 'https://microsoftedge.microsoft.com/addons/detail/gcmknikiliglejekhghkdplkjgkjjkdm' },
-  ready: false,
-  checking: false,
-  hardware: { ramGb: 16, cores: 8, tier: 'T2 Standard' },
-  gatewayOpen: false,
-  gatewayMode: 'connect',
-  targetMeta: null,
-  skippedExtension: false,
-  skipAndRunLocal: () => {},
-  resetLocalMode: () => {},
-  ensureConnected: (onReady) => { if (typeof onReady === 'function') onReady(); },
-  openTelemetry: () => {},
-  openSetup: () => {},
-  closeGateway: () => {},
-  completeProceed: () => {},
-  fetchServerStatus: () => Promise.resolve({ ok: true })
-};
-
-const ExtensionContext = createContext(DEFAULT_EXTENSION_CONTEXT);
 
 function resolveMasterUserId() {
   try {
@@ -303,9 +282,4 @@ export function ExtensionProvider({ children }) {
       <ExtensionGatewayModal />
     </ExtensionContext.Provider>
   );
-}
-
-export function useExtension() {
-  const ctx = useContext(ExtensionContext);
-  return ctx || DEFAULT_EXTENSION_CONTEXT;
 }

@@ -13,6 +13,7 @@ const { resolveQuerySync } = require('../taxonomy/universalBrain');
 const { normalizeScrapeIntent, disambiguateEntity } = require('./queryNormalizer');
 const { KNOWN_CITIES } = require('../geo');
 const { disambiguateLocation } = require('../geo/locationDisambiguator');
+const { isCountryEnabled } = require('../countryRegistry');
 const store = require('../store');
 
 const COUNTRY_FLAGS = {
@@ -141,6 +142,7 @@ function detectCountryMismatch(queryText, activeCountry = 'IN') {
   const qLower = String(queryText || '').toLowerCase();
 
   for (const place of SOVEREIGN_PLACES) {
+    if (!isCountryEnabled(place.country)) continue;
     const escaped = place.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const wordRe = new RegExp(`\\b${escaped}\\b`, 'i');
     if (wordRe.test(qLower)) {
@@ -208,8 +210,9 @@ async function suggest(input = {}, countryFallback = 'IN') {
   const suggestions = [];
   const primaryLabel = brainHit?.label || umbrella?.label || umbrella?.key || commodity?.label || niche?.label || categoryPart;
 
-  // Check for multi-location / homonymous places (e.g. Siripuram, Springfield, Richmond, etc.)
-  const targetLoc = locationPart || (!norm.correctedLocation ? categoryPart : '');
+  // Check for multi-location / homonymous places ONLY when explicit location exists or category didn't match a sector/niche
+  const hasKnownCategoryHit = Boolean(brainHit || umbrella || commodity || niche);
+  const targetLoc = locationPart || (!norm.correctedLocation && !hasKnownCategoryHit ? categoryPart : '');
   const disambiguated = targetLoc.length >= 2 ? await disambiguateLocation(targetLoc, effectiveCountry) : [];
 
   if (disambiguated.length > 0) {

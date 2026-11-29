@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, CircleDot, Globe2, Phone, Search, X, Zap } from 'lucide-react';
-import { StatusPill, cx, formatNumber, relativeTime } from '../../ui';
+import { StatusPill } from '../../ui';
+import { cx, formatNumber, relativeTime } from '../../uiFormatters';
 
 export function vendorInitial(vendor) {
   return (vendor?.name || '?').slice(0, 1).toUpperCase();

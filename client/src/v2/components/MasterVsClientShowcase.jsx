@@ -16,7 +16,7 @@ import {
   Users
 } from 'lucide-react';
 import LiquidButton3D from './LiquidButton3D';
-import { useExtension } from '../context/ExtensionContext';
+import { useExtension } from '../context/extensionState';
 import { openClientWorkspace, openMasterWorkspace } from '../utils/editionSwitch';
 
 /**

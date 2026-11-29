@@ -13,6 +13,7 @@ const { haversineKm } = require('./geo/osmPolygon');
 const { isDummyPhoneDigits, isTollFreeNumber, isVirtualProxyInPhone, parsePhoneDetails, BLACKLISTED_PHONES } = require('./engines/phoneUtils');
 const { trustRank, tokenSetRatio, extractBrandCore, computeQualityScore, computeRelevanceScore, dedupeByCompanyDomain, applyUniversalFilters } = require('./services/goldenMerger');
 const { parseAddress } = require('./services/addressParser');
+const { sanitizeCsvCell } = require('./middleware/security');
 
 const SANDBOX_SLUG = String(process.env.SANDBOX_USER_ID || '').replace(/[^a-zA-Z0-9_-]/g, '');
 const DB_DIR = process.env.STORAGE_ROOT
@@ -391,14 +392,18 @@ function mergeIntoExisting(existing, incoming) {
 const pendingJournalLines = [];
 let journalFlushTimer = null;
 let isCompacting = false;
+let journalWriteChain = Promise.resolve();
 
 function flushPendingJournal() {
   if (journalFlushTimer) { clearTimeout(journalFlushTimer); journalFlushTimer = null; }
   if (pendingJournalLines.length === 0) return;
   const chunk = pendingJournalLines.splice(0, pendingJournalLines.length).join('');
-  try {
-    fs.appendFile(JOURNAL_FILE, chunk, 'utf8', () => { });
-  } catch (_) { }
+  journalWriteChain = journalWriteChain.then(async () => {
+    try {
+      if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
+      await fs.promises.appendFile(JOURNAL_FILE, chunk, 'utf8');
+    } catch (_) { }
+  });
 }
 
 function enqueueJournalWrite(lead) {
@@ -413,23 +418,36 @@ function enqueueJournalWrite(lead) {
   } catch (_) { }
 }
 
+function flushSync() {
+  if (journalFlushTimer) { clearTimeout(journalFlushTimer); journalFlushTimer = null; }
+  try {
+    if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
+    pendingJournalLines.splice(0, pendingJournalLines.length);
+    const lines = Array.from(leadsById.values()).map((l) => JSON.stringify(l)).join('\n');
+    const tmp = `${JOURNAL_FILE}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmp, lines ? lines + '\n' : '', 'utf8');
+    fs.renameSync(tmp, JOURNAL_FILE);
+  } catch (_) { }
+}
+
 function compactJournal() {
   if (isCompacting) return;
   isCompacting = true;
-  try {
-    flushPendingJournal();
-    if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
-    const lines = Array.from(leadsById.values()).map((l) => JSON.stringify(l)).join('\n');
-    const tmp = `${JOURNAL_FILE}.tmp`;
-    fs.writeFile(tmp, lines ? lines + '\n' : '', 'utf8', (err) => {
-      try {
-        if (!err) fs.renameSync(tmp, JOURNAL_FILE);
-      } catch (_) { }
+  flushPendingJournal();
+  journalWriteChain = journalWriteChain.then(async () => {
+    try {
+      if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
+      // Drain any lines queued while waiting on previous append
+      pendingJournalLines.splice(0, pendingJournalLines.length);
+      const lines = Array.from(leadsById.values()).map((l) => JSON.stringify(l)).join('\n');
+      const tmp = `${JOURNAL_FILE}.${process.pid}.${Date.now()}.tmp`;
+      await fs.promises.writeFile(tmp, lines ? lines + '\n' : '', 'utf8');
+      fs.renameSync(tmp, JOURNAL_FILE);
+    } catch (_) {
+    } finally {
       isCompacting = false;
-    });
-  } catch (_) {
-    isCompacting = false;
-  }
+    }
+  });
 }
 
 function sanitizeStoredLead(lead) {
@@ -699,7 +717,7 @@ function buildCsvForLeads(leads = []) {
   ];
   const rows = [headers.join(',')];
   for (const l of leads) {
-    const escape = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const escape = sanitizeCsvCell;
     const sourcesList = Array.isArray(l.sources) && l.sources.length ? l.sources : [l.source || 'polyglot'];
     rows.push([
       escape(l.name),
@@ -907,5 +925,5 @@ module.exports = {
   resetLeads,
   registerChangeListener,
   mergeIntoExisting,
-  flushSync: compactJournal
+  flushSync
 };

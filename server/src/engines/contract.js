@@ -8,6 +8,7 @@
 const crypto = require('crypto');
 const { parsePhoneDetails, isDummyPhoneDigits, isVirtualProxyInPhone, BLACKLISTED_PHONES } = require('./phoneUtils');
 const { parseAddress } = require('../services/addressParser');
+const { sanitizeSafeUrl } = require('../middleware/security');
 const { sanitizeSocialUrl, getRegistrableDomain } = require('../taxonomy/safetyFilter');
 
 function generateLeadId(lead) {
@@ -67,7 +68,7 @@ function normalizeLead(raw = {}, source = 'unknown') {
   for (const cand of rawCandidatePhones) {
     if (!cand) continue;
     const compact = cand.replace(/[^\d+]/g, '');
-    if (cc !== 'IN' && /^\+?91\d{8,}$/.test(compact)) continue;
+    if (cc !== 'IN' && /^\+?91[6-9]\d{9}$/.test(compact)) continue;
     const info = parsePhoneDetails(cand, cc);
     const d10 = info.primary ? info.primary.replace(/\D/g, '').slice(-10) : cand.replace(/\D/g, '').slice(-10);
     if (!d10 || d10.length < 7 || BLACKLISTED_PHONES.has(d10) || isDummyPhoneDigits(d10)) continue;
@@ -101,12 +102,12 @@ function normalizeLead(raw = {}, source = 'unknown') {
     isLandline: Boolean(verifiedLandline || raw.isLandline || isVirtual),
     isVirtualProxy: isVirtual,
     whatsappAvailable: Boolean(raw.whatsappAvailable),
-    whatsappLink: raw.whatsappLink || '',
+    whatsappLink: sanitizeSafeUrl(raw.whatsappLink, { whatsappOnly: true }),
     callUrl: raw.callUrl || '',
     email: String(raw.email || '').trim().toLowerCase(),
     emailVerified: Boolean(raw.emailVerified),
     emails: Array.isArray(raw.emails) ? [...new Set(raw.emails.filter(Boolean).map(e => e.toLowerCase()))] : [],
-    website: String(raw.website || '').trim(),
+    website: sanitizeSafeUrl(raw.website || ''),
     instagram: sanitizeSocialUrl(raw.instagram || '', 'instagram'),
     facebook: sanitizeSocialUrl(raw.facebook || '', 'facebook'),
     linkedin: sanitizeSocialUrl(raw.linkedin || '', 'linkedin'),
@@ -183,11 +184,11 @@ function normalizeLead(raw = {}, source = 'unknown') {
   if (!lead.id) lead.id = generateLeadId(lead);
 
   if (cc !== 'IN') {
-    const isForeignIn = (v) => /^\+?91\d{8,}$/.test(String(v || '').replace(/[^\d+]/g, ''));
+    const isForeignIn = (v) => /^\+?91[6-9]\d{9}$/.test(String(v || '').replace(/[^\d+]/g, ''));
     lead.phones = lead.phones.filter((p) => !isForeignIn(p));
     if (isForeignIn(lead.mobilePhone)) lead.mobilePhone = '';
     if (isForeignIn(lead.phone)) lead.phone = '';
-    if (/^https?:\/\/wa\.me\/91\d{8,}/i.test(lead.whatsappLink || '')) {
+    if (/^https?:\/\/wa\.me\/91[6-9]\d{9}/i.test(lead.whatsappLink || '')) {
       lead.whatsappLink = '';
       lead.whatsappAvailable = false;
     }

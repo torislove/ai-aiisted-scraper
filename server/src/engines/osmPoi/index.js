@@ -47,7 +47,7 @@ function resolveOsmTagFilter(category, intentType = 'service') {
   }
   return intentType === 'store'
     ? [{ key: 'shop', tags: ['"supermarket"', '"department_store"', '"hardware"', '"electronics"', '"furniture"', '"trade"'] }]
-    : [{ key: 'craft', tags: ['"plumber"', '"electrician"', '"hvac"'] }, { key: 'office', tags: ['"company"'] }];
+    : [];
 }
 
 function parseWktPoint(wkt) {
@@ -117,7 +117,8 @@ SELECT DISTINCT ?name ?tagVal ?phone ?cphone ?cmobile ?website ?cwebsite ?email 
       const pt = parseWktPoint(row.geom?.value);
       if (!name || !pt) continue;
 
-      const rawPhone = String(row.cmobile?.value || row.phone?.value || row.cphone?.value || '').trim();
+      const rawPhoneField = String(row.cmobile?.value || row.phone?.value || row.cphone?.value || '').trim();
+      const rawPhone = rawPhoneField.split(/[;,]/)[0].trim();
       const phoneInfo = parsePhoneDetails(rawPhone, country);
       const street = String(row.street?.value || '').trim();
       const website = String(row.website?.value || row.cwebsite?.value || '').trim();
@@ -162,7 +163,10 @@ SELECT DISTINCT ?name ?tagVal ?phone ?cphone ?cmobile ?website ?cwebsite ?email 
       if (typeof onLead === 'function') onLead(lead);
     }
     return leads;
-  } catch (_) {
+  } catch (err) {
+    if (err?.name !== 'AbortError') {
+      console.warn(`[OSM POI] Fetch error for ${city}:`, err?.message || err);
+    }
     return [];
   }
 }

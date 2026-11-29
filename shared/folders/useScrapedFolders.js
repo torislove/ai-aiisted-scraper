@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   getScrapedFolders,
   getFolderLeads,
@@ -6,6 +6,7 @@ import {
   resumeScrapedFolder,
   deleteScrapedFolder
 } from '../utils/foldersGeoApi';
+import { getAuthToken } from '../utils/apiConfig';
 
 export function useScrapedFolders() {
   const [folders, setFolders] = useState([]);
@@ -47,8 +48,27 @@ export function useScrapedFolders() {
     setActiveSelection(null);
   }, []);
 
-  const exportFolderCsv = useCallback((folderId, { subcategory = '', sublocation = '', segment = '', runSessionId = '' } = {}) => {
+  const exportFolderCsv = useCallback(async (folderId, { subcategory = '', sublocation = '', segment = '', runSessionId = '' } = {}) => {
     const url = getFolderExportUrl(folderId, { subcategory, sublocation, segment, runSessionId });
+    try {
+      const headers = {};
+      const token = getAuthToken() || (localStorage.getItem('scraper.session.v1') && JSON.parse(localStorage.getItem('scraper.session.v1'))?.token);
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetch(url, { headers, credentials: 'include' });
+      if (res.ok) {
+        const csvText = await res.text();
+        const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+        const blobUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = blobUrl;
+        link.download = `${folderId}_leads.csv`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(blobUrl);
+        return;
+      }
+    } catch (_) {}
     const link = document.createElement('a');
     link.href = url;
     link.target = '_blank';
@@ -75,7 +95,7 @@ export function useScrapedFolders() {
     []
   );
 
-  return {
+  return useMemo(() => ({
     folders,
     loading,
     activeSelection,
@@ -85,5 +105,9 @@ export function useScrapedFolders() {
     exportFolderCsv,
     resumeFolder,
     deleteFolder
-  };
+  }), [
+    folders, loading, activeSelection,
+    refreshFolders, loadFolderScope, clearFolderSelection,
+    exportFolderCsv, resumeFolder, deleteFolder
+  ]);
 }

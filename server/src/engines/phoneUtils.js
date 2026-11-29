@@ -145,7 +145,7 @@ function parsePhoneDetails(rawPhone, countryCode = 'IN') {
         };
       }
 
-      if (cc !== 'IN' && (/^(?:\+|00)?91\d{8,}/.test(rawDigits) || parsed.country === 'IN')) {
+      if (cc !== 'IN' && (/^(?:\+|00)?91[6-9]\d{9}$/.test(rawDigits) || parsed.country === 'IN')) {
         return empty;
       }
 

@@ -22,7 +22,14 @@ const auth = require('./src/auth');
 const HardwareSafetyEngine = require('./src/services/hardwareSafety');
 const { enrichVendor, enrichBatchLeads, getEnricherStats } = require('./src/services/leadEnricher');
 const { computeQualityScore } = require('./src/services/goldenMerger');
-const { securityHeaders, buildCorsOptions, createRateLimiter } = require('./src/middleware/security');
+const countryRegistry = require('./src/countryRegistry');
+const {
+  securityHeaders,
+  buildCorsOptions,
+  createRateLimiter,
+  isRealLoopback,
+  safeContentDispositionFilename
+} = require('./src/middleware/security');
 
 const app = express();
 const PORT = process.env.PORT || 5002;
@@ -50,6 +57,31 @@ function getBearerToken(req, { allowQuery = false } = {}) {
   return null;
 }
 
+function requireAuth(req, res, next) {
+  const fullUrl = String(req.originalUrl || req.url || '');
+  const allowQuery = fullUrl.includes('/stream') || fullUrl.includes('/export');
+  const token = getBearerToken(req, { allowQuery });
+  if (token) {
+    const payload = auth.verifyToken(token);
+    if (!payload || !payload.uid) {
+      return res.status(401).json({ ok: false, success: false, message: 'Invalid or expired session token' });
+    }
+    const user = auth.getUserById(payload.uid);
+    if (!user) {
+      return res.status(401).json({ ok: false, success: false, message: 'User not found' });
+    }
+    req.user = user;
+    return next();
+  }
+
+  // Enforce strict Bearer JWT in production or whenever AUTH_REQUIRED=1
+  const enforceAuth = process.env.NODE_ENV === 'production' || process.env.AUTH_REQUIRED === '1';
+  if (!enforceAuth && isRealLoopback(req)) {
+    return next();
+  }
+  return res.status(401).json({ ok: false, success: false, message: 'Authentication required' });
+}
+
 // -----------------------------------------------------------------------------
 // 1. System Health & Diagnostics
 // -----------------------------------------------------------------------------
@@ -58,6 +90,19 @@ const { registerFolderRoutes } = require('./src/routes/folderRoutes');
 const { registerGeoRoutes } = require('./src/routes/geoRoutes');
 const { registerMasterRoutes } = require('./src/master/masterRoutes');
 const { registerExtensionRoutes } = require('./src/routes/extensionRoutes');
+
+// Protect operational & data routes cleanly before sub-routers mount
+app.use([
+  '/api/scrape/start', '/api/sweep/start', '/api/scrape/omni', '/api/scrape/auto',
+  '/api/scrape/jobs', '/api/auto', '/api/omni', '/api/start',
+  '/api/scrape/stop', '/api/sweep/stop', '/api/stop', '/api/scrape/resume',
+  '/api/scrape/relay-result', '/api/scrape/extension-sync-offline',
+  '/api/master/scrape',
+  '/api/folders', '/api/vendors', '/api/leads', '/api/export', '/api/sessions',
+  '/api/deep-profile/vendor',
+  '/api/logs/stream', '/api/live/stream', '/api/scrape/stream', '/api/sweep/stream'
+], requireAuth);
+
 registerPublicRoutes(app, orchestrator);
 registerFolderRoutes(app, orchestrator);
 registerGeoRoutes(app);
@@ -129,10 +174,9 @@ app.post('/api/auth/firebase', authRateLimiter, async (req, res) => {
 app.get('/api/auth/me', (req, res) => {
   const token = getBearerToken(req);
   if (!token) {
-    // Auto-auth permitted only when explicitly opted in during non-production dev
+    // Auto-auth permitted only when explicitly opted in during non-production dev on true loopback
     const allowAutoDev = process.env.NODE_ENV !== 'production' && process.env.ALLOW_DEV_AUTO_AUTH === '1';
-    const isLocal = req.ip === '127.0.0.1' || req.ip === '::1' || req.hostname === 'localhost';
-    if (allowAutoDev && isLocal) {
+    if (allowAutoDev && isRealLoopback(req)) {
       const admin = auth.getAllUsers().find(u => u.role === 'admin') || auth.getUserById('usr_admin_001');
       return res.json({ success: true, user: admin, isDevAutoAuth: true });
     }
@@ -185,6 +229,16 @@ app.post('/api/auth/change-password', authRateLimiter, (req, res) => {
   }
 });
 
+app.post('/api/auth/reset-with-code', authRateLimiter, (req, res) => {
+  const { email, code, newPassword } = req.body || {};
+  try {
+    const result = auth.redeemResetCode(email, code, newPassword);
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+});
+
 // -----------------------------------------------------------------------------
 // 3. Taxonomy & Categorization
 // -----------------------------------------------------------------------------
@@ -209,8 +263,11 @@ const { normalizeScrapeIntent } = require('./src/services/queryNormalizer');
 
 app.get(['/api/search/suggest', '/api/search/suggestions'], async (req, res) => {
   const q = String(req.query.q || req.query.query || '');
-  const country = String(req.query.country || 'IN');
-  const result = await searchSuggest.suggest({ q, country });
+  const requestedCc = String(req.query.country || 'IN').toUpperCase();
+  if (!countryRegistry.isCountryEnabled(requestedCc)) {
+    return res.status(400).json({ ok: false, error: `Country "${requestedCc}" is not enabled. Enable it in Admin Panel first.` });
+  }
+  const result = await searchSuggest.suggest({ q, country: requestedCc });
   res.json(result);
 });
 
@@ -238,13 +295,13 @@ app.get('/api/locations/suggest', (req, res) => {
 // -----------------------------------------------------------------------------
 const handleStartScrape = async (req, res) => {
   try {
-    const rawQuery = String(req.body?.query || req.body?.category || '').trim();
+    const rawQuery = String(req.body?.query || req.body?.q || req.body?.category || '').trim();
     const rawLocation = String(req.body?.location || req.body?.city || req.body?.place || '').trim();
-    const rawCountry = (req.body?.country || req.body?.countryCode || 'IN').toUpperCase();
+    const rawCountry = countryRegistry.assertCountryEnabled(req.body?.country || req.body?.countryCode || 'IN');
     const normalized = normalizeScrapeIntent({ query: rawQuery, location: rawLocation, country: rawCountry });
     const query = normalized.query;
     const location = normalized.location;
-    const country = normalized.country;
+    const country = countryRegistry.isCountryEnabled(normalized.country) ? normalized.country : rawCountry;
     const {
       targetLeads,
       limit,
@@ -272,7 +329,7 @@ const handleStartScrape = async (req, res) => {
       selectedZones: Array.isArray(selectedZones) ? selectedZones : undefined,
       resumeSessionId: resumeSessionId || sessionId,
       maxLeads: (targetLeads === 'all' || targetLeads === 0 || targetLeads === '0') ? 0 : Number(targetLeads || limit || 0),
-      depth: Number(depth || 1),
+      depth: Number(depth || 6),
       extractEmails: extractEmails !== false,
       startZoneIndex: Number(startZoneIndex || 0),
       locationMeta: locationMeta && typeof locationMeta === 'object' ? locationMeta : undefined
@@ -286,7 +343,7 @@ const handleStartScrape = async (req, res) => {
       correctedLocation: normalized.correctedLocation
     });
   } catch (err) {
-    res.status(500).json({ ok: false, error: err.message });
+    res.status(err.statusCode || 500).json({ ok: false, error: err.message });
   }
 };
 
@@ -318,18 +375,20 @@ app.post('/api/scrape/resume', async (req, res) => {
     const detail = folderStore.getFolderDetail(sid);
     if (!detail?.folder) return res.status(404).json({ ok: false, error: 'Session or folder not found' });
     const f = detail.folder;
+    countryRegistry.assertCountryEnabled(f.country || 'IN');
     const nextZone = Math.min(Math.max(0, f.completedZones || 0), Math.max(0, (f.totalZones || 1) - 1));
+    const lastRunSid = Array.isArray(f.sessionIds) && f.sessionIds.length ? f.sessionIds[f.sessionIds.length - 1] : undefined;
     const result = await orchestrator.startSweep({
       query: f.query,
       location: f.city,
       country: f.country,
       subcategories: f.subcategoriesPlanned?.length ? f.subcategoriesPlanned : undefined,
       startZoneIndex: nextZone,
-      resumeSessionId: f.id
+      resumeSessionId: lastRunSid
     });
     res.json(result);
   } catch (err) {
-    res.status(500).json({ ok: false, error: err.message });
+    res.status(err.statusCode || 500).json({ ok: false, error: err.message });
   }
 });
 
@@ -410,8 +469,8 @@ app.post('/api/leads/deep-enrich-batch', async (req, res) => {
 app.get(['/api/export/csv', '/api/sessions/export'], (req, res) => {
   const sessionId = req.query.sessionId || null;
   const csvData = store.exportCsv(sessionId, req.query || {});
-  const filename = `leads_${sessionId || 'export'}_${Date.now()}.csv`;
-  res.setHeader('Content-Type', 'text/csv');
+  const filename = safeContentDispositionFilename(`leads_${sessionId || 'export'}_${Date.now()}.csv`);
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
   res.send(csvData);
 });
@@ -444,9 +503,9 @@ const SUBSCRIPTION_PLANS = {
 // -----------------------------------------------------------------------------
 function requireAdmin(req, res, next) {
   const isDev = process.env.NODE_ENV !== 'production';
-  const isLocal = req.ip === '127.0.0.1' || req.ip === '::1' || req.hostname === 'localhost';
-  // Only allow unauthenticated bypass if explicitly enabled via ALLOW_DEV_AUTO_AUTH=1
-  if (isDev && isLocal && process.env.ALLOW_DEV_AUTO_AUTH === '1' && !getBearerToken(req)) {
+  // Only allow unauthenticated bypass if explicitly enabled via ALLOW_DEV_AUTO_AUTH=1 on real loopback
+  if (isDev && isRealLoopback(req) && process.env.ALLOW_DEV_AUTO_AUTH === '1' && !getBearerToken(req)) {
+    req.adminUser = auth.getAllUsers().find(u => u.role === 'admin') || auth.getUserById('usr_admin_001');
     return next();
   }
   const token = getBearerToken(req);
@@ -539,7 +598,8 @@ app.get('/api/admin/overview', (req, res) => {
         status: 'online',
         activeSessions: runningSessions.filter(s => s.isMaster).length,
         totalSessions: allSessions.filter(s => s.isMaster).length,
-        targetCountries: 11,
+        targetCountries: countryRegistry.getEnabledCountryCodes().length,
+        activeCountryCodes: countryRegistry.getEnabledCountryCodes(),
         engine: 'gmap_direct_rpc + tls_sidecar'
       },
       clientScrapers: {
@@ -581,18 +641,27 @@ app.get('/api/admin/clients', (req, res) => {
 
 app.post('/api/admin/clients', (req, res) => {
   try {
-    const created = auth.register(req.body);
-    res.json({ ok: true, success: true, client: created.user });
+    const created = auth.createAdminProvisionedClient(req.body || {});
+    res.json({ ok: true, success: true, client: created.user, tempPassword: created.tempPassword });
+  } catch (err) {
+    res.status(400).json({ ok: false, success: false, message: err.message });
+  }
+});
+
+app.patch('/api/admin/clients/:id', (req, res) => {
+  try {
+    const updated = auth.updateUser(req.params.id, req.body || {});
+    if (!updated) return res.status(404).json({ ok: false, success: false, message: 'Client not found' });
+    res.json({ ok: true, success: true, client: updated });
   } catch (err) {
     res.status(400).json({ ok: false, success: false, message: err.message });
   }
 });
 
 app.post('/api/admin/clients/:id/reset-code', (req, res) => {
-  const user = auth.getUserById(req.params.id);
-  if (!user) return res.status(404).json({ ok: false, success: false, message: 'Client not found' });
-  const resetCode = `CODE-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
-  res.json({ ok: true, success: true, code: resetCode, resetCode });
+  const code = auth.issueResetCode(req.params.id);
+  if (!code) return res.status(404).json({ ok: false, success: false, message: 'Client not found' });
+  res.json({ ok: true, success: true, code, resetCode: code, expiresInMinutes: 15 });
 });
 
 app.delete('/api/admin/clients/:id', (req, res) => {
@@ -618,7 +687,8 @@ app.get('/api/admin/metrics/countries', (req, res) => {
     }
   }
 
-  const countries = SOVEREIGN_NATION_SPECS.map(spec => {
+  const managed = countryRegistry.listAllManagedCountries();
+  const countries = managed.map(spec => {
     const cLeads = counts[spec.code] || 0;
     const cMobile = mobileCounts[spec.code] || 0;
     const cSessions = sessions.filter(s => (s.country || '').toUpperCase() === spec.code).length;
@@ -627,6 +697,10 @@ app.get('/api/admin/metrics/countries', (req, res) => {
       name: spec.name,
       flag: spec.flag,
       dialPrefix: spec.dialPrefix,
+      currency: spec.currency,
+      isPrimary: Boolean(spec.isPrimary),
+      enabled: Boolean(spec.enabled),
+      engines: spec.engines || [],
       sessionCount: cSessions,
       leadsCount: cLeads,
       mobileRate: cLeads > 0 ? Math.round((cMobile / cLeads) * 100) : 0,
@@ -637,9 +711,34 @@ app.get('/api/admin/metrics/countries', (req, res) => {
   res.json({
     ok: true,
     success: true,
+    primaryCodes: countryRegistry.PRIMARY_CODES,
+    activeCodes: countryRegistry.getEnabledCountryCodes(),
     metrics: counts,
     countries
   });
+});
+
+app.post('/api/admin/countries/:code/toggle', (req, res) => {
+  try {
+    const code = String(req.params.code || '').toUpperCase();
+    const spec = countryRegistry.getCountrySpec(code);
+    if (!spec) {
+      return res.status(404).json({ ok: false, success: false, message: `Unknown country code: ${code}` });
+    }
+    const nextEnabled = req.body?.enabled !== undefined
+      ? Boolean(req.body.enabled)
+      : !countryRegistry.isCountryEnabled(code);
+    const activeCodes = countryRegistry.setCountryEnabled(code, nextEnabled);
+    res.json({
+      ok: true,
+      success: true,
+      code: spec.code,
+      enabled: nextEnabled,
+      activeCodes
+    });
+  } catch (err) {
+    res.status(400).json({ ok: false, success: false, message: err.message });
+  }
 });
 
 app.get('/api/admin/telemetry/live', (req, res) => {
@@ -699,7 +798,7 @@ app.get('/api/admin/telemetry/live', (req, res) => {
   res.json({
     ok: true,
     success: true,
-    onlineUsers: Math.max(1, sseStats.total || 0),
+    onlineUsers: sseStats.total || 0,
     sseStats,
     activeSweeps,
     recentLeads,

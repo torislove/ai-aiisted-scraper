@@ -1,7 +1,16 @@
 import axios from 'axios';
-import { API_URL } from '../../client/src/apiConfig';
+import { API_URL, getAuthToken } from './apiConfig';
 
 const api = axios.create({ baseURL: API_URL, timeout: 25000 });
+api.interceptors.request.use((config) => {
+  try {
+    const token = getAuthToken() || localStorage.getItem('scraper.session.v1') && JSON.parse(localStorage.getItem('scraper.session.v1'))?.token;
+    if (token && !config.headers.Authorization) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+  } catch (_) {}
+  return config;
+});
 
 export async function resolveCityZones(city, country = 'IN', zoneMode = 'smart', options = {}) {
   const { data } = await api.get('/geo/resolve', {

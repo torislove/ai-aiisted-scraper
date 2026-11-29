@@ -1,7 +1,7 @@
 import React from 'react';
 import SinglePageLanding from '@shared/landing/SinglePageLanding';
 import { apiBase, suggestSearch } from '../api';
-import { useExtension } from '../context/ExtensionContext';
+import { useExtension } from '../context/extensionState';
 import {
   isMasterRuntime,
   openClientWorkspace,

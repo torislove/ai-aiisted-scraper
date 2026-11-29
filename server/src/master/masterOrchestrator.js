@@ -8,6 +8,8 @@
  */
 
 const orchestrator = require('../orchestrator');
+const { assertCountryEnabled } = require('../countryRegistry');
+const { normalizeScrapeIntent } = require('../services/queryNormalizer');
 const {
   validateMasterLocationAsync,
   suggestMasterLocations,
@@ -27,9 +29,13 @@ async function startMasterSweep({
   startZoneIndex = 0,
   maxStateDistricts = 12
 }) {
-  const cleanQuery = String(query || '').trim();
-  const cleanLocation = String(location || '').trim();
-  const cc = String(country || 'IN').toUpperCase();
+  const rawQuery = String(query || '').trim();
+  const rawLocation = String(location || '').trim();
+  const rawCc = String(country || 'IN').toUpperCase();
+  const norm = normalizeScrapeIntent({ query: rawQuery, location: rawLocation, country: rawCc });
+  const cleanQuery = norm.query || rawQuery;
+  const cleanLocation = norm.location || rawLocation;
+  const cc = assertCountryEnabled(norm.country || rawCc);
 
   if (!cleanQuery || !cleanLocation) {
     throw new Error('Both category query and District/State location are required for Master Fleet.');

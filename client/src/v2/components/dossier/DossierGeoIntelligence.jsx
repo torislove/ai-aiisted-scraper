@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { MapPin, Navigation, Tag, MessageSquare, Send, Layers, Copy, Check } from 'lucide-react';
 import { updateVendorCrm } from '../../api';
 import { leadSourceMeta } from '../../utils/leadSource';
@@ -20,6 +20,13 @@ export default function DossierGeoIntelligence({ vendor, country = 'IN' }) {
   const [stage, setStage] = useState(vendor?.crmStage || 'new');
   const [saving, setSaving] = useState(false);
   const [copiedKey, setCopiedKey] = useState('');
+
+  useEffect(() => {
+    setNotes(Array.isArray(vendor?.crmNotes) ? vendor.crmNotes : []);
+    setStage(vendor?.crmStage || 'new');
+    setCrmNote('');
+  }, [vendor?.id]);
+
   if (!vendor) return null;
 
   const lat = vendor.lat ?? vendor.latitude;

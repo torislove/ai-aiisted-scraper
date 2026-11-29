@@ -23,7 +23,7 @@ async function scrapeSovereignRegistries({
   const lowCat = String(category || '').toLowerCase();
   const tasks = [];
 
-  const isMedical = /(?:doctor|dentist|physician|pediatr|gynecol|cardiolog|dermatol|ortho|surgeon)/i.test(lowCat);
+  const isMedical = /(?:doctor|dentist|physician|pediatr|gynecol|cardiolog|dermatol|ortho|surgeon|neurol|ophthalm|urolog|gastro|psychiatr|pulmonol|endocrinol|diabetol|oncolog|physiotherap|\bent\b|hospital|clinic)/i.test(lowCat);
   const isAngel = /(?:angel|investor|invester|venture|capital|seed\s*fund|private\s*equity)/i.test(lowCat);
 
   const runSafe = (name, promise) => promise.catch((err) => {

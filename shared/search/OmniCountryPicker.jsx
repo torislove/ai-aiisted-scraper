@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Globe, ChevronDown } from 'lucide-react';
-import { COUNTRIES } from '../data/countries';
+import { COUNTRIES as CORE_5_COUNTRIES, flagOf } from '../data/countries';
+import { API_URL } from '../utils/apiConfig';
 import { FlagSphere } from '../ui/FlagChip';
 
 export default function OmniCountryPicker({
@@ -9,7 +10,39 @@ export default function OmniCountryPicker({
   disabled = false
 }) {
   const [isOpen, setIsOpen] = useState(false);
+  const [countries, setCountries] = useState(CORE_5_COUNTRIES);
   const menuRef = useRef(null);
+
+  useEffect(() => {
+    let mounted = true;
+    const syncCountries = async () => {
+      try {
+        const res = await fetch(`${API_URL}/countries/active`);
+        if (!res.ok) return;
+        const json = await res.json();
+        if (mounted && Array.isArray(json?.countries) && json.countries.length > 0) {
+          const coreMap = new Map(CORE_5_COUNTRIES.map((c) => [c.code, c]));
+          const merged = json.countries.map((c) => coreMap.get(c.code) || {
+            code: c.code,
+            name: c.name,
+            flag: c.flag || flagOf(c.code),
+            phone: `+${c.dialPrefix || ''}`,
+            defaultCity: c.defaultCity || ''
+          });
+          setCountries(merged);
+          if (typeof setCountry === 'function' && !merged.some((m) => m.code === country)) {
+            setCountry(merged[0].code);
+          }
+        }
+      } catch (_) {}
+    };
+    syncCountries();
+    window.addEventListener('focus', syncCountries);
+    return () => {
+      mounted = false;
+      window.removeEventListener('focus', syncCountries);
+    };
+  }, [country, setCountry]);
 
   useEffect(() => {
     const handleOutside = (e) => {
@@ -59,10 +92,10 @@ export default function OmniCountryPicker({
           }}
         >
           <div style={{ fontSize: 10, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--lp-ink-4)', padding: '4px 8px', display: 'flex', alignItems: 'center', gap: 5 }}>
-            <Globe size={12} color="#d97706" /> 5 Active Markets
+            <Globe size={12} color="#d97706" /> {countries.length} Sovereign Markets
           </div>
           <div className="no-scrollbar" style={{ maxHeight: 260, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2, marginTop: 4 }}>
-            {COUNTRIES.map((c) => {
+            {countries.map((c) => {
               const selected = c.code === country;
               return (
                 <button

@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { CircleDot, Zap } from 'lucide-react';
-import { StatusPill, cx, relativeTime } from '../../ui';
+import { StatusPill } from '../../ui';
+import { cx, relativeTime } from '../../uiFormatters';
 
 export function vendorInitial(vendor) {
   return (vendor?.name || '?').slice(0, 1).toUpperCase();

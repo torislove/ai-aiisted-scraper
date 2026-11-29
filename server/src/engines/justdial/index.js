@@ -62,10 +62,18 @@ function httpsPost(url, postBody) {
 function httpsGet(url) {
   return new Promise((resolve) => {
     try {
-      https.get(url, { agent: sharedHttpsAgent, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', 'Referer': 'https://www.justdial.com/' }, timeout: 5500 }, (res) => {
-        let d = ''; res.on('data', chunk => { d += chunk; });
+      const req = https.get(url, { agent: sharedHttpsAgent, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', 'Referer': 'https://www.justdial.com/' }, timeout: 5500 }, (res) => {
+        if (res.statusCode !== 200) {
+          res.resume();
+          return resolve(null);
+        }
+        let d = '';
+        res.on('data', chunk => { d += chunk; });
         res.on('end', () => { try { resolve(JSON.parse(d)); } catch (_) { resolve(null); } });
-      }).on('error', () => resolve(null));
+        res.on('error', () => resolve(null));
+      });
+      req.on('error', () => resolve(null));
+      req.on('timeout', () => { req.destroy(); resolve(null); });
     } catch (_) { resolve(null); }
   });
 }
@@ -91,13 +99,15 @@ async function lookupSingleNcatId(cleanCat, cleanCity) {
 
   const data = await httpsGet(`${SUGGEST_URL}?${params.toString()}`);
   if (!data || !Array.isArray(data.results)) {
-    NCAT_CACHE.set(cacheKey, null);
     return null;
   }
 
   const valid = data.results.find(r => r && r.id && (r.type === 1 || r.ncatid));
   const resolved = valid ? Number(valid.id || valid.ncatid) : null;
-  NCAT_CACHE.set(cacheKey, resolved);
+  if (resolved) {
+    if (NCAT_CACHE.size > 1500) NCAT_CACHE.clear();
+    NCAT_CACHE.set(cacheKey, resolved);
+  }
   return resolved;
 }
 
@@ -259,6 +269,7 @@ async function lookupBusinessInJustdial(name, area = '', city = '') {
     const { primary, mobile, landline, waLink } = extractAllJdPhones(row);
     if (mobile || landline || primary) {
       return {
+        name: String(row?.[1] || '').trim(),
         phone: primary || mobile || landline,
         mobilePhone: mobile || '',
         landlinePhone: landline || '',

@@ -191,12 +191,12 @@ export function buildLeadCsv(leads, { city = '' } = {}) {
     if (!lead) continue;
     const phones = exportPhones(lead);
     const mob10 = (phones.primary || '').replace(/\D/g, '').slice(-10);
-    const sec8 = (phones.secondary || '').split(',')[0].replace(/\D/g, '').slice(-8);
     const pid = String(lead.placeId || lead.place_id || '').trim();
-    if ((pid && seenExport.has(`p:${pid}`)) || (mob10.length === 10 && seenExport.has(`m:${mob10}`)) || (sec8.length >= 8 && seenExport.has(`s:${sec8}`))) continue;
+    const lid = String(lead.id || '').trim();
+    if ((lid && seenExport.has(`id:${lid}`)) || (pid && seenExport.has(`p:${pid}`)) || (mob10.length === 10 && seenExport.has(`m:${mob10}`))) continue;
+    if (lid) seenExport.add(`id:${lid}`);
     if (pid) seenExport.add(`p:${pid}`);
     if (mob10.length === 10) seenExport.add(`m:${mob10}`);
-    if (sec8.length >= 8) seenExport.add(`s:${sec8}`);
     deduped.push({ lead, phones });
   }
   const rows = deduped.map(({ lead, phones }) => {
@@ -284,7 +284,7 @@ export function buildLeadCsv(leads, { city = '' } = {}) {
       phones.secondary,
       lead.email || '',
       allEmails,
-      cleanSocialCell(lead.website),
+      cleanSocialCell(lead.website || lead.url),
       cleanSocialCell(lead.instagram, 'ig'),
       cleanSocialCell(lead.facebook, 'fb'),
       cleanSocialCell(lead.linkedin),

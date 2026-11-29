@@ -3,7 +3,8 @@ import {
   ArrowUpRight, CheckSquare, Download, Edit3, FileSpreadsheet, FolderArchive,
   Loader2, MapPin, Phone, Play, Square, Tag, Trash2
 } from 'lucide-react';
-import { StatusPill, cx, formatNumber, relativeTime } from '../../ui';
+import { StatusPill } from '../../ui';
+import { cx, formatNumber, relativeTime } from '../../uiFormatters';
 
 export default function RunCard({
   run,

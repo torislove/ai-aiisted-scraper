@@ -2,7 +2,7 @@ import React, { memo } from 'react';
 import {
   CheckCircle2, MapPin, Smartphone, Copy, Phone, Globe2, Star, GripVertical, Mail, ExternalLink, Briefcase, ShoppingBag, ArrowUpRight
 } from 'lucide-react';
-import { cx } from '../../ui';
+import { cx } from '../../uiFormatters';
 import { VendorAvatar } from '../cards/MetricCard';
 import { qualityOf, calculateHaversineKm, countSocialProfiles } from '../../utils/leadHelpers';
 import { leadSourceMeta } from '../../utils/leadSource';

@@ -126,7 +126,7 @@ const PRODUCT_TO_STORE_REGISTRY = [
   },
   {
     key: 'auto_tyre_products',
-    matchRe: /\b(car\s*tyres?|tires?|alloys?|car\s*batteries?|auto\s*parts?|spare\s*parts?|car\s*accessories?|helmets?|lubricants?)\b/i,
+    matchRe: /\b(car\s*tyres?|tires?|alloys?|car\s*batter(?:y|ies)|auto\s*parts?|spare\s*parts?|car\s*accessories?|helmets?|lubricants?)\b/i,
     label: 'Tyres, Auto Spare Parts & Accessory Stores',
     strictFilterRe: /(tyre|tire|wheel|auto\s*part|spare|accessor|battery|helmet|lubricant|alloy|motor|store|shop|dealer)/i,
     byCountry: {

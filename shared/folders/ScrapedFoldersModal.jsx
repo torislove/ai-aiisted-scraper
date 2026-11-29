@@ -282,7 +282,10 @@ export default function ScrapedFoldersModal({
                       )}
                       <button
                         type="button"
-                        onClick={() => onDeleteFolder?.(activeFolder.id)}
+                        onClick={async () => {
+                          if (!window.confirm(`Archive folder "${activeFolder.title || activeFolder.query}" from your workspace? (Scraped leads remain safely backed up.)`)) return;
+                          try { await onDeleteFolder?.(activeFolder.id); } catch (_) {}
+                        }}
                         title="Delete Folder"
                         style={{ padding: '6px 9px', borderRadius: 10, background: '#fff1f2', color: '#be123c', border: '1px solid rgba(225,29,72,0.2)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, fontWeight: 700 }}
                       >

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Activity, AlertTriangle, CheckCircle2, Cpu, Loader2, RefreshCw } from 'lucide-react';
 import { getEngineStatus, getLearnedTaxonomy } from './api';
-import { cx } from './ui';
+import { cx } from './uiFormatters';
 
 const GROUP_LABELS = {
   google: 'Google',

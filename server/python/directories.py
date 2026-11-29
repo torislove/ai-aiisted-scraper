@@ -163,14 +163,16 @@ def scrape_bing_local(category, location, country="US"):
     return leads
 
 
-def dispatch_directory_scrape(country, category, location, max_pages=2):
-    cc = str(country or "US").upper()
+def dispatch_directory_scrape(country, category, location, max_pages=2, engine=""):
+    cc = str(country or "GB").upper()
+    eng = str(engine or "").lower()
+    if eng == "bing_local" or cc == "BING_LOCAL":
+        safe_cc = cc if cc != "BING_LOCAL" else "GB"
+        return scrape_bing_local(category, location, safe_cc)
     if cc == "GB":
         return scrape_yell_uk(category, location, max_pages)
     if cc == "AU":
         return scrape_yp_au(category, location, max_pages)
     if cc == "AE":
         return scrape_yp_ae(category, location, max_pages)
-    if cc == "BING_LOCAL":
-        return scrape_bing_local(category, location, country)
     return []

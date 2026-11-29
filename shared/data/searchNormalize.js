@@ -172,7 +172,8 @@ const PROTECTED_MODIFIERS = new Set([
   'investor', 'investors', 'capital', 'equity', 'venture', 'fund', 'funds', 'angel', 'angels',
   'syndicate', 'syndicates', 'doctor', 'doctors', 'dentist', 'dentists', 'surgeon', 'surgeons',
   'physician', 'physicians', 'pediatrician', 'pediatricians', 'photographer', 'photographers',
-  'photography', 'advocate', 'advocates', 'lawyer', 'lawyers', 'attorney', 'attorneys', 'cpa', 'architect'
+  'photography', 'advocate', 'advocates', 'lawyer', 'lawyers', 'attorney', 'attorneys', 'cpa', 'architect',
+  'space', 'spaces', 'working', 'coworking', 'hospital', 'orthodontist', 'orthodontists', 'speciality', 'specialty', 'multispeciality'
 ]);
 
 function fuzzyMatchWord(token, candidates) {
@@ -284,15 +285,28 @@ export function normalizeCityName(rawCity = '') {
 export function strictParseSearchIntent(rawInput, currentCity = '') {
   let text = String(rawInput || '').trim();
   text = text.replace(/^(?:can\s+you\s+(?:please\s+)?(?:find|get|search|show)|could\s+you\s+find|please\s+(?:find|get)|find\s+me|search\s+for|look\s+for|show\s+me)\s+/i, '');
-  text = text.replace(/^(?:the|all|top|best)\s+/i, '');
-  if (!text) return { q: '', c: '', rawQ: '', rawC: '', didCorrect: false };
+  text = text.replace(/^(?:the|all|top(?:\s+\d+)?|best)\s+/i, '');
+  // Extract power directives & trailing intent/hours modifiers without corrupting city/category
+  const directives = {};
+  if (/\b(?:phones?:\s*(?:yes|true|only)|has:phones?)\b/i.test(text)) {
+    directives.phonesOnly = true;
+    text = text.replace(/\b(?:phones?:\s*(?:yes|true|only)|has:phones?)\b/gi, ' ');
+  }
+  if (/\b(?:(?:site|web|website):\s*(?:yes|true|only)|has:(?:site|website|web))\b/i.test(text)) {
+    directives.websiteOnly = true;
+    text = text.replace(/\b(?:(?:site|web|website):\s*(?:yes|true|only)|has:(?:site|website|web))\b/gi, ' ');
+  }
+  const targetM = text.match(/\b(?:target|min|max|goal):(\d+)\b/i);
+  if (targetM) { directives.target = Number(targetM[1]); text = text.replace(/\b(?:target|min|max|goal):\d+\b/gi, ' '); }
+  text = text.replace(/\b(?:open\s+now|24\s*hours?|24\s*\/\s*7|near\s+me|with\s+phone\s*(?:number|no)?)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+  if (!text) return { q: '', c: '', rawQ: '', rawC: '', didCorrect: false, directives };
 
-  // 1. Strip country suffix if present, but NEVER eat the preposition "in <location>"
-  const delimCC = text.match(/(?:,\s*|\s*[·•|–—-]\s*|\(\s*)(IN|US|GB|AU|AE|UK|UAE|CA|DE|FR|SG|NZ|IE)\b/i);
-  const endCC = text.match(/[\s,]+(IN|US|GB|AU|AE|UK|UAE|CA|DE|FR|SG|NZ|IE)$/i);
+  // 1. Strip sovereign country suffix if present (Main 5 + toggleable codes)
+  const delimCC = text.match(/(?:,\s*|\s*[·•|–—]\s*|\s+-\s+|\(\s*)(IN|US|GB|AU|AE|UK|UAE)\b/i);
+  const endCC = text.match(/[\s,]+(IN|US|GB|AU|AE|UK|UAE)$/i);
   const ccMatch = delimCC || endCC;
   if (ccMatch) {
-    text = text.replace(new RegExp(`(?:,\\s*|\\s*[·•|–—-]\\s*|\\(\\s*)${ccMatch[1]}\\b`, 'ig'), ' ')
+    text = text.replace(new RegExp(`(?:,\\s*|\\s*[·•|–—]\\s*|\\s+-\\s+|\\(\\s*)${ccMatch[1]}\\b`, 'ig'), ' ')
       .replace(new RegExp(`[\\s,]+${ccMatch[1]}$`, 'ig'), ' ').trim();
   }
 
@@ -302,10 +316,10 @@ export function strictParseSearchIntent(rawInput, currentCity = '') {
   let rawQ = '';
   let rawC = '';
 
-  // 3. Delimiter split: middle dot (·), bullet (•), pipe (|), em-dash (—), en-dash (–), hyphen (-)
-  const delim = text.match(/\s*(?:·|•|\||–|—|-)\s*/);
-  if (delim) {
-    const parts = text.split(/\s*(?:·|•|\||–|—|-)\s*/).map((p) => p.trim()).filter(Boolean);
+  // 3. Delimiter split: whitespace-bound hyphen (\s+-\s+) or symbol delimiters (never split 'multi-speciality' or 'co-working')
+  const delimRe = /\s*(?:·|•|\||–|—)\s*|\s+-\s+/;
+  if (delimRe.test(text)) {
+    const parts = text.split(delimRe).map((p) => p.trim()).filter(Boolean);
     if (parts.length >= 2) {
       rawQ = parts[0];
       rawC = parts.slice(1).join(' ');
@@ -314,7 +328,7 @@ export function strictParseSearchIntent(rawInput, currentCity = '') {
 
   // 4. Preposition split if rawC is not yet resolved
   if (!rawC && text) {
-    const m = text.match(/^(.*?)\s+(?:in|near|at|,|around|à|in\s+der)\s+(.*)$/i);
+    const m = text.match(/^(.*?)(?:\s+(?:in|near|at|around|à|in\s+der)\s+|,\s*)(.*)$/i);
     if (m) {
       rawQ = m[1].trim();
       rawC = m[2].trim();
@@ -346,26 +360,16 @@ export function strictParseSearchIntent(rawInput, currentCity = '') {
     rawQ = text;
   }
 
-  // 5. Clean rawC of embedded prepositions or repeated category words
+  // 5. Clean rawC while keeping multi-word localities intact
   if (rawC) {
-    const words = rawC.split(/\s+/).filter(Boolean);
-    let matchedHead = false;
-    for (let take = Math.min(3, words.length); take >= 1; take--) {
-      const head = words.slice(0, take).join(' ');
-      const norm = normalizeCityName(head);
-      if (norm.changed || ALL_KNOWN_CITIES.some((c) => c.toLowerCase() === norm.value.toLowerCase())) {
-        rawC = norm.value;
-        matchedHead = true;
-        break;
-      }
-    }
-    if (!matchedHead) {
+    const normFull = normalizeCityName(rawC);
+    if (normFull.changed || ALL_KNOWN_CITIES.some((c) => c.toLowerCase() === normFull.value.toLowerCase())) {
+      rawC = normFull.value;
+    } else {
       const prep = rawC.match(/^(?:.*?\s+)?(?:in|near|at|around)\s+(.*)$/i);
-      if (prep) {
-        rawC = prep[1].trim();
-      }
+      if (prep) rawC = prep[1].trim();
     }
-    rawC = rawC.replace(/^[,\s·•|–—-]+|[,\s·•|–—-]+$/g, '').trim();
+    rawC = rawC.replace(/^[,\s·•|–—]+|[,\s·•|–—]+$/g, '').trim();
   }
 
   // 6. Clean and deduplicate rawQ
@@ -385,6 +389,7 @@ export function strictParseSearchIntent(rawInput, currentCity = '') {
     c: normCity.value,
     rawQ,
     rawC,
+    directives,
     didCorrect: normCat.changed || normCity.changed
   };
 }

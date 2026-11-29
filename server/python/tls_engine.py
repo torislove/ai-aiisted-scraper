@@ -289,7 +289,7 @@ def enrich_lead_dossier(name, locality, city, country="IN", website=""):
                 for cand in cands:
                     s = str(cand).strip()
                     digits = re.sub(r'\D', '', s)
-                    if len(digits) < 8 or digits.startswith('91'):
+                    if len(digits) < 8 or (country != 'IN' and len(digits) == 12 and digits.startswith('91')):
                         continue
                     if s and not re.match(r'^(\d)\1{6,}$', digits):
                         result["mobilePhone"] = s
@@ -341,6 +341,9 @@ def enrich_lead_dossier(name, locality, city, country="IN", website=""):
         fb_bad = {'2008', 'people', 'p', 'sharer', 'sharer.php', 'share', 'share.php', 'groups', 'events', 'help', 'pages', 'tr', 'plugins', 'dialog', 'privacy', 'policies', 'login', 'recover', 'watch'}
         ig_bad = {'p', 'reel', 'reels', 'stories', 'explore', 'about', 'legal', 'accounts', 'o1'}
 
+        import time
+        crawl_deadline = time.monotonic() + 4.2
+        crawled_sites = 0
         for u in ddg_hits:
             if not result["facebook"] and "facebook.com/" in u.lower():
                 fb_m = re.search(r'https?://(?:www\.)?facebook\.com/([a-zA-Z0-9_.-]+)', u, re.I)
@@ -354,10 +357,11 @@ def enrich_lead_dossier(name, locality, city, country="IN", website=""):
                     h = ig_m.group(1).strip()
                     if len(h) >= 3 and h.lower() not in ig_bad:
                         result["instagram"] = f"https://instagram.com/{h}"
-            if not website and not any(bad in u.lower() for bad in ['facebook.com', 'instagram.com', 'linkedin.com', 'twitter.com', 'x.com', 'youtube.com', 'justdial.com', 'indiamart.com', 'yellowpages', 'wikipedia.org', 'tripadvisor', 'mapsofindia', 'practo.com']):
+            if not website and crawled_sites < 3 and time.monotonic() < crawl_deadline and not any(bad in u.lower() for bad in ['facebook.com', 'instagram.com', 'linkedin.com', 'twitter.com', 'x.com', 'youtube.com', 'justdial.com', 'indiamart.com', 'yellowpages', 'wikipedia.org', 'tripadvisor', 'mapsofindia', 'practo.com']):
                 try:
+                    crawled_sites += 1
                     cand_domain = u.split('?')[0].rstrip('/')
-                    _, cand_html = _tls_fetch_text(cand_domain, timeout=3.5)
+                    _, cand_html = _tls_fetch_text(cand_domain, timeout=2.5)
                     if cand_html:
                         cand_contacts = extract_contacts_from_html(cand_html, cand_domain)
                         for k in ["instagram", "facebook", "linkedin", "youtube", "twitter"]:
@@ -602,9 +606,10 @@ class TLSEngineHandler(BaseHTTPRequestHandler):
             category = str(payload.get('category', '')).strip()
             city = str(payload.get('city', '')).strip()
             country = str(payload.get('country', 'GB')).strip().upper()
+            engine = str(payload.get('engine', '')).strip()
             max_pages = int(payload.get('maxPages', 2) or 2)
             try:
-                leads = dispatch_directory_scrape(country, category, city, max_pages=max_pages)
+                leads = dispatch_directory_scrape(country, category, city, max_pages=max_pages, engine=engine)
                 self._send_json(200, {"success": True, "count": len(leads), "leads": leads})
             except Exception as e:
                 self._send_json(500, {"success": False, "error": str(e), "leads": []})

@@ -11,6 +11,7 @@ const path = require('path');
 const zlib = require('zlib');
 const store = require('../store');
 const { normalizeLead } = require('../engines/contract');
+const { sanitizeSafeUrl } = require('../middleware/security');
 
 const EXTENSION_DIR = path.resolve(__dirname, '../../../extension');
 const connectedWorkers = new Map(); // workerKey -> { version, ramGb, cpuCores, lanes, metrics, lastSeen }
@@ -176,8 +177,8 @@ function registerExtensionRoutes(app) {
         phones: raw.phones || [],
         email: raw.emails?.[0] || '',
         emails: raw.emails || [],
-        whatsappLink: raw.whatsapp || '',
-        website: raw.website || raw.url || '',
+        whatsappLink: sanitizeSafeUrl(raw.whatsapp, { whatsappOnly: true }),
+        website: sanitizeSafeUrl(raw.website || raw.url),
         country: raw.country || 'GB',
         city: raw.city || 'Extension Capture',
         source: raw.source || 'extension_offline_tab'

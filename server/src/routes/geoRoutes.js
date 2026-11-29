@@ -7,6 +7,12 @@
 
 const geo = require('../geo');
 const { getCachedCity } = require('../geo/dynamicZones');
+const {
+  PRIMARY_CODES,
+  assertCountryEnabled,
+  getEnabledCountryCodes,
+  listAllManagedCountries
+} = require('../countryRegistry');
 
 const COUNTRY_CITIES = {
   IN: ['Guntur', 'Vijayawada', 'Hyderabad', 'Mumbai', 'Bengaluru', 'Delhi', 'Chennai', 'Pune'],
@@ -23,17 +29,23 @@ const COUNTRY_CITIES = {
 };
 
 function registerGeoRoutes(app) {
+  app.get('/api/countries/active', (req, res) => {
+    const activeCodes = getEnabledCountryCodes();
+    const countries = listAllManagedCountries().filter((c) => c.enabled);
+    res.json({ ok: true, primaryCodes: PRIMARY_CODES, activeCodes, countries });
+  });
+
   app.get('/api/geo/resolve', async (req, res) => {
     try {
       const city = String(req.query.city || req.query.location || '').trim();
-      const country = String(req.query.country || 'IN').toUpperCase();
+      const country = assertCountryEnabled(req.query.country || 'IN');
       const zoneMode = String(req.query.zoneMode || req.query.mode || 'all').toLowerCase() === 'smart' ? 'smart' : 'all';
 
       if (!city) {
         return res.status(400).json({ ok: false, error: 'City parameter required' });
       }
 
-      const resolved = await geo.resolveZonesAsync(city, country, { zoneMode });
+      const resolved = await geo.resolveZonesAsync(city, country, { zoneMode, lockCountry: true });
       res.json({
         ok: true,
         cityName: resolved.cityName,
@@ -49,13 +61,15 @@ function registerGeoRoutes(app) {
         resolutionMeta: resolved.resolutionMeta || {}
       });
     } catch (err) {
-      res.status(500).json({ ok: false, error: err.message });
+      res.status(err.statusCode || 500).json({ ok: false, error: err.message });
     }
   });
 
   app.get('/api/geo/countries-overview', (req, res) => {
     const overview = {};
+    const enabled = new Set(getEnabledCountryCodes());
     for (const [cc, cityList] of Object.entries(COUNTRY_CITIES)) {
+      if (!enabled.has(cc)) continue;
       overview[cc] = cityList.map((city) => {
         const cached = getCachedCity(city, cc, 'smart');
         const sync = cached || geo.resolveZones(city, cc, 'smart');

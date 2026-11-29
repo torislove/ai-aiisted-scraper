@@ -7,7 +7,7 @@
 import React from 'react';
 import SinglePageLanding from '@shared/landing/SinglePageLanding';
 import { apiBase, suggestSearch } from '../api';
-import { useExtension } from '../context/ExtensionContext';
+import { useExtension } from '../context/extensionState';
 import MasterOmniSearchBar from '../components/MasterOmniSearchBar';
 import { getMasterExamplesForCountry } from '../data/searchExamples';
 import {

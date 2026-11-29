@@ -145,6 +145,14 @@ function bingMatchesLeadIdentity(rawHtml, lead = {}) {
   const zip = String(lead.postalCode || lead.pincode || parsedAddr.postalCode || '').trim().toLowerCase();
   const street = extractStreetToken(lead.address || '');
   if (zip && street && hay.includes(zip) && hay.includes(street)) return true;
+
+  // Name + City/Domain identity match so zero-phone dossier rescues & Python /enrich/lead responses aren't discarded
+  const cleanName = String(lead.name || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').trim();
+  const nameTokens = cleanName.split(/\s+/).filter((t) => t.length >= 3 && !/^(?:clinic|hospital|centre|center|services|india|private|limited|ltd|llc|inc|dr)$/.test(t));
+  const cleanCity = String(lead.city || lead.locality || '').toLowerCase().trim();
+  const matchedTokens = nameTokens.filter((t) => hay.includes(t));
+  if (nameTokens.length >= 2 && matchedTokens.length >= 2 && (!cleanCity || hay.includes(cleanCity))) return true;
+  if (nameTokens.length === 1 && cleanName.length >= 5 && hay.includes(cleanName) && cleanCity && hay.includes(cleanCity)) return true;
   return false;
 }
 
@@ -214,7 +222,18 @@ async function rescuePhoneAndBasics(lead, country = 'IN') {
   const qPhone = `"${name}" ${city} phone OR mobile OR contact`;
   const bingHtml = await httpsGetText(`https://www.bing.com/search?adlt=strict&q=${encodeURIComponent(qPhone)}`, 3800);
   if (bingHtml && bingMatchesLeadIdentity(bingHtml, lead)) {
-    return { ...parseDossierHtml(bingHtml, cc), ...res };
+    const parsed = parseDossierHtml(bingHtml, cc);
+    const mergedPhones = Array.from(new Set([...(res.phones || []), ...(parsed.phones || [])]));
+    const phone = res.mobilePhone || res.landlinePhone || res.phone || parsed.mobilePhone || parsed.phone || mergedPhones[0] || '';
+    return {
+      ...parsed,
+      ...res,
+      phones: mergedPhones,
+      phone,
+      mobilePhone: res.mobilePhone || parsed.mobilePhone || '',
+      landlinePhone: res.landlinePhone || parsed.landlinePhone || '',
+      whatsappLink: res.whatsappLink || parsed.whatsappLink || ''
+    };
   }
   return res;
 }
@@ -314,7 +333,17 @@ async function huntOnlineDossier(name, locality, city, country = 'IN', website =
   const bingHtml = await httpsGetText(`https://www.bing.com/search?adlt=strict&q=${encodeURIComponent(queryStr)}`, 3800);
   if (bingHtml && bingMatchesLeadIdentity(bingHtml, { ...leadContext, name, city, country: cc, phone: res.phone || leadContext.phone })) {
     const parsed = parseDossierHtml(bingHtml, cc);
-    return { ...parsed, ...res, phones: Array.from(new Set([...(res.phones || []), ...(parsed.phones || [])])) };
+    const mergedPhones = Array.from(new Set([...(res.phones || []), ...(parsed.phones || [])]));
+    const phone = res.mobilePhone || res.landlinePhone || res.phone || parsed.mobilePhone || parsed.phone || mergedPhones[0] || '';
+    return {
+      ...parsed,
+      ...res,
+      phones: mergedPhones,
+      phone,
+      mobilePhone: res.mobilePhone || parsed.mobilePhone || '',
+      landlinePhone: res.landlinePhone || parsed.landlinePhone || '',
+      whatsappLink: res.whatsappLink || parsed.whatsappLink || ''
+    };
   }
   return res;
 }
@@ -354,6 +383,7 @@ function applyHuntedToLead(lead, hunted) {
       if (pInfo.isMobile && !pInfo.isVirtualProxy && (!lead.mobilePhone || lead.mobileVerified !== 'Yes')) {
         lead.mobilePhone = pInfo.mobile || p;
         lead.isMobile = true;
+        lead.isVirtualProxy = false;
         lead.verified = true;
         lead.whatsappAvailable = true;
         lead.whatsappLink = pInfo.whatsappLink || `https://wa.me/${String(lead.mobilePhone).replace(/\D/g, '')}`;
@@ -382,7 +412,7 @@ function applyHuntedToLead(lead, hunted) {
     lead.emails = Array.from(new Set([...(lead.emails || []).filter(isValidBusinessEmail), lead.email]));
     changed = true;
   }
-  for (const k of ['instagram', 'facebook', 'linkedin', 'youtube', 'mapsLink']) {
+  for (const k of ['instagram', 'facebook', 'linkedin', 'twitter', 'youtube', 'mapsLink']) {
     if (hunted[k] && !lead[k]) { lead[k] = hunted[k]; changed = true; }
   }
   if (hunted.mapsLink && !lead.googleMapsUrl) { lead.googleMapsUrl = hunted.mapsLink; changed = true; }
@@ -553,12 +583,11 @@ function pumpSocialQueue() {
     (async () => {
       try {
         const { lead, sessionId, country } = item;
-        if (lead.website) return;
         const missingSocialOrEmail = !lead.email || !lead.instagram || !lead.facebook;
         if (missingSocialOrEmail && !stoppedSessions.has(sessionId) && (await isTlsSidecarHealthy())) {
           const hunted = await postJson(`${(process.env.TLS_SIDECAR_URL || 'http://127.0.0.1:5003').replace(/\/+$/, '')}/enrich/lead`, {
-            name: lead.name, locality: lead.locality, city: lead.city, country, website: ''
-          }, 3500);
+            name: lead.name, locality: lead.locality, city: lead.city, country, website: lead.website || ''
+          }, 5500);
           if (!stoppedSessions.has(sessionId) && hunted?.success && hunted.lead && bingMatchesLeadIdentity(JSON.stringify(hunted.lead), lead) && applyHuntedToLead(lead, hunted.lead)) {
             finalizeEnrichedLead(lead, sessionId);
           }

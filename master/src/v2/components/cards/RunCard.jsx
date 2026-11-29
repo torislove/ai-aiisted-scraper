@@ -3,7 +3,8 @@ import {
   AlertTriangle, ArrowUpRight, CheckSquare, Download, Edit3, FileSpreadsheet,
   FolderArchive, Layers, Loader2, MapPin, Phone, Play, Square, Tag, Trash2, ShieldCheck
 } from 'lucide-react';
-import { StatusPill, cx, formatNumber, relativeTime } from '../../ui';
+import { StatusPill } from '../../ui';
+import { cx, formatNumber, relativeTime } from '../../uiFormatters';
 import { formatInr } from '../../utils/leadStages';
 
 export default function RunCard({

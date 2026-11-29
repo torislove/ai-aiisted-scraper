@@ -2,8 +2,12 @@
 
 /**
  * server/src/middleware/security.js
- * Zero-dependency Security Headers, Strict CORS Origin Validator, and Sliding-Window Rate Limiter.
+ * Zero-dependency Security Headers, Strict CORS Origin Validator,
+ * SSRF IP/Host Guard, URL/CSV Sanitizers, and Sliding-Window Rate Limiter.
  */
+
+const net = require('net');
+const dns = require('dns').promises;
 
 const IS_PROD = process.env.NODE_ENV === 'production';
 
@@ -25,11 +29,95 @@ function isOriginAllowed(origin) {
   const allowSet = getAllowedOriginsSet();
   if (allowSet.has(normalized)) return true;
   if (DEFAULT_DEV_ORIGIN_RE.test(normalized)) {
-    return !IS_PROD || allowSet.size === 0 || normalized.startsWith('http://localhost') || normalized.startsWith('http://127.0.0.1');
+    // In production with explicit allowlist, do not allow unlisted localhost/LAN origins
+    return !IS_PROD || allowSet.size === 0;
   }
   if (!IS_PROD && /^chrome-extension:\/\//i.test(normalized)) return true;
   if (process.env.EXTENSION_ID && normalized === `chrome-extension://${process.env.EXTENSION_ID}`) return true;
   return false;
+}
+
+function isRealLoopback(req) {
+  const addr = String(req?.socket?.remoteAddress || '');
+  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+}
+
+function isPrivateIpAddress(ip) {
+  const clean = String(ip || '').replace(/^::ffff:/i, '').trim().toLowerCase();
+  if (!clean) return true;
+  if (clean === '::1' || clean === '0:0:0:0:0:0:0:1' || clean === '::') return true;
+  if (/^(fc|fd)[0-9a-f]{2}:/i.test(clean) || /^fe[89ab][0-9a-f]:/i.test(clean)) return true;
+  if (!net.isIPv4(clean)) return false;
+  const parts = clean.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+  const [a, b] = parts;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  return false;
+}
+
+function isPrivateHostOrIp(hostname) {
+  const clean = String(hostname || '').replace(/^\[|\]$/g, '').trim().toLowerCase();
+  if (!clean) return true;
+  if (
+    clean === 'localhost' ||
+    clean.endsWith('.localhost') ||
+    clean.endsWith('.local') ||
+    clean.endsWith('.internal') ||
+    clean === 'metadata.google.internal'
+  ) {
+    return true;
+  }
+  if (net.isIP(clean)) return isPrivateIpAddress(clean);
+  return false;
+}
+
+async function resolveSafePublicHost(hostname) {
+  if (isPrivateHostOrIp(hostname)) return false;
+  try {
+    const records = await dns.lookup(hostname, { all: true });
+    if (!Array.isArray(records) || records.length === 0) return false;
+    return records.every((r) => !isPrivateIpAddress(r.address));
+  } catch (_) {
+    return false;
+  }
+}
+
+function sanitizeSafeUrl(raw, { whatsappOnly = false } = {}) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (/^[\s]*(?:javascript|data|vbscript|file):/i.test(s)) return '';
+  try {
+    const u = new URL(s.startsWith('http://') || s.startsWith('https://') ? s : `https://${s}`);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+    if (whatsappOnly) {
+      const host = u.hostname.toLowerCase();
+      if (u.protocol !== 'https:' || !/(?:^|\.)(?:wa\.me|whatsapp\.com)$/i.test(host)) {
+        return '';
+      }
+    }
+    return u.toString();
+  } catch (_) {
+    return '';
+  }
+}
+
+function sanitizeCsvCell(val) {
+  let s = String(val ?? '');
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
+function safeContentDispositionFilename(raw, fallback = 'leads_export.csv') {
+  const clean = String(raw || '')
+    .replace(/[\r\n"\\\/:*?<>|]+/g, '_')
+    .replace(/[^a-zA-Z0-9._-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 120);
+  return clean || fallback;
 }
 
 function buildCorsOptions() {
@@ -67,7 +155,8 @@ function createRateLimiter({ windowMs = 15 * 60 * 1000, max = 30, message = 'Too
       lastPrune = now;
     }
 
-    const key = String(req.ip || req.socket?.remoteAddress || 'unknown');
+    const rawFwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    const key = rawFwd || String(req.ip || req.socket?.remoteAddress || 'unknown');
     let entry = hits.get(key);
     if (!entry || now > entry.resetAt) {
       entry = { count: 0, resetAt: now + windowMs };
@@ -92,6 +181,13 @@ function createRateLimiter({ windowMs = 15 * 60 * 1000, max = 30, message = 'Too
 
 module.exports = {
   isOriginAllowed,
+  isRealLoopback,
+  isPrivateIpAddress,
+  isPrivateHostOrIp,
+  resolveSafePublicHost,
+  sanitizeSafeUrl,
+  sanitizeCsvCell,
+  safeContentDispositionFilename,
   buildCorsOptions,
   securityHeaders,
   createRateLimiter

@@ -2,7 +2,7 @@ import React, { Suspense, lazy, useState, useEffect } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import AdminLayout from './components/AdminLayout';
 import AdminLogin from './views/AdminLogin';
-import { getAuthToken } from './apiConfig';
+import { adminFetch, getAuthToken } from './apiConfig';
 
 const AdminOverview = lazy(() => import('./views/AdminOverview'));
 const AdminDataVault = lazy(() => import('./views/AdminDataVault'));
@@ -36,8 +36,11 @@ export default function App() {
     setIsAuthenticated(true);
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     try {
+      if (getAuthToken()) {
+        await adminFetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+      }
       localStorage.removeItem('scraper_auth_token');
       localStorage.removeItem('token');
       localStorage.removeItem('admin_user');
@@ -46,9 +49,24 @@ export default function App() {
   };
 
   useEffect(() => {
+    let active = true;
+    const verifySession = async () => {
+      if (!getAuthToken()) return;
+      try {
+        const res = await adminFetch('/api/auth/me');
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || json?.user?.role !== 'admin') {
+          if (active) handleLogout();
+        }
+      } catch (_) {}
+    };
+    verifySession();
     const onUnauthorized = () => handleLogout();
     window.addEventListener('scraper:admin_unauthorized', onUnauthorized);
-    return () => window.removeEventListener('scraper:admin_unauthorized', onUnauthorized);
+    return () => {
+      active = false;
+      window.removeEventListener('scraper:admin_unauthorized', onUnauthorized);
+    };
   }, []);
 
   if (!isAuthenticated) {

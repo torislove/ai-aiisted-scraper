@@ -154,9 +154,22 @@ function generateSemanticSubcategories(cleanQuery = '', intentType = 'service') 
  * Main adaptive learner entry point:
  * Checks local persistent cache or generates a new dynamic taxonomy entry.
  */
+function isLikelyBrandOrFranchise(cleanQuery = '') {
+  const s = String(cleanQuery || '').trim();
+  if (!s) return true;
+  if (/^(?:starbucks|lenskart|apollo|medplus|domino'?s|pizza\s*hut|mcdonald'?s|kfc|subway|walmart|target|costco|tesco|boots|specsavers|carrefour|lulu)$/i.test(s)) {
+    return true;
+  }
+  const hasCommercialNoun = /\b(?:store|stores|shop|shops|clinic|clinics|hospital|hospitals|doctor|doctors|dentist|dentists|service|services|contractor|contractors|dealer|dealers|agency|agencies|center|centre|mills?|studio|company|companies|firm|firms|lab|labs|institute|college|school|hotel|restaurant|salon)\b/i.test(s);
+  const words = s.split(/\s+/).filter(Boolean);
+  // Proper-noun phrase with no generic category noun is likely a specific business/brand name
+  if (words.length <= 2 && !hasCommercialNoun && /^[A-Z]/.test(s)) return true;
+  return false;
+}
+
 function getOrLearnCategory(rawQuery = '', countryCode = 'IN') {
   const clean = String(rawQuery || '').trim();
-  if (!clean || clean.length < 2) return null;
+  if (!clean || clean.length < 2 || isLikelyBrandOrFranchise(clean)) return null;
 
   loadLearnedCategories();
   const slug = clean.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');

@@ -54,10 +54,23 @@ export default function AdminOverview() {
   const vm = telemetry?.vaultMetrics || {};
   const activeSweeps = telemetry?.activeSweeps || [];
   const recentLeads = telemetry?.recentLeads || [];
-  const onlineUsers = telemetry?.onlineUsers || 1;
+  const onlineUsers = telemetry?.onlineUsers ?? 0;
 
-  const exportFolderCsv = (folderId) => {
-    window.open(`${API_URL}/folders/${encodeURIComponent(folderId)}/export`, '_blank');
+  const exportFolderCsv = async (folderId) => {
+    try {
+      const res = await adminFetch(`/api/folders/${encodeURIComponent(folderId)}/export`);
+      if (!res.ok) return;
+      const csvText = await res.text();
+      const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${folderId}_leads.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (_) {}
   };
 
   return (

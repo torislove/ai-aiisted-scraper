@@ -21,6 +21,7 @@ import OmniCountryPicker from '@shared/search/OmniCountryPicker';
 import OmniSearchDropdown from '@shared/search/OmniSearchDropdown';
 import { suggestMasterLocationsApi, validateMasterLocationApi } from '../apiMaster';
 import { getMasterLabels, localSuggestMasterLocations } from '../data/masterLocations';
+import { API_URL } from '@shared/utils/apiConfig';
 
 const MASTER_RECENT_KEY = 'lp_master_recent_v1';
 
@@ -105,7 +106,7 @@ export default function MasterOmniSearchBar({
     clearTimeout(classifyRef.current);
     classifyRef.current = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/search/classify?q=${encodeURIComponent(qClean)}&country=${encodeURIComponent(country || 'IN')}`);
+        const res = await fetch(`${API_URL}/search/classify?q=${encodeURIComponent(qClean)}&country=${encodeURIComponent(country || 'IN')}`);
         if (!res.ok) return;
         const data = await res.json();
         const cls = data?.classification;
@@ -180,7 +181,7 @@ export default function MasterOmniSearchBar({
     let catItems = [];
     if (trimmed.length >= 2) {
       try {
-        const res = await fetch(`/api/search/suggest?q=${encodeURIComponent(val)}&country=${encodeURIComponent(activeCc)}`);
+        const res = await fetch(`${API_URL}/search/suggest?q=${encodeURIComponent(val)}&country=${encodeURIComponent(activeCc)}`);
         if (res.ok) {
           const data = await res.json();
           catItems = (data?.suggestions || []).filter((s) => s.type !== 'location').slice(0, 4);
@@ -191,16 +192,14 @@ export default function MasterOmniSearchBar({
   };
 
   const handleInputChange = (val) => {
-    const inlineFix = autoCorrectTypedQuery(val, { commitFinalToken: false });
-    const nextVal = inlineFix.changed ? inlineFix.text : val;
-    setRawInput(nextVal);
+    setRawInput(val);
     setSelectedIdx(-1);
     setDisabledSubs(new Set());
     setInputError('');
-    setAutoSwitchNote(inlineFix.changed ? `Auto-corrected "${inlineFix.replacements[0].from}" → "${inlineFix.replacements[0].to}"` : '');
+    setAutoSwitchNote('');
     setFixChips([]);
-    const parsed = parseAndEmit(nextVal);
-    const det = detectCountryForText(parsed.c || nextVal);
+    const parsed = parseAndEmit(val);
+    const det = detectCountryForText(parsed.c || val);
     const effectiveCc = det?.country || country;
     if (det && det.country !== country) {
       setCountry?.(det.country);
@@ -209,12 +208,11 @@ export default function MasterOmniSearchBar({
     }
     clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
-      const idleFix = autoCorrectTypedQuery(nextVal, { commitFinalToken: true });
-      const activeText = idleFix.changed ? idleFix.text : nextVal;
-      if (idleFix.changed && idleFix.text !== nextVal) {
+      const idleFix = autoCorrectTypedQuery(val, { commitFinalToken: true });
+      const activeText = idleFix.changed ? idleFix.text : val;
+      if (idleFix.changed && idleFix.text !== val) {
         const p2 = parseAndEmit(idleFix.text);
-        setRawInput(idleFix.text);
-        setAutoSwitchNote(`Auto-corrected "${idleFix.replacements[0].from}" → "${idleFix.replacements[0].to}"`);
+        setAutoSwitchNote(`Did you mean "${idleFix.text}"?`);
         const d2 = detectCountryForText(p2.c || idleFix.text);
         if (d2 && d2.country !== country) setCountry?.(d2.country);
       }

@@ -135,16 +135,23 @@ export async function copyImageToClipboard(imageUrl) {
  * Generates and triggers download of a clean vCard 3.0 (.vcf) file for mobile phonebook import.
  */
 export function exportLeadsToVcf(leads, filename = 'leads_contacts.vcf') {
-  const valid = (Array.isArray(leads) ? leads : []).filter(l => Boolean(l.phone || l.whatsapp));
+  const DIAL = { IN: '91', US: '1', GB: '44', AU: '61', AE: '971' };
+  const CNAME = { IN: 'India', US: 'United States', GB: 'United Kingdom', AU: 'Australia', AE: 'UAE' };
+  const valid = (Array.isArray(leads) ? leads : []).filter(l => Boolean(l.mobilePhone || l.phone || l.landlinePhone || l.whatsapp));
   if (!valid.length) return false;
 
   let vcfText = '';
   valid.forEach(lead => {
-    const phone = String(lead.phone || lead.whatsapp || '').replace(/\D/g, '').slice(-10);
-    if (!phone) return;
-    const name = (lead.name || 'Lead Contact').replace(/[;,]/g, ' ');
-    const org = (lead.category ? `${lead.name} (${lead.category})` : lead.name).replace(/[;,]/g, ' ');
-    const city = lead.city || lead.village || 'India';
+    const rawPh = String(lead.mobilePhone || lead.phone || lead.landlinePhone || lead.whatsapp || '').trim();
+    const digits = rawPh.replace(/\D/g, '');
+    if (!digits || digits.length < 7) return;
+    const cc = String(lead.country || 'IN').toUpperCase();
+    const prefix = DIAL[cc] || '91';
+    const e164 = rawPh.startsWith('+') ? `+${digits}` : (digits.startsWith(prefix) && digits.length >= 11 ? `+${digits}` : `+${prefix}${digits.slice(-10)}`);
+    const leadName = String(lead.name || lead.title || 'Lead Contact').trim();
+    const name = leadName.replace(/[;,]/g, ' ');
+    const org = (lead.category ? `${leadName} (${lead.category})` : leadName).replace(/[;,]/g, ' ');
+    const city = lead.city || lead.village || CNAME[cc] || 'City';
     const area = lead.area || '';
     const website = lead.website || '';
     const rating = lead.rating ? `Rating: ${lead.rating}★` : '';
@@ -153,9 +160,9 @@ export function exportLeadsToVcf(leads, filename = 'leads_contacts.vcf') {
     vcfText += 'VERSION:3.0\r\n';
     vcfText += `FN:${name}\r\n`;
     vcfText += `ORG:${org}\r\n`;
-    vcfText += `TEL;TYPE=CELL,VOICE:+91${phone}\r\n`;
+    vcfText += `TEL;TYPE=CELL,VOICE:${e164}\r\n`;
     if (area || city) {
-      vcfText += `ADR;TYPE=WORK:;;${area};${city};;;India\r\n`;
+      vcfText += `ADR;TYPE=WORK:;;${area};${city};;;${CNAME[cc] || cc}\r\n`;
     }
     if (website) {
       vcfText += `URL:${website}\r\n`;

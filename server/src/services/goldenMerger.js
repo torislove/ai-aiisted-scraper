@@ -48,6 +48,10 @@ const BRAND_STRIP_WORDS = new Set([
   'best', 'group', 'unit', 'department'
 ]);
 
+function escapeRegex(str) {
+  return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function extractBrandCore(name = '', city = '') {
   let s = String(name || '').toLowerCase();
   s = s.replace(/\|.*$/g, '');
@@ -55,7 +59,8 @@ function extractBrandCore(name = '', city = '') {
   s = s.replace(/\b(?:department|dept|unit|division|wing)\s+(?:of|for)\b[\s\S]*$/gi, '');
   s = s.replace(/^.*?\b(?:at\s+birthright\s+by|by)\s+/i, '');
   if (city) {
-    s = s.replace(new RegExp(`\\b${city.toLowerCase()}\\b`, 'g'), '');
+    const escapedCity = escapeRegex(city.toLowerCase().trim());
+    if (escapedCity) s = s.replace(new RegExp(`\\b${escapedCity}\\b`, 'g'), '');
   }
   s = s.replace(/[^a-z0-9\s]/g, ' ');
   const tokens = s.split(/\s+/).map(stemToken).filter((t) => t.length >= 2 && !BRAND_STRIP_WORDS.has(t));
@@ -66,8 +71,11 @@ function cleanBusinessNameForDedupe(name = '', city = '') {
   let s = String(name || '').trim();
   s = s.replace(/['’`]/g, '');
   if (city) {
-    const cRe = new RegExp(`\\s*[-–—|,]?\\s*\\b${city.trim()}\\b\\s*$`, 'i');
-    s = s.replace(cRe, '');
+    const escapedCity = escapeRegex(city.trim());
+    if (escapedCity) {
+      const cRe = new RegExp(`\\s*[-–—|,]?\\s*\\b${escapedCity}\\b\\s*$`, 'i');
+      s = s.replace(cRe, '');
+    }
   }
   s = s.replace(/\s*[-–—|,]\s*[A-Za-z\s]+$/g, '');
   s = s.replace(/[^\w\s]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -146,7 +154,7 @@ function computeRelevanceScore(lead = {}, queryContext = {}) {
   const queryTokens = query
     .replace(/[^a-z0-9\s]/g, ' ')
     .split(/\s+/)
-    .filter((t) => t.length >= 3 && !STOP_QUERY_WORDS.has(t));
+    .filter((t) => (t.length >= 3 || /^(?:it|ac|ca|pg|tv|ev|hr|ai|ux|ui|pr)$/i.test(t)) && !STOP_QUERY_WORDS.has(t));
 
   const isNoiseCat = UNIVERSAL_MISMATCH_RE.test(leadCat);
   const queryWantsNoise = UNIVERSAL_MISMATCH_RE.test(query);

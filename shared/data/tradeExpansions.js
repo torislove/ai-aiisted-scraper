@@ -134,7 +134,7 @@ export const TRADE_EXPANSIONS = [
     key: 'painting_interiors',
     label: 'Painters & Interior Contractors',
     intentType: 'service',
-    matchRe: /\b(paint\w*(?!.*store|.*shop)|interior\s*design\w*|false\s*ceiling|modular\s*kitchen|wallpaper|renovations?|fit[\s-]*out)\b/i,
+    matchRe: /\b(paint(?:er|ers|ing)\w*(?!.*store|.*shop)|interior\s*design\w*|false\s*ceiling|modular\s*kitchen|wallpaper|renovations?|fit[\s-]*out)\b/i,
     byCountry: {
       IN: ['Painting Contractors', 'Interior Designers & Turnkey', 'Modular Kitchen & Wardrobes', 'False Ceiling & POP Contractors'],
       US: ['Painting & Decorating Contractors', 'Interior Design Studios', 'Home & Commercial Remodeling'],

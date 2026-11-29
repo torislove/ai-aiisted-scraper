@@ -151,8 +151,9 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
     if (cRun !== city) setCity(cRun);
     if (ccRun !== country) setCountry(ccRun);
     const subs = Array.isArray(customSubcategories) ? customSubcategories : undefined;
-    const isSameCity = cityZones.zoneData?.city &&
-      cityZones.zoneData.city.toLowerCase() === cRun.toLowerCase();
+    const resolvedCityName = cityZones.zoneData?.cityName || cityZones.zoneData?.city || '';
+    const isSameCity = resolvedCityName &&
+      resolvedCityName.toLowerCase() === cRun.toLowerCase();
     const chosenZones =
       Array.isArray(explicitZones)
         ? explicitZones
@@ -450,8 +451,8 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
           const detail = await scrapedFolders.loadFolderScope(folder.id, {});
           if (detail?.leads?.length) exportLeadsToVcf(detail.leads, `${folder.query}_${folder.city}_contacts`);
         }}
-        onResumeFolder={async (id) => { await scrapedFolders.resumeFolder(id); toast.success('Resumed remaining zones into folder.'); }}
-        onDeleteFolder={(id) => scrapedFolders.deleteFolder(id)}
+        onResumeFolder={async (id) => { const r = await scrapedFolders.resumeFolder(id); if (r?.sessionId) activeSessionIdRef.current = r.sessionId; setHasExecutedSearch(true); toast.success('Resumed remaining zones into folder.'); }}
+        onDeleteFolder={async (id) => { const activeMatch = scrapedFolders.activeSelection?.folderId === id; await scrapedFolders.deleteFolder(id); if (activeMatch) vault.clearVault(); }}
       />
 
       {selectedVendor && (

@@ -1,6 +1,7 @@
 import React from 'react';
 import { CheckCircle2, Globe2, Loader2, MapPin, Sparkles, Zap } from 'lucide-react';
-import { formatNumber, relativeTime, ScoreRing } from '../../ui';
+import { ScoreRing } from '../../ui';
+import { formatNumber, relativeTime } from '../../uiFormatters';
 import { ToggleTile, VendorAvatar, EmptyState, DeepJobRow } from '../cards/MetricCard';
 import { qualityOf } from '../../utils/leadHelpers';
 

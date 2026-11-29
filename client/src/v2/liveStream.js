@@ -33,6 +33,7 @@ export function createLiveStream({ url, fallbackUrl = '', onSource, onStatus, on
   let source = null;
   let retryTimer = null;
   let watchdog = null;
+  let checkTimer = null;
   let attempt = 0;
   let stopped = true;
   let lastActivity = Date.now();
@@ -56,6 +57,7 @@ export function createLiveStream({ url, fallbackUrl = '', onSource, onStatus, on
   const touch = () => { lastActivity = Date.now(); };
 
   function closeSource() {
+    if (checkTimer) { clearTimeout(checkTimer); checkTimer = null; }
     if (!source) return;
     try { source.close(); } catch (e) { /* already closed */ }
     source = null;
@@ -107,7 +109,9 @@ export function createLiveStream({ url, fallbackUrl = '', onSource, onStatus, on
       markOpen();
     }
 
-    const checkTimer = setTimeout(() => {
+    if (checkTimer) clearTimeout(checkTimer);
+    checkTimer = setTimeout(() => {
+      checkTimer = null;
       if (next && next.readyState === 1) markOpen();
     }, 350);
 
@@ -159,8 +163,9 @@ export function createLiveStream({ url, fallbackUrl = '', onSource, onStatus, on
 
   function wake() {
     if (stopped) return;
-    // Coming back from sleep/offline: retry immediately, but never stack.
-    if (!source || source.readyState === 2) scheduleReconnect(true);
+    // Coming back from sleep/offline: retry immediately if closed OR silent for > 15s (half-open TCP)
+    const silentMs = Date.now() - lastActivity;
+    if (!source || source.readyState === 2 || silentMs > 15000) scheduleReconnect(true);
   }
 
   function onVisibility() {

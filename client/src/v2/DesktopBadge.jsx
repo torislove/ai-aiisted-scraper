@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BadgeCheck, Download, ShieldAlert, Sparkles } from 'lucide-react';
 import { IS_DESKTOP, desktopBridge, onLicenseChange, onUpdateStatus } from '../desktop';
-import { cx, formatNumber } from './ui';
+import { cx, formatNumber } from './uiFormatters';
 
 /**
  * Subscription + update indicator. Renders only inside the Windows shell, so

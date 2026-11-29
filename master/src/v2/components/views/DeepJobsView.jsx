@@ -2,7 +2,8 @@ import React from 'react';
 import {
   Activity, Database, Globe2, Loader2, MapPin, Zap
 } from 'lucide-react';
-import { formatNumber, relativeTime, ScoreRing, StatusPill } from '../../ui';
+import { ScoreRing, StatusPill } from '../../ui';
+import { formatNumber, relativeTime } from '../../uiFormatters';
 import { ToggleTile, VendorAvatar, EmptyState, DeepJobRow } from '../cards/MetricCard';
 import { qualityOf } from '../../utils/leadHelpers';
 

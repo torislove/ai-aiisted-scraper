@@ -1,6 +1,6 @@
 import React from 'react';
 import { CheckCircle2, Globe2, Mail, Phone, Search, Smartphone, Star, X, RotateCcw, MessageSquare, UserCheck } from 'lucide-react';
-import { cx, formatNumber } from '../../ui';
+import { cx, formatNumber } from '../../uiFormatters';
 import { LEAD_SORT_OPTIONS, LEAD_SOURCE_OPTIONS } from '@shared/cockpit/sortOptions';
 
 export default function FilterBar({ filters = {}, onChange = () => {}, onReset, total = 0, shown = 0, compact = false }) {

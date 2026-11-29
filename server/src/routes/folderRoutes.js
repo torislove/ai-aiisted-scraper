@@ -8,6 +8,7 @@
 const folderStore = require('../folderStore');
 const store = require('../store');
 const { startMasterSweep } = require('../master/masterOrchestrator');
+const { safeContentDispositionFilename } = require('../middleware/security');
 
 function registerFolderRoutes(app, orchestrator) {
   // List all auto-saved Root Folders with live Sub-Categories & Sub-Locations trees
@@ -44,7 +45,7 @@ function registerFolderRoutes(app, orchestrator) {
 
     const csv = store.buildCsvForLeads(detail.leads);
     const parts = [detail.folder.query, detail.folder.city, subcat, subloc, segment].filter(Boolean);
-    const slug = parts.map((p) => folderStore.slugKey(p)).filter(Boolean).join('_') || 'leads';
+    const slug = safeContentDispositionFilename(parts.map((p) => folderStore.slugKey(p)).filter(Boolean).join('_') || 'leads', 'leads');
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${slug}_leads.csv"`);
     res.send('\ufeff' + csv);
@@ -63,7 +64,8 @@ function registerFolderRoutes(app, orchestrator) {
         country: f.country,
         subcategories: f.subcategoriesPlanned?.length ? f.subcategoriesPlanned : undefined,
         startZoneIndex: nextZone,
-        resumeSessionId: f.id
+        resumeFolderId: f.id,
+        resumeSessionId: Array.isArray(f.sessionIds) && f.sessionIds.length ? f.sessionIds[f.sessionIds.length - 1] : undefined
       };
       const result = f.isMaster
         ? await startMasterSweep(payload)

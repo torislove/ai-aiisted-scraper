@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { FolderArchive, GitMerge, Loader2, X } from 'lucide-react';
-import { formatNumber } from '../../ui';
+import { formatNumber } from '../../uiFormatters';
 
 export default function MergeModal({ folders, onClose, onMerge, isMerging }) {
   const sample = folders[0];

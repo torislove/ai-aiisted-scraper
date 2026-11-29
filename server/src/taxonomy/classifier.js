@@ -658,17 +658,23 @@ function classifyQuery(query, countryCode = 'IN') {
   }
 
   // 5. Check Universal Taxonomy Brain for Colloquials & Synonyms
+  // Only expand generic umbrellas when query is purely generic (e.g. 'manufacturers'), NOT specific qualifiers ('corrugated box manufacturers', 'Apollo Pharmacy')
   const brainHit = resolveQuerySync(clean, code);
   if (brainHit && brainHit.subvectors && brainHit.subvectors.length > 0) {
     const isUmbrella = UMBRELLA_REGISTRY.some((u) => u.key === brainHit.key);
-    return {
-      ...brainHit,
-      isGeneric: isUmbrella,
-      isParticular: !isUmbrella,
-      mode: isUmbrella ? 'umbrella' : 'laser_domain_purity',
-      intentType: brainHit.intentType || resolveIntentForUmbrellaKey(brainHit.key),
-      businessModelLabel: intent.businessModelLabel || (brainHit.intentType === 'store' ? 'Retail Store' : 'Service Provider')
-    };
+    const wordCount = lower.split(/\s+/).filter(Boolean).length;
+    const isBrandLike = /^[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*$/.test(clean) && wordCount >= 2;
+    const hasSpecificQualifier = wordCount >= 2 && isUmbrella && !/^(?:best|top|all|local|near|nearby)\b/i.test(lower);
+    if (!hasSpecificQualifier && !isBrandLike) {
+      return {
+        ...brainHit,
+        isGeneric: isUmbrella,
+        isParticular: !isUmbrella,
+        mode: isUmbrella ? 'umbrella' : 'laser_domain_purity',
+        intentType: brainHit.intentType || resolveIntentForUmbrellaKey(brainHit.key),
+        businessModelLabel: intent.businessModelLabel || (brainHit.intentType === 'store' ? 'Retail Store' : 'Service Provider')
+      };
+    }
   }
 
   // Multi-word & compound niche fallback: split `&` / `/` / `and` as OR clauses; match any core domain noun cleanly

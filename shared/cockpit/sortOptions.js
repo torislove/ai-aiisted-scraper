@@ -18,7 +18,9 @@ export const LEAD_SOURCE_OPTIONS = [
   ['gmap-direct', 'Direct Maps RPC'],
   ['justdial', 'JustDial'],
   ['osm', 'OpenStreetMap'],
+  ['practo', 'Practo / Registries'],
   ['web-discovery', 'Web Discovery'],
   ['social', 'Social'],
+  ['social-dork-intl', 'Social Dork Intl'],
   ['yellowpages', 'YellowPages']
 ];

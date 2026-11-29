@@ -17,7 +17,7 @@ import {
   X,
   Zap
 } from 'lucide-react';
-import { useExtension } from '../../context/ExtensionContext';
+import { useExtension } from '../../context/extensionState';
 import {
   ALL_BUILTIN_ENGINES,
   DEVICE_REQUIREMENTS

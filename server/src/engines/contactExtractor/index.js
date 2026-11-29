@@ -14,6 +14,7 @@ const { crawlWebsiteContactsTls } = require('../tlsSidecar');
 const { renderPageLightpanda } = require('../lightpanda');
 const { parsePhoneDetails, extractPhonesFromText, BLACKLISTED_PHONES } = require('../phoneUtils');
 const { isValidBusinessEmail, checkDomainMx, getRegistrableDomain, sanitizeSocialUrl } = require('../../taxonomy/safetyFilter');
+const { resolveSafePublicHost } = require('../../middleware/security');
 
 let activeLightpanda = 0;
 const MAX_LIGHTPANDA_CONCURRENT = 2;
@@ -29,13 +30,22 @@ function normalizeUrl(targetUrl) {
   return u;
 }
 
-function fetchText(targetUrl, timeoutMs = 3000, hops = 0) {
+async function fetchText(targetUrl, timeoutMs = 3000, hops = 0) {
+  if (hops > 3 || timeoutMs < 400) return '';
+  let parsed;
+  try {
+    const u = normalizeUrl(targetUrl);
+    if (!u) return '';
+    parsed = new URL(u);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    const isPublic = await resolveSafePublicHost(parsed.hostname);
+    if (!isPublic) return '';
+  } catch (_) {
+    return '';
+  }
+
   return new Promise((resolve) => {
-    if (hops > 3 || timeoutMs < 400) return resolve('');
     try {
-      const u = normalizeUrl(targetUrl);
-      if (!u) return resolve('');
-      const parsed = new URL(u);
       const transport = parsed.protocol === 'https:' ? https : http;
       const req = transport.get(parsed, {
         timeout: timeoutMs,

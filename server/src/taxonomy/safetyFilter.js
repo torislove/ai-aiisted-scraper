@@ -36,7 +36,10 @@ const NPM_ASSET_EMAIL_RE = /\.(png|jpe?g|webp|gif|svg|css|js|mjs|ts)$|^(?:react(
 const JUNK_SOCIAL_URL_RE = /(?:facebook\.com\/(?:2008|profile\.php|people|p|sharer\.php|sharer|share\.php|share|wordpresscom|tr|plugins|dialog|groups|events|help|pages|login|recover|watch|pg)(?:\/|\?|$)|instagram\.com\/(?:p|reel|reels|stories|explore|accounts|about|legal|o1)(?:\/|\?|$)|youtube\.com\/watch\b|youtu\.be\/|(?:twitter|x)\.com\/(?:intent|share|home)(?:\/|\?|$))/i;
 const SHARED_DIRECTORY_HOSTS = new Set([
   'facebook.com', 'instagram.com', 'linkedin.com', 'youtube.com', 'x.com', 'twitter.com',
-  'justdial.com', 'indiamart.com', 'sulekha.com', 'yell.com', 'yelp.com', 'yelp.com.au',
+  'justdial.com', 'indiamart.com', 'sulekha.com', 'tradeindia.com', 'practo.com', 'lybrate.com',
+  '1mg.com', 'doctify.com', 'topdoctors.co.uk', 'healthengine.com.au', 'hotdoc.com.au',
+  'okadoc.com', 'medarabia.com', 'healthgrades.com', 'zocdoc.com', 'doximity.com',
+  'yell.com', 'yelp.com', 'yelp.com.au', 'checkatrade.com', 'truelocal.com.au', 'hidubai.com',
   'yellowpages.com', 'yellowpages.ca', 'yellowpages.com.au', 'yellowpages-uae.com', 'connect.ae',
   'linktr.ee', 'trustpilot.com', 'cylex.us.com', 'cylex.co.uk', 'cylex.com.au', 'cylex.ae',
   'freeindex.co.uk', 'bbb.org', 'mapquest.com', 'google.com'

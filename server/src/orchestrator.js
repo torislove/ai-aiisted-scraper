@@ -27,6 +27,7 @@ const HardwareSafetyEngine = require('./services/hardwareSafety');
 const folderStore = require('./folderStore');
 const store = require('./store');
 const sse = require('./sse');
+const { assertCountryEnabled } = require('./countryRegistry');
 
 class PolyglotOrchestrator {
   constructor() {
@@ -102,12 +103,18 @@ class PolyglotOrchestrator {
     if (!rawQuery || !rawLocation) {
       throw new Error('Both query and location are required to start a sweep.');
     }
-    const normalizedIntent = normalizeScrapeIntent({ query: rawQuery, location: rawLocation, country });
+    const ccRequested = assertCountryEnabled(country || 'IN');
+    const normalizedIntent = normalizeScrapeIntent({ query: rawQuery, location: rawLocation, country: ccRequested });
     const cleanQuery = normalizedIntent.query || rawQuery;
     const cleanLocation = normalizedIntent.location || rawLocation;
+    const isIncomingMaster = Boolean(geoOverride?.isMaster);
 
-    for (const [, sess] of this.activeSessions.entries()) {
-      if (sess.status === 'running') {
+    // Prune completed sessions older than 60 minutes to keep activeSessions bounded
+    const nowTs = Date.now();
+    for (const [sid, sess] of this.activeSessions.entries()) {
+      if (sess.status !== 'running' && (nowTs - (sess.startTime || 0)) > 3600000 && this.activeSessions.size > 20) {
+        this.activeSessions.delete(sid);
+      } else if (sess.status === 'running' && Boolean(sess.isMaster) === isIncomingMaster) {
         sess.abortController.abort();
         sess.status = 'stopped';
         abortSessionEnrichment(sess.id);
@@ -116,13 +123,20 @@ class PolyglotOrchestrator {
           status: 'stopped',
           totalZones: sess.totalSteps
         });
+        if (sess.companionSessionId) {
+          folderStore.updateFolderProgress(sess.companionSessionId, {
+            completedZones: sess.completedSteps,
+            status: 'stopped',
+            totalZones: sess.totalSteps
+          });
+        }
       }
     }
 
-    const sessionId = resumeSessionId || `sweep_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const safeResumeSid = resumeSessionId && !String(resumeSessionId).startsWith('fld_') ? resumeSessionId : '';
+    const sessionId = safeResumeSid || `sweep_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const abortController = new AbortController();
     const { signal } = abortController;
-    const ccRequested = String(country || 'IN').toUpperCase();
 
     let geoData = geoOverride;
     if (!geoData) {
@@ -197,6 +211,7 @@ class PolyglotOrchestrator {
 
     const session = {
       id: sessionId,
+      isMaster: Boolean(geoData?.isMaster),
       query: cleanQuery,
       location: resolvedCity,
       country: cc,
@@ -204,7 +219,7 @@ class PolyglotOrchestrator {
       startTime: Date.now(),
       totalSteps: zones.length,
       completedSteps: initialZIdx,
-      leadsHarvested: resumeSessionId ? store.getVendorsBySession(sessionId).length : 0,
+      leadsHarvested: safeResumeSid ? store.getVendorsBySession(safeResumeSid).length : 0,
       verifiedLeadsHarvested: 0,
       subcategoriesCount: queriesToRun.length,
       zoneMode: geoData.mode || zoneMode,
@@ -232,8 +247,13 @@ class PolyglotOrchestrator {
     const entityInfo = disambiguateEntity(cleanQuery);
     let companionQuery = '';
     if (entityInfo.vertical === 'medical') {
-      companionQuery = entityInfo.isIndividual ? 'Dental Clinics' : 'Dental Doctors';
-      if (/hospital/i.test(cleanQuery)) companionQuery = entityInfo.isIndividual ? 'Hospitals' : 'Doctors';
+      if (/dental|dentist|orthodont|endodont/i.test(cleanQuery)) {
+        companionQuery = entityInfo.isIndividual ? 'Dental Clinics' : 'Dental Doctors';
+      } else if (/hospital/i.test(cleanQuery)) {
+        companionQuery = entityInfo.isIndividual ? 'Hospitals' : 'Doctors';
+      } else {
+        companionQuery = entityInfo.isIndividual ? 'Clinics' : 'Doctors';
+      }
     } else if (entityInfo.vertical === 'creative') {
       companionQuery = entityInfo.isIndividual ? 'Photography Studios' : 'Photographers';
     } else if (entityInfo.vertical === 'investment') {
@@ -256,21 +276,23 @@ class PolyglotOrchestrator {
       sessionId, status: 'running', query: cleanQuery, location: resolvedCity, country: cc,
       totalMandalsAcrossAll: zones.length, overallCompletedMandals: initialZIdx,
       vendorsFound: session.leadsHarvested, subcatTotal: queriesToRun.length, zoneConcurrency,
+      companionSessionId: session.companionSessionId || null,
       hardwareTier: safetyProfile.tier, zones,
       message: `Parallel sweep (${zoneConcurrency} zones live): ${queriesToRun.length} sub-categories across ${zones.length} zones in ${resolvedCity}`
     };
     sse.broadcastStatus(startPayload, sessionId, sseAudience);
     sse.broadcastProgress(startPayload, sessionId, sseAudience);
 
-    // Instant Warm Database Pre-Hydration:
-    // If the database already contains matching leads for this city & category,
-    // immediately bind them to this session and stream them live to the client in <50ms!
+    // Instant Warm Database Pre-Hydration (strictly filtered through Purity Gate + Geo Bounds!)
     const umbrella = resolveUmbrella ? resolveUmbrella(cleanQuery, cc) : null;
-    const cachedLeads = store.findExistingLeadsForSearch({
+    const rawCachedLeads = store.findExistingLeadsForSearch({
       city: resolvedCity,
       query: cleanQuery,
       umbrellaKey: umbrella?.key || (specificity?.isUmbrella ? specificity?.umbrellaKey : '') || ''
     });
+    const cachedLeads = rawCachedLeads.filter((l) =>
+      passesUniversalPurityGate(l, specificity) && isWithinCityBounds(l, resolvedCity, geoData)
+    );
 
     if (cachedLeads.length > 0) {
       store.bindLeadsToSession(sessionId, cachedLeads.map((l) => l.id));
@@ -675,6 +697,9 @@ class PolyglotOrchestrator {
             const remBatches = Math.max(0, Math.ceil((zones.length - completedZonesCount) / zoneConcurrency));
 
             folderStore.updateFolderProgress(sessionId, { completedZones: completedZonesCount, status: signal.aborted ? 'stopped' : 'running', totalZones: zones.length });
+            if (session.companionSessionId) {
+              folderStore.updateFolderProgress(session.companionSessionId, { completedZones: completedZonesCount, status: signal.aborted ? 'stopped' : 'running', totalZones: zones.length });
+            }
             if (!signal.aborted) {
               sse.broadcastProgress({
                 sessionId, status: 'running', currentZone: zone.name,
@@ -690,7 +715,12 @@ class PolyglotOrchestrator {
         await Promise.allSettled(workers);
         // Ensure in-flight Wave-0 burst and ALL lead enrichment queues (phones, websites, socials) drain cleanly before completing
         if (!signal.aborted) {
-          await Promise.race([wave0Promise, new Promise((r) => setTimeout(r, 10000))]);
+          let wave0Timer;
+          await Promise.race([
+            wave0Promise,
+            new Promise((r) => { wave0Timer = setTimeout(r, 10000); })
+          ]);
+          clearTimeout(wave0Timer);
           sse.broadcastProgress({
             sessionId, status: 'enriching',
             overallCompletedMandals: session.completedSteps, totalMandalsAcrossAll: zones.length,

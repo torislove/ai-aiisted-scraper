@@ -22,6 +22,7 @@ const { haversineKm } = require('./geo/osmPolygon');
 const { parseAddress, US_STATE_NAMES, AU_STATE_NAMES } = require('./services/addressParser');
 const { WORLD_COUNTRIES, ALL_COUNTRY_CODES, COUNTRY_CENTROIDS, getCountry } = require('./geo/worldCountries');
 const { findPlaceByName } = require('./geo/geonamesIndex');
+const { getEnabledCountryCodes, isCountryEnabled, assertCountryEnabled } = require('./countryRegistry');
 
 const KNOWN_CITIES = {
   ...citiesIn,
@@ -37,7 +38,7 @@ const KNOWN_CITIES = {
   ...citiesIe
 };
 
-const ACTIVE_MARKETS = ALL_COUNTRY_CODES;
+const ACTIVE_MARKETS = ['IN', 'US', 'GB', 'AU', 'AE'];
 
 function resolveCityKey(rawLocation, countryCode = '') {
   if (!rawLocation) return null;
@@ -47,9 +48,11 @@ function resolveCityKey(rawLocation, countryCode = '') {
   const fullClean = rawStr.toLowerCase().replace(/[^a-z0-9]/g, '');
   if (!firstClean && !fullClean) return null;
   const ccFilter = countryCode ? String(countryCode).toUpperCase() : '';
+  const enabledSet = new Set(getEnabledCountryCodes());
 
   // 1. Exact match on first segment (e.g. "Tenali" in "Tenali, Guntur")
   for (const [key, conf] of Object.entries(KNOWN_CITIES)) {
+    if (!enabledSet.has(conf.country)) continue;
     if (ccFilter && conf.country !== ccFilter) continue;
     const cityClean = conf.city.toLowerCase().replace(/[^a-z0-9]/g, '');
     if (firstClean === key || firstClean === cityClean) return key;
@@ -57,6 +60,7 @@ function resolveCityKey(rawLocation, countryCode = '') {
 
   // 2. Exact match on full string
   for (const [key, conf] of Object.entries(KNOWN_CITIES)) {
+    if (!enabledSet.has(conf.country)) continue;
     if (ccFilter && conf.country !== ccFilter) continue;
     const cityClean = conf.city.toLowerCase().replace(/[^a-z0-9]/g, '');
     if (fullClean === key || fullClean === cityClean) return key;
@@ -170,12 +174,13 @@ function resolveZones(location, countryCode = 'IN', zoneMode = 'all') {
  * Full Async Zero-Cost OSM Planet + Nominatim Polygon + Offline GeoNames resolver.
  * Merges authoritative curated landmark seeds with full municipal QLever OSM + GeoNames coverage.
  */
-async function resolveZonesAsync(location, countryCode = 'IN', { zoneMode = 'all' } = {}) {
-  let normCountry = String(countryCode || 'IN').toUpperCase();
+async function resolveZonesAsync(location, countryCode = 'IN', { zoneMode = 'all', lockCountry = false } = {}) {
+  let normCountry = assertCountryEnabled(countryCode || 'IN');
+  const hasExplicitSuffix = /,\s*[A-Za-z]{2,}\s*$/.test(String(location || ''));
   const sameCountryKey = resolveCityKey(location, normCountry);
-  const globalKey = sameCountryKey || resolveCityKey(location);
+  const globalKey = sameCountryKey || (!lockCountry && !hasExplicitSuffix ? resolveCityKey(location) : null);
   const curatedCity = globalKey ? KNOWN_CITIES[globalKey] : null;
-  if (!sameCountryKey && curatedCity?.country && ACTIVE_MARKETS.includes(curatedCity.country)) {
+  if (!sameCountryKey && curatedCity?.country && isCountryEnabled(curatedCity.country) && !lockCountry && !hasExplicitSuffix) {
     normCountry = curatedCity.country;
   }
 

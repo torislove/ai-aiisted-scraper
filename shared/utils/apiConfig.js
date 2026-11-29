@@ -112,7 +112,7 @@ export async function adminFetch(endpoint, options = {}) {
   };
 
   const res = await fetch(url, merged);
-  if (res.status === 401 && isBrowser && !endpoint.includes('/auth/')) {
+  if ((res.status === 401 || (res.status === 403 && endpoint.includes('/admin/'))) && isBrowser && !endpoint.includes('/auth/')) {
     try {
       localStorage.removeItem('scraper_auth_token');
       localStorage.removeItem('token');
