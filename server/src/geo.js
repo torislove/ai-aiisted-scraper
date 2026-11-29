@@ -291,7 +291,7 @@ function isWithinCityBounds(lead, targetLocation, resolvedGeo = null) {
 
   if (hasCoords && conf.bounds) {
     const { minLat, maxLat, minLng, maxLng } = conf.bounds;
-    const pad = 0.03;
+    const pad = 0.08;
     if (lat < minLat - pad || lat > maxLat + pad || lng < minLng - pad || lng > maxLng + pad) {
       return false;
     }

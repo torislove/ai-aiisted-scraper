@@ -52,14 +52,19 @@ function isTollFreeNumber(rawOrDigits) {
          /\b1800\s*\d{3,}/i.test(str);
 }
 
+const JD_VIRTUAL_P4 = new Set([
+  '8401', '7383', '8460', '8128', '9035', '8197', '9731', '9606',
+  '9054', '7041', '9972', '9724', '7411', '8511', '8105', '8123',
+  '8488', '8792', '8904', '8732', '7947', '7942', '6353'
+]);
+
 function isVirtualProxyInPhone(digits = '') {
   const d = String(digits || '').replace(/\D/g, '');
   const d10 = d.length === 12 && d.startsWith('91') ? d.slice(2) : (d.length === 11 && d.startsWith('0') ? d.slice(1) : d);
   if (d10.length === 10) {
-    if (/^7947\d{6}$/.test(d10)) return true;
-    if (/^(?:8128|8460|90350|8197[0-9])/.test(d10)) return true;
+    if (JD_VIRTUAL_P4.has(d10.slice(0, 4))) return true;
   }
-  if (/^0?7947\d{6}/.test(d)) return true;
+  if (/^0?(?:7947|7942|7949|8460|8128|8047)/.test(d)) return true;
   return false;
 }
 
@@ -240,6 +245,7 @@ function extractPhonesFromText(text, countryCode = 'IN') {
 
 module.exports = {
   BLACKLISTED_PHONES,
+  JD_VIRTUAL_P4,
   isDummyPhoneDigits,
   isTollFreeNumber,
   isVirtualProxyInPhone,

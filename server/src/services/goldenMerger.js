@@ -35,6 +35,33 @@ function trustRank(source = '') {
 
 const TOKEN_IGNORE = new Set(['the', 'and', 'of', 'in', 'at', 'by', 'ltd', 'inc', 'llc', 'pvt', 'limited', 'corp', 'co']);
 
+const BRAND_STRIP_WORDS = new Set([
+  'hospital', 'hospitals', 'hosp', 'multi', 'multispeciality', 'multispecialty',
+  'super', 'superspeciality', 'superspecialty', 'speciality', 'specialty',
+  'clinic', 'clinics', 'center', 'centre', 'medical', 'healthcare', 'health',
+  'care', 'nursing', 'home', 'pvt', 'ltd', 'limited', 'private', 'dr', 'doctor',
+  'doctors', 'in', 'and', 'the', 'of', 'for', 'institute', 'research',
+  'diagnostic', 'diagnostics', 'dental', 'eye', 'children', 'childrens',
+  'maternity', 'ortho', 'orthopedic', 'orthopaedic', 'neuro', 'cardiac',
+  'heart', 'trauma', 'emergency', 'ent', 'skin', 'kidney', 'cancer',
+  'fertility', 'ivf', 'general', 'govt', 'government', 'nabh', 'accredited',
+  'best', 'group', 'unit', 'department'
+]);
+
+function extractBrandCore(name = '', city = '') {
+  let s = String(name || '').toLowerCase();
+  s = s.replace(/\|.*$/g, '');
+  s = s.replace(/\s*[-–—]\s*(?:best|top|near|opp|in|behind|beside).*$/gi, '');
+  s = s.replace(/\b(?:department|dept|unit|division|wing)\s+(?:of|for)\b[\s\S]*$/gi, '');
+  s = s.replace(/^.*?\b(?:at\s+birthright\s+by|by)\s+/i, '');
+  if (city) {
+    s = s.replace(new RegExp(`\\b${city.toLowerCase()}\\b`, 'g'), '');
+  }
+  s = s.replace(/[^a-z0-9\s]/g, ' ');
+  const tokens = s.split(/\s+/).map(stemToken).filter((t) => t.length >= 2 && !BRAND_STRIP_WORDS.has(t));
+  return tokens.slice(0, 3).join('');
+}
+
 function cleanBusinessNameForDedupe(name = '', city = '') {
   let s = String(name || '').trim();
   s = s.replace(/['’`]/g, '');
@@ -278,6 +305,7 @@ module.exports = {
   SOURCE_TRUST_RANK,
   trustRank,
   tokenSetRatio,
+  extractBrandCore,
   cleanBusinessNameForDedupe,
   computeQualityScore,
   computeRelevanceScore,

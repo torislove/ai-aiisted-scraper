@@ -76,7 +76,7 @@ module.exports = {
     state: 'Andhra Pradesh',
     country: 'IN',
     center: { lat: 16.5062, lng: 80.6480 },
-    bounds: { minLat: 16.42, maxLat: 16.58, minLng: 80.55, maxLng: 80.75 },
+    bounds: { minLat: 16.38, maxLat: 16.62, minLng: 80.48, maxLng: 80.83 },
     rejectTerms: ['mumbai', 'hyderabad', 'delhi', 'bangalore', 'chennai'],
     zones: [
       { name: 'Benz Circle', lat: 16.4998, lng: 80.6525, radiusKm: 2.0 },
@@ -88,7 +88,28 @@ module.exports = {
       { name: 'One Town', lat: 16.5180, lng: 80.6120, radiusKm: 1.5 },
       { name: 'Patamata', lat: 16.4920, lng: 80.6650, radiusKm: 2.0 },
       { name: 'Labbipet', lat: 16.5020, lng: 80.6390, radiusKm: 1.5 },
-      { name: 'Gunadala', lat: 16.5210, lng: 80.6680, radiusKm: 2.0 }
+      { name: 'Gunadala', lat: 16.5210, lng: 80.6680, radiusKm: 2.0 },
+      { name: 'Satyanarayanapuram', lat: 16.5230, lng: 80.6290, radiusKm: 2.0 },
+      { name: 'Machavaram', lat: 16.5140, lng: 80.6550, radiusKm: 2.0 },
+      { name: 'Ajit Singh Nagar', lat: 16.5380, lng: 80.6380, radiusKm: 2.0 },
+      { name: 'Payakapuram', lat: 16.5510, lng: 80.6420, radiusKm: 2.0 },
+      { name: 'Krishnalanka', lat: 16.5010, lng: 80.6280, radiusKm: 2.0 },
+      { name: 'Poranki', lat: 16.4820, lng: 80.6980, radiusKm: 2.5 },
+      { name: 'Penamaluru', lat: 16.4680, lng: 80.7180, radiusKm: 3.0 },
+      { name: 'Tadigadapa', lat: 16.4750, lng: 80.6890, radiusKm: 2.5 },
+      { name: 'Kanuru', lat: 16.4910, lng: 80.6860, radiusKm: 2.5 },
+      { name: 'Ramavarappadu', lat: 16.5290, lng: 80.6720, radiusKm: 2.5 },
+      { name: 'Prasadampadu', lat: 16.5310, lng: 80.6900, radiusKm: 2.5 },
+      { name: 'Enikepadu', lat: 16.5380, lng: 80.7120, radiusKm: 2.5 },
+      { name: 'Nidamanuru', lat: 16.5450, lng: 80.7420, radiusKm: 3.0 },
+      { name: 'Gannavaram', lat: 16.5410, lng: 80.8030, radiusKm: 3.5 },
+      { name: 'Gollapudi', lat: 16.5470, lng: 80.5750, radiusKm: 2.5 },
+      { name: 'Ibrahimpatnam', lat: 16.5880, lng: 80.5210, radiusKm: 3.5 },
+      { name: 'Vidyadharapuram', lat: 16.5320, lng: 80.5890, radiusKm: 2.0 },
+      { name: 'Nunna', lat: 16.5780, lng: 80.6810, radiusKm: 3.0 },
+      { name: 'Kankipadu', lat: 16.4250, lng: 80.7710, radiusKm: 3.5 },
+      { name: 'Tadepalli', lat: 16.4820, lng: 80.6020, radiusKm: 3.0 },
+      { name: 'Mangalagiri', lat: 16.4350, lng: 80.5580, radiusKm: 3.5 }
     ]
   },
 

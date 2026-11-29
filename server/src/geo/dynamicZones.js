@@ -97,7 +97,26 @@ async function resolveDynamicCity(
 
   const key = cacheKey(cleanCity, cc);
   if (memoryCache.has(key)) {
-    return formatModeResult(memoryCache.get(key), zoneMode, true);
+    const entry = memoryCache.get(key);
+    if (curatedCity && Array.isArray(curatedCity.zones)) {
+      const existingNames = new Set(entry.allZones.map((z) => z.name.toLowerCase()));
+      for (const cz of curatedCity.zones) {
+        if (!existingNames.has(cz.name.toLowerCase())) {
+          entry.allZones.push(cz);
+          entry.smartZones.push(cz);
+          existingNames.add(cz.name.toLowerCase());
+        }
+      }
+      if (curatedCity.bounds) {
+        entry.bounds = {
+          minLat: Math.min(entry.bounds?.minLat ?? curatedCity.bounds.minLat, curatedCity.bounds.minLat),
+          maxLat: Math.max(entry.bounds?.maxLat ?? curatedCity.bounds.maxLat, curatedCity.bounds.maxLat),
+          minLng: Math.min(entry.bounds?.minLng ?? curatedCity.bounds.minLng, curatedCity.bounds.minLng),
+          maxLng: Math.max(entry.bounds?.maxLng ?? curatedCity.bounds.maxLng, curatedCity.bounds.maxLng)
+        };
+      }
+    }
+    return formatModeResult(entry, zoneMode, true);
   }
 
   if (inFlight.has(key)) {

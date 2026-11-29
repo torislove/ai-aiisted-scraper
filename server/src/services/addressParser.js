@@ -214,29 +214,8 @@ function parseAddress(rawAddress = '', countryCode = 'IN', fallbackCity = '') {
     }
     if (!out.city && fallbackCity) out.city = fallbackCity;
 
-    const addrLower = addr.toLowerCase();
-    let matchedLocality = null;
-    for (const [k, locMeta] of Object.entries(GUNTUR_LOCALITIES)) {
-      if (new RegExp(`\\b${k}\\b`, 'i').test(addrLower)) {
-        matchedLocality = locMeta;
-        break;
-      }
-    }
-    if (matchedLocality) {
-      out.area = matchedLocality.name;
-      if (!out.postalCode) out.postalCode = matchedLocality.pin;
-    }
-
     const cityKey = String(out.city || fallbackCity || '').toLowerCase().trim();
     const fbKey = String(fallbackCity || '').toLowerCase().trim();
-    if (GUNTUR_LOCALITIES[cityKey] && (!fallbackCity || /guntur/i.test(fallbackCity))) {
-      out.area = GUNTUR_LOCALITIES[cityKey].name;
-      out.city = 'Guntur';
-      if (!out.postalCode) out.postalCode = GUNTUR_LOCALITIES[cityKey].pin;
-    }
-    if (!out.postalCode && (cityKey === 'guntur' || fbKey === 'guntur')) {
-      out.postalCode = '522001';
-    }
     if (!out.state) {
       out.state = IN_CITY_STATE_MAP[cityKey] || IN_CITY_STATE_MAP[fbKey] || '';
     }

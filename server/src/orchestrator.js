@@ -294,9 +294,27 @@ class PolyglotOrchestrator {
         return false;
       }
 
-      if (HEALTHCARE_FAMILIES.has(specificity.categoryFamily) && lead.category && NON_HEALTHCARE_CAT_RE.test(lead.category)) {
-        dropCounts.domainMismatch += 1;
+      const rawNameClean = String(lead.name || '').trim().toLowerCase();
+      if (/^(?:hospital|hospitals|clinic|clinics|medical\s*shop|pet\s*clinic)$/i.test(rawNameClean) && !lead.phone && !lead.website) {
+        dropCounts.invalid += 1;
         return false;
+      }
+
+      if (HEALTHCARE_FAMILIES.has(specificity.categoryFamily)) {
+        if (/\b(?:pet\s*clinic|veterinary|animal\s*hospital)\b/i.test(`${lead.name} ${lead.category || ''}`)) {
+          dropCounts.domainMismatch += 1;
+          return false;
+        }
+        if (lead.category && NON_HEALTHCARE_CAT_RE.test(lead.category)) {
+          dropCounts.domainMismatch += 1;
+          return false;
+        }
+      }
+
+      if (/^dr\.?\s+/i.test(lead.name) && !/\b(?:hospital|hospitals|institute|centre|center|nursing\s*home)\b/i.test(lead.name)) {
+        lead.entityType = 'doctor';
+      } else {
+        lead.entityType = 'institution';
       }
 
       lead.query = cleanQuery;
@@ -307,8 +325,8 @@ class PolyglotOrchestrator {
       lead.subcategory = canonicalSub;
       lead.searchZone = zoneName || lead.searchZone || '';
       const authLocality = lead.locality || lead.area || (lead.address ? parseAddress(lead.address, cc, resolvedCity).area : '');
-      lead.locality = authLocality || lead.locality || zoneName;
-      lead.zone = authLocality || lead.locality || lead.searchZone || resolvedCity;
+      lead.locality = authLocality || lead.locality || zoneName || resolvedCity;
+      lead.zone = zoneName || lead.searchZone || authLocality || lead.locality || resolvedCity;
       if (!lead.city || /\bcolony\b/i.test(lead.city)) {
         lead.city = zoneMeta?.searchLocation || resolvedCity;
       }

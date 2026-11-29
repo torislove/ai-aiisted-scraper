@@ -11,7 +11,7 @@ const path = require('path');
 const { isUnsafeLeadOrUrl, isValidBusinessEmail, isSharedDirectoryHost, getRegistrableDomain, sanitizeSocialUrl } = require('./taxonomy/safetyFilter');
 const { haversineKm } = require('./geo/osmPolygon');
 const { isDummyPhoneDigits, isTollFreeNumber, isVirtualProxyInPhone, parsePhoneDetails, BLACKLISTED_PHONES } = require('./engines/phoneUtils');
-const { trustRank, tokenSetRatio, computeQualityScore, computeRelevanceScore, dedupeByCompanyDomain, applyUniversalFilters } = require('./services/goldenMerger');
+const { trustRank, tokenSetRatio, extractBrandCore, computeQualityScore, computeRelevanceScore, dedupeByCompanyDomain, applyUniversalFilters } = require('./services/goldenMerger');
 const { parseAddress } = require('./services/addressParser');
 
 const SANDBOX_SLUG = String(process.env.SANDBOX_USER_ID || '').replace(/[^a-zA-Z0-9_-]/g, '');
@@ -101,6 +101,12 @@ function getAllDedupeKeys(lead) {
     keys.push(`nc:${nameStem}_${city}`);
   }
 
+  // Pass 2d: Brand Core + City Entity Key
+  const brandCore = extractBrandCore(lead.name || lead.title || '', city);
+  if (brandCore && brandCore.length >= 3 && city && !isGenericBusinessName(lead.name)) {
+    keys.push(`bc:${brandCore}_${city}`);
+  }
+
   return keys;
 }
 
@@ -186,6 +192,30 @@ function findExistingLead(lead) {
       if (cand) {
         const sim = tokenSetRatio(lead.name, cand.name);
         if (sim >= 0.84) return cand;
+      }
+    }
+  }
+
+  // Pass 5: Brand Core + Campus Spatial Fusion
+  const brandCore = extractBrandCore(lead.name, city);
+  if (brandCore && brandCore.length >= 3 && city && !isGenericBusinessName(lead.name)) {
+    const key = `bc:${brandCore}_${city}`;
+    if (dedupeIndex.has(key)) {
+      const cand = leadsById.get(dedupeIndex.get(key));
+      if (cand) {
+        const candHasCoords = Number.isFinite(Number(cand.lat)) && Number.isFinite(Number(cand.lng)) && (Number(cand.lat) !== 0 || Number(cand.lng) !== 0);
+        const leadHasCoords = Number.isFinite(Number(lead.lat)) && Number.isFinite(Number(lead.lng)) && (Number(lead.lat) !== 0 || Number(lead.lng) !== 0);
+
+        // If either lead has no coordinates (e.g. JustDial directory hit), merge by Brand Core + City
+        if (!candHasCoords || !leadHasCoords) {
+          return cand;
+        }
+
+        // If both have coordinates, merge only if within campus/cluster radius (<= 1.2km)
+        const km = haversineKm(Number(lead.lat), Number(lead.lng), Number(cand.lat), Number(cand.lng));
+        if (km <= 1.2) {
+          return cand;
+        }
       }
     }
   }
@@ -425,9 +455,9 @@ function sanitizeStoredLead(lead) {
   if (lead.address) {
     const parsed = parseAddress(lead.address, cc, lead.city || '');
     if (parsed.area) {
-      if (lead.locality !== parsed.area) { lead.locality = parsed.area; dirty = true; }
-      if (lead.area !== parsed.area) { lead.area = parsed.area; dirty = true; }
-      if (lead.zone !== parsed.area) { lead.zone = parsed.area; dirty = true; }
+      if (!lead.locality) { lead.locality = parsed.area; dirty = true; }
+      if (!lead.area) { lead.area = parsed.area; dirty = true; }
+      if (!lead.zone) { lead.zone = parsed.area; dirty = true; }
     }
     if ((!lead.postalCode || !lead.pincode) && parsed.postalCode) {
       lead.postalCode = parsed.postalCode;
