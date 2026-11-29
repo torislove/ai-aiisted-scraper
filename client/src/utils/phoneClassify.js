@@ -4,9 +4,9 @@
  * Strictly <= 250 lines.
  */
 
-import { safeStr } from '../v2/utils/safeTypes';
-import { parseAdaptivePhone, candidatesFrom, isObviousSequence, INDIAN_MOBILE_RE, PHONE_LIKE } from './phoneBase';
-import { parseIndianPhone, isIndianMobile, isIndianLandline } from './phoneIndia';
+import { safeStr } from '../v2/utils/safeTypes.js';
+import { parseAdaptivePhone, candidatesFrom, isObviousSequence, INDIAN_MOBILE_RE, PHONE_LIKE } from './phoneBase.js';
+import { parseIndianPhone, isIndianMobile, isIndianLandline } from './phoneIndia.js';
 
 export { parseAdaptivePhone, parseIndianPhone, isIndianMobile, isIndianLandline, candidatesFrom, isObviousSequence, INDIAN_MOBILE_RE, PHONE_LIKE };
 

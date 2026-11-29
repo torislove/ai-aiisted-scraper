@@ -16,7 +16,7 @@ const sse = require('../sse');
 const HardwareSafetyEngine = require('./hardwareSafety');
 const { localHttpAgent, sharedHttpsAgent } = require('./concurrency');
 const { extractDeepBusinessContacts } = require('../engines/contactExtractor');
-const { parsePhoneDetails, extractPhonesFromText, BLACKLISTED_PHONES } = require('../engines/phoneUtils');
+const { parsePhoneDetails, extractPhonesFromText, BLACKLISTED_PHONES, isDummyPhoneDigits } = require('../engines/phoneUtils');
 const { isValidBusinessEmail, namesMatchLoosely, checkDomainMx, getRegistrableDomain, sanitizeSocialUrl } = require('../taxonomy/safetyFilter');
 const { extractStreetToken, parseAddress } = require('./addressParser');
 const { lookupBusinessInJustdial } = require('../engines/justdial');
@@ -167,30 +167,46 @@ async function rescuePhoneAndBasics(lead, country = 'IN') {
       : Promise.resolve(null)
   ]);
 
-  const res = {};
+  const res = { phones: [] };
+  const phonesMap = new Map();
+
   for (const hit of [gmapPlace, jdMatch]) {
     if (!hit) continue;
     if (!placeId && hit.name && !namesMatchLoosely(name, hit.name)) continue;
-    if (hit.mobilePhone && !res.mobilePhone) {
-      const pInfo = parsePhoneDetails(hit.mobilePhone, cc);
-      if (pInfo.isMobile && !pInfo.isVirtualProxy) {
-        res.mobilePhone = pInfo.mobile || hit.mobilePhone;
-        res.phone = pInfo.primary || hit.phone || hit.mobilePhone;
+
+    const hitCandidates = [
+      hit.phone, hit.mobilePhone, hit.landlinePhone,
+      ...(Array.isArray(hit.phones) ? hit.phones : [])
+    ].filter(Boolean).map(x => String(x).trim());
+
+    for (const cand of hitCandidates) {
+      const pInfo = parsePhoneDetails(cand, cc);
+      const d10 = pInfo.primary ? pInfo.primary.replace(/\D/g, '').slice(-10) : cand.replace(/\D/g, '').slice(-10);
+      if (d10 && !BLACKLISTED_PHONES.has(d10) && !isDummyPhoneDigits(d10) && !phonesMap.has(d10)) {
+        phonesMap.set(d10, pInfo.primary || cand);
+      }
+      if (pInfo.isMobile && !pInfo.isVirtualProxy && !res.mobilePhone) {
+        res.mobilePhone = pInfo.mobile || cand;
         res.isMobile = true;
         res.isVirtualProxy = false;
         res.mobileVerified = 'Yes';
         res.whatsappLink = pInfo.whatsappLink || `https://wa.me/${String(res.mobilePhone).replace(/\D/g, '')}`;
         res.whatsappAvailable = true;
+      } else if (pInfo.isLandline && !res.landlinePhone) {
+        res.landlinePhone = pInfo.landline || cand;
+        res.isLandline = true;
       }
     }
-    if (hit.landlinePhone && !res.landlinePhone) res.landlinePhone = hit.landlinePhone;
-    if (hit.phone && !res.phone) res.phone = hit.phone;
+
     if (hit.website && !res.website) res.website = hit.website;
     if (hit.mapsLink && !res.mapsLink) res.mapsLink = hit.mapsLink;
     if (hit.placeId && !res.placeId) res.placeId = hit.placeId;
     if (hit.rating && !res.rating) res.rating = hit.rating;
     if (hit.reviewsCount && !res.reviewsCount) res.reviewsCount = hit.reviewsCount;
   }
+
+  res.phones = Array.from(phonesMap.values());
+  res.phone = res.mobilePhone || res.landlinePhone || res.phones[0] || '';
 
   // Domain-locked: never query blind Bing if website exists or for Web SERP leads
   if (res.mobilePhone || lead.website || lead.source === 'deep_web_serp') return res;
@@ -214,19 +230,35 @@ async function huntOnlineDossier(name, locality, city, country = 'IN', website =
     cc === 'IN' ? lookupBusinessInJustdial(name, locality, city).catch(() => null) : Promise.resolve(null)
   ]);
 
-  const res = {};
+  const res = { phones: [] };
+  const phonesMap = new Map();
+
   for (const hit of [gmapPlace, jdMatch]) {
     if (!hit) continue;
     if (!placeId && hit.name && !namesMatchLoosely(name, hit.name)) continue;
-    if (hit.mobilePhone && !res.mobilePhone) {
-      res.mobilePhone = hit.mobilePhone;
-      res.phone = hit.phone || hit.mobilePhone;
-      res.isMobile = true;
-      res.whatsappLink = hit.whatsappLink || `https://wa.me/${String(hit.mobilePhone).replace(/\D/g, '')}`;
-      res.whatsappAvailable = true;
+
+    const hitCandidates = [
+      hit.phone, hit.mobilePhone, hit.landlinePhone,
+      ...(Array.isArray(hit.phones) ? hit.phones : [])
+    ].filter(Boolean).map(x => String(x).trim());
+
+    for (const cand of hitCandidates) {
+      const pInfo = parsePhoneDetails(cand, cc);
+      const d10 = pInfo.primary ? pInfo.primary.replace(/\D/g, '').slice(-10) : cand.replace(/\D/g, '').slice(-10);
+      if (d10 && !BLACKLISTED_PHONES.has(d10) && !isDummyPhoneDigits(d10) && !phonesMap.has(d10)) {
+        phonesMap.set(d10, pInfo.primary || cand);
+      }
+      if (pInfo.isMobile && !pInfo.isVirtualProxy && !res.mobilePhone) {
+        res.mobilePhone = pInfo.mobile || cand;
+        res.isMobile = true;
+        res.whatsappLink = pInfo.whatsappLink || `https://wa.me/${String(res.mobilePhone).replace(/\D/g, '')}`;
+        res.whatsappAvailable = true;
+      } else if (pInfo.isLandline && !res.landlinePhone) {
+        res.landlinePhone = pInfo.landline || cand;
+        res.isLandline = true;
+      }
     }
-    if (hit.landlinePhone && !res.landlinePhone) res.landlinePhone = hit.landlinePhone;
-    if (hit.phone && !res.phone) res.phone = hit.phone;
+
     if (hit.website && !res.website) res.website = hit.website;
     if (hit.mapsLink && !res.mapsLink) res.mapsLink = hit.mapsLink;
     if (hit.rating && !res.rating) res.rating = hit.rating;
@@ -235,26 +267,40 @@ async function huntOnlineDossier(name, locality, city, country = 'IN', website =
 
   if (sidecarRes?.success && sidecarRes.lead && bingMatchesLeadIdentity(JSON.stringify(sidecarRes.lead), { ...leadContext, name, city, country: cc })) {
     const l = sidecarRes.lead;
-    if (l.mobilePhone && !res.mobilePhone) {
-      const p = parsePhoneDetails(l.mobilePhone, cc);
-      if (p.mobile) {
-        res.mobilePhone = p.mobile;
-        res.phone = p.primary || p.mobile;
+    const sidecarCandidates = [
+      l.phone, l.mobilePhone, l.landlinePhone,
+      ...(Array.isArray(l.phones) ? l.phones : [])
+    ].filter(Boolean).map(x => String(x).trim());
+
+    for (const cand of sidecarCandidates) {
+      const pInfo = parsePhoneDetails(cand, cc);
+      const d10 = pInfo.primary ? pInfo.primary.replace(/\D/g, '').slice(-10) : cand.replace(/\D/g, '').slice(-10);
+      if (d10 && !BLACKLISTED_PHONES.has(d10) && !isDummyPhoneDigits(d10) && !phonesMap.has(d10)) {
+        phonesMap.set(d10, pInfo.primary || cand);
+      }
+      if (pInfo.isMobile && !pInfo.isVirtualProxy && !res.mobilePhone) {
+        res.mobilePhone = pInfo.mobile || cand;
         res.isMobile = true;
-        res.whatsappLink = l.whatsappLink || p.whatsappLink;
+        res.whatsappLink = l.whatsappLink || pInfo.whatsappLink || `https://wa.me/${String(res.mobilePhone).replace(/\D/g, '')}`;
         res.whatsappAvailable = true;
+      } else if (pInfo.isLandline && !res.landlinePhone) {
+        res.landlinePhone = pInfo.landline || cand;
+        res.isLandline = true;
       }
     }
-    if (l.landlinePhone && !res.landlinePhone) { res.landlinePhone = l.landlinePhone; res.isLandline = true; if (!res.phone) res.phone = l.landlinePhone; }
+
     if (l.email && isValidBusinessEmail(l.email) && !res.email) res.email = l.email;
     for (const k of ['instagram', 'facebook', 'linkedin', 'youtube']) {
       const cleanSoc = sanitizeSocialUrl(l[k] || '', k);
       if (cleanSoc && !res[k]) res[k] = cleanSoc;
     }
-    for (const k of ['mapsLink', 'address', 'rating', 'reviewsCount']) {
+    for (const k of ['mapsLink', 'address', 'rating', 'reviewsCount', 'website']) {
       if (l[k] && !res[k]) res[k] = l[k];
     }
   }
+
+  res.phones = Array.from(phonesMap.values());
+  res.phone = res.mobilePhone || res.landlinePhone || res.phones[0] || '';
 
   if (res.email && isValidBusinessEmail(res.email)) {
     const mxOk = await checkDomainMx(res.email);
@@ -267,7 +313,8 @@ async function huntOnlineDossier(name, locality, city, country = 'IN', website =
   const queryStr = `"${name}" ${city} (instagram OR facebook OR linkedin OR phone)`;
   const bingHtml = await httpsGetText(`https://www.bing.com/search?adlt=strict&q=${encodeURIComponent(queryStr)}`, 3800);
   if (bingHtml && bingMatchesLeadIdentity(bingHtml, { ...leadContext, name, city, country: cc, phone: res.phone || leadContext.phone })) {
-    return { ...parseDossierHtml(bingHtml, cc), ...res };
+    const parsed = parseDossierHtml(bingHtml, cc);
+    return { ...parsed, ...res, phones: Array.from(new Set([...(res.phones || []), ...(parsed.phones || [])])) };
   }
   return res;
 }
@@ -276,57 +323,57 @@ function applyHuntedToLead(lead, hunted) {
   let changed = false;
   if (!hunted) return false;
   const cc = String(lead.country || 'IN').toUpperCase();
-  if (hunted.phone && !lead.phone) {
-    const p = parsePhoneDetails(hunted.phone, cc);
-    if (p.isMobile || p.isLandline) {
-      lead.phone = p.primary || hunted.phone;
-      if (p.isMobile && !lead.mobilePhone) {
-        lead.mobilePhone = p.mobile;
+
+  const allHuntedCands = [
+    hunted.phone, hunted.mobilePhone, hunted.landlinePhone,
+    ...(Array.isArray(hunted.phones) ? hunted.phones : [])
+  ].filter(Boolean).map(x => String(x).trim());
+
+  if (allHuntedCands.length > 0) {
+    const existingList = [
+      lead.phone, lead.mobilePhone, lead.landlinePhone,
+      ...(Array.isArray(lead.phones) ? lead.phones : [])
+    ].filter(Boolean).map(x => String(x).trim());
+
+    const phonesMap = new Map();
+    for (const p of existingList) {
+      const pInfo = parsePhoneDetails(p, cc);
+      const d10 = pInfo.primary ? pInfo.primary.replace(/\D/g, '').slice(-10) : p.replace(/\D/g, '').slice(-10);
+      if (d10 && !BLACKLISTED_PHONES.has(d10) && !isDummyPhoneDigits(d10) && !phonesMap.has(d10)) {
+        phonesMap.set(d10, pInfo.primary || p);
+      }
+    }
+
+    const prevCount = phonesMap.size;
+    for (const p of allHuntedCands) {
+      const pInfo = parsePhoneDetails(p, cc);
+      const d10 = pInfo.primary ? pInfo.primary.replace(/\D/g, '').slice(-10) : p.replace(/\D/g, '').slice(-10);
+      if (d10 && !BLACKLISTED_PHONES.has(d10) && !isDummyPhoneDigits(d10) && !phonesMap.has(d10)) {
+        phonesMap.set(d10, pInfo.primary || p);
+      }
+      if (pInfo.isMobile && !pInfo.isVirtualProxy && (!lead.mobilePhone || lead.mobileVerified !== 'Yes')) {
+        lead.mobilePhone = pInfo.mobile || p;
         lead.isMobile = true;
         lead.verified = true;
         lead.whatsappAvailable = true;
-        lead.whatsappLink = p.whatsappLink || `https://wa.me/${p.mobile.replace(/\D/g, '')}`;
-      } else if (p.isLandline && !lead.landlinePhone) {
-        lead.landlinePhone = p.landline || p.primary;
+        lead.whatsappLink = pInfo.whatsappLink || `https://wa.me/${String(lead.mobilePhone).replace(/\D/g, '')}`;
+        lead.mobileVerified = 'Yes';
+        changed = true;
+      } else if (pInfo.isLandline && !lead.landlinePhone) {
+        lead.landlinePhone = pInfo.landline || p;
         lead.isLandline = true;
-      }
-      changed = true;
-    }
-  }
-  if (hunted.mobilePhone && !lead.mobilePhone) {
-    const p = parsePhoneDetails(hunted.mobilePhone, cc);
-    if (p.mobile) {
-      const d10 = p.mobile.replace(/\D/g, '').slice(-10);
-      if (!BLACKLISTED_PHONES.has(d10)) {
-        lead.mobilePhone = p.mobile;
-        if (!lead.phone) lead.phone = p.primary || p.mobile;
-        lead.isMobile = true;
-        lead.verified = true;
-        lead.whatsappAvailable = true;
-        lead.whatsappLink = hunted.whatsappLink || p.whatsappLink || `https://wa.me/${p.mobile.replace(/\D/g, '')}`;
         changed = true;
       }
     }
-  }
-  if (hunted.landlinePhone && !lead.landlinePhone) {
-    const p = parsePhoneDetails(hunted.landlinePhone, cc);
-    if (p.isLandline || p.landline) {
-      lead.landlinePhone = p.landline || p.primary;
-      if (!lead.phone) lead.phone = lead.landlinePhone;
-      lead.isLandline = true;
+
+    if (phonesMap.size > prevCount) {
+      lead.phones = Array.from(phonesMap.values());
       changed = true;
     }
   }
-  if (Array.isArray(hunted.phones) && hunted.phones.length > 0) {
-    const existingSet = new Set(Array.isArray(lead.phones) ? lead.phones : []);
-    for (const rawP of hunted.phones) {
-      const p = parsePhoneDetails(rawP, cc);
-      if ((p.isMobile || p.isLandline) && p.primary && !existingSet.has(p.primary)) {
-        existingSet.add(p.primary);
-        changed = true;
-      }
-    }
-    lead.phones = Array.from(existingSet);
+
+  if (!lead.phone || (lead.mobilePhone && lead.phone !== lead.mobilePhone && !lead.landlinePhone)) {
+    lead.phone = lead.mobilePhone || lead.landlinePhone || lead.phones?.[0] || lead.phone || '';
   }
   if (hunted.website && !lead.website) { lead.website = hunted.website; changed = true; }
   if (hunted.placeId && !lead.placeId) { lead.placeId = hunted.placeId; changed = true; }
@@ -420,6 +467,8 @@ function getWorkerLimits() {
 function getEnricherStats() {
   return {
     activeWebWorkers,
+    activeRescueWorkers,
+    activeSocialWorkers,
     activeHuntWorkers: activeRescueWorkers + activeSocialWorkers,
     websiteQueue: websiteQueue.length,
     hunterQueue: zeroPhoneRescueQueue.length + phoneRescueQueue.length + socialEnrichQueue.length
@@ -540,14 +589,21 @@ function queueLeadEnrichment(lead, sessionId, country = 'IN') {
   }
 }
 
-async function drainPhoneRescue(sessionId, timeoutMs = 18000) {
+async function drainSessionEnrichment(sessionId, timeoutMs = 25000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const hasZero = zeroPhoneRescueQueue.some((i) => i.sessionId === sessionId);
     const hasUpgrade = phoneRescueQueue.some((i) => i.sessionId === sessionId);
-    if (!hasZero && !hasUpgrade && activeRescueWorkers === 0) break;
+    const hasWeb = websiteQueue.some((i) => i.sessionId === sessionId);
+    const hasSocial = socialEnrichQueue.some((i) => i.sessionId === sessionId);
+    const activeTotal = activeRescueWorkers + activeWebWorkers + activeSocialWorkers;
+    if (!hasZero && !hasUpgrade && !hasWeb && !hasSocial && activeTotal === 0) break;
     await new Promise((r) => setTimeout(r, 250));
   }
+}
+
+async function drainPhoneRescue(sessionId, timeoutMs = 18000) {
+  return drainSessionEnrichment(sessionId, timeoutMs);
 }
 
 async function enrichBatchLeads(ids = [], sessionId = null) {
@@ -581,6 +637,7 @@ module.exports = {
   rescuePhoneAndBasics,
   queueLeadEnrichment,
   drainPhoneRescue,
+  drainSessionEnrichment,
   abortSessionEnrichment,
   enrichBatchLeads,
   getEnricherStats

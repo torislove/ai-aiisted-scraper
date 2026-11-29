@@ -27,10 +27,9 @@ export default function DossierContactTelemetry({ vendor, country = 'IN' }) {
     setTimeout(() => setCopiedKey(''), 1800);
   };
 
-  const allPhones = Array.from(new Set([
-    dual.mobile?.display, dual.landline?.display, vendor.phone, vendor.mobilePhone,
-    vendor.landlinePhone, ...(Array.isArray(vendor.phones) ? vendor.phones : [])
-  ].filter(Boolean).map((x) => String(x).trim())));
+  const distinctPhones = Array.isArray(dual?.all) && dual.all.length > 0
+    ? dual.all
+    : [];
 
   const emails = Array.from(new Set([
     vendor.email, ...(Array.isArray(vendor.emails) ? vendor.emails : [])
@@ -90,13 +89,30 @@ export default function DossierContactTelemetry({ vendor, country = 'IN' }) {
         </div>
       </div>
 
-      {allPhones.length > 1 && (
+      {distinctPhones.length > 1 && (
         <div style={{ ...CARD_STYLE, padding: '10px 14px' }}>
-          <div style={{ ...LABEL_STYLE, marginBottom: 6 }}>All Extracted Phones ({allPhones.length})</div>
+          <div style={{ ...LABEL_STYLE, marginBottom: 6 }}>All Extracted Phones ({distinctPhones.length})</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {allPhones.map((ph, idx) => (
-              <button key={ph} type="button" onClick={() => copyText(ph, `allp-${idx}`)} style={{ padding: '4px 9px', borderRadius: 8, background: '#f8fafc', border: '1px solid rgba(15,23,42,0.1)', fontSize: 11.5, fontWeight: 700, color: '#334155', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <span>{ph}</span>
+            {distinctPhones.map((ph, idx) => (
+              <button
+                key={ph.display || idx}
+                type="button"
+                onClick={() => copyText(ph.display, `allp-${idx}`)}
+                style={{
+                  padding: '4px 9px', borderRadius: 8, background: '#f8fafc',
+                  border: '1px solid rgba(15,23,42,0.1)', fontSize: 11.5,
+                  fontWeight: 700, color: '#334155', cursor: 'pointer',
+                  display: 'inline-flex', alignItems: 'center', gap: 6
+                }}
+              >
+                <span style={{
+                  fontSize: 9, fontWeight: 800, padding: '1px 5px', borderRadius: 4,
+                  background: ph.isMobile ? '#ecfdf5' : '#f0f9ff',
+                  color: ph.isMobile ? '#047857' : '#0369a1'
+                }}>
+                  {ph.isMobile ? 'MOB' : 'STD'}
+                </span>
+                <span className="lp-tabular">{ph.display}</span>
                 {copiedKey === `allp-${idx}` ? <Check size={11} color="#059669" /> : <Copy size={11} color="#94a3b8" />}
               </button>
             ))}

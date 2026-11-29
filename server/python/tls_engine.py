@@ -6,6 +6,7 @@ Exposes high-speed HTTP API on http://127.0.0.1:5003 for Node.js backend.
 """
 
 import sys
+import os
 import json
 import re
 import base64
@@ -14,6 +15,8 @@ import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 try:
     import primp
@@ -219,7 +222,7 @@ def enrich_lead_dossier(name, locality, city, country="IN", website=""):
         except Exception:
             pass
 
-    # 2. Search Online Dossier in parallel (Bing w/ ck/a unwrapping -> real IG/FB/LI/Email/Phones)
+    # 2. Search Online Dossier in parallel (Bing + DuckDuckGo w/ ck/a unwrapping -> real IG/FB/LI/Email/Phones)
     queries = [
         f'"{name}" "{city}" phone OR mobile OR contact OR email',
         f'"{name}" "{city}" (site:instagram.com OR site:facebook.com OR site:linkedin.com)'
@@ -308,6 +311,68 @@ def enrich_lead_dossier(name, locality, city, country="IN", website=""):
         except Exception:
             continue
 
+    # 3. DuckDuckGo Zero-Browser TLS Search for authentic Socials & official website domain
+    if not (result["facebook"] and result["instagram"]):
+        ddg_queries = [
+            f"{name} {city} facebook",
+            f"{name} {city} instagram"
+        ]
+
+        def _run_ddg(q):
+            url = f"https://html.duckduckgo.com/html/?q={urllib.parse.quote_plus(q)}"
+            st, raw = _tls_fetch_text(url, timeout=4.5)
+            if st != 200 or not raw:
+                return []
+            hits = []
+            for u in re.findall(r'href=["\']//duckduckgo\.com/l/\?uddg=([^"\'&]+)', raw):
+                try:
+                    dec = urllib.parse.unquote(u)
+                    if dec.startswith('http'):
+                        hits.append(dec)
+                except Exception:
+                    pass
+            return hits
+
+        ddg_hits = []
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            for res_list in pool.map(_run_ddg, ddg_queries):
+                ddg_hits.extend(res_list)
+
+        fb_bad = {'2008', 'people', 'p', 'sharer', 'sharer.php', 'share', 'share.php', 'groups', 'events', 'help', 'pages', 'tr', 'plugins', 'dialog', 'privacy', 'policies', 'login', 'recover', 'watch'}
+        ig_bad = {'p', 'reel', 'reels', 'stories', 'explore', 'about', 'legal', 'accounts', 'o1'}
+
+        for u in ddg_hits:
+            if not result["facebook"] and "facebook.com/" in u.lower():
+                fb_m = re.search(r'https?://(?:www\.)?facebook\.com/([a-zA-Z0-9_.-]+)', u, re.I)
+                if fb_m:
+                    h = fb_m.group(1).strip()
+                    if len(h) >= 3 and h.lower() not in fb_bad:
+                        result["facebook"] = f"https://facebook.com/{h}"
+            if not result["instagram"] and "instagram.com/" in u.lower():
+                ig_m = re.search(r'https?://(?:www\.)?instagram\.com/([a-zA-Z0-9_.-]+)', u, re.I)
+                if ig_m:
+                    h = ig_m.group(1).strip()
+                    if len(h) >= 3 and h.lower() not in ig_bad:
+                        result["instagram"] = f"https://instagram.com/{h}"
+            if not website and not any(bad in u.lower() for bad in ['facebook.com', 'instagram.com', 'linkedin.com', 'twitter.com', 'x.com', 'youtube.com', 'justdial.com', 'indiamart.com', 'yellowpages', 'wikipedia.org', 'tripadvisor', 'mapsofindia', 'practo.com']):
+                try:
+                    cand_domain = u.split('?')[0].rstrip('/')
+                    _, cand_html = _tls_fetch_text(cand_domain, timeout=3.5)
+                    if cand_html:
+                        cand_contacts = extract_contacts_from_html(cand_html, cand_domain)
+                        for k in ["instagram", "facebook", "linkedin", "youtube", "twitter"]:
+                            if not result[k] and cand_contacts.get("socials", {}).get(k):
+                                result[k] = cand_contacts["socials"][k]
+                        if not result["email"] and cand_contacts.get("emails"):
+                            result["email"] = cand_contacts["emails"][0]
+                            result["emails"].extend(cand_contacts["emails"])
+                        if not result.get("website"):
+                            result["website"] = cand_domain
+                except Exception:
+                    pass
+
+    phones_found = [p for p in [result.get("mobilePhone"), result.get("landlinePhone")] if p]
+    result["phones"] = list(dict.fromkeys(phones_found))
     return result
 
 

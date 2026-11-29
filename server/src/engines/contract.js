@@ -6,7 +6,7 @@
  */
 
 const crypto = require('crypto');
-const { parsePhoneDetails } = require('./phoneUtils');
+const { parsePhoneDetails, isDummyPhoneDigits, BLACKLISTED_PHONES } = require('./phoneUtils');
 const { parseAddress } = require('../services/addressParser');
 const { sanitizeSocialUrl } = require('../taxonomy/safetyFilter');
 
@@ -50,16 +50,51 @@ function normalizeLead(raw = {}, source = 'unknown') {
   const mapsUrl = buildFallbackMapsLink(raw, cleanName, authenticLocality || searchZone, cleanCity);
 
   const srcName = String(raw.source || source).trim();
+
+  // Multi-phone collection & canonical 10-digit subscriber deduplication
+  const rawCandidatePhones = [
+    raw.phone,
+    raw.mobilePhone,
+    raw.landlinePhone,
+    raw.landline,
+    ...(Array.isArray(raw.phones) ? raw.phones : [])
+  ].filter(Boolean).map(x => String(x).trim());
+
+  const phonesMap = new Map();
+  let verifiedMobile = '';
+  let verifiedLandline = '';
+
+  for (const cand of rawCandidatePhones) {
+    if (!cand) continue;
+    const compact = cand.replace(/[^\d+]/g, '');
+    if (cc !== 'IN' && /^\+?91\d{8,}$/.test(compact)) continue;
+    const info = parsePhoneDetails(cand, cc);
+    const d10 = info.primary ? info.primary.replace(/\D/g, '').slice(-10) : cand.replace(/\D/g, '').slice(-10);
+    if (!d10 || d10.length < 7 || BLACKLISTED_PHONES.has(d10) || isDummyPhoneDigits(d10)) continue;
+    const formatted = info.primary || cand;
+    if (!phonesMap.has(d10)) {
+      phonesMap.set(d10, formatted);
+    }
+    if (info.isMobile && !info.isVirtualProxy && !verifiedMobile) {
+      verifiedMobile = info.primary || info.mobile || formatted;
+    } else if (info.isLandline && !verifiedLandline) {
+      verifiedLandline = info.primary || info.landline || formatted;
+    }
+  }
+
+  const initialPhones = Array.from(phonesMap.values());
+  const initialPhone = verifiedMobile || verifiedLandline || initialPhones[0] || String(raw.phone || raw.mobilePhone || raw.landlinePhone || '').trim();
+
   const lead = {
     id: raw.id || '',
     name: cleanName,
-    phone: String(raw.phone || raw.mobilePhone || raw.landlinePhone || '').trim(),
-    mobilePhone: String(raw.mobilePhone || '').trim(),
-    mobileVerified: String(raw.mobileVerified || (raw.isMobile ? 'Yes' : 'No')),
-    landlinePhone: String(raw.landlinePhone || raw.landline || '').trim(),
-    phones: Array.isArray(raw.phones) ? [...new Set(raw.phones.filter(Boolean))] : [],
-    isMobile: Boolean(raw.isMobile),
-    isLandline: Boolean(raw.isLandline),
+    phone: initialPhone,
+    mobilePhone: verifiedMobile || String(raw.mobilePhone || '').trim(),
+    mobileVerified: verifiedMobile ? 'Yes' : String(raw.mobileVerified || (raw.isMobile ? 'Yes' : 'No')),
+    landlinePhone: verifiedLandline || String(raw.landlinePhone || raw.landline || '').trim(),
+    phones: initialPhones,
+    isMobile: Boolean(verifiedMobile || raw.isMobile),
+    isLandline: Boolean(verifiedLandline || raw.isLandline),
     isVirtualProxy: Boolean(raw.isVirtualProxy),
     whatsappAvailable: Boolean(raw.whatsappAvailable),
     whatsappLink: raw.whatsappLink || '',
@@ -148,14 +183,14 @@ function normalizeLead(raw = {}, source = 'unknown') {
       lead.isMobile = true;
       lead.isLandline = false;
       lead.mobileVerified = 'Yes';
-      lead.mobilePhone = info.mobile || lead.mobilePhone || info.primary;
+      lead.mobilePhone = info.primary || info.mobile || lead.mobilePhone;
       lead.phone = info.primary || lead.phone;
       lead.whatsappAvailable = true;
       lead.whatsappLink = info.whatsappLink || lead.whatsappLink;
       lead.verified = true;
     } else if (info.isLandline) {
       lead.isLandline = true;
-      lead.landlinePhone = info.landline || lead.landlinePhone || info.primary;
+      lead.landlinePhone = info.primary || info.landline || lead.landlinePhone;
       if (!lead.mobilePhone) {
         lead.isMobile = false;
         lead.mobileVerified = 'No';
@@ -169,6 +204,23 @@ function normalizeLead(raw = {}, source = 'unknown') {
         lead.whatsappAvailable = Boolean(lead.whatsappLink);
       }
     }
+  }
+
+  // Ensure verified mobile and landline are always present in lead.phones without duplicates
+  if (lead.mobilePhone) {
+    const mD10 = lead.mobilePhone.replace(/\D/g, '').slice(-10);
+    const existingIdx = lead.phones.findIndex(p => p.replace(/\D/g, '').slice(-10) === mD10);
+    if (existingIdx >= 0) lead.phones[existingIdx] = lead.mobilePhone;
+    else lead.phones.unshift(lead.mobilePhone);
+  }
+  if (lead.landlinePhone) {
+    const lD10 = lead.landlinePhone.replace(/\D/g, '').slice(-10);
+    const existingIdx = lead.phones.findIndex(p => p.replace(/\D/g, '').slice(-10) === lD10);
+    if (existingIdx >= 0) lead.phones[existingIdx] = lead.landlinePhone;
+    else lead.phones.push(lead.landlinePhone);
+  }
+  if (!lead.phone && lead.phones.length > 0) {
+    lead.phone = lead.mobilePhone || lead.landlinePhone || lead.phones[0];
   }
 
   if (lead.website) {

@@ -5,8 +5,8 @@
  */
 
 import { parsePhoneNumberFromString } from 'libphonenumber-js/max';
-import { safeStr } from '../v2/utils/safeTypes';
-import { candidatesFrom, isObviousSequence, isDummyPhoneDigits, isTollFreeNumber, INDIAN_MOBILE_RE } from './phoneBase';
+import { safeStr } from '../v2/utils/safeTypes.js';
+import { candidatesFrom, isObviousSequence, isDummyPhoneDigits, isTollFreeNumber, INDIAN_MOBILE_RE } from './phoneBase.js';
 
 export function parseIndianPhone(value) {
   const rawValue = (value && typeof value === 'object')

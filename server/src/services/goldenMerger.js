@@ -47,12 +47,20 @@ function cleanBusinessNameForDedupe(name = '', city = '') {
   return s.toLowerCase();
 }
 
+function stemToken(w) {
+  if (w.length > 3 && w.endsWith('s') && !w.endsWith('ss')) {
+    return w.slice(0, -1);
+  }
+  return w;
+}
+
 function normalizeTokens(name = '') {
   return String(name || '')
     .toLowerCase()
     .replace(/\b(?:opp\.?|opposite|near|beside|behind|in\s+front\s+of)\b[\s\S]*$/i, '')
     .replace(/[^a-z0-9\s]/g, ' ')
     .split(/\s+/)
+    .map(stemToken)
     .filter((w) => w.length >= 2 && !TOKEN_IGNORE.has(w));
 }
 

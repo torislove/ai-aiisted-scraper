@@ -10,7 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const { isUnsafeLeadOrUrl, isValidBusinessEmail, isSharedDirectoryHost, getRegistrableDomain, sanitizeSocialUrl } = require('./taxonomy/safetyFilter');
 const { haversineKm } = require('./geo/osmPolygon');
-const { isDummyPhoneDigits, isTollFreeNumber, isVirtualProxyInPhone } = require('./engines/phoneUtils');
+const { isDummyPhoneDigits, isTollFreeNumber, isVirtualProxyInPhone, parsePhoneDetails, BLACKLISTED_PHONES } = require('./engines/phoneUtils');
 const { trustRank, tokenSetRatio, computeQualityScore, computeRelevanceScore, dedupeByCompanyDomain, applyUniversalFilters } = require('./services/goldenMerger');
 const { parseAddress } = require('./services/addressParser');
 
@@ -44,11 +44,14 @@ function notifyChange(sessionIds = []) {
 }
 
 function normalizeNameStem(name) {
-  return String(name || '')
+  const clean = String(name || '')
     .toLowerCase()
     .replace(/\b(?:Opp\.?|Opposite|Near|Beside|Behind|In\s+Front\s+Of)\b[\s\S]*$/i, '')
-    .replace(/[^\p{L}\p{N}]/gu, '')
-    .slice(0, 36);
+    .replace(/[^\p{L}\p{N}]/gu, '');
+  if (clean.length > 4 && clean.endsWith('s') && !clean.endsWith('ss')) {
+    return clean.slice(0, -1).slice(0, 36);
+  }
+  return clean.slice(0, 36);
 }
 
 function lastDigits(raw, minLen = 8) {
@@ -91,6 +94,12 @@ function getAllDedupeKeys(lead) {
   const dom = lead.website && !isSharedDirectoryHost(lead.website) ? getRegistrableDomain(lead.website) : '';
   if (dom) keys.push(`dom:${dom}`);
   if (nameStem && dom) keys.push(`wn:${dom}_${nameStem}`);
+
+  // Pass 2c: Non-generic Name Stem + City (enables merging coordinate-free directory leads)
+  const city = String(lead.city || '').trim().toLowerCase();
+  if (nameStem && nameStem.length >= 5 && city && !isGenericBusinessName(lead.name)) {
+    keys.push(`nc:${nameStem}_${city}`);
+  }
 
   return keys;
 }
@@ -158,13 +167,29 @@ function findExistingLead(lead) {
         for (const cid of bucket) {
           const cand = leadsById.get(cid);
           if (!cand || !Number.isFinite(Number(cand.lat))) continue;
-          if (haversineKm(lat, lng, Number(cand.lat), Number(cand.lng)) <= 0.15 && tokenSetRatio(lead.name, cand.name) >= 0.88) {
+          const distKm = haversineKm(lat, lng, Number(cand.lat), Number(cand.lng));
+          const nameSim = tokenSetRatio(lead.name, cand.name);
+          if ((distKm <= 0.15 && nameSim >= 0.88) || (distKm <= 0.50 && nameSim >= 0.84)) {
             return cand;
           }
         }
       }
     }
   }
+  // Pass 4: Non-generic Name Stem + City (crucial for coordinate-free directory leads like JustDial & YellowPages)
+  const nameStem = normalizeNameStem(lead.name);
+  const city = String(lead.city || '').trim().toLowerCase();
+  if (nameStem && nameStem.length >= 5 && city && !isGenericBusinessName(lead.name)) {
+    const key = `nc:${nameStem}_${city}`;
+    if (dedupeIndex.has(key)) {
+      const cand = leadsById.get(dedupeIndex.get(key));
+      if (cand) {
+        const sim = tokenSetRatio(lead.name, cand.name);
+        if (sim >= 0.84) return cand;
+      }
+    }
+  }
+
   return null;
 }
 
@@ -184,13 +209,48 @@ function mergeIntoExisting(existing, incoming) {
     enriched = true;
   }
   if (!existing.placeId && incoming.placeId) { existing.placeId = incoming.placeId; enriched = true; }
-  if (!existing.phone && incoming.phone) { existing.phone = incoming.phone; if (incoming.mobileVerified && existing.mobileVerified !== 'Yes') existing.mobileVerified = incoming.mobileVerified; enriched = true; }
-  if (!existing.mobilePhone && incoming.mobilePhone) {
+
+  // Non-destructive multi-phone merge across engines
+  const cc = String(existing.country || incoming.country || 'IN').toUpperCase();
+  const incomingCandidates = [
+    incoming.phone, incoming.mobilePhone, incoming.landlinePhone,
+    ...(Array.isArray(incoming.phones) ? incoming.phones : [])
+  ].filter(Boolean).map(x => String(x).trim());
+
+  if (incomingCandidates.length > 0) {
+    const existingList = [
+      existing.phone, existing.mobilePhone, existing.landlinePhone,
+      ...(Array.isArray(existing.phones) ? existing.phones : [])
+    ].filter(Boolean).map(x => String(x).trim());
+
+    const phonesMap = new Map();
+    for (const p of existingList) {
+      const pInfo = parsePhoneDetails(p, cc);
+      const d10 = pInfo.primary ? pInfo.primary.replace(/\D/g, '').slice(-10) : p.replace(/\D/g, '').slice(-10);
+      if (d10 && !BLACKLISTED_PHONES.has(d10) && !isDummyPhoneDigits(d10) && !phonesMap.has(d10)) {
+        phonesMap.set(d10, pInfo.primary || p);
+      }
+    }
+
+    const prevCount = phonesMap.size;
+    for (const p of incomingCandidates) {
+      const pInfo = parsePhoneDetails(p, cc);
+      const d10 = pInfo.primary ? pInfo.primary.replace(/\D/g, '').slice(-10) : p.replace(/\D/g, '').slice(-10);
+      if (d10 && !BLACKLISTED_PHONES.has(d10) && !isDummyPhoneDigits(d10) && !phonesMap.has(d10)) {
+        phonesMap.set(d10, pInfo.primary || p);
+      }
+    }
+    if (phonesMap.size > prevCount) enriched = true;
+    existing.phones = Array.from(phonesMap.values());
+  }
+
+  if (incoming.mobilePhone && (!existing.mobilePhone || existing.mobileVerified !== 'Yes')) {
     existing.mobilePhone = incoming.mobilePhone;
     existing.isMobile = true;
     existing.mobileVerified = 'Yes';
     existing.verified = true;
     existing.whatsappAvailable = true;
+    if (!existing.whatsappLink && incoming.whatsappLink) existing.whatsappLink = incoming.whatsappLink;
     enriched = true;
   }
   if (!existing.whatsappLink && incoming.whatsappLink) {
@@ -198,7 +258,14 @@ function mergeIntoExisting(existing, incoming) {
     existing.whatsappAvailable = true;
     enriched = true;
   }
-  if (!existing.landlinePhone && incoming.landlinePhone) { existing.landlinePhone = incoming.landlinePhone; enriched = true; }
+  if (!existing.landlinePhone && incoming.landlinePhone) {
+    existing.landlinePhone = incoming.landlinePhone;
+    existing.isLandline = true;
+    enriched = true;
+  }
+  if (!existing.phone || (existing.mobilePhone && existing.phone !== existing.mobilePhone && !existing.landlinePhone)) {
+    existing.phone = existing.mobilePhone || existing.landlinePhone || existing.phones?.[0] || existing.phone || incoming.phone || '';
+  }
   if (incoming.email && (!existing.email || (!existing.emailVerified && incoming.emailVerified))) {
     existing.email = incoming.email;
     if (incoming.emailVerified) existing.emailVerified = true;
@@ -254,10 +321,6 @@ function mergeIntoExisting(existing, incoming) {
       existing.matchedSubcategory = incoming.matchedSubcategory || incoming.subcategory;
       enriched = true;
     }
-  }
-  if (Array.isArray(incoming.phones) && incoming.phones.length) {
-    const mergedPhones = Array.from(new Set([...(existing.phones || []), ...incoming.phones]));
-    if (mergedPhones.length > (existing.phones?.length || 0)) { existing.phones = mergedPhones; enriched = true; }
   }
   if (Array.isArray(incoming.emails) && incoming.emails.length) {
     const merged = Array.from(new Set([...(existing.emails || []), ...incoming.emails]));

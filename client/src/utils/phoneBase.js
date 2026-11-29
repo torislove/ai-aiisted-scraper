@@ -5,7 +5,7 @@
  */
 
 import { parsePhoneNumberFromString } from 'libphonenumber-js/max';
-import { safeStr } from '../v2/utils/safeTypes';
+import { safeStr } from '../v2/utils/safeTypes.js';
 
 export const INDIAN_MOBILE_RE = /^[6-9]\d{9}$/;
 export const PHONE_LIKE = /\+?\d[\d\s().-]{5,}\d/g;

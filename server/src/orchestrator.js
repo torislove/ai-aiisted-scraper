@@ -18,7 +18,7 @@ const { scrapeSovereignDirectory, scrapeSovereignSingleZone } = require('./engin
 const { prewarmNcatIds } = require('./engines/justdial');
 const { scrapeSocialDorks } = require('./engines/socialDork');
 const { scrapeDeepWebSerp } = require('./engines/serp');
-const { queueLeadEnrichment, drainPhoneRescue, abortSessionEnrichment, getEnricherStats } = require('./services/leadEnricher');
+const { queueLeadEnrichment, drainPhoneRescue, drainSessionEnrichment, abortSessionEnrichment, getEnricherStats } = require('./services/leadEnricher');
 const { normalizeLead } = require('./engines/contract');
 const { parseAddress } = require('./services/addressParser');
 const HardwareSafetyEngine = require('./services/hardwareSafety');
@@ -575,10 +575,16 @@ class PolyglotOrchestrator {
 
         const workers = Array.from({ length: zoneConcurrency }, (_, idx) => runSingleZoneWorker(idx));
         await Promise.allSettled(workers);
-        // Let any in-flight Wave-0 burst & priority phone rescue drain cleanly before completing
+        // Ensure in-flight Wave-0 burst and ALL lead enrichment queues (phones, websites, socials) drain cleanly before completing
         if (!signal.aborted) {
           await Promise.race([wave0Promise, new Promise((r) => setTimeout(r, 10000))]);
-          await drainPhoneRescue(sessionId, 12000);
+          sse.broadcastProgress({
+            sessionId, status: 'enriching',
+            overallCompletedMandals: session.completedSteps, totalMandalsAcrossAll: zones.length,
+            vendorsFound: session.leadsHarvested,
+            message: 'Harvest complete. Draining deep contact & social dossier enrichment...'
+          }, sessionId, sseAudience);
+          await drainSessionEnrichment(sessionId, 25000);
         }
 
         session.status = signal.aborted ? 'stopped' : 'complete';
