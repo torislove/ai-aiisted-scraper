@@ -787,10 +787,25 @@ function findExistingLeadsForSearch({ city, query = '', umbrellaKey = '' }) {
     const leadSub = String(lead.matchedSubcategory || lead.subcategory || '').toLowerCase();
     const leadQuery = String(lead.query || '').toLowerCase();
 
+    // Cross-Domain Guard: prevent cross-contamination between unrelated sectors
+    const isInvestSearch = /invest|venture|capital|equity|fund|angel|seed/i.test(`${cleanQ} ${cleanU}`);
+    const isMedicalLead = /hospital|clinic|dental|dentist|\beye\b|health|medical|physio|doctor/i.test(`${leadCat} ${leadSub} ${leadQuery} ${lead.name || ''}`);
+    if (isInvestSearch && isMedicalLead) continue;
+
+    const isMedicalSearch = /hospital|clinic|dental|dentist|\beye\b|health|medical|physio|doctor/i.test(`${cleanQ} ${cleanU}`);
+    const isInvestLead = /invest|venture|capital|equity|fund|angel|broker/i.test(`${leadCat} ${leadSub} ${leadQuery} ${lead.name || ''}`);
+    if (isMedicalSearch && isInvestLead) continue;
+
     let matched = false;
-    if (cleanU && (leadCat.includes(cleanU) || leadSub.includes(cleanU) || leadQuery.includes(cleanU))) {
+    if (cleanU && cleanU.length >= 3 && ((leadCat && leadCat.includes(cleanU)) || (leadSub && leadSub.includes(cleanU)) || (leadQuery && leadQuery.includes(cleanU)))) {
       matched = true;
-    } else if (cleanQ && (leadCat.includes(cleanQ) || leadSub.includes(cleanQ) || leadQuery.includes(cleanQ) || cleanQ.includes(leadCat))) {
+    } else if (cleanQ && cleanQ.length >= 3 && (
+      (leadCat && leadCat.includes(cleanQ)) ||
+      (leadSub && leadSub.includes(cleanQ)) ||
+      (leadQuery && leadQuery.includes(cleanQ)) ||
+      (leadCat && leadCat.length >= 3 && cleanQ.includes(leadCat)) ||
+      (leadSub && leadSub.length >= 3 && cleanQ.includes(leadSub))
+    )) {
       matched = true;
     }
     if (matched) {

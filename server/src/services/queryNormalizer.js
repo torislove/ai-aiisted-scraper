@@ -77,7 +77,9 @@ const WORD_TYPOS = {
   'polytechnic institute': 'polytechnic colleges',
   // Financial, Creative & Individual professional typos
   invester: 'investors', investers: 'investors', invsetor: 'investor', invsetors: 'investors',
-  'angle investor': 'angel investors', 'angle investers': 'angel investors',
+  inester: 'investors', inesters: 'investors', inestor: 'investor', inestors: 'investors',
+  'angel inester': 'angel investors', 'angel inesters': 'angel investors', 'angel inestor': 'angel investors',
+  'angle inester': 'angel investors', 'angle inestor': 'angel investors', 'angle investor': 'angel investors', 'angle investers': 'angel investors',
   phtogrpher: 'photographers', phtographer: 'photographers', phtography: 'photography',
   phtostudio: 'photo studio', 'wedding phtography': 'wedding photography',
   dentst: 'dentists', dentsts: 'dentists', docter: 'doctors', doctrs: 'doctors'
@@ -115,9 +117,9 @@ const CANONICAL_CATEGORIES = [
   'fitness', 'gyms', 'yoga', 'events', 'wedding planners', 'photographers', 'catering',
   'veterinary', 'pet clinics', 'physiotherapy', 'pest control', 'interior design', 'architects', 'solar',
   'tooling', 'tools', 'machining', 'equipment', 'fabrication', 'welding', 'cnc', 'mining', 'semiconductor',
-  'inverter', 'chemicals', 'waterproofing', 'paint', 'turmeric', 'spices', 'mills',
-  // Investment, Venture Capital & Financial categories
+  // Investment, Venture Capital & Financial categories (Prioritized over hardware)
   'investors', 'investor', 'angel investors', 'angel investor', 'venture capital', 'private equity', 'seed funds', 'seed capital', 'family offices', 'wealth management', 'startup investors',
+  'inverter', 'chemicals', 'waterproofing', 'paint', 'turmeric', 'spices', 'mills',
   // Individual medical & healthcare specialists
   'doctor', 'dentist', 'physicians', 'pediatricians', 'gynecologists', 'cardiologists', 'dermatologists', 'orthopedics', 'neurologists', 'surgeons',
   // Creative, legal & accounting specialists
@@ -190,6 +192,9 @@ const PROTECTED_MODIFIERS = new Set([
 function fuzzyMatchWord(token, candidates) {
   const clean = token.toLowerCase().replace(/[^a-z]/g, '');
   if (clean.length < 4 || PROTECTED_MODIFIERS.has(clean)) return null;
+  if (/^in[ve]st/i.test(clean)) {
+    return clean.endsWith('s') ? 'investors' : 'investor';
+  }
   if (candidates.some((c) => c.toLowerCase() === clean)) return null;
   const maxDist = clean.length >= 6 ? 2 : 1;
   let best = null;
@@ -433,7 +438,7 @@ function disambiguateEntity(raw = '') {
   const individualPatterns = [
     /\b(doctors?|dentists?|surgeons?|physicians?|pediatricians?|gynecologists?|cardiologists?|dermatologists?|orthopedics?|orthopedists?|neurologists?|oncologists?)\b/i,
     /\b(photographers?|cinematographers?|videographers?)\b/i,
-    /\b(angel\s*investors?|investors?|venture\s*partners?|seed\s*angels?|syndicate\s*leads?)\b/i,
+    /\b(angel\s*in(?:ve|e)stors?|angel\s*in(?:ve|e)sters?|in(?:ve|e)stors?|in(?:ve|e)sters?|venture\s*partners?|seed\s*angels?|syndicate\s*leads?)\b/i,
     /\b(lawyers?|advocates?|attorneys?|solicitors?|barristers?)\b/i,
     /\b(cpa|chartered\s*accountants?|statutory\s*auditors?|tax\s*consultants?)\b/i,
     /\b(architects?|interior\s*designers?)\b/i,
@@ -454,7 +459,7 @@ function disambiguateEntity(raw = '') {
   let vertical = 'general';
   if (/(?:doctor|dentist|cardiolog|pediatr|gynecol|dermatol|ortho|surgeon|physician|hospital|clinic)/i.test(clean)) vertical = 'medical';
   else if (/(?:photograph|cinematograph|videograph|studio)/i.test(clean)) vertical = 'creative';
-  else if (/(?:investor|venture|seed fund|private equity|syndicate|capital)/i.test(clean)) vertical = 'investment';
+  else if (/(?:in(?:ve|e)stor|in(?:ve|e)ster|venture|seed\s*fund|private\s*equity|syndicate|capital)/i.test(clean)) vertical = 'investment';
   else if (/(?:lawyer|advocate|attorney|solicitor|barrister|law firm)/i.test(clean)) vertical = 'legal';
   else if (/(?:cpa|chartered accountant|accounting firm|auditor)/i.test(clean)) vertical = 'finance';
 

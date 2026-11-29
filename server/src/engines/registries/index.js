@@ -8,6 +8,7 @@
 
 const { scrapePractoDoctors } = require('./practoEngine');
 const { scrapeUsNppesDoctors } = require('./nppesEngine');
+const { scrapeSovereignAngelInvestors } = require('./angelEngine');
 
 async function scrapeSovereignRegistries({
   category = 'doctors',
@@ -22,6 +23,11 @@ async function scrapeSovereignRegistries({
   const tasks = [];
 
   const isMedical = /(?:doctor|dentist|physician|pediatr|gynecol|cardiolog|dermatol|ortho|surgeon)/i.test(lowCat);
+  const isAngel = /(?:angel|investor|invester|venture|capital|seed\s*fund|private\s*equity)/i.test(lowCat);
+
+  if (isAngel) {
+    tasks.push(scrapeSovereignAngelInvestors({ category, city, countryCode: cc, onLead, signal }).catch(() => []));
+  }
 
   if (cc === 'IN') {
     if (isMedical) {
@@ -40,5 +46,6 @@ async function scrapeSovereignRegistries({
 module.exports = {
   scrapeSovereignRegistries,
   scrapePractoDoctors,
-  scrapeUsNppesDoctors
+  scrapeUsNppesDoctors,
+  scrapeSovereignAngelInvestors
 };

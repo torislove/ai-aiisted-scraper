@@ -64,6 +64,22 @@ function passesUniversalPurityGate(leadOrName, specificityOrCategory, ...rest) {
     return false;
   }
 
+  // Explicit Cross-Sector Veto for Financial, Investment & Angel searches
+  if (specificity?.key === 'angel_investors' || specificity?.sector === 'financial') {
+    const isHealthcareOrTradeMismatch = /\b(hospital|clinic|dental|dentist|eye\s*care|physiotherap\w*|health\s*care|nursing|maternity|pharmacy|chemist|diagnostic|pathology|medical|doctor|plumber|electrician|hvac|carpenter|restaurant|bakery|cafe|hotel|school|college|automotive|salon)\b/i.test(`${rawCat} ${nameWithoutLandmark}`);
+    if (isHealthcareOrTradeMismatch) {
+      return false;
+    }
+  }
+
+  // Explicit Cross-Sector Veto for Healthcare & Medical searches: reject financial & trade noise
+  if (specificity?.sector === 'medical' || specificity?.categoryFamily === 'healthcare' || specificity?.categoryFamily === 'dental' || specificity?.key === 'hospitals') {
+    const isFinancialOrTradeMismatch = /\b(stock\s*broker|financial\s*consultant|mutual\s*fund|venture\s*capital|wealth\s*management|bank|atm)\b/i.test(`${rawCat} ${nameWithoutLandmark}`);
+    if (isFinancialOrTradeMismatch) {
+      return false;
+    }
+  }
+
   // Category-First Veto: explicit cross-sector Google Maps category mismatch for education/schools/colleges
   const isEducationMismatch = /\b(book\s*store|stationery|computer\s*(?:store|shop|training)|electronics\s*store|sporting\s*goods|saw\s*mill|seed\s*store|clothing|apparel|shoe\s*store|grocery|supermarket|beauty\s*parlou?r|salon|spa|makeup|hairdresser|playground|sports\s*ground|stadium|cricket\s*ground|training\s*cent(?:er|re)|music\s*school|dance\s*school|martial\s*arts|kung\s*fu|karate|rice\s*wholesaler|wholesal|distributor|mandi|mill)\b/i.test(rawCat);
   if (isEducationMismatch && (specificity?.key === 'schools' || specificity?.key === 'colleges' || specificity?.categoryFamily === 'schools' || specificity?.categoryFamily === 'education')) {

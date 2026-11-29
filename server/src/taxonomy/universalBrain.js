@@ -450,6 +450,8 @@ const MASTER_ENTRIES = [
 
   { key: 'angel_investors', sector: 'financial', intentType: 'service',
     label: 'Angel Investors & Venture Capital',
+    strictFilterRe: /(angel|venture|capital|equity|fund|invest|seed|family\s*office|syndicate|portfolio|partner|incubator|accelerator|wealth|asset\s*management|financial)/i,
+    rejectRe: /(hospital|clinic|dental|dentist|eye\s*care|physio|health|nursing|maternity|pharmacy|chemist|patholog|diagnostic|doctor|medical|electric|plumb|hvac|roof|carpenter|restaurant|bakery|cafe|hotel|motel|school|college|university|automotive|car\s*repair|salon|spa|boutique|cloth|supermarket|grocery|hardware)/i,
     aliases: [
       'angel investor', 'angel investors', 'venture capital', 'venture capital firm', 'venture capital firms',
       'venture capital funds', 'seed fund', 'seed funds', 'seed capital', 'angel network', 'angel networks',
