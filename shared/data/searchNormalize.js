@@ -28,7 +28,10 @@ export const STATIC_WORD_TYPOS = {
   hotls: 'hotels', htel: 'hotels', hotl: 'hotels', automtive: 'automotive', mechnic: 'mechanics',
   slon: 'salons', saln: 'salons', parlour: 'beauty parlours',
   lawer: 'lawyers', lwayer: 'lawyers', lawyrs: 'lawyers', attorny: 'attorneys', attornies: 'attorneys', soliciter: 'solicitors', advocat: 'advocates',
-  scool: 'schools', shools: 'schools', schols: 'schools', schol: 'schools', schoools: 'schools',
+  scool: 'schools', shools: 'schools', schols: 'schools', scools: 'schools', schol: 'schools', schoools: 'schools', shcool: 'schools',
+  busines: 'business', bussiness: 'business', buisness: 'business', businss: 'business',
+  acadamy: 'academy', academey: 'academy', consultng: 'consulting', culnary: 'culinary', drivng: 'driving', aviaton: 'aviation', robotcs: 'robotics',
+  photogrphers: 'photographers', photogrpahers: 'photographers', photgraphers: 'photographers', photografers: 'photographers',
   colege: 'colleges', collegs: 'colleges', colloge: 'colleges', colloges: 'colleges', coleges: 'colleges', collages: 'colleges', collage: 'colleges', colleg: 'colleges',
   intermidiate: 'intermediate', intermedate: 'intermediate', intemediate: 'intermediate', intermediat: 'intermediate', intermadiate: 'intermediate',
   degre: 'degree', deree: 'degree', dgree: 'degree', degri: 'degree',
@@ -86,7 +89,7 @@ export const CITY_ALIASES = {
   texa: 'Texas', txas: 'Texas', texs: 'Texas', texsa: 'Texas', texas: 'Texas', tx: 'Texas',
   calfornia: 'California', califonia: 'California', florda: 'Florida', florid: 'Florida',
   newmexico: 'New Mexico', newjersey: 'New Jersey', northcarolina: 'North Carolina',
-  dals: 'Dallas', dalls: 'Dallas', houstn: 'Houston', austn: 'Austin', chicgo: 'Chicago',
+  dals: 'Dallas', dalls: 'Dallas', dallsas: 'Dallas', dalas: 'Dallas', houstn: 'Houston', austn: 'Austin', chicgo: 'Chicago',
   newyrok: 'New York', nyc: 'New York', losangeles: 'Los Angeles', sanfrancisco: 'San Francisco',
   londn: 'London', lndn: 'London', londo: 'London', manchesterr: 'Manchester', manchestr: 'Manchester', birmingam: 'Birmingham', engalnd: 'England',
   sydeny: 'Sydney', sydny: 'Sydney', melborn: 'Melbourne', melborne: 'Melbourne', brisban: 'Brisbane', brisbne: 'Brisbane', quensland: 'Queensland',
@@ -173,7 +176,8 @@ const PROTECTED_MODIFIERS = new Set([
   'syndicate', 'syndicates', 'doctor', 'doctors', 'dentist', 'dentists', 'surgeon', 'surgeons',
   'physician', 'physicians', 'pediatrician', 'pediatricians', 'photographer', 'photographers',
   'photography', 'advocate', 'advocates', 'lawyer', 'lawyers', 'attorney', 'attorneys', 'cpa', 'architect',
-  'space', 'spaces', 'working', 'coworking', 'hospital', 'orthodontist', 'orthodontists', 'speciality', 'specialty', 'multispeciality'
+  'space', 'spaces', 'working', 'coworking', 'hospital', 'orthodontist', 'orthodontists', 'speciality', 'specialty', 'multispeciality',
+  'business', 'driving', 'culinary', 'aviation', 'robotics', 'acting', 'music', 'dance', 'swimming', 'martial', 'coding', 'language', 'labs', 'academy', 'academies', 'cloud', 'kitchen', 'kitchens'
 ]);
 
 function fuzzyMatchWord(token, candidates) {

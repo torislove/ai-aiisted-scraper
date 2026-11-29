@@ -12,7 +12,16 @@ import LazyBrandPin from '../three/LazyBrandPin';
 import OmniSearchBar from '../search/OmniSearchBar';
 import CityZonesExplorer from '../cockpit/CityZonesExplorer';
 import SovereignFlagStrip from '../cockpit/SovereignFlagStrip';
+import SovereignOrbitBackdrop from './SovereignOrbitBackdrop';
 import LiquidButton from '../ui/LiquidButton';
+
+const HERO_TYPING_EXAMPLES = [
+  { cc: 'US', q: 'photographers', c: 'Dallas', label: 'photographers in dallas' },
+  { cc: 'IN', q: 'business schools', c: 'Hyderabad', label: 'business schools in hyderabad' },
+  { cc: 'GB', q: 'solicitors', c: 'London', label: 'solicitors in london' },
+  { cc: 'AU', q: 'dental implants', c: 'Sydney', label: 'dental implants in sydney' },
+  { cc: 'AE', q: 'real estate', c: 'Dubai', label: 'real estate in dubai' }
+];
 import { FlagSphere } from '../ui/FlagChip';
 import { IntentPill, Skeleton } from '../ui/Primitives';
 import EditionSwitchPill from '../ui/EditionSwitchPill';
@@ -55,6 +64,7 @@ export default function LandingHeroPreview({
       <section
         id="overview"
         style={{
+          position: 'relative',
           minHeight: 'calc(100vh - 64px)',
           display: 'flex',
           flexDirection: 'column',
@@ -67,11 +77,12 @@ export default function LandingHeroPreview({
           width: '100%'
         }}
       >
+        <SovereignOrbitBackdrop activeCountry={country} />
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
-          style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%' }}
+          style={{ position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%' }}
         >
           <LazyBrandPin size={84} speed={1.0} interactive className="mb-1" />
 
@@ -159,7 +170,53 @@ export default function LandingHeroPreview({
               : 'Search any business category and city across 5 high-revenue countries below to launch straight into the live Cockpit, inspect municipal zones, and export clean CSV or vCard files.'}
           </p>
 
-          {/* THE MAIN SEARCH POD + ZONES EXPLORER + CENTERED 11-COUNTRY FLAGS */}
+          {/* Live Typing Guide Strip across the 5 Sovereign Countries */}
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              marginBottom: 14,
+              maxWidth: 820
+            }}
+          >
+            <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--lp-ink-3)' }}>
+              Type naturally like &ldquo;&lt;category&gt; in &lt;city&gt;&rdquo;:
+            </span>
+            {HERO_TYPING_EXAMPLES.map((ex) => (
+              <button
+                key={ex.label}
+                type="button"
+                onClick={() => {
+                  setCountry?.(ex.cc);
+                  setQuery?.(ex.q);
+                  setCity?.(ex.c);
+                }}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: '3px 9px',
+                  borderRadius: 999,
+                  background: country === ex.cc && query.toLowerCase() === ex.q && city.toLowerCase() === ex.c.toLowerCase()
+                    ? 'rgba(217, 119, 6, 0.14)'
+                    : 'rgba(255, 255, 255, 0.88)',
+                  border: '1px solid rgba(217, 119, 6, 0.28)',
+                  fontSize: 11,
+                  fontWeight: 700,
+                  color: '#475569',
+                  cursor: 'pointer'
+                }}
+              >
+                <FlagSphere code={ex.cc} size={12} />
+                <span>&ldquo;{ex.label}&rdquo;</span>
+              </button>
+            ))}
+          </div>
+
+          {/* THE MAIN SEARCH POD + ZONES EXPLORER + CENTERED 5-COUNTRY FLAGS */}
           <div style={{ width: '100%', maxWidth: 860, textAlign: 'left' }}>
             {customSearchBar || (
               <OmniSearchBar

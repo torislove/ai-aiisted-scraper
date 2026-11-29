@@ -197,12 +197,12 @@ export default function OmniSearchBar({
         if (!res.ok) return;
         const data = await res.json();
         const cls = data?.classification;
-        if (cls?.subcategories?.length > 1) {
+        if (cls && (cls.subcategories?.length > 1 || cls.mode === 'direct_passthrough')) {
           setBackendTax({
             query: qClean,
             country,
-            mode: cls.mode === 'umbrella' ? 'umbrella' : 'niche',
-            subcategories: cls.subcategories
+            mode: cls.mode === 'umbrella' ? 'umbrella' : (cls.mode === 'direct_passthrough' ? 'passthrough' : 'niche'),
+            subcategories: cls.subcategories || []
           });
         }
       } catch (_) { }

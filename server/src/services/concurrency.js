@@ -44,8 +44,9 @@ function createSemaphore(maxConcurrent = 4) {
 const gosomSemaphore = createSemaphore(3);
 const gmapRpcSemaphore = createSemaphore(14);
 const rescueRpcSemaphore = createSemaphore(4);
-const justdialSemaphore = createSemaphore(12);
-const serpSemaphore = createSemaphore(8);
+const justdialSemaphore = createSemaphore(16);
+const serpSemaphore = createSemaphore(12);
+const osmSemaphore = createSemaphore(2);
 
 const localHttpAgent = new http.Agent({ keepAlive: true, maxSockets: 64, maxFreeSockets: 32 });
 const sharedHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 64, maxFreeSockets: 32 });
@@ -57,6 +58,7 @@ module.exports = {
   rescueRpcSemaphore,
   justdialSemaphore,
   serpSemaphore,
+  osmSemaphore,
   localHttpAgent,
   sharedHttpsAgent
 };

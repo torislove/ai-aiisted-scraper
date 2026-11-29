@@ -622,6 +622,12 @@ function _buildResult(entry, cc) {
  * Step 2: SQLite FTS5 trigram MATCH (handles typos like "phtographers" → photography)
  * Step 3: null
  */
+const GENERIC_QUERY_MODIFIERS = new Set([
+  'best', 'top', 'good', 'great', 'leading', 'famous', 'popular', 'local', 'near',
+  'nearby', 'all', 'licensed', 'certified', 'private', 'govt', 'government', 'authorized',
+  'verified', 'emergency', '24hr', '24x7'
+]);
+
 function resolveQuerySync(rawQuery = '', countryCode = 'IN') {
   const cc = String(countryCode || 'IN').toUpperCase();
   const clean = String(rawQuery || '').trim().toLowerCase();
@@ -630,48 +636,51 @@ function resolveQuerySync(rawQuery = '', countryCode = 'IN') {
   // Strip location suffix: "photographers in guntur" → "photographers"
   const categoryPart = clean.replace(/\s+(?:in|near|at|around)\s+[\w\s,.-]+$/i, '').trim();
   const term = categoryPart || clean;
+  const termWords = term.split(/\s+/).filter(Boolean);
+  const coreWords = termWords.filter((w) => !GENERIC_QUERY_MODIFIERS.has(w));
+  const coreTerm = (coreWords.length ? coreWords : termWords).join(' ');
 
   // Step 1: exact alias map (zero overhead)
-  const exactEntry = _aliasMap.get(term);
+  const exactEntry = _aliasMap.get(term) || _aliasMap.get(coreTerm);
   if (exactEntry) return _buildResult(exactEntry, cc);
 
-  // Step 1b: word-boundary partial match (never let 2-3 char 'ac'/'car'/'pet' match 'bachelor accommodation'/'carpet cleaning')
-  let bestEntry = null;
-  let bestLen = 0;
-  for (const [alias, entry] of _aliasMap) {
-    if (alias.length < 3) continue;
-    const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const boundaryHit = new RegExp(`(?:^|\\s)${escaped}(?:$|\\s)`, 'i').test(term);
-    if (boundaryHit && alias.length > bestLen) {
-      bestLen = alias.length;
-      bestEntry = entry;
+  // Step 1b: word-boundary partial match ONLY when query does not introduce an uncataloged domain qualifier
+  // (e.g. "business schools" / "driving schools" / "culinary schools" must NOT collapse into K-12 "schools")
+  if (coreWords.length <= 1) {
+    let bestEntry = null;
+    let bestLen = 0;
+    for (const [alias, entry] of _aliasMap) {
+      if (alias.length < 3) continue;
+      const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const boundaryHit = new RegExp(`(?:^|\\s)${escaped}(?:$|\\s)`, 'i').test(coreTerm);
+      if (boundaryHit && alias.length > bestLen) {
+        bestLen = alias.length;
+        bestEntry = entry;
+      }
     }
+    if (bestEntry) return _buildResult(bestEntry, cc);
   }
-  if (bestEntry) return _buildResult(bestEntry, cc);
 
-  // Step 2: SQLite FTS5 trigram match (require >= 4 chars so 3-letter 'pet'/'car'/'art' don't trigram-match inside 'carpet'/'cart')
+  // Step 2: SQLite FTS5 trigram match — require multi-word queries to match ALL non-fluff tokens
   const db = _getSqliteDb();
-  if (db && term.length >= 4) {
+  if (db && coreTerm.length >= 4) {
     try {
-      const ftsSafe = `"${term.replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim()}"`;
+      const ftsSafe = `"${coreTerm.replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim()}"`;
       const row = ftsSafe.length > 4
         ? db.prepare("SELECT key FROM taxonomy WHERE taxonomy MATCH ? ORDER BY rank LIMIT 1").get(ftsSafe)
         : null;
       if (row) {
         const entry = MASTER_ENTRIES.find((e) => e.key === row.key);
-        if (entry) return _buildResult(entry, cc);
+        if (entry) {
+          const hay = `${entry.label || ''} ${(entry.aliases || []).join(' ')} ${(entry.subvectors?.default || []).join(' ')}`.toLowerCase();
+          const allTokensPresent = coreWords.every((w) => w.length < 3 || hay.includes(w));
+          if (allTokensPresent) return _buildResult(entry, cc);
+        }
       }
     } catch (err) {
       console.warn('[universalBrain] FTS5 query error:', err?.message || err);
     }
   }
-
-  // Step 3: 100% Proprietary Adaptive Learner for novel/uncataloged categories
-  try {
-    const { getOrLearnCategory } = require('./adaptiveLearner');
-    const learned = getOrLearnCategory(term, cc);
-    if (learned) return learned;
-  } catch (_) { }
 
   return null;
 }

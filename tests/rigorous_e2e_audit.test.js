@@ -14,6 +14,8 @@ const { extractBrandCore, cleanBusinessNameForDedupe } = require('../server/src/
 const { normalizeScrapeIntent } = require('../server/src/services/queryNormalizer');
 const { resolveQuerySync } = require('../server/src/taxonomy/universalBrain');
 const { classifyQuery } = require('../server/src/taxonomy/classifier');
+const { getSubvectorsForQuery } = require('../server/src/taxonomy');
+const { resolveOsmTagFilter } = require('../server/src/engines/osmPoi');
 const { getOrLearnCategory } = require('../server/src/taxonomy/adaptiveLearner');
 const searchSuggest = require('../server/src/services/searchSuggest');
 const app = require('../server/server');
@@ -170,6 +172,28 @@ async function run() {
     assert.strictEqual(delRes.status, 200);
 
     console.log('4. 5-Country Admin governance, AdminMetrics, & Client lifecycle verified.');
+
+    // 5. Out-of-taxonomy spell-corrected direct pass-through + OSM K-12 isolation + Dallas typo
+    const bizIntent = normalizeScrapeIntent({ query: 'busines schols in hyderbad', country: 'IN' });
+    assert.strictEqual(bizIntent.query, 'business schools');
+    assert.strictEqual(bizIntent.location, 'Hyderabad');
+    const bizCls = classifyQuery(bizIntent.query, 'IN');
+    assert.strictEqual(bizCls.mode, 'direct_passthrough');
+    assert.deepStrictEqual(getSubvectorsForQuery(bizIntent.query, 'IN'), ['business schools']);
+
+    const dallasPhoto = normalizeScrapeIntent({ query: 'photographers in dallsas', country: 'US' });
+    assert.strictEqual(dallasPhoto.query, 'photographers');
+    assert.strictEqual(dallasPhoto.location, 'Dallas');
+    assert.strictEqual(classifyQuery(dallasPhoto.query, 'US').mode, 'umbrella');
+
+    const bizOsmTags = resolveOsmTagFilter('business schools');
+    assert.ok(bizOsmTags.every((t) => !t.tags.includes('"school"') && !t.tags.includes('"kindergarten"')));
+    assert.deepStrictEqual(resolveOsmTagFilter('driving schools'), []);
+
+    const sugBiz = await req(server, 'GET', '/api/search/suggest?q=business%20schools%20in%20hyderabad&country=IN');
+    assert.strictEqual(sugBiz.status, 200);
+    assert.notStrictEqual(sugBiz.json.parsedCategory, 'Schools');
+    console.log('5. Direct spell-corrected pass-through & OSM specialized exclusion verified.');
   } finally {
     await new Promise((r) => server.close(r));
   }

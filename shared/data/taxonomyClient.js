@@ -435,7 +435,7 @@ export function classifyClientQuery(rawQuery = '', country = 'IN') {
     const iType = trade.intentType || 'service';
     return { mode: 'niche', intentType: iType, intentMeta: INTENT_META[iType] || INTENT_META.service, umbrella: { key: trade.key, label: trade.label }, subcategories: trade.subcategories };
   }
-  return { mode: 'niche', intentType: intent.intentType, intentMeta: intent.meta, umbrella: null, subcategories: [] };
+  return { mode: 'passthrough', intentType: intent.intentType, intentMeta: intent.meta, umbrella: null, subcategories: [] };
 }
 
 export { COMMON_TYPOS, PRODUCT_STORE_EXPANSIONS, SECTOR_INTENT_MAP, INTENT_META };

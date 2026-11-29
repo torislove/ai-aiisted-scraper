@@ -47,7 +47,7 @@ app.use(cors(buildCorsOptions()));
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true }));
 
-const authRateLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 30, message: 'Too many authentication attempts. Wait a few minutes.' });
+const authRateLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 120, message: 'Too many authentication attempts. Wait a few minutes.' });
 
 // Helper to extract Bearer token from header (query token permitted ONLY where explicitly requested, e.g. SSE)
 function getBearerToken(req, { allowQuery = false } = {}) {

@@ -2,15 +2,32 @@
 
 /**
  * server/src/engines/osmPoi/index.js
- * Zero-Cost QLever OSM Planet Commercial POI Harvester across all 11 Nations & all 23+ sectors.
- * Queries craft, shop, office, amenity, tourism & industrial tags via SPARQL UNION in ~400-1200ms.
+ * Zero-Cost Multi-Mirror OSM Commercial POI Harvester across Sovereign Countries.
+ * Coalesces concurrent zone requests, enforces concurrency semaphore + 10-min cache,
+ * and fails over seamlessly between QLever SPARQL and Overpass QL mirrors.
  */
 
 const { normalizeLead } = require('../contract');
 const { parsePhoneDetails } = require('../phoneUtils');
+const { osmSemaphore } = require('../../services/concurrency');
 
 const QLEVER_URL = 'https://qlever.cs.uni-freiburg.de/api/osm-planet';
-const USER_AGENT = 'LeadHarvestPoiEngine/2.1 (local-workspace)';
+const OVERPASS_MIRRORS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter'
+];
+const USER_AGENT = 'LeadHarvestPoiEngine/2.2 (local-workspace)';
+
+const OSM_CACHE = new Map();
+const IN_FLIGHT_OSM = new Map();
+const OSM_CACHE_TTL_MS = 10 * 60 * 1000;
+const MAX_CACHE_ENTRIES = 120;
+
+let _qleverFailures = 0;
+let _qleverCooldownUntil = 0;
+let _overpassMirrorIdx = 0;
+
+const SPECIALIZED_NON_K12_SCHOOL_RE = /\b(business|driving|culinary|acting|music|dance|art|flight|aviation|language|swim\w*|martial|karate|coding|law|medical|nursing|fashion|film|hotel\s*management)\s*(?:schools?|academ\w*|institutes?)\b/i;
 
 const OSM_TAG_GROUPS = [
   { re: /plumb|pipe|sanit|bath|drain|borewell|water\s*tank|geyser|sewer|plombier|klempner/i, serviceClauses: [{ key: 'craft', tags: ['"plumber"', '"hvac"', '"heating_engineer"'] }], storeClauses: [{ key: 'shop', tags: ['"bathroom_furnishing"', '"hardware"', '"trade"', '"doityourself"'] }] },
@@ -35,6 +52,11 @@ const OSM_TAG_GROUPS = [
 
 function resolveOsmTagFilter(category, intentType = 'service') {
   const clean = String(category || '').toLowerCase();
+  if (SPECIALIZED_NON_K12_SCHOOL_RE.test(clean)) {
+    return /\b(business|law|medical|nursing|engineering|hotel\s*management)\b/i.test(clean)
+      ? [{ key: 'amenity', tags: ['"college"', '"university"'] }]
+      : [];
+  }
   for (const grp of OSM_TAG_GROUPS) {
     if (grp.re.test(clean)) {
       if (grp.serviceClauses || grp.storeClauses) {
@@ -55,27 +77,49 @@ function parseWktPoint(wkt) {
   return m ? { lng: Number(m[1]), lat: Number(m[2]) } : null;
 }
 
-async function scrapeOsmCommercialPois({
-  category,
-  city,
-  country = 'IN',
-  intentType = 'service',
-  bounds,
-  zone = null,
-  onLead,
-  signal
-}) {
-  if (signal?.aborted) return [];
-  const clauses = resolveOsmTagFilter(category, intentType);
-  const deltaDeg = Math.max(0.035, Math.min(0.08, (Number(zone?.radiusKm) || 3) / 111));
-  const box = bounds || (zone ? {
-    minLat: zone.lat - deltaDeg,
-    maxLat: zone.lat + deltaDeg,
-    minLng: zone.lng - deltaDeg,
-    maxLng: zone.lng + deltaDeg
-  } : null);
-  if (!clauses?.length || !box) return [];
+function pruneCache() {
+  const now = Date.now();
+  for (const [k, v] of OSM_CACHE.entries()) {
+    if (now > v.expiresAt) OSM_CACHE.delete(k);
+  }
+  while (OSM_CACHE.size > MAX_CACHE_ENTRIES) {
+    const oldestKey = OSM_CACHE.keys().next().value;
+    if (!oldestKey) break;
+    OSM_CACHE.delete(oldestKey);
+  }
+}
 
+function shapeOsmRow({ name, lat, lng, rawPhoneField, street, website, email, tagVal, osmPhoto, city, country, zoneName, category }) {
+  const rawPhone = String(rawPhoneField || '').split(/[;,]/)[0].trim();
+  const phoneInfo = parsePhoneDetails(rawPhone, country);
+  return normalizeLead({
+    name,
+    phone: phoneInfo.primary || rawPhone,
+    mobilePhone: phoneInfo.mobile,
+    landlinePhone: phoneInfo.landline,
+    isMobile: phoneInfo.isMobile,
+    isLandline: phoneInfo.isLandline,
+    whatsappAvailable: Boolean(phoneInfo.whatsappLink),
+    whatsappLink: phoneInfo.whatsappLink,
+    email: String(email || '').trim().toLowerCase(),
+    emails: email ? [String(email).trim().toLowerCase()] : [],
+    website: String(website || '').trim(),
+    photo: osmPhoto,
+    photos: osmPhoto ? [osmPhoto] : [],
+    address: street ? `${street}, ${city}` : `${zoneName || city}, ${city}`,
+    locality: zoneName || city,
+    city,
+    country,
+    lat,
+    lng,
+    category: String(tagVal || '').replace(/_/g, ' ').trim(),
+    matchedSubcategory: String(category || '').trim(),
+    source: 'openstreetmap_poi',
+    verified: Boolean(phoneInfo.primary || website)
+  }, 'openstreetmap_poi');
+}
+
+async function fetchQleverRows(clauses, box, signal) {
   const { minLat: s, minLng: w, maxLat: n, maxLng: e } = box;
   const unionBlock = clauses.map((c) => `{ ?osm osmkey:${c.key} ?tagVal . VALUES ?tagVal { ${c.tags.join(' ')} } }`).join(' UNION ');
   const sparql = `PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
@@ -96,79 +140,164 @@ SELECT DISTINCT ?name ?tagVal ?phone ?cphone ?cmobile ?website ?cwebsite ?email 
   OPTIONAL { ?osm osmkey:image ?image . }
   OPTIONAL { ?osm <https://www.openstreetmap.org/wiki/Key:wikimedia_commons> ?wikimedia . }
   FILTER(geof:sfIntersects(?geom, "POLYGON((${w} ${s}, ${e} ${s}, ${e} ${n}, ${w} ${n}, ${w} ${s}))"^^geo:wktLiteral))
-} LIMIT 1200`;
+} LIMIT 800`;
 
-  try {
-    const res = await fetch(`${QLEVER_URL}?query=${encodeURIComponent(sparql)}`, {
-      headers: { Accept: 'application/sparql-results+json', 'User-Agent': USER_AGENT },
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000)
-    });
-    if (!res.ok) {
-      console.warn(`[OSM POI] QLever HTTP ${res.status} for ${city} (${category})`);
-      return [];
+  const timeoutSig = AbortSignal.timeout(15000);
+  const res = await fetch(`${QLEVER_URL}?query=${encodeURIComponent(sparql)}`, {
+    headers: { Accept: 'application/sparql-results+json', 'User-Agent': USER_AGENT },
+    signal: signal ? AbortSignal.any([signal, timeoutSig]) : timeoutSig
+  });
+  if (!res.ok) throw new Error(`QLever HTTP ${res.status}`);
+  const json = await res.json();
+  return (json?.results?.bindings || []).map((row) => {
+    const pt = parseWktPoint(row.geom?.value);
+    let osmPhoto = String(row.image?.value || '').trim();
+    const wikimedia = String(row.wikimedia?.value || '').trim();
+    if (!osmPhoto && wikimedia) {
+      const cleanWiki = wikimedia.replace(/^File:/i, '').trim();
+      if (cleanWiki) osmPhoto = `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(cleanWiki)}`;
     }
-    const json = await res.json();
-    const rows = json?.results?.bindings || [];
+    return {
+      name: String(row.name?.value || '').trim(),
+      pt,
+      rawPhoneField: row.cmobile?.value || row.phone?.value || row.cphone?.value || '',
+      street: row.street?.value || '',
+      website: row.website?.value || row.cwebsite?.value || '',
+      email: row.email?.value || row.cemail?.value || '',
+      tagVal: row.tagVal?.value || '',
+      osmPhoto
+    };
+  });
+}
 
-    const leads = [];
-    for (const row of rows) {
-      if (signal?.aborted) break;
-      const name = String(row.name?.value || '').trim();
-      const pt = parseWktPoint(row.geom?.value);
-      if (!name || !pt) continue;
+async function fetchOverpassRows(clauses, box, signal) {
+  const { minLat: s, minLng: w, maxLat: n, maxLng: e } = box;
+  const parts = [];
+  for (const c of clauses) {
+    const cleanTags = c.tags.map((t) => t.replace(/^"|"$/g, '')).join('|');
+    parts.push(`nwr["${c.key}"~"^(${cleanTags})$"]["name"](${s},${w},${n},${e});`);
+  }
+  const ql = `[out:json][timeout:14];(${parts.join('')});out center 600;`;
+  for (let i = 0; i < OVERPASS_MIRRORS.length; i++) {
+    if (signal?.aborted) return [];
+    const mirrorUrl = OVERPASS_MIRRORS[(_overpassMirrorIdx + i) % OVERPASS_MIRRORS.length];
+    try {
+      const timeoutSig = AbortSignal.timeout(14000);
+      const res = await fetch(mirrorUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', 'User-Agent': USER_AGENT },
+        body: `data=${encodeURIComponent(ql)}`,
+        signal: signal ? AbortSignal.any([signal, timeoutSig]) : timeoutSig
+      });
+      if (!res.ok) continue;
+      const json = await res.json();
+      _overpassMirrorIdx = (_overpassMirrorIdx + i + 1) % OVERPASS_MIRRORS.length;
+      return (json?.elements || []).map((el) => {
+        const tags = el.tags || {};
+        const lat = Number(el.lat ?? el.center?.lat);
+        const lng = Number(el.lon ?? el.center?.lon);
+        return {
+          name: String(tags.name || '').trim(),
+          pt: Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null,
+          rawPhoneField: tags['contact:mobile'] || tags.phone || tags['contact:phone'] || '',
+          street: tags['addr:street'] || '',
+          website: tags.website || tags['contact:website'] || '',
+          email: tags.email || tags['contact:email'] || '',
+          tagVal: tags.amenity || tags.shop || tags.craft || tags.office || tags.tourism || tags.leisure || '',
+          osmPhoto: String(tags.image || '').trim()
+        };
+      });
+    } catch (_) {
+      /* rotate to next Overpass mirror cleanly */
+    }
+  }
+  return [];
+}
 
-      const rawPhoneField = String(row.cmobile?.value || row.phone?.value || row.cphone?.value || '').trim();
-      const rawPhone = rawPhoneField.split(/[;,]/)[0].trim();
-      const phoneInfo = parsePhoneDetails(rawPhone, country);
-      const street = String(row.street?.value || '').trim();
-      const website = String(row.website?.value || row.cwebsite?.value || '').trim();
-      const email = String(row.email?.value || row.cemail?.value || '').trim().toLowerCase();
-      const tagVal = String(row.tagVal?.value || '').replace(/_/g, ' ').trim();
-      let osmPhoto = String(row.image?.value || '').trim();
-      const wikimedia = String(row.wikimedia?.value || '').trim();
-      if (!osmPhoto && wikimedia) {
-        const cleanWiki = wikimedia.replace(/^File:/i, '').trim();
-        if (cleanWiki) {
-          osmPhoto = `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(cleanWiki)}`;
+async function queryOsmWithMirrors(clauses, box, city, signal) {
+  return osmSemaphore.run(async () => {
+    if (signal?.aborted) return [];
+    const now = Date.now();
+    if (now >= _qleverCooldownUntil) {
+      try {
+        const rows = await fetchQleverRows(clauses, box, signal);
+        _qleverFailures = 0;
+        return rows;
+      } catch (err) {
+        if (signal?.aborted) return [];
+        _qleverFailures += 1;
+        if (_qleverFailures >= 2) {
+          _qleverCooldownUntil = Date.now() + 60 * 1000;
+          console.warn(`[OSM POI] QLever paused 60s for ${city} (${err?.name || 'error'}) — failing over to Overpass mirrors.`);
         }
       }
-
-      const lead = normalizeLead({
-        name,
-        phone: phoneInfo.primary || rawPhone,
-        mobilePhone: phoneInfo.mobile,
-        landlinePhone: phoneInfo.landline,
-        isMobile: phoneInfo.isMobile,
-        isLandline: phoneInfo.isLandline,
-        whatsappAvailable: Boolean(phoneInfo.whatsappLink),
-        whatsappLink: phoneInfo.whatsappLink,
-        email,
-        emails: email ? [email] : [],
-        website,
-        photo: osmPhoto,
-        photos: osmPhoto ? [osmPhoto] : [],
-        address: street ? `${street}, ${city}` : `${zone?.name || city}, ${city}`,
-        locality: zone?.name || city,
-        city,
-        country,
-        lat: pt.lat,
-        lng: pt.lng,
-        category: tagVal,
-        matchedSubcategory: String(category || '').trim(),
-        source: 'openstreetmap_poi',
-        verified: Boolean(phoneInfo.primary || website)
-      }, 'openstreetmap_poi');
-
-      leads.push(lead);
-      if (typeof onLead === 'function') onLead(lead);
     }
-    return leads;
-  } catch (err) {
-    if (err?.name !== 'AbortError') {
-      console.warn(`[OSM POI] Fetch error for ${city}:`, err?.message || err);
+    return fetchOverpassRows(clauses, box, signal);
+  });
+}
+
+async function scrapeOsmCommercialPois({
+  category,
+  city,
+  country = 'IN',
+  intentType = 'service',
+  bounds,
+  zone = null,
+  onLead,
+  signal
+}) {
+  if (signal?.aborted) return [];
+  const clauses = resolveOsmTagFilter(category, intentType);
+  const deltaDeg = Math.max(0.045, Math.min(0.09, (Number(zone?.radiusKm) || 4) / 111));
+  const box = bounds || (zone ? {
+    minLat: zone.lat - deltaDeg,
+    maxLat: zone.lat + deltaDeg,
+    minLng: zone.lng - deltaDeg,
+    maxLng: zone.lng + deltaDeg
+  } : null);
+  if (!clauses?.length || !box) return [];
+
+  // Snap bounding box to a ~11km grid cell so adjacent zone workers coalesce into a single query
+  const gridBox = {
+    minLat: Math.floor(box.minLat * 10) / 10,
+    maxLat: Math.ceil(box.maxLat * 10) / 10,
+    minLng: Math.floor(box.minLng * 10) / 10,
+    maxLng: Math.ceil(box.maxLng * 10) / 10
+  };
+  const clauseSig = clauses.map((c) => `${c.key}:${c.tags.join(',')}`).join('|');
+  const cacheKey = `${country}|${String(city || '').toLowerCase()}|${clauseSig}|${gridBox.minLat},${gridBox.minLng}`;
+
+  pruneCache();
+  let rawRows = OSM_CACHE.get(cacheKey)?.rows || null;
+  if (!rawRows) {
+    let flight = IN_FLIGHT_OSM.get(cacheKey);
+    if (!flight) {
+      flight = queryOsmWithMirrors(clauses, gridBox, city, signal).finally(() => IN_FLIGHT_OSM.delete(cacheKey));
+      IN_FLIGHT_OSM.set(cacheKey, flight);
     }
-    return [];
+    rawRows = await flight;
+    if (Array.isArray(rawRows) && rawRows.length > 0) {
+      OSM_CACHE.set(cacheKey, { rows: rawRows, expiresAt: Date.now() + OSM_CACHE_TTL_MS });
+    }
   }
+
+  const leads = [];
+  for (const row of rawRows || []) {
+    if (signal?.aborted) break;
+    if (!row.name || !row.pt) continue;
+    if (row.pt.lat < box.minLat || row.pt.lat > box.maxLat || row.pt.lng < box.minLng || row.pt.lng > box.maxLng) continue;
+
+    const lead = shapeOsmRow({
+      ...row,
+      city,
+      country,
+      zoneName: zone?.name || city,
+      category
+    });
+    leads.push(lead);
+    if (typeof onLead === 'function') onLead(lead);
+  }
+  return leads;
 }
 
 module.exports = { scrapeOsmCommercialPois, resolveOsmTagFilter };

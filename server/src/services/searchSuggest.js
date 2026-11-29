@@ -8,6 +8,7 @@
  */
 
 const { resolveNaics, resolveCommodity, resolveNiche, getSubvectorsForQuery } = require('../taxonomy');
+const { classifyQuery } = require('../taxonomy/classifier');
 const { resolveUmbrella } = require('../taxonomy/umbrellas');
 const { resolveQuerySync } = require('../taxonomy/universalBrain');
 const { normalizeScrapeIntent, disambiguateEntity } = require('./queryNormalizer');
@@ -202,16 +203,23 @@ async function suggest(input = {}, countryFallback = 'IN') {
   // Umbrella, NAICS & Niche Matching localized for effectiveCountry
   const brainHit = resolveQuerySync(categoryPart, effectiveCountry);
   const umbrella = resolveUmbrella(categoryPart, effectiveCountry);
-  const naics = brainHit ? null : resolveNaics(categoryPart);
+  const classification = classifyQuery(categoryPart, effectiveCountry);
+  const isDirectPassthrough = classification?.mode === 'direct_passthrough';
+  const naics = (brainHit || isDirectPassthrough) ? null : resolveNaics(categoryPart);
   const commodity = resolveCommodity(categoryPart);
   const niche = resolveNiche(categoryPart);
-  const subvectors = brainHit?.subvectors?.length ? brainHit.subvectors : getSubvectorsForQuery(categoryPart, effectiveCountry);
+  const subvectors = isDirectPassthrough
+    ? [categoryPart]
+    : (brainHit?.subvectors?.length ? brainHit.subvectors : getSubvectorsForQuery(categoryPart, effectiveCountry));
 
+  const titleCaseFallback = categoryPart.replace(/\b([a-z])/g, (_, ch) => ch.toUpperCase());
   const suggestions = [];
-  const primaryLabel = brainHit?.label || umbrella?.label || umbrella?.key || commodity?.label || niche?.label || categoryPart;
+  const primaryLabel = isDirectPassthrough
+    ? titleCaseFallback
+    : (brainHit?.label || umbrella?.label || umbrella?.key || commodity?.label || niche?.label || titleCaseFallback);
 
   // Check for multi-location / homonymous places ONLY when explicit location exists or category didn't match a sector/niche
-  const hasKnownCategoryHit = Boolean(brainHit || umbrella || commodity || niche);
+  const hasKnownCategoryHit = Boolean(brainHit || umbrella || commodity || niche || isDirectPassthrough);
   const targetLoc = locationPart || (!norm.correctedLocation && !hasKnownCategoryHit ? categoryPart : '');
   const disambiguated = targetLoc.length >= 2 ? await disambiguateLocation(targetLoc, effectiveCountry) : [];
 
@@ -252,13 +260,16 @@ async function suggest(input = {}, countryFallback = 'IN') {
       category: primaryLabel,
       city: matchedPlace ? matchedPlace.name : (locationPart || ''),
       country: effectiveCountry,
-      badge: matchedPlace ? `${matchedPlace.label} · ${matchedPlace.state}` : (COUNTRY_FLAGS[effectiveCountry]?.name || effectiveCountry),
+      badge: matchedPlace
+        ? `${matchedPlace.label} · ${matchedPlace.state}`
+        : (isDirectPassthrough ? 'Direct Engine Search' : (COUNTRY_FLAGS[effectiveCountry]?.name || effectiveCountry)),
       subtitle: matchedPlace ? `${matchedPlace.label}, ${matchedPlace.state} · ${COUNTRY_FLAGS[effectiveCountry]?.name || effectiveCountry}` : undefined,
+      mode: classification?.mode || 'niche',
       autoSwitchCountry: Boolean(mismatch),
       entityType: entityInfo.entityType,
       entityBadge: entityLabel,
       naics,
-      subvectors: subvectors.slice(0, 4)
+      subvectors: isDirectPassthrough ? [] : subvectors.slice(0, 4)
     });
   }
 
@@ -282,8 +293,8 @@ async function suggest(input = {}, countryFallback = 'IN') {
     }
   }
 
-  // 3. Localized Subcategories with full location context (skip when user only typed a bare city name)
-  if (!purePlaceMatch && suggestions.length < 8) {
+  // 3. Localized Subcategories with full location context (skip for bare cities or direct engine pass-through queries)
+  if (!purePlaceMatch && !isDirectPassthrough && suggestions.length < 8) {
     for (const sub of subvectors.slice(0, 5)) {
       if (sub.toLowerCase() !== primaryLabel.toLowerCase()) {
         const flag = COUNTRY_FLAGS[effectiveCountry]?.flag || '';

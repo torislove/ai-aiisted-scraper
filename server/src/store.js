@@ -862,6 +862,7 @@ function findExistingLeadsForSearch({ city, query = '', umbrellaKey = '' }) {
     const isInvestLead = /invest|venture|capital|equity|fund|angel|broker/i.test(`${leadCat} ${leadSub} ${leadQuery} ${lead.name || ''}`);
     if (isMedicalSearch && isInvestLead) continue;
 
+    const qHasModifier = cleanQ.includes(' ');
     let matched = false;
     if (cleanU && cleanU.length >= 3 && ((leadCat && leadCat.includes(cleanU)) || (leadSub && leadSub.includes(cleanU)) || (leadQuery && leadQuery.includes(cleanU)))) {
       matched = true;
@@ -869,8 +870,8 @@ function findExistingLeadsForSearch({ city, query = '', umbrellaKey = '' }) {
       (leadCat && leadCat.includes(cleanQ)) ||
       (leadSub && leadSub.includes(cleanQ)) ||
       (leadQuery && leadQuery.includes(cleanQ)) ||
-      (leadCat && leadCat.length >= 3 && cleanQ.includes(leadCat)) ||
-      (leadSub && leadSub.length >= 3 && cleanQ.includes(leadSub))
+      (!qHasModifier && leadCat && leadCat.length >= 4 && cleanQ.includes(leadCat)) ||
+      (!qHasModifier && leadSub && leadSub.length >= 4 && cleanQ.includes(leadSub))
     )) {
       matched = true;
     }

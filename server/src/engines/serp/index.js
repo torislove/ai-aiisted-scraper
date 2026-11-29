@@ -34,36 +34,36 @@ function unwrapSerpUrl(rawUrl) {
 
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36';
 
-async function fetchBingPage(query, page = 0) {
-  const first = page * 10 + 1;
-  const url = `https://www.bing.com/search?adlt=strict&q=${encodeURIComponent(query)}&first=${first}`;
-  return serpSemaphore.run(async () => {
+async function fetchWithRetry(url, timeoutMs = 8000) {
+  for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const res = await fetch(url, {
         headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8' },
-        signal: AbortSignal.timeout(4500)
+        signal: AbortSignal.timeout(timeoutMs)
       });
-      return res.ok ? await res.text() : '';
-    } catch (_) {
+      if (res.ok) return await res.text();
+      if ((res.status === 429 || res.status >= 500) && attempt === 0) {
+        await new Promise((r) => setTimeout(r, 220 + Math.floor(Math.random() * 180)));
+        continue;
+      }
       return '';
+    } catch (_) {
+      if (attempt === 1) return '';
     }
-  });
+  }
+  return '';
+}
+
+async function fetchBingPage(query, page = 0) {
+  const first = page * 10 + 1;
+  const url = `https://www.bing.com/search?adlt=strict&q=${encodeURIComponent(query)}&first=${first}`;
+  return serpSemaphore.run(() => fetchWithRetry(url, 8000));
 }
 
 async function fetchYahooPage(query, page = 0) {
   const b = page * 10 + 1;
   const url = `https://search.yahoo.com/search?p=${encodeURIComponent(query)}&b=${b}`;
-  return serpSemaphore.run(async () => {
-    try {
-      const res = await fetch(url, {
-        headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8' },
-        signal: AbortSignal.timeout(4500)
-      });
-      return res.ok ? await res.text() : '';
-    } catch (_) {
-      return '';
-    }
-  });
+  return serpSemaphore.run(() => fetchWithRetry(url, 8000));
 }
 
 function parseBingCards(html) {

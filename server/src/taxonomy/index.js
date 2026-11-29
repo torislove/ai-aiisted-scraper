@@ -72,6 +72,9 @@ function getSubvectorsForQuery(query, countryCode = 'IN') {
 
   // 2. Collect Country Sector Matches & Specificity Subvectors Together (never starve one with the other)
   const specificity = classifyQuery(qClean, code);
+  if (specificity?.mode === 'direct_passthrough') {
+    return [qClean];
+  }
   const specSubs = (Array.isArray(specificity?.subvectors) && specificity.subvectors.length > 0) ? specificity.subvectors : [];
   if (specificity?.isParticular && specSubs.length > 0) {
     return specSubs;

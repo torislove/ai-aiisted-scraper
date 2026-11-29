@@ -722,21 +722,12 @@ function classifyQuery(query, countryCode = 'IN') {
     sectorRejectRe = /\b(book\s*(?:store|shop)|stationery|computer|laptop|mobile\s*phone|electronics\s*store|saw\s*mill|timber|seed\s*store|fertilizer|pesticide|pharmacy|chemist|dental|hospital|clinic|doctor|jewell?er|clothing|apparel|shoe\s*store|bakery|restaurant|hotel)\b/i;
   }
 
-  // Generate 3-5 clean, authentic subvectors dynamically
-  const isStoreIntent = intent.intentType === 'store' || /store|shop|dealer|showroom|supplier/i.test(lower);
-  const headTerm = isStoreIntent ? 'Stores & Dealers' : intent.intentType === 'service' ? 'Services & Contractors' : 'Enterprises';
-  const dynamicSubvectors = [];
-  for (const clause of clauses) {
-    const cleanClause = clause.replace(ENTITY_TERMS, '').trim();
-    if (cleanClause.length >= 3) {
-      const capClause = cleanClause.charAt(0).toUpperCase() + cleanClause.slice(1);
-      dynamicSubvectors.push(`${capClause} ${headTerm}`);
-    }
-  }
-  if (isChemicalPaintQuery) {
-    dynamicSubvectors.push('Paint Stores & Dealers', 'Waterproofing Chemical Suppliers', 'Construction Chemical Dealers');
-  }
-  const cleanSubvectors = Array.from(new Set(dynamicSubvectors)).slice(0, 5);
+  // 6. Clean Direct Pass-Through for specialized/uncataloged queries (e.g. "business schools", "culinary schools", "driving schools"):
+  // Keep exact spell-corrected phrasing untouched without appending "Enterprises" or collapsing into K-12 umbrellas.
+  const directSubvectors = isChemicalPaintQuery
+    ? [clean, 'Paint Stores & Dealers', 'Waterproofing Chemical Suppliers', 'Construction Chemical Dealers']
+    : [clean];
+  const cleanSubvectors = Array.from(new Set(directSubvectors.filter(Boolean))).slice(0, 5);
 
   return {
     key: `custom_${stems.slice(0, 3).join('_')}`,
@@ -745,7 +736,7 @@ function classifyQuery(query, countryCode = 'IN') {
     intentType: intent.intentType,
     businessModelLabel: intent.businessModelLabel,
     isProductQuery: intent.isProductQuery,
-    mode: 'direct_niche',
+    mode: isChemicalPaintQuery ? 'direct_niche' : 'direct_passthrough',
     label: clean,
     categoryFamily: isChemicalPaintQuery ? 'construction_chemicals' : intent.intentType === 'store' ? 'retail_store' : 'custom',
     countryCode: code,

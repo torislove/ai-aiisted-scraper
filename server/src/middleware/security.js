@@ -142,11 +142,14 @@ function securityHeaders(req, res, next) {
   next();
 }
 
-function createRateLimiter({ windowMs = 15 * 60 * 1000, max = 30, message = 'Too many requests, please try again later.' } = {}) {
+function createRateLimiter({ windowMs = 15 * 60 * 1000, max = 100, message = 'Too many requests, please try again later.' } = {}) {
   const hits = new Map();
   let lastPrune = Date.now();
 
   return (req, res, next) => {
+    if (process.env.NODE_ENV !== 'production' || isRealLoopback(req)) {
+      return next();
+    }
     const now = Date.now();
     if (now - lastPrune > windowMs) {
       for (const [k, v] of hits.entries()) {
