@@ -67,11 +67,12 @@ async function scrapeOsmCommercialPois({
 }) {
   if (signal?.aborted) return [];
   const clauses = resolveOsmTagFilter(category, intentType);
+  const deltaDeg = Math.max(0.035, Math.min(0.08, (Number(zone?.radiusKm) || 3) / 111));
   const box = bounds || (zone ? {
-    minLat: zone.lat - 0.035,
-    maxLat: zone.lat + 0.035,
-    minLng: zone.lng - 0.035,
-    maxLng: zone.lng + 0.035
+    minLat: zone.lat - deltaDeg,
+    maxLat: zone.lat + deltaDeg,
+    minLng: zone.lng - deltaDeg,
+    maxLng: zone.lng + deltaDeg
   } : null);
   if (!clauses?.length || !box) return [];
 
@@ -102,7 +103,10 @@ SELECT DISTINCT ?name ?tagVal ?phone ?cphone ?cmobile ?website ?cwebsite ?email 
       headers: { Accept: 'application/sparql-results+json', 'User-Agent': USER_AGENT },
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000)
     });
-    if (!res.ok) return [];
+    if (!res.ok) {
+      console.warn(`[OSM POI] QLever HTTP ${res.status} for ${city} (${category})`);
+      return [];
+    }
     const json = await res.json();
     const rows = json?.results?.bindings || [];
 

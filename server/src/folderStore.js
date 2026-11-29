@@ -180,11 +180,17 @@ function initFolderStore() {
         const status = f.status === 'running' ? 'complete' : (f.status || 'complete');
         if (sids.length === 0) continue;
         for (const sid of sids) {
-          attachSessionToFolder({
+          const restored = attachSessionToFolder({
             folderId: fid, sessionId: sid, query: f.query, city: f.city, country: f.country,
             totalZones: f.totalZones, completedZones: f.completedZones,
-            subcategoriesPlanned: f.subcategoriesPlanned, status, ts: f.updatedAt || f.createdAt || Date.now()
+            subcategoriesPlanned: f.subcategoriesPlanned,
+            isMaster: Boolean(f.isMaster), scope: f.scope || '',
+            status, ts: f.updatedAt || f.createdAt || Date.now()
           });
+          if (restored && f.userArchived) {
+            restored.userArchived = true;
+            restored.archivedAt = f.archivedAt || f.updatedAt || Date.now();
+          }
         }
       }
     }

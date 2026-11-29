@@ -1,55 +1,78 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Server, Laptop, Database, PhoneCall, MessageSquare, Globe, Zap,
   CheckCircle2, ExternalLink, Layers, Activity, Users, Radio,
-  Download, Search, RefreshCw, ShieldCheck, ArrowUpRight, Clock
+  Download, Search, RefreshCw, ShieldCheck, ArrowUpRight, Clock, AlertTriangle
 } from 'lucide-react';
-import { adminFetch, MASTER_URL, CLIENT_URL } from '../apiConfig';
+import { adminFetch, API_URL, MASTER_URL, CLIENT_URL } from '../apiConfig';
 
 export default function AdminOverview() {
   const [telemetry, setTelemetry] = useState(null);
   const [folders, setFolders] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [consecutiveFailures, setConsecutiveFailures] = useState(0);
   const [folderSearch, setFolderSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [folderSort, setFolderSort] = useState('date');
   const [folderCountry, setFolderCountry] = useState('ALL');
   const [folderStatus, setFolderStatus] = useState('all');
 
-  const fetchLiveTelemetry = async () => {
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(folderSearch), 300);
+    return () => clearTimeout(t);
+  }, [folderSearch]);
+
+  const fetchLiveTelemetry = useCallback(async () => {
     try {
       const [telRes, fldRes] = await Promise.all([
         adminFetch('/api/admin/telemetry/live'),
-        adminFetch(`/api/admin/folders/all?sort=${folderSort}&country=${folderCountry}&status=${folderStatus}&search=${encodeURIComponent(folderSearch)}`)
+        adminFetch(`/api/admin/folders/all?sort=${folderSort}&country=${folderCountry}&status=${folderStatus}&search=${encodeURIComponent(debouncedSearch)}`)
       ]);
+      if (!telRes.ok || !fldRes.ok) {
+        throw new Error(`HTTP ${telRes.status}/${fldRes.status}`);
+      }
       const telData = await telRes.json();
       const fldData = await fldRes.json();
       if (telData.ok || telData.success) setTelemetry(telData);
       if (fldData.ok || fldData.success) setFolders(fldData.folders || []);
+      setConsecutiveFailures(0);
     } catch (e) {
+      setConsecutiveFailures((n) => n + 1);
       console.error('Failed to fetch admin live telemetry', e);
     } finally {
       setLoading(false);
     }
-  };
+  }, [folderSort, folderCountry, folderStatus, debouncedSearch]);
 
   useEffect(() => {
     fetchLiveTelemetry();
     const interval = setInterval(fetchLiveTelemetry, 3500);
     return () => clearInterval(interval);
-  }, [folderSort, folderCountry, folderStatus, folderSearch]);
+  }, [fetchLiveTelemetry]);
 
   const vm = telemetry?.vaultMetrics || {};
   const activeSweeps = telemetry?.activeSweeps || [];
   const recentLeads = telemetry?.recentLeads || [];
   const onlineUsers = telemetry?.onlineUsers || 1;
 
-  const exportFolderCsv = (folderId, title) => {
-    window.open(`/api/folders/${encodeURIComponent(folderId)}/export`, '_blank');
+  const exportFolderCsv = (folderId) => {
+    window.open(`${API_URL}/folders/${encodeURIComponent(folderId)}/export`, '_blank');
   };
 
   return (
     <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 20 }}>
+      {consecutiveFailures >= 2 && (
+        <div style={{ padding: '12px 16px', borderRadius: 12, background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, fontWeight: 750 }}>
+            <AlertTriangle size={16} />
+            <span>Backend telemetry unreachable (failed {consecutiveFailures} consecutive checks). Displaying last known snapshot.</span>
+          </div>
+          <button onClick={fetchLiveTelemetry} style={{ padding: '5px 12px', borderRadius: 8, background: '#dc2626', color: '#fff', border: 'none', fontSize: 11.5, fontWeight: 750, cursor: 'pointer' }}>
+            Retry Now
+          </button>
+        </div>
+      )}
       {/* Header Eyebrow & Title */}
       <div style={{ textAlign: 'center', marginBottom: 2 }}>
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 12px', borderRadius: 999, background: '#fffbeb', border: '1px solid rgba(217, 119, 6, 0.38)', color: '#92400e', fontSize: 11, fontWeight: 800, marginBottom: 8 }}>

@@ -25,7 +25,7 @@ export const AUTH_REQUIRED = import.meta.env.VITE_AUTH_REQUIRED === '1';
 export function isLocalDev() {
   if (typeof window === 'undefined') return false;
   const h = window.location.hostname;
-  return h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h.endsWith('.local');
+  return h === 'localhost' || h === '127.0.0.1' || h === '[::1]';
 }
 
 export function loginLocalDevBypass(role = 'admin') {
@@ -367,9 +367,14 @@ export function confirmPasswordReset({ email, code, newPassword }) {
 }
 
 export function logout() {
+  const token = getToken();
   clearSession();
   firebaseLogout();
-  fetch(`${API_URL}/auth/logout`, { method: 'POST', credentials: 'include' }).catch(() => { });
+  fetch(`${API_URL}/auth/logout`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: token ? { Authorization: `Bearer ${token}` } : {}
+  }).catch(() => { });
 }
 
 export async function logoutAll() {

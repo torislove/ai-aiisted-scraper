@@ -46,6 +46,52 @@ function resolvePractoSlug(category = '') {
   return 'doctors';
 }
 
+function parseJsonLdDoctors(html, { city, category }) {
+  const results = [];
+  const ldRe = /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let m;
+  while ((m = ldRe.exec(html)) !== null) {
+    try {
+      const parsed = JSON.parse(m[1]);
+      const items = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.itemListElement) ? parsed.itemListElement.map((x) => x.item || x) : [parsed]);
+      for (const item of items) {
+        if (!item || typeof item !== 'object') continue;
+        const typeStr = String(item['@type'] || '');
+        if (!/Physician|Dentist|Person|MedicalOrganization|LocalBusiness/i.test(typeStr)) continue;
+        const name = String(item.name || '').trim();
+        if (!name || name.length < 3) continue;
+        const addrObj = item.address && typeof item.address === 'object' ? item.address : {};
+        const locality = String(addrObj.addressLocality || addrObj.streetAddress || city).trim();
+        const rawPhone = String(item.telephone || '').trim();
+        const phoneInfo = rawPhone ? parsePhoneDetails(rawPhone, 'IN') : {};
+        results.push({
+          name,
+          category: 'Doctors & Medical Practitioners',
+          matchedSubcategory: String(item.medicalSpecialty || category).trim(),
+          address: [addrObj.streetAddress, locality, city].filter(Boolean).join(', ') || city,
+          locality,
+          city,
+          country: 'IN',
+          phone: phoneInfo.primary || rawPhone || '',
+          mobilePhone: phoneInfo.mobile || '',
+          landlinePhone: phoneInfo.landline || '',
+          isMobile: Boolean(phoneInfo.isMobile),
+          whatsappAvailable: Boolean(phoneInfo.whatsappLink),
+          whatsappLink: phoneInfo.whatsappLink || '',
+          practoUrl: String(item.url || '').split('?')[0],
+          website: String(item.url || '').split('?')[0],
+          rating: Number(item.aggregateRating?.ratingValue) || null,
+          reviewsCount: Number(item.aggregateRating?.reviewCount) || null,
+          entityType: 'individual',
+          source: 'practo_registry',
+          verified: true
+        });
+      }
+    } catch (_) {}
+  }
+  return results;
+}
+
 async function scrapePractoDoctors({
   city = 'Hyderabad',
   category = 'doctors',
@@ -56,6 +102,7 @@ async function scrapePractoDoctors({
   const cleanCity = String(city || 'Hyderabad').split(',')[0].trim().toLowerCase().replace(/\s+/g, '-');
   const specialtySlug = resolvePractoSlug(category);
   const collected = [];
+  const seenNames = new Set();
 
   for (let page = 1; page <= maxPages; page++) {
     if (signal?.aborted) break;
@@ -73,10 +120,29 @@ async function scrapePractoDoctors({
         signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(6500)]) : AbortSignal.timeout(6500)
       });
 
-      if (!res.ok) break;
+      if (!res.ok) {
+        console.warn(`[Practo] HTTP ${res.status} for ${url}`);
+        break;
+      }
       const html = await res.text();
       const cards = html.split(/class="[^"]*listing-doctor-card[^"]*"/i);
-      if (cards.length <= 1) break;
+
+      if (cards.length <= 1) {
+        // Fallback: parse structured JSON-LD physician/dentist schema blocks
+        const jsonLdItems = parseJsonLdDoctors(html, { city, category });
+        for (const raw of jsonLdItems) {
+          if (signal?.aborted) break;
+          const k = raw.name.toLowerCase();
+          if (seenNames.has(k)) continue;
+          const lead = normalizeLead(raw, 'practo_registry');
+          if (isUnsafeLeadOrUrl(lead)) continue;
+          seenNames.add(k);
+          collected.push(lead);
+          if (typeof onLead === 'function') onLead(lead);
+        }
+        if (jsonLdItems.length === 0) break;
+        continue;
+      }
 
       for (let i = 1; i < cards.length; i++) {
         if (signal?.aborted) break;
@@ -85,7 +151,7 @@ async function scrapePractoDoctors({
         const nameMatch = block.match(/<h2[^>]*class="[^"]*doctor-name[^"]*"[^>]*>([^<]+)<\/h2>/i) ||
                           block.match(/<h2[^>]*>([^<]+)<\/h2>/i);
         const name = nameMatch ? nameMatch[1].replace(/<[^>]+>/g, '').trim() : '';
-        if (!name || name.length < 3 || /popular specialities/i.test(name)) continue;
+        if (!name || name.length < 3 || /popular specialities/i.test(name) || seenNames.has(name.toLowerCase())) continue;
 
         const linkMatch = block.match(/<a[^>]*href="([^"]*\/doctor\/[^"]*)"[^>]*>/i);
         const practoUrl = linkMatch ? (linkMatch[1].startsWith('http') ? linkMatch[1] : `https://www.practo.com${linkMatch[1]}`) : '';
@@ -106,6 +172,7 @@ async function scrapePractoDoctors({
         const expMatch = block.match(/(\d+\s*years?\s*experience)/i);
         const experience = expMatch ? expMatch[1] : '';
 
+        const extractedPh = extractPhonesFromText(block, 'IN');
         const fullAddress = clinic ? `${clinic}, ${locality}, ${city}` : `${locality}, ${city}`;
 
         const rawLead = {
@@ -116,6 +183,11 @@ async function scrapePractoDoctors({
           locality,
           city,
           country: 'IN',
+          phone: extractedPh.mobilePhone || extractedPh.landlinePhone || '',
+          mobilePhone: extractedPh.mobilePhone || '',
+          landlinePhone: extractedPh.landlinePhone || '',
+          whatsappLink: extractedPh.whatsappLink || '',
+          whatsappAvailable: Boolean(extractedPh.whatsappLink),
           practoUrl: practoUrl.split('?')[0],
           website: practoUrl.split('?')[0],
           consultationFee: fee ? `₹${fee}` : '',
@@ -129,10 +201,14 @@ async function scrapePractoDoctors({
         const lead = normalizeLead(rawLead, 'practo_registry');
         if (isUnsafeLeadOrUrl(lead)) continue;
 
+        seenNames.add(name.toLowerCase());
         collected.push(lead);
         if (typeof onLead === 'function') onLead(lead);
       }
-    } catch (_) {
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        console.warn(`[Practo] Scrape error on ${url}:`, err?.message || err);
+      }
       break;
     }
   }

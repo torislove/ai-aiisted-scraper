@@ -21,6 +21,8 @@ const orchestrator = require('./src/orchestrator');
 const auth = require('./src/auth');
 const HardwareSafetyEngine = require('./src/services/hardwareSafety');
 const { enrichVendor, enrichBatchLeads, getEnricherStats } = require('./src/services/leadEnricher');
+const { computeQualityScore } = require('./src/services/goldenMerger');
+const { securityHeaders, buildCorsOptions, createRateLimiter } = require('./src/middleware/security');
 
 const app = express();
 const PORT = process.env.PORT || 5002;
@@ -33,15 +35,19 @@ process.on('uncaughtException', (err) => {
 });
 
 app.disable('x-powered-by');
-app.use(cors({ origin: true, credentials: true }));
+app.use(securityHeaders);
+app.use(cors(buildCorsOptions()));
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true }));
 
-// Helper to extract Bearer token from header
-function getBearerToken(req) {
+const authRateLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 30, message: 'Too many authentication attempts. Wait a few minutes.' });
+
+// Helper to extract Bearer token from header (query token permitted ONLY where explicitly requested, e.g. SSE)
+function getBearerToken(req, { allowQuery = false } = {}) {
   const header = req.headers.authorization || '';
   if (header.startsWith('Bearer ')) return header.slice(7).trim();
-  return req.query?.token || null;
+  if (allowQuery && req.query?.token) return String(req.query.token).trim();
+  return null;
 }
 
 // -----------------------------------------------------------------------------
@@ -93,7 +99,7 @@ app.get('/api/auth/config', (req, res) => {
   });
 });
 
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', authRateLimiter, (req, res) => {
   try {
     const result = auth.login(req.body);
     res.json(result);
@@ -102,7 +108,7 @@ app.post('/api/auth/login', (req, res) => {
   }
 });
 
-app.post('/api/auth/register', (req, res) => {
+app.post('/api/auth/register', authRateLimiter, (req, res) => {
   try {
     const result = auth.register(req.body);
     res.json(result);
@@ -111,22 +117,22 @@ app.post('/api/auth/register', (req, res) => {
   }
 });
 
-app.post('/api/auth/firebase', (req, res) => {
+app.post('/api/auth/firebase', authRateLimiter, async (req, res) => {
   try {
-    const result = auth.loginWithFirebase(req.body);
+    const result = await auth.loginWithFirebase(req.body);
     res.json(result);
   } catch (err) {
-    res.status(400).json({ success: false, message: err.message });
+    res.status(401).json({ success: false, message: err.message });
   }
 });
 
 app.get('/api/auth/me', (req, res) => {
   const token = getBearerToken(req);
   if (!token) {
-    // Local dev convenience: automatically provide super admin access for localhost ONLY in non-production
-    const isDev = process.env.NODE_ENV !== 'production';
+    // Auto-auth permitted only when explicitly opted in during non-production dev
+    const allowAutoDev = process.env.NODE_ENV !== 'production' && process.env.ALLOW_DEV_AUTO_AUTH === '1';
     const isLocal = req.ip === '127.0.0.1' || req.ip === '::1' || req.hostname === 'localhost';
-    if (isDev && isLocal) {
+    if (allowAutoDev && isLocal) {
       const admin = auth.getAllUsers().find(u => u.role === 'admin') || auth.getUserById('usr_admin_001');
       return res.json({ success: true, user: admin, isDevAutoAuth: true });
     }
@@ -157,10 +163,12 @@ app.post('/api/auth/refresh', (req, res) => {
 });
 
 app.post('/api/auth/logout', (req, res) => {
+  const token = getBearerToken(req);
+  if (token) auth.revokeToken(token);
   res.json({ success: true, message: 'Logged out successfully' });
 });
 
-app.post('/api/auth/change-password', (req, res) => {
+app.post('/api/auth/change-password', authRateLimiter, (req, res) => {
   const token = getBearerToken(req);
   if (!token) return res.status(401).json({ success: false, message: 'Token required' });
   const payload = auth.verifyToken(token);
@@ -169,11 +177,12 @@ app.post('/api/auth/change-password', (req, res) => {
   if (!currentPassword || !newPassword) {
     return res.status(400).json({ success: false, message: 'currentPassword and newPassword are required' });
   }
-  const result = auth.changePassword(payload.uid, currentPassword, newPassword);
-  if (!result.success) {
-    return res.status(400).json(result);
+  try {
+    const result = auth.changePassword(payload.uid, currentPassword, newPassword);
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
   }
-  res.json(result);
 });
 
 // -----------------------------------------------------------------------------
@@ -302,6 +311,28 @@ app.post('/api/scrape/stop', handleStopScrape);
 app.post('/api/sweep/stop', handleStopScrape);
 app.post('/api/stop', handleStopScrape);
 
+app.post('/api/scrape/resume', async (req, res) => {
+  try {
+    const sid = req.body?.sessionId || req.query?.sessionId;
+    if (!sid) return res.status(400).json({ ok: false, error: 'sessionId is required' });
+    const detail = folderStore.getFolderDetail(sid);
+    if (!detail?.folder) return res.status(404).json({ ok: false, error: 'Session or folder not found' });
+    const f = detail.folder;
+    const nextZone = Math.min(Math.max(0, f.completedZones || 0), Math.max(0, (f.totalZones || 1) - 1));
+    const result = await orchestrator.startSweep({
+      query: f.query,
+      location: f.city,
+      country: f.country,
+      subcategories: f.subcategoriesPlanned?.length ? f.subcategoriesPlanned : undefined,
+      startZoneIndex: nextZone,
+      resumeSessionId: f.id
+    });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 // -----------------------------------------------------------------------------
 // 5b. Hardware Telemetry (Extension endpoints handled in src/routes/extensionRoutes.js)
 // -----------------------------------------------------------------------------
@@ -367,7 +398,8 @@ app.post(['/api/vendors/:id/deep-enrich', '/api/deep-profile/vendor/:id', '/api/
 
 app.post('/api/leads/deep-enrich-batch', async (req, res) => {
   try {
-    const { ids = [], sessionId = null } = req.body || {};
+    const ids = req.body?.ids || req.body?.vendorIds || [];
+    const sessionId = req.body?.sessionId || null;
     const result = await enrichBatchLeads(ids, sessionId);
     res.json(result);
   } catch (err) {
@@ -413,7 +445,8 @@ const SUBSCRIPTION_PLANS = {
 function requireAdmin(req, res, next) {
   const isDev = process.env.NODE_ENV !== 'production';
   const isLocal = req.ip === '127.0.0.1' || req.ip === '::1' || req.hostname === 'localhost';
-  if (isDev && isLocal && !getBearerToken(req)) {
+  // Only allow unauthenticated bypass if explicitly enabled via ALLOW_DEV_AUTO_AUTH=1
+  if (isDev && isLocal && process.env.ALLOW_DEV_AUTO_AUTH === '1' && !getBearerToken(req)) {
     return next();
   }
   const token = getBearerToken(req);
@@ -432,39 +465,71 @@ function requireAdmin(req, res, next) {
   next();
 }
 
+function resolveMacroFamily(lead) {
+  const text = `${lead.commercialFamily || ''} ${lead.category || ''} ${lead.matchedSubcategory || ''} ${lead.query || ''}`.toLowerCase();
+  if (/hospital|clinic|dental|dentist|doctor|physician|medical|pharmac|chemist|diagnostic|eye\s*care|ayurved|health/.test(text)) {
+    return { family: 'Healthcare & Medical', icon: '🏥' };
+  }
+  if (/photo|studio|videograph|cinematograph|media|film|drone/.test(text)) {
+    return { family: 'Photography, Studios & Media', icon: '📸' };
+  }
+  if (/angel|investor|venture|capital|equity|fund|lawyer|advocate|attorney|accountant|cpa|architect|software|realtor|real\s*estate/.test(text)) {
+    return { family: 'Corporate & Professional', icon: '💼' };
+  }
+  if (/wholesal|manufactur|agricult|turmeric|spice|chilli|rice\s*mill|oil\s*mill|steel|packagin|distributor|trader/.test(text)) {
+    return { family: 'B2B Wholesale & Agriculture', icon: '🌾' };
+  }
+  if (/hotel|restaurant|cafe|bakery|banquet|wedding|event|cater|resort/.test(text)) {
+    return { family: 'Hospitality & Events', icon: '🏨' };
+  }
+  if (/plumb|electr|hvac|roof|clean|pest|paint|carpent|contractor|repair|garage|salon|fitness/.test(text)) {
+    return { family: 'Home & Commercial Services', icon: '🔨' };
+  }
+  return { family: 'General Commercial', icon: '🏢' };
+}
+
+function shapeVaultLead(l) {
+  const fam = resolveMacroFamily(l);
+  const phone = l.mobilePhone || l.phone || l.landlinePhone || '';
+  const hasWhatsApp = Boolean(l.whatsappLink || l.whatsappAvailable || l.isMobile || l.mobilePhone || l.mobileVerified === 'Yes');
+  const qScore = Number.isFinite(Number(l.qualityScore)) && Number(l.qualityScore) > 0
+    ? Number(l.qualityScore)
+    : computeQualityScore(l);
+  return {
+    ...l,
+    phone,
+    family: fam.family,
+    familyIcon: fam.icon,
+    scraperSource: l.isMaster ? 'master' : 'client',
+    subVector: l.matchedSubcategory || l.subcategory || l.zone || l.locality || l.city || '',
+    hasWhatsApp,
+    qualityScore: qScore
+  };
+}
+
 app.use('/api/admin', requireAdmin);
 
 app.get('/api/admin/overview', (req, res) => {
   const mem = process.memoryUsage();
-  const allLeads = store.getAllVendors();
+  const vault = store.getVaultSummary({ recentLimit: 0 });
   const runningSessions = Array.from(orchestrator.activeSessions.values()).filter(s => s.status === 'running');
   const allSessions = Array.from(orchestrator.activeSessions.values());
   const users = auth.getAllUsers();
 
-  let totalPhones = 0;
-  let whatsappCount = 0;
-  let emailCount = 0;
-  for (const l of allLeads) {
-    if (l.primaryMobile || l.phone || l.secondaryPhone) totalPhones++;
-    if (l.primaryMobile || l.whatsapp || l.mobileVerified === 'Yes') whatsappCount++;
-    if (l.email) emailCount++;
-  }
-  const phoneRate = allLeads.length > 0 ? Math.round((totalPhones / allLeads.length) * 100) : 0;
-
   const payload = {
     ok: true,
     success: true,
-    totalLeads: allLeads.length,
+    totalLeads: vault.totalLeads,
     activeSessions: runningSessions.length,
     registeredClients: users.length,
     ramMb: Math.round(mem.rss / (1024 * 1024)),
     uptime: Math.round(process.uptime()),
     metrics: {
-      totalLeads: allLeads.length,
-      totalPhones,
-      phoneRate,
-      whatsappCount,
-      emailCount,
+      totalLeads: vault.totalLeads,
+      totalPhones: vault.totalPhones,
+      phoneRate: vault.phoneRate,
+      whatsappCount: vault.whatsappCount,
+      emailCount: vault.emailCount,
       activeSessions: runningSessions.length,
       ramMb: Math.round(mem.rss / (1024 * 1024)),
       uptime: Math.round(process.uptime())
@@ -531,8 +596,12 @@ app.post('/api/admin/clients/:id/reset-code', (req, res) => {
 });
 
 app.delete('/api/admin/clients/:id', (req, res) => {
-  const deleted = auth.deleteUser(req.params.id);
-  res.json({ ok: true, success: Boolean(deleted) });
+  try {
+    const deleted = auth.deleteUser(req.params.id);
+    res.json({ ok: true, success: Boolean(deleted) });
+  } catch (err) {
+    res.status(400).json({ ok: false, success: false, message: err.message });
+  }
 });
 
 app.get('/api/admin/metrics/countries', (req, res) => {
@@ -544,7 +613,7 @@ app.get('/api/admin/metrics/countries', (req, res) => {
   for (const l of leads) {
     const c = (l.country || 'IN').toUpperCase();
     counts[c] = (counts[c] || 0) + 1;
-    if (l.primaryMobile || l.whatsapp || l.mobileVerified === 'Yes') {
+    if (l.mobilePhone || l.isMobile || l.whatsappLink || l.mobileVerified === 'Yes') {
       mobileCounts[c] = (mobileCounts[c] || 0) + 1;
     }
   }
@@ -575,7 +644,7 @@ app.get('/api/admin/metrics/countries', (req, res) => {
 
 app.get('/api/admin/telemetry/live', (req, res) => {
   const sseStats = sse.getClientStats ? sse.getClientStats() : { total: 0 };
-  const allLeads = store.getAllVendors();
+  const vault = store.getVaultSummary({ recentLimit: 30 });
   const activeSessions = Array.from(orchestrator.activeSessions.values()).filter(s => s.status === 'running');
   const now = Date.now();
 
@@ -583,19 +652,20 @@ app.get('/api/admin/telemetry/live', (req, res) => {
     const elapsedSec = Math.max(1, Math.round((now - (s.startTime || now)) / 1000));
     const harvested = s.leadsHarvested || 0;
     const leadsPerSec = Number((harvested / elapsedSec).toFixed(1));
-    const totalZones = s.totalZones || 1;
-    const completedZones = s.completedZones || 0;
+    const totalZones = s.totalSteps || s.totalZones || 1;
+    const completedZones = s.completedSteps ?? s.completedZones ?? 0;
     const progressPct = Math.min(100, Math.round((completedZones / totalZones) * 100));
     const zonesRemaining = Math.max(0, totalZones - completedZones);
     const avgSecPerZone = completedZones > 0 ? elapsedSec / completedZones : 3;
     const etaSec = Math.round(zonesRemaining * avgSecPerZone);
+    const workerZone = s.activeWorkers ? Object.values(s.activeWorkers)[0]?.name : '';
 
     return {
       sessionId: s.id,
       query: s.query,
       location: s.location || s.city,
       country: s.country || 'IN',
-      currentZone: s.currentZone || 'Active Zone',
+      currentZone: s.currentZone || workerZone || s.location || 'Active Zone',
       completedZones,
       totalZones,
       progressPct,
@@ -609,30 +679,19 @@ app.get('/api/admin/telemetry/live', (req, res) => {
     };
   });
 
-  const recentLeads = allLeads.slice(-30).reverse().map(l => ({
+  const recentLeads = vault.recentLeads.map(l => ({
     id: l.id,
     name: l.name,
     category: l.matchedSubcategory || l.category || 'General',
     city: l.city || l.locality || 'Global',
     country: l.country || 'IN',
-    phone: l.primaryMobile || l.phone || l.mobilePhone || '',
+    phone: l.mobilePhone || l.phone || l.landlinePhone || '',
     whatsapp: l.whatsappLink || l.whatsappAvailable || false,
     entityType: l.entityType || 'establishment',
     source: l.source || 'sweep',
     verified: Boolean(l.verified),
     scrapedAt: l.scrapedAt || l.createdAt || now
   }));
-
-  let totalPhones = 0; let whatsappCount = 0; let emailCount = 0;
-  const countriesSet = new Set();
-  const categoriesSet = new Set();
-  for (const l of allLeads) {
-    if (l.primaryMobile || l.phone || l.mobilePhone) totalPhones++;
-    if (l.whatsappLink || l.whatsappAvailable || l.mobileVerified === 'Yes') whatsappCount++;
-    if (l.email) emailCount++;
-    if (l.country) countriesSet.add(String(l.country).toUpperCase());
-    if (l.category) categoriesSet.add(l.category);
-  }
 
   const allFolders = folderStore.listAllFoldersForAdmin ? folderStore.listAllFoldersForAdmin() : [];
   const archivedFoldersCount = allFolders.filter(f => f.userArchived).length;
@@ -645,12 +704,12 @@ app.get('/api/admin/telemetry/live', (req, res) => {
     activeSweeps,
     recentLeads,
     vaultMetrics: {
-      totalLeads: allLeads.length,
-      totalPhones,
-      whatsappCount,
-      emailCount,
-      countriesCount: countriesSet.size,
-      categoriesCount: categoriesSet.size,
+      totalLeads: vault.totalLeads,
+      totalPhones: vault.totalPhones,
+      whatsappCount: vault.whatsappCount,
+      emailCount: vault.emailCount,
+      countriesCount: vault.countriesCount,
+      categoriesCount: vault.categoriesCount,
       totalFolders: allFolders.length,
       archivedFoldersCount
     }
@@ -727,22 +786,28 @@ app.get('/api/admin/customers/activity', (req, res) => {
 });
 
 app.get('/api/admin/data/leads', (req, res) => {
-  const queryStr = req.query.q || req.query.search || '';
-  const countryFilter = req.query.country || 'ALL';
-  const familyFilter = req.query.family || 'ALL';
+  const queryStr = String(req.query.q || req.query.search || '');
+  const sourceFilter = String(req.query.source || 'all').toLowerCase();
+  const countryFilter = String(req.query.country || 'ALL');
+  const familyFilter = String(req.query.family || 'ALL');
   const hasPhone = req.query.hasPhone === 'true';
   const hasWhatsApp = req.query.hasWhatsApp === 'true';
   const hasWebsite = req.query.hasWebsite === 'true';
-  const limit = Math.min(Number(req.query.limit) || 50, 200);
+  const limit = Math.min(Math.max(1, Number(req.query.limit) || 50), 200);
   const page = Math.max(Number(req.query.page) || 1, 1);
-  const offset = req.query.offset !== undefined ? Number(req.query.offset) : (page - 1) * limit;
+  const offset = req.query.offset !== undefined ? Math.max(0, Number(req.query.offset) || 0) : (page - 1) * limit;
 
-  let leads = store.getAllVendors();
+  let leads = store.getAllVendors().map(shapeVaultLead);
   const availableFamilies = {};
 
   for (const l of leads) {
-    const fam = l.commercialFamily || l.category || 'General Commercial';
-    availableFamilies[fam] = (availableFamilies[fam] || 0) + 1;
+    availableFamilies[l.family] = (availableFamilies[l.family] || 0) + 1;
+  }
+
+  if (sourceFilter === 'master') {
+    leads = leads.filter(l => l.scraperSource === 'master');
+  } else if (sourceFilter === 'client') {
+    leads = leads.filter(l => l.scraperSource !== 'master');
   }
 
   if (queryStr.trim()) {
@@ -750,8 +815,9 @@ app.get('/api/admin/data/leads', (req, res) => {
     leads = leads.filter(l =>
       (l.name && l.name.toLowerCase().includes(q)) ||
       (l.phone && l.phone.includes(q)) ||
-      (l.primaryMobile && l.primaryMobile.includes(q)) ||
+      (l.mobilePhone && l.mobilePhone.includes(q)) ||
       (l.city && l.city.toLowerCase().includes(q)) ||
+      (l.subVector && l.subVector.toLowerCase().includes(q)) ||
       (l.address && l.address.toLowerCase().includes(q))
     );
   }
@@ -762,15 +828,15 @@ app.get('/api/admin/data/leads', (req, res) => {
   }
 
   if (familyFilter && familyFilter !== 'ALL') {
-    leads = leads.filter(l => (l.commercialFamily || l.category || '') === familyFilter);
+    leads = leads.filter(l => l.family === familyFilter);
   }
 
   if (hasPhone) {
-    leads = leads.filter(l => Boolean(l.primaryMobile || l.phone || l.secondaryPhone));
+    leads = leads.filter(l => Boolean(l.mobilePhone || l.phone || l.landlinePhone));
   }
 
   if (hasWhatsApp) {
-    leads = leads.filter(l => Boolean(l.whatsapp || l.primaryMobile || l.mobileVerified === 'Yes'));
+    leads = leads.filter(l => Boolean(l.hasWhatsApp));
   }
 
   if (hasWebsite) {
@@ -787,17 +853,16 @@ app.get('/api/admin/data/leads', (req, res) => {
     } else if (sort === 'city') {
       cmp = String(a.city || '').localeCompare(String(b.city || ''));
     } else if (sort === 'phone' || sort === 'mobile') {
-      const aHas = Boolean(a.primaryMobile || a.phone);
-      const bHas = Boolean(b.primaryMobile || b.phone);
+      const aHas = Boolean(a.mobilePhone || a.phone);
+      const bHas = Boolean(b.mobilePhone || b.phone);
       cmp = (bHas ? 1 : 0) - (aHas ? 1 : 0);
     } else if (sort === 'whatsapp') {
-      const aHas = Boolean(a.whatsapp || a.whatsappLink || a.primaryMobile);
-      const bHas = Boolean(b.whatsapp || b.whatsappLink || b.primaryMobile);
+      const aHas = Boolean(a.hasWhatsApp);
+      const bHas = Boolean(b.hasWhatsApp);
       cmp = (bHas ? 1 : 0) - (aHas ? 1 : 0);
     } else if (sort === 'quality') {
       cmp = (b.qualityScore || 0) - (a.qualityScore || 0);
     } else {
-      // newest
       const tsA = a.scrapedAt ? new Date(a.scrapedAt).getTime() : (a.createdAt || 0);
       const tsB = b.scrapedAt ? new Date(b.scrapedAt).getTime() : (b.createdAt || 0);
       cmp = tsB - tsA;
@@ -818,6 +883,13 @@ app.get('/api/admin/data/leads', (req, res) => {
 });
 
 app.post('/api/admin/data/reset-leads', (req, res) => {
+  if (req.body?.confirmReset !== 'CONFIRM_RESET') {
+    return res.status(400).json({
+      ok: false,
+      success: false,
+      message: 'Explicit confirmReset: "CONFIRM_RESET" confirmation required to purge the permanent vault.'
+    });
+  }
   store.resetLeads();
   folderStore.resetAllFolders();
   res.json({ ok: true, success: true, message: 'Leads database and folders reset successfully' });

@@ -23,6 +23,7 @@ const JOURNAL_FILE = path.join(DB_DIR, 'vendors_journal.jsonl');
 const leadsById = new Map();       // canonical lead.id -> lead
 const dedupeIndex = new Map();     // secondary dedupe key -> canonical lead.id
 const geoBuckets = new Map();      // lat/lng spatial grid -> Set of lead.id (~550m cells)
+const cityIndex = new Map();       // normalized city -> Set of canonical lead.id
 const sessionLeadsMap = new Map(); // sessionId -> Set of canonical lead.id
 const changeListeners = new Set();
 
@@ -114,6 +115,11 @@ function indexLeadKeys(lead) {
   if (!lead || !lead.id) return;
   for (const k of getAllDedupeKeys(lead)) {
     dedupeIndex.set(k, lead.id);
+  }
+  const cityKey = String(lead.city || '').trim().toLowerCase();
+  if (cityKey) {
+    if (!cityIndex.has(cityKey)) cityIndex.set(cityKey, new Set());
+    cityIndex.get(cityKey).add(lead.id);
   }
   indexGeoBucket(lead);
   lead.qualityScore = computeQualityScore(lead);
@@ -765,11 +771,46 @@ function deleteSession(sessionId) {
 function resetLeads() {
   leadsById.clear();
   dedupeIndex.clear();
+  geoBuckets.clear();
+  cityIndex.clear();
   sessionLeadsMap.clear();
   try {
     if (fs.existsSync(JOURNAL_FILE)) fs.unlinkSync(JOURNAL_FILE);
   } catch (_) { }
   return true;
+}
+
+function getVaultSummary({ recentLimit = 30 } = {}) {
+  let totalPhones = 0;
+  let totalMobiles = 0;
+  let whatsappCount = 0;
+  let emailCount = 0;
+  const countries = new Set();
+  const categories = new Set();
+  const allArr = Array.from(leadsById.values());
+
+  for (const l of allArr) {
+    const hasMob = Boolean(l.mobilePhone || l.isMobile || l.mobileVerified === 'Yes');
+    const hasAnyPh = Boolean(hasMob || l.phone || l.landlinePhone);
+    if (hasAnyPh) totalPhones++;
+    if (hasMob) totalMobiles++;
+    if (hasMob || l.whatsappLink || l.whatsappAvailable) whatsappCount++;
+    if (l.email || (Array.isArray(l.emails) && l.emails.length > 0)) emailCount++;
+    if (l.country) countries.add(String(l.country).toUpperCase());
+    if (l.category) categories.add(l.category);
+  }
+
+  return {
+    totalLeads: allArr.length,
+    totalPhones,
+    totalMobiles,
+    whatsappCount,
+    emailCount,
+    countriesCount: countries.size,
+    categoriesCount: categories.size,
+    phoneRate: allArr.length > 0 ? Math.round((totalPhones / allArr.length) * 100) : 0,
+    recentLeads: recentLimit > 0 ? allArr.slice(-recentLimit).reverse() : []
+  };
 }
 
 function findExistingLeadsForSearch({ city, query = '', umbrellaKey = '' }) {
@@ -778,12 +819,18 @@ function findExistingLeadsForSearch({ city, query = '', umbrellaKey = '' }) {
   const cleanU = String(umbrellaKey || '').trim().toLowerCase();
   if (!cleanCity) return [];
 
-  const results = [];
-  for (const lead of leadsById.values()) {
-    const leadCity = String(lead.city || '').trim().toLowerCase();
-    if (leadCity !== cleanCity && !leadCity.includes(cleanCity) && !cleanCity.includes(leadCity)) {
-      continue;
+  // Use city inverted index to avoid scanning unrelated cities
+  const candidateIds = new Set();
+  for (const [cKey, idSet] of cityIndex.entries()) {
+    if (cKey === cleanCity || cKey.includes(cleanCity) || cleanCity.includes(cKey)) {
+      for (const id of idSet) candidateIds.add(id);
     }
+  }
+
+  const results = [];
+  for (const id of candidateIds) {
+    const lead = leadsById.get(id);
+    if (!lead) continue;
     const leadCat = String(lead.category || '').toLowerCase();
     const leadSub = String(lead.matchedSubcategory || lead.subcategory || '').toLowerCase();
     const leadQuery = String(lead.query || '').toLowerCase();
@@ -853,6 +900,7 @@ module.exports = {
   bindLeadsToSession,
   getSessionIds: () => Array.from(sessionLeadsMap.keys()),
   getAllVendors,
+  getVaultSummary,
   buildCsvForLeads,
   exportCsv,
   deleteSession,

@@ -9,6 +9,7 @@
 const { scrapePractoDoctors } = require('./practoEngine');
 const { scrapeUsNppesDoctors } = require('./nppesEngine');
 const { scrapeSovereignAngelInvestors } = require('./angelEngine');
+const { scrapeIntlPractitioners } = require('./intlPractitionerEngine');
 
 async function scrapeSovereignRegistries({
   category = 'doctors',
@@ -25,17 +26,24 @@ async function scrapeSovereignRegistries({
   const isMedical = /(?:doctor|dentist|physician|pediatr|gynecol|cardiolog|dermatol|ortho|surgeon)/i.test(lowCat);
   const isAngel = /(?:angel|investor|invester|venture|capital|seed\s*fund|private\s*equity)/i.test(lowCat);
 
+  const runSafe = (name, promise) => promise.catch((err) => {
+    if (err?.name !== 'AbortError') {
+      console.warn(`[Registries:${name}] Non-fatal failure:`, err?.message || err);
+    }
+    return [];
+  });
+
   if (isAngel) {
-    tasks.push(scrapeSovereignAngelInvestors({ category, city, countryCode: cc, onLead, signal }).catch(() => []));
+    tasks.push(runSafe('angel', scrapeSovereignAngelInvestors({ category, city, countryCode: cc, onLead, signal })));
   }
 
-  if (cc === 'IN') {
-    if (isMedical) {
-      tasks.push(scrapePractoDoctors({ city, category, maxPages: 3, onLead, signal }).catch(() => []));
-    }
-  } else if (cc === 'US') {
-    if (isMedical) {
-      tasks.push(scrapeUsNppesDoctors({ city, category, limit: maxResults, onLead, signal }).catch(() => []));
+  if (isMedical) {
+    if (cc === 'IN') {
+      tasks.push(runSafe('practo', scrapePractoDoctors({ city, category, maxPages: 3, onLead, signal })));
+    } else if (cc === 'US') {
+      tasks.push(runSafe('nppes', scrapeUsNppesDoctors({ city, category, limit: maxResults, onLead, signal })));
+    } else if (cc === 'GB' || cc === 'AU' || cc === 'AE') {
+      tasks.push(runSafe(`intl_${cc}`, scrapeIntlPractitioners({ city, category, countryCode: cc, maxResults, onLead, signal })));
     }
   }
 
@@ -47,5 +55,6 @@ module.exports = {
   scrapeSovereignRegistries,
   scrapePractoDoctors,
   scrapeUsNppesDoctors,
-  scrapeSovereignAngelInvestors
+  scrapeSovereignAngelInvestors,
+  scrapeIntlPractitioners
 };

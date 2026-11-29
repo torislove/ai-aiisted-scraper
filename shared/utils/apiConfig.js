@@ -111,5 +111,13 @@ export async function adminFetch(endpoint, options = {}) {
     credentials: options.credentials || 'include'
   };
 
-  return fetch(url, merged);
+  const res = await fetch(url, merged);
+  if (res.status === 401 && isBrowser && !endpoint.includes('/auth/')) {
+    try {
+      localStorage.removeItem('scraper_auth_token');
+      localStorage.removeItem('token');
+      window.dispatchEvent(new CustomEvent('scraper:admin_unauthorized'));
+    } catch (_) {}
+  }
+  return res;
 }

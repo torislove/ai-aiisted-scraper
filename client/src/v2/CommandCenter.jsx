@@ -248,7 +248,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       if (detail.folder?.city) setCity(detail.folder.city);
       if (detail.folder?.country) setCountry(detail.folder.country);
       activeSessionIdRef.current = detail.folder?.sessionIds?.[0] || '';
-      setFilterState({ query: '', source: 'all', phoneOnly: false, websiteOnly: false, noWebsiteOnly: false, deepOnly: false, primeOnly: false, minRating: 0, sort: 'newest' });
+      setFilterState({ query: '', source: 'all', phoneOnly: false, landlineOnly: false, whatsAppOnly: false, dmOnly: false, websiteOnly: false, noWebsiteOnly: false, emailOnly: false, deepOnly: false, primeOnly: false, minRating: 0, sort: 'newest' });
       vault.resetFilters();
       vault.replaceLeads(detail.leads);
       setHasExecutedSearch(true);

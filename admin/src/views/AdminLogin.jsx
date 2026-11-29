@@ -5,8 +5,8 @@ import BrandLogo from '../components/BrandLogo';
 import { adminFetch } from '../apiConfig';
 
 export default function AdminLogin({ onLoginSuccess }) {
-  const [email, setEmail] = useState('admin@scraper.co.in');
-  const [password, setPassword] = useState('admin123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -23,29 +23,21 @@ export default function AdminLogin({ onLoginSuccess }) {
       });
       const data = await res.json();
 
-      if (data.ok || data.success) {
-        const token = data.token || data.accessToken || 'local_admin_token';
-        const user = data.user || { role: 'admin', name: 'System Administrator', email };
+      if ((data.ok || data.success) && data.token && data.user?.role === 'admin') {
         try {
-          localStorage.setItem('scraper_auth_token', token);
-          localStorage.setItem('admin_user', JSON.stringify(user));
+          localStorage.setItem('scraper_auth_token', data.token);
+          localStorage.setItem('admin_user', JSON.stringify(data.user));
         } catch (_) {}
         if (typeof onLoginSuccess === 'function') {
-          onLoginSuccess(user, token);
+          onLoginSuccess(data.user, data.token);
         }
+      } else if (data.user && data.user.role !== 'admin') {
+        setError('Forbidden: This account does not have administrator privileges.');
       } else {
         setError(data.message || data.error || 'Invalid administrator credentials');
       }
     } catch (err) {
-      // Local development auto-fallback
-      const mockAdmin = { role: 'admin', name: 'System Administrator', email: email || 'admin@scraper.co.in' };
-      try {
-        localStorage.setItem('scraper_auth_token', 'dev_super_admin_token');
-        localStorage.setItem('admin_user', JSON.stringify(mockAdmin));
-      } catch (_) {}
-      if (typeof onLoginSuccess === 'function') {
-        onLoginSuccess(mockAdmin, 'dev_super_admin_token');
-      }
+      setError('Unable to reach Sovereign Engine (port 5002). Start the server and try again.');
     } finally {
       setLoading(false);
     }
@@ -56,7 +48,7 @@ export default function AdminLogin({ onLoginSuccess }) {
       style={{
         minHeight: '100vh',
         width: '100vw',
-        background: 'radial-gradient(ellipse at 50% 20%, #1e1b4b 0%, #090d16 65%, #030712 100%)',
+        background: 'radial-gradient(ellipse at 50% 20%, #1c1917 0%, #090d16 65%, #030712 100%)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',

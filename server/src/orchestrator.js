@@ -389,7 +389,9 @@ class PolyglotOrchestrator {
         }
       }
 
-      if (/^dr\.?\s+/i.test(lead.name) && !/\b(?:hospital|hospitals|institute|centre|center|nursing\s*home)\b/i.test(lead.name)) {
+      if (rawLead.entityType === 'individual' || rawLead.entityType === 'doctor' || lead.entityType === 'individual') {
+        lead.entityType = /^dr\.?\s+/i.test(lead.name) ? 'doctor' : 'individual';
+      } else if (/^dr\.?\s+/i.test(lead.name) && !/\b(?:hospital|hospitals|institute|centre|center|nursing\s*home)\b/i.test(lead.name)) {
         lead.entityType = 'doctor';
       } else {
         lead.entityType = 'institution';
@@ -579,6 +581,7 @@ class PolyglotOrchestrator {
             const cityEtaSec = remainingBatches * avgSec;
 
             const emitPoint = (ptData) => {
+              if (ptData?.name) session.currentZone = ptData.name;
               session.activeWorkers[workerId] = { workerId, name: zone.name, zoneIndex: zIdx + 1, activeSubcategory: ptData.activeSubcategory };
               sse.broadcastActivePoint({ ...ptData, activeWorkers: Object.values(session.activeWorkers), completedZones: completedZonesCount }, sessionId, sseAudience);
             };

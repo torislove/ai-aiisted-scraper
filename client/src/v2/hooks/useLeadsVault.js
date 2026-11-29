@@ -317,7 +317,7 @@ export function useLeadsVault({ country = 'IN' } = {}) {
       });
     }
     return list;
-  }, [vendors, searchQuery, sourceFilter, mobileOnly, landlineOnly, whatsappOnly, websiteOnly, noWebsiteOnly, emailOnly, deepOnly, minRating, sortOrder, country]);
+  }, [vendors, searchQuery, sourceFilter, mobileOnly, landlineOnly, whatsappOnly, decisionMakerOnly, websiteOnly, noWebsiteOnly, emailOnly, deepOnly, minRating, sortOrder, country]);
 
   const pageCount = Math.max(1, Math.ceil(filteredVendors.length / pageSize));
   const safePage = Math.min(currentPage, pageCount);

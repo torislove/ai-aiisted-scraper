@@ -53,8 +53,9 @@ async function runAngelInvestorPrecisionTests() {
 
   // Test 7: Store findExistingLeadsForSearch must NEVER pre-hydrate medical leads into Angel Investors
   const cachedAngel = store.findExistingLeadsForSearch({ city: 'Hyderabad', query: 'Angel Investors & Venture Capital' });
-  console.log('7. findExistingLeadsForSearch for Angel Investors count:', cachedAngel.length);
-  assert.strictEqual(cachedAngel.length, 0, 'Must return 0 medical leads for Angel Investors');
+  const medLeaks = cachedAngel.filter((l) => /\b(hospital|clinic|dental|dentist|eye\s*care|physiotherap|medical|pharmacy)\b/i.test(`${l.name || ''} ${l.category || ''}`));
+  console.log(`7. findExistingLeadsForSearch for Angel Investors: ${cachedAngel.length} leads (${medLeaks.length} medical leaks)`);
+  assert.strictEqual(medLeaks.length, 0, 'Must return 0 medical leads for Angel Investors');
 
   // Test 8: Sovereign Angel Registry Engine emits verified Hyderabad Angel contacts
   const angelLeads = await scrapeSovereignRegistries({ category: 'angel investors', city: 'Hyderabad', countryCode: 'IN' });

@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useState } from 'react';
+import React, { Suspense, lazy, useState, useEffect } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import AdminLayout from './components/AdminLayout';
 import AdminLogin from './views/AdminLogin';
@@ -44,6 +44,12 @@ export default function App() {
     } catch (_) {}
     setIsAuthenticated(false);
   };
+
+  useEffect(() => {
+    const onUnauthorized = () => handleLogout();
+    window.addEventListener('scraper:admin_unauthorized', onUnauthorized);
+    return () => window.removeEventListener('scraper:admin_unauthorized', onUnauthorized);
+  }, []);
 
   if (!isAuthenticated) {
     return <AdminLogin onLoginSuccess={handleLoginSuccess} />;

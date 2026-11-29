@@ -5,10 +5,10 @@
  * Production-Grade Authentication & User Management Engine.
  * Zero external heavy dependencies — uses Node built-in crypto.
  * Supports:
- * - Pre-seeded Admin & Demo user accounts
+ * - Backward-compatible OWASP 310k PBKDF2-SHA256 password hashing (auto-upgrades legacy 1k hashes)
  * - Email/Password Registration & Login
- * - Firebase Auth Token Bridge
- * - HMAC-SHA256 Signed Bearer Tokens
+ * - Cryptographically verified Firebase RS256 ID Token Bridge (Google x509 certs)
+ * - Constant-time HMAC-SHA256 Signed Bearer Tokens + Revocation List
  * - User Credit Tracking & Role-based Access Control
  */
 
@@ -26,19 +26,78 @@ const STORAGE_DIR = process.env.STORAGE_ROOT
   ? path.resolve(process.env.STORAGE_ROOT)
   : path.resolve(__dirname, '../data');
 const USERS_FILE = path.join(STORAGE_DIR, 'users.json');
-const TOKEN_SECRET = process.env.JWT_SECRET || 'scraper_co_in_production_secret_key_2026';
+const TOKEN_SECRET = process.env.JWT_SECRET || crypto.createHash('sha256').update(`dev-secret:${STORAGE_DIR}`).digest('hex');
+const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || 'scraper-37c72';
+const FIREBASE_CERTS_URL = 'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 
-// In-memory users map (id -> user)
+const PBKDF2_ITERATIONS = 310000;
+const LEGACY_PBKDF2_ITERATIONS = 1000;
+
+// In-memory users map (id -> user) & revoked token hashes (sha256 -> expMs)
 const users = new Map();
+const revokedTokens = new Map();
+let firebaseCertCache = { certs: null, expiresAt: 0 };
 
-function hashPassword(password, salt) {
-  return crypto.pbkdf2Sync(password, salt, 1000, 32, 'sha256').toString('hex');
+function hashPassword(password, salt, iterations = PBKDF2_ITERATIONS) {
+  return crypto.pbkdf2Sync(String(password || ''), salt, iterations, 32, 'sha256').toString('hex');
+}
+
+function timingSafeHexEqual(aHex, bHex) {
+  if (!aHex || !bHex || typeof aHex !== 'string' || typeof bHex !== 'string') return false;
+  try {
+    const a = Buffer.from(aHex, 'utf8');
+    const b = Buffer.from(bHex, 'utf8');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  } catch (_) {
+    return false;
+  }
+}
+
+function verifyPasswordForUser(password, user) {
+  if (!user || !user.salt || !user.passwordHash || !password) return false;
+  const userIter = Number(user.hashIterations) || LEGACY_PBKDF2_ITERATIONS;
+  const computed = hashPassword(password, user.salt, userIter);
+  if (!timingSafeHexEqual(computed, user.passwordHash)) return false;
+
+  // Transparently upgrade legacy 1,000-iteration hashes to OWASP 310,000 on login
+  if (userIter < PBKDF2_ITERATIONS) {
+    const newSalt = crypto.randomBytes(16).toString('hex');
+    user.salt = newSalt;
+    user.hashIterations = PBKDF2_ITERATIONS;
+    user.passwordHash = hashPassword(password, newSalt, PBKDF2_ITERATIONS);
+  }
+  return true;
+}
+
+function tokenDigest(token) {
+  return crypto.createHash('sha256').update(String(token || '')).digest('hex');
+}
+
+function revokeToken(token) {
+  if (!token || typeof token !== 'string') return false;
+  const parts = token.split('.');
+  let exp = Date.now() + 30 * 86400000;
+  if (parts.length === 3) {
+    try {
+      const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+      if (payload?.exp) exp = Number(payload.exp);
+    } catch (_) {}
+  }
+  revokedTokens.set(tokenDigest(token), exp);
+  if (revokedTokens.size > 2000) {
+    const now = Date.now();
+    for (const [k, v] of revokedTokens.entries()) {
+      if (v < now) revokedTokens.delete(k);
+    }
+  }
+  return true;
 }
 
 function generateToken(payload, expiresInMs) {
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
   const exp = Date.now() + expiresInMs;
-  const body = Buffer.from(JSON.stringify({ ...payload, exp })).toString('base64url');
+  const jti = crypto.randomBytes(12).toString('hex');
+  const body = Buffer.from(JSON.stringify({ ...payload, exp, jti })).toString('base64url');
   const signature = crypto
     .createHmac('sha256', TOKEN_SECRET)
     .update(`${header}.${body}`)
@@ -52,8 +111,8 @@ function generateToken(payload, expiresInMs) {
 function verifyToken(token) {
   if (!token || typeof token !== 'string') return null;
 
-  // Local Dev Bypass Token Support
-  if (token === 'dev-local-bypass-token') {
+  // Local Dev Bypass Token Support — NEVER allowed in production
+  if (!IS_PROD && token === 'dev-local-bypass-token') {
     const admin = Array.from(users.values()).find(u => u.role === 'admin') || {
       id: 'usr_admin_001',
       name: 'System Administrator',
@@ -70,6 +129,8 @@ function verifyToken(token) {
     };
   }
 
+  if (revokedTokens.has(tokenDigest(token))) return null;
+
   const parts = token.split('.');
   if (parts.length !== 3) return null;
   const [header, body, signature] = parts;
@@ -78,7 +139,7 @@ function verifyToken(token) {
     .update(`${header}.${body}`)
     .digest('base64url');
 
-  if (signature !== expectedSig) return null;
+  if (!timingSafeHexEqual(signature, expectedSig)) return null;
 
   try {
     const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
@@ -99,7 +160,9 @@ function saveUsersToDisk() {
   try {
     if (!fs.existsSync(STORAGE_DIR)) fs.mkdirSync(STORAGE_DIR, { recursive: true });
     const list = Array.from(users.values());
-    fs.writeFileSync(USERS_FILE, JSON.stringify(list, null, 2), 'utf8');
+    const tmp = `${USERS_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(list, null, 2), 'utf8');
+    fs.renameSync(tmp, USERS_FILE);
   } catch (err) {
     console.error('[Auth] Failed to persist users:', err.message);
   }
@@ -110,21 +173,39 @@ function initUsers() {
     if (!fs.existsSync(STORAGE_DIR)) fs.mkdirSync(STORAGE_DIR, { recursive: true });
     if (fs.existsSync(USERS_FILE)) {
       const data = JSON.parse(fs.readFileSync(USERS_FILE, 'utf8'));
-      for (const u of data) users.set(u.id, u);
+      for (const u of data) {
+        if (u && u.id) users.set(u.id, u);
+      }
     }
   } catch (_) {}
 
   const seed = (id, email, username, name, role, plan, credits, pass, company) => {
+    if (!pass) return;
     if (!Array.from(users.values()).some(u => u.email === email)) {
       const salt = crypto.randomBytes(16).toString('hex');
       users.set(id, {
         id, name, email, username, role, plan, credits, salt,
-        passwordHash: hashPassword(pass, salt), company, createdAt: new Date().toISOString()
+        hashIterations: PBKDF2_ITERATIONS,
+        passwordHash: hashPassword(pass, salt, PBKDF2_ITERATIONS),
+        company,
+        createdAt: new Date().toISOString()
       });
     }
   };
-  seed('usr_admin_001', 'admin@scraper.co.in', 'admin', 'System Administrator', 'admin', 'enterprise', 999999, 'admin123', 'Scraper.co.in');
-  seed('usr_demo_002', 'demo@scraper.co.in', 'demo', 'Demo User', 'user', 'pro', 50000, 'demo123', 'Demo Agency');
+
+  const adminEmail = process.env.ADMIN_EMAIL || 'admin@scraper.co.in';
+  const adminPass = process.env.ADMIN_PASSWORD || (IS_PROD ? '' : 'admin123');
+  if (IS_PROD && !process.env.ADMIN_PASSWORD && !Array.from(users.values()).some(u => u.role === 'admin')) {
+    const generated = crypto.randomBytes(18).toString('base64url');
+    console.warn(`[Auth] Bootstrapping production admin (${adminEmail}) with one-time generated password: ${generated}`);
+    seed('usr_admin_001', adminEmail, 'admin', 'System Administrator', 'admin', 'enterprise', 999999, generated, 'Scraper.co.in');
+  } else if (adminPass) {
+    seed('usr_admin_001', adminEmail, 'admin', 'System Administrator', 'admin', 'enterprise', 999999, adminPass, 'Scraper.co.in');
+  }
+
+  if (!IS_PROD) {
+    seed('usr_demo_002', 'demo@scraper.co.in', 'demo', 'Demo User', 'user', 'pro', 50000, 'demo123', 'Demo Agency');
+  }
   saveUsersToDisk();
 }
 
@@ -145,13 +226,14 @@ function issueTokenForUser(user, remember = true) {
 function changePassword(userId, currentPassword, newPassword) {
   const user = users.get(userId);
   if (!user) throw new Error('User not found');
-  if (!newPassword || newPassword.length < 6) throw new Error('New password must be at least 6 characters');
-  if (hashPassword(currentPassword, user.salt) !== user.passwordHash) {
+  if (!newPassword || newPassword.length < 8) throw new Error('New password must be at least 8 characters');
+  if (!verifyPasswordForUser(currentPassword, user)) {
     throw new Error('Current password is incorrect');
   }
   const newSalt = crypto.randomBytes(16).toString('hex');
   user.salt = newSalt;
-  user.passwordHash = hashPassword(newPassword, newSalt);
+  user.hashIterations = PBKDF2_ITERATIONS;
+  user.passwordHash = hashPassword(newPassword, newSalt, PBKDF2_ITERATIONS);
   user.updatedAt = new Date().toISOString();
   saveUsersToDisk();
   return { success: true, message: 'Password updated successfully' };
@@ -159,10 +241,11 @@ function changePassword(userId, currentPassword, newPassword) {
 
 function login({ email, username, password, remember = true }) {
   const idStr = String(email || username || '').toLowerCase().trim();
+  if (!idStr || !password) throw new Error('Email and password are required');
   const user = Array.from(users.values()).find(
     u => u.email.toLowerCase() === idStr || (u.username && u.username.toLowerCase() === idStr)
   );
-  if (!user || hashPassword(password, user.salt) !== user.passwordHash) {
+  if (!verifyPasswordForUser(password, user)) {
     throw new Error('Invalid email or password');
   }
   const durationMs = remember ? 30 * 86400000 : 7 * 86400000;
@@ -174,17 +257,31 @@ function login({ email, username, password, remember = true }) {
 
 function register({ name, email, password, company = '', plan = 'starter', remember = true }) {
   const cleanEmail = String(email || '').toLowerCase().trim();
-  if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Valid email address is required');
-  if (!password || password.length < 6) throw new Error('Password must be at least 6 characters');
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw new Error('Valid email address is required');
+  }
+  if (!password || String(password).length < 6) {
+    throw new Error('Password must be at least 6 characters');
+  }
   if (Array.from(users.values()).some(u => u.email.toLowerCase() === cleanEmail)) {
     throw new Error('An account with this email already exists');
   }
+  const safePlan = ['starter', 'pro', 'enterprise'].includes(plan) ? plan : 'starter';
   const salt = crypto.randomBytes(16).toString('hex');
-  const userId = `usr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const userId = `usr_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
   const newUser = {
-    id: userId, name: name || cleanEmail.split('@')[0], email: cleanEmail,
-    username: cleanEmail.split('@')[0], role: 'user', plan: plan || 'starter', credits: 10000,
-    salt, passwordHash: hashPassword(password, salt), company: company || '', createdAt: new Date().toISOString()
+    id: userId,
+    name: String(name || cleanEmail.split('@')[0]).trim().slice(0, 80),
+    email: cleanEmail,
+    username: cleanEmail.split('@')[0],
+    role: 'user',
+    plan: safePlan,
+    credits: 10000,
+    salt,
+    hashIterations: PBKDF2_ITERATIONS,
+    passwordHash: hashPassword(password, salt, PBKDF2_ITERATIONS),
+    company: String(company || '').trim().slice(0, 120),
+    createdAt: new Date().toISOString()
   };
   users.set(newUser.id, newUser);
   saveUsersToDisk();
@@ -193,30 +290,106 @@ function register({ name, email, password, company = '', plan = 'starter', remem
   return { success: true, token: tokenData.token, expiresAt: tokenData.expiresAt, user: sanitizeUser(newUser) };
 }
 
-function loginWithFirebase({ idToken, name, company = '', plan = 'starter', remember = true }) {
-  let email = 'firebase_user@scraper.co.in';
-  let displayName = name || 'Firebase User';
+async function fetchFirebaseCerts() {
+  if (firebaseCertCache.certs && Date.now() < firebaseCertCache.expiresAt) {
+    return firebaseCertCache.certs;
+  }
+  const res = await fetch(FIREBASE_CERTS_URL, { signal: AbortSignal.timeout(5000) });
+  if (!res.ok) throw new Error(`Failed to fetch Google public keys (${res.status})`);
+  const certs = await res.json();
+  const ccHeader = String(res.headers.get('cache-control') || '');
+  const maxAgeMatch = ccHeader.match(/max-age=(\d+)/i);
+  const ttlMs = maxAgeMatch ? Math.max(60000, Number(maxAgeMatch[1]) * 1000) : 3600000;
+  firebaseCertCache = { certs, expiresAt: Date.now() + ttlMs };
+  return certs;
+}
+
+async function verifyFirebaseIdToken(idToken) {
+  if (!idToken || typeof idToken !== 'string') {
+    throw new Error('Firebase idToken is required');
+  }
+  const parts = idToken.split('.');
+  if (parts.length !== 3) throw new Error('Malformed Firebase ID token');
+
+  let header;
+  let payload;
   try {
-    const parts = idToken.split('.');
-    if (parts.length >= 2) {
-      const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
-      if (payload.email) email = payload.email.toLowerCase();
-      if (payload.name) displayName = payload.name;
-    }
-  } catch (_) {}
+    header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+    payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+  } catch (_) {
+    throw new Error('Invalid Firebase token encoding');
+  }
+
+  if (header?.alg !== 'RS256' || !header?.kid) {
+    throw new Error('Unsupported Firebase token algorithm');
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (payload.aud !== FIREBASE_PROJECT_ID) {
+    throw new Error('Firebase token audience mismatch');
+  }
+  if (payload.iss !== `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`) {
+    throw new Error('Firebase token issuer mismatch');
+  }
+  if (!payload.exp || Number(payload.exp) <= nowSec) {
+    throw new Error('Firebase token has expired');
+  }
+  if (!payload.iat || Number(payload.iat) > nowSec + 300) {
+    throw new Error('Firebase token issued in the future');
+  }
+  if (!payload.sub || typeof payload.sub !== 'string') {
+    throw new Error('Firebase token missing subject');
+  }
+
+  const certs = await fetchFirebaseCerts();
+  const certPem = certs[header.kid];
+  if (!certPem) throw new Error('Unknown Firebase signing key ID');
+
+  const verifier = crypto.createVerify('RSA-SHA256');
+  verifier.update(`${parts[0]}.${parts[1]}`);
+  verifier.end();
+  const sigBuf = Buffer.from(parts[2], 'base64url');
+  if (!verifier.verify(certPem, sigBuf)) {
+    throw new Error('Invalid Firebase token signature');
+  }
+
+  if (!payload.email) throw new Error('Firebase account has no verified email');
+  return payload;
+}
+
+async function loginWithFirebase({ idToken, name, company = '', plan = 'starter', remember = true }) {
+  const payload = await verifyFirebaseIdToken(idToken);
+  const email = String(payload.email || '').toLowerCase().trim();
+  const displayName = String(payload.name || name || email.split('@')[0]).trim().slice(0, 80);
 
   let user = Array.from(users.values()).find(u => u.email.toLowerCase() === email);
+  // Prevent takeover of seeded local admin account unless email is explicitly verified by Google/Firebase
+  if (user && user.role === 'admin' && payload.email_verified !== true) {
+    throw new Error('Admin Firebase login requires verified email ownership');
+  }
+
   if (!user) {
+    const safePlan = ['starter', 'pro', 'enterprise'].includes(plan) ? plan : 'starter';
     const salt = crypto.randomBytes(16).toString('hex');
     user = {
-      id: `usr_fb_${Date.now().toString(36)}`, name: displayName, email,
-      username: email.split('@')[0], role: 'user', plan: plan || 'starter', credits: 10000,
-      salt, passwordHash: hashPassword(crypto.randomBytes(24).toString('hex'), salt), company,
+      id: `usr_fb_${Date.now().toString(36)}`,
+      name: displayName,
+      email,
+      username: email.split('@')[0],
+      role: 'user',
+      plan: safePlan,
+      credits: 10000,
+      salt,
+      hashIterations: PBKDF2_ITERATIONS,
+      passwordHash: hashPassword(crypto.randomBytes(24).toString('hex'), salt, PBKDF2_ITERATIONS),
+      company: String(company || '').trim().slice(0, 120),
       createdAt: new Date().toISOString()
     };
     users.set(user.id, user);
-    saveUsersToDisk();
   }
+  user.lastLogin = new Date().toISOString();
+  saveUsersToDisk();
+
   const durationMs = remember ? 30 * 86400000 : 7 * 86400000;
   const tokenData = generateToken({ uid: user.id, email: user.email, role: user.role }, durationMs);
   return { success: true, token: tokenData.token, expiresAt: tokenData.expiresAt, user: sanitizeUser(user) };
@@ -232,6 +405,14 @@ function getAllUsers() {
 }
 
 function deleteUser(id) {
+  const target = users.get(id);
+  if (!target) return false;
+  if (target.role === 'admin') {
+    const adminCount = Array.from(users.values()).filter(u => u.role === 'admin').length;
+    if (adminCount <= 1) {
+      throw new Error('Cannot delete the last remaining system administrator');
+    }
+  }
   const existed = users.delete(id);
   if (existed) saveUsersToDisk();
   return existed;
@@ -240,10 +421,12 @@ function deleteUser(id) {
 function updateUser(id, updates = {}) {
   const user = users.get(id);
   if (!user) return null;
-  if (updates.name) user.name = updates.name;
-  if (updates.credits !== undefined) user.credits = Number(updates.credits);
-  if (updates.plan) user.plan = updates.plan;
-  if (updates.role) user.role = updates.role;
+  if (updates.name && typeof updates.name === 'string') user.name = updates.name.trim().slice(0, 80);
+  if (updates.credits !== undefined && Number.isFinite(Number(updates.credits)) && Number(updates.credits) >= 0) {
+    user.credits = Math.floor(Number(updates.credits));
+  }
+  if (updates.plan && ['starter', 'pro', 'enterprise'].includes(updates.plan)) user.plan = updates.plan;
+  if (updates.role && ['user', 'admin'].includes(updates.role)) user.role = updates.role;
   saveUsersToDisk();
   return sanitizeUser(user);
 }
@@ -252,7 +435,9 @@ module.exports = {
   login,
   register,
   loginWithFirebase,
+  verifyFirebaseIdToken,
   verifyToken,
+  revokeToken,
   issueTokenForUser,
   changePassword,
   getUserById,

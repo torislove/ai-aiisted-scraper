@@ -134,24 +134,32 @@ export default function AdminDataVault() {
       `"${(l.address || '').replace(/"/g, '""')}"`
     ]);
 
-    const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
-    const encoded = encodeURI(csvContent);
+    const csvString = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\r\n');
+    const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encoded);
+    link.setAttribute('href', url);
     link.setAttribute('download', `Scraper_Vault_${source}_${country}_${Date.now()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const handleResetLeads = async () => {
-    if (!window.confirm('Are you sure you want to delete all older leads and start completely fresh? All previous sessions will be safely archived.')) return;
+    const typed = window.prompt('WARNING: This permanently purges ALL leads and folders from the Sovereign Vault.\nType RESET to confirm:');
+    if (typed !== 'RESET') return;
     try {
-      const res = await adminFetch('/api/admin/data/reset-leads', { method: 'POST' });
+      const res = await adminFetch('/api/admin/data/reset-leads', {
+        method: 'POST',
+        body: JSON.stringify({ confirmReset: 'CONFIRM_RESET' })
+      });
       const json = await res.json();
       if (json.success) {
         alert('All previous leads wiped clean! You have a 100% fresh start.');
         fetchLeads();
+      } else {
+        alert(json.message || 'Reset blocked');
       }
     } catch (e) {
       alert('Failed to reset leads: ' + e.message);
@@ -165,7 +173,7 @@ export default function AdminDataVault() {
         <div>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 10px', borderRadius: 999, background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#047857', fontSize: 11, fontWeight: 800, marginBottom: 6 }}>
             <Database size={12} />
-            <span>CONNECTED MASTER &amp; CLIENT DATA VAULT · 2,615+ LEADS</span>
+            <span>CONNECTED MASTER &amp; CLIENT DATA VAULT · {(total || 0).toLocaleString()} VERIFIED LEADS</span>
           </div>
           <h1 style={{ fontFamily: '"Space Grotesk", sans-serif', fontSize: 26, fontWeight: 850, margin: 0, color: '#0f172a' }}>
             Unified Scraped Data Hub
@@ -562,7 +570,7 @@ export default function AdminDataVault() {
                     {/* Sub-Vector / City */}
                     <td style={{ padding: '10px 16px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontWeight: 700, color: '#334155' }}>
-                        <span>{l.country === 'US' ? '🇺🇸' : l.country === 'GB' ? '🇬🇧' : '🇮🇳'}</span>
+                        <span>{({ IN: '🇮🇳', US: '🇺🇸', GB: '🇬🇧', AU: '🇦🇺', AE: '🇦🇪', CA: '🇨🇦', SG: '🇸🇬', NZ: '🇳🇿', IE: '🇮🇪', DE: '🇩🇪', FR: '🇫🇷' }[(l.country || 'IN').toUpperCase()] || '🌐')}</span>
                         <span>{l.city || 'Regional Center'}</span>
                       </div>
                       {l.subVector && l.subVector !== l.city && (

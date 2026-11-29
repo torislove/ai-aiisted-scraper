@@ -141,7 +141,9 @@ function detectCountryMismatch(queryText, activeCountry = 'IN') {
   const qLower = String(queryText || '').toLowerCase();
 
   for (const place of SOVEREIGN_PLACES) {
-    if (qLower.includes(place.name.toLowerCase())) {
+    const escaped = place.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const wordRe = new RegExp(`\\b${escaped}\\b`, 'i');
+    if (wordRe.test(qLower)) {
       if (place.country !== targetCode) {
         const meta = COUNTRY_FLAGS[place.country] || { name: place.country, flag: '🌐' };
         return {

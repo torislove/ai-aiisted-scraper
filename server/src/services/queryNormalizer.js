@@ -80,12 +80,14 @@ const WORD_TYPOS = {
   inester: 'investors', inesters: 'investors', inestor: 'investor', inestors: 'investors',
   'angel inester': 'angel investors', 'angel inesters': 'angel investors', 'angel inestor': 'angel investors',
   'angle inester': 'angel investors', 'angle inestor': 'angel investors', 'angle investor': 'angel investors', 'angle investers': 'angel investors',
-  phtogrpher: 'photographers', phtographer: 'photographers', phtography: 'photography',
+  phtogrpher: 'photographers', phtographer: 'photographers', phtographers: 'photographers', phtography: 'photography',
   phtostudio: 'photo studio', 'wedding phtography': 'wedding photography',
-  dentst: 'dentists', dentsts: 'dentists', docter: 'doctors', doctrs: 'doctors'
+  dentst: 'dentists', dentsts: 'dentists', docter: 'doctors', doctrs: 'doctors',
+  'dental doctor': 'dental doctors', 'dental docter': 'dental doctors'
 };
 
 const CITY_ALIASES = {
+  teanli: 'Tenali', tenali: 'Tenali', chilakaluripet: 'Chilakaluripet', chilakaluripeta: 'Chilakaluripet', chlkpet: 'Chilakaluripet',
   hyderbad: 'Hyderabad', hydrabad: 'Hyderabad', hyderabd: 'Hyderabad', hyd: 'Hyderabad', secunderbad: 'Secunderabad',
   vijaywada: 'Vijayawada', vijayawad: 'Vijayawada', vijaywda: 'Vijayawada',
   visakapatnam: 'Visakhapatnam', vishakapatnam: 'Visakhapatnam', vizag: 'Visakhapatnam',
@@ -96,12 +98,13 @@ const CITY_ALIASES = {
   gurgaon: 'Gurugram', ahmadabad: 'Ahmedabad', poona: 'Pune', cochin: 'Kochi',
   andhra: 'Andhra Pradesh', andhrapradesh: 'Andhra Pradesh', telngana: 'Telangana', maharastra: 'Maharashtra',
   texa: 'Texas', txas: 'Texas', texs: 'Texas', texsa: 'Texas', texas: 'Texas', tx: 'Texas',
-  calfornia: 'California', califonia: 'California', florda: 'Florida',
+  calfornia: 'California', califonia: 'California', florda: 'Florida', florid: 'Florida',
+  newmexico: 'New Mexico', newjersey: 'New Jersey', northcarolina: 'North Carolina',
   dals: 'Dallas', dalls: 'Dallas', houstn: 'Houston', austn: 'Austin', chicgo: 'Chicago',
   sanantonio: 'San Antonio', forthworth: 'Fort Worth', miamii: 'Miami', phx: 'Phoenix',
   newyrok: 'New York', nyc: 'New York', losangeles: 'Los Angeles', sanfrancisco: 'San Francisco',
   londn: 'London', lndn: 'London', londo: 'London', manchesterr: 'Manchester', manchestr: 'Manchester', birmingam: 'Birmingham', engalnd: 'England', edinburg: 'Edinburgh',
-  sydeny: 'Sydney', sydny: 'Sydney', melborn: 'Melbourne', melborne: 'Melbourne', brisban: 'Brisbane', brisbne: 'Brisbane', tornto: 'Toronto', vancuver: 'Vancouver',
+  sydeny: 'Sydney', sydny: 'Sydney', melborn: 'Melbourne', melborne: 'Melbourne', brisban: 'Brisbane', brisbne: 'Brisbane', quensland: 'Queensland', tornto: 'Toronto', vancuver: 'Vancouver',
   singapoor: 'Singapore', dubay: 'Dubai', dubi: 'Dubai', abudabi: 'Abu Dhabi', abudhabi: 'Abu Dhabi', sharja: 'Sharjah',
   businessbay: 'Business Bay', dubaimarina: 'Dubai Marina', deira: 'Deira', jlt: 'JLT', munic: 'Munich', francfurt: 'Frankfurt'
 };
@@ -293,14 +296,23 @@ function normalizeScrapeIntent(input, locFallback = '', ccFallback = 'IN') {
     }
   }
 
-  // 2. State codes for US and AU
-  const usStateMatch = (qRaw + ' ' + locRaw).match(/\b(TX|CA|FL|NY|IL|GA|WA|AZ|CO|NC|OH|MI|PA|NJ|VA|MA)\b/i);
-  if (usStateMatch && (country === 'IN' || country === 'US')) {
+  // 2. State codes for US and AU (only match UPPERCASE state codes OR comma/trailing state codes, never bare lowercase category words like 'pa system' or 'co working')
+  const stateProbe = locRaw || qRaw;
+  const usCompoundState = /\b(New\s+Mexico|New\s+Jersey|North\s+Carolina|South\s+Carolina|Texas|California|Florida)\b/i.test(stateProbe);
+  const usStateMatch =
+    stateProbe.match(/(?:,\s*|\s+)(TX|CA|FL|NY|IL|GA|WA|AZ|CO|NC|OH|MI|PA|NJ|VA|MA)\b/) ||
+    stateProbe.match(/,\s*(tx|ca|fl|ny|il|ga|wa|az|co|nc|oh|mi|pa|nj|va|ma)$/i) ||
+    (locRaw ? locRaw.match(/\s+(tx|ca|fl|ny|il|ga|wa|az|co|nc|oh|mi|pa|nj|va|ma)$/i) : null);
+  if ((usStateMatch || usCompoundState) && (country === 'IN' || country === 'US')) {
     country = 'US';
-    qRaw = qRaw.replace(new RegExp(`(?:^|[\\s,·•|–—-]+)${usStateMatch[1]}\\b`, 'ig'), ' ').trim();
-    if (locRaw) locRaw = locRaw.replace(new RegExp(`(?:^|[\\s,·•|–—-]+)${usStateMatch[1]}\\b`, 'ig'), ' ').trim();
+    if (usStateMatch) {
+      qRaw = qRaw.replace(new RegExp(`(?:,\\s*|\\s+)${usStateMatch[1]}\\b`, 'g'), ' ').trim();
+      if (locRaw) locRaw = locRaw.replace(new RegExp(`(?:,\\s*|\\s+)${usStateMatch[1]}\\b`, 'ig'), ' ').trim();
+    }
   }
-  const auStateMatch = (qRaw + ' ' + locRaw).match(/\b(NSW|VIC|QLD|WA|SA|ACT|TAS)\b/i);
+  const auStateMatch =
+    stateProbe.match(/(?:,\s*|\s+)(NSW|VIC|QLD|ACT|TAS)\b/i) ||
+    stateProbe.match(/(?:,\s*|\s+)(WA|SA)\b/);
   if (auStateMatch && (country === 'IN' || country === 'AU')) {
     country = 'AU';
     qRaw = qRaw.replace(new RegExp(`(?:^|[\\s,·•|–—-]+)${auStateMatch[1]}\\b`, 'ig'), ' ').trim();

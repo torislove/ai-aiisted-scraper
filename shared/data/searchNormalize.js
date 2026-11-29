@@ -66,9 +66,10 @@ export const STATIC_WORD_TYPOS = {
   inester: 'investors', inesters: 'investors', inestor: 'investor', inestors: 'investors',
   'angel inester': 'angel investors', 'angel inesters': 'angel investors', 'angel inestor': 'angel investors',
   'angle inester': 'angel investors', 'angle inestor': 'angel investors', 'angle investor': 'angel investors', 'angle investers': 'angel investors',
-  phtogrpher: 'photographers', phtographer: 'photographers', phtography: 'photography',
+  phtogrpher: 'photographers', phtographer: 'photographers', phtographers: 'photographers', phtography: 'photography',
   phtostudio: 'photo studio', 'wedding phtography': 'wedding photography',
-  dentst: 'dentists', dentsts: 'dentists', docter: 'doctors', doctrs: 'doctors'
+  dentst: 'dentists', dentsts: 'dentists', docter: 'doctors', doctrs: 'doctors',
+  'dental doctor': 'dental doctors', 'dental docter': 'dental doctors'
 };
 
 export const CITY_ALIASES = {
@@ -84,11 +85,13 @@ export const CITY_ALIASES = {
   andhra: 'Andhra Pradesh', andhrapradesh: 'Andhra Pradesh', telngana: 'Telangana', maharastra: 'Maharashtra',
   texa: 'Texas', txas: 'Texas', texs: 'Texas', texsa: 'Texas', texas: 'Texas', tx: 'Texas',
   calfornia: 'California', califonia: 'California', florda: 'Florida', florid: 'Florida',
+  newmexico: 'New Mexico', newjersey: 'New Jersey', northcarolina: 'North Carolina',
   dals: 'Dallas', dalls: 'Dallas', houstn: 'Houston', austn: 'Austin', chicgo: 'Chicago',
   newyrok: 'New York', nyc: 'New York', losangeles: 'Los Angeles', sanfrancisco: 'San Francisco',
   londn: 'London', lndn: 'London', londo: 'London', manchesterr: 'Manchester', manchestr: 'Manchester', birmingam: 'Birmingham', engalnd: 'England',
   sydeny: 'Sydney', sydny: 'Sydney', melborn: 'Melbourne', melborne: 'Melbourne', brisban: 'Brisbane', brisbne: 'Brisbane', quensland: 'Queensland',
-  dubay: 'Dubai', dubi: 'Dubai', abudabi: 'Abu Dhabi', sharja: 'Sharjah'
+  dubay: 'Dubai', dubi: 'Dubai', abudabi: 'Abu Dhabi', abudhabi: 'Abu Dhabi', sharja: 'Sharjah',
+  businessbay: 'Business Bay', dubaimarina: 'Dubai Marina', deira: 'Deira', jlt: 'JLT'
 };
 
 const CANONICAL_CATEGORIES = [
