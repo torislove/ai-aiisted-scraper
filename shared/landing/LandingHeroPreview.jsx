@@ -24,8 +24,9 @@ import { FlagSphere } from '../ui/FlagChip';
 import { IntentPill, Skeleton } from '../ui/Primitives';
 import EditionSwitchPill from '../ui/EditionSwitchPill';
 import EditionCompareModal, { shouldSkipEditionModal, buildEditionSwitchUrl } from '../ui/EditionCompareModal';
+import { navigateUnifiedUrl } from '../../client/src/v2/utils/editionSwitch';
 import { getCountryByCode } from '../data/countries';
-import { detectCountryForText } from '../data/sovereignPlaces';
+import useIsMobileViewport from '../hooks/useIsMobileViewport';
 
 export default function LandingHeroPreview({
   country,
@@ -34,23 +35,22 @@ export default function LandingHeroPreview({
   setQuery,
   city,
   setCity,
-  cityZones,
   suggestFn,
   previewState,
   onRunPreview,
   onSearchToCockpit,
   liveStats,
   isMaster = false,
-  customSearchBar = null,
-  customZoneExplorer = null
+  customSearchBar = null
 }) {
+  const isMobile = useIsMobileViewport(767);
   const activeCountry = getCountryByCode(country);
   const [switchModalTarget, setSwitchModalTarget] = useState(null);
 
   const handleRequestSwitch = (target) => {
     const current = isMaster ? 'master' : 'client';
     if (target !== current && shouldSkipEditionModal()) {
-      window.location.href = buildEditionSwitchUrl(target, { query, city, country });
+      void navigateUnifiedUrl(buildEditionSwitchUrl(target, { query, city, country }));
       return;
     }
     setSwitchModalTarget(target);
@@ -63,16 +63,18 @@ export default function LandingHeroPreview({
         id="overview"
         style={{
           position: 'relative',
-          minHeight: 'calc(100vh - 64px)',
+          minHeight: isMobile ? 'auto' : 'calc(100vh - 68px)',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          justifyContent: 'center',
+          justifyContent: isMobile ? 'flex-start' : 'center',
           textAlign: 'center',
-          padding: '24px 16px 24px',
-          maxWidth: 960,
+          padding: isMobile ? '18px 14px 32px' : '36px 24px 48px',
+          maxWidth: 1120,
           margin: '0 auto',
-          width: '100%'
+          width: '100%',
+          scrollMarginTop: 84,
+          boxSizing: 'border-box'
         }}
       >
         <SovereignOrbitBackdrop activeCountry={country} />
@@ -237,14 +239,14 @@ export default function LandingHeroPreview({
       </section>
 
       {/* SECTION 2: LIVE PROOF (Optional 10-Lead Verifiable Preview) */}
-      <section id="live-proof" style={{ padding: '40px 16px 56px', maxWidth: 1080, margin: '0 auto', width: '100%' }}>
+      <section id="live-proof" className="lp-section-container">
         <motion.div
           initial={{ opacity: 0, y: 16 }}
           whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.2 }}
+          viewport={{ once: true, amount: 0.15 }}
           transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
-          className="lp-glass"
-          style={{ padding: 24 }}
+          className="lp-futuristic-card"
+          style={{ padding: isMobile ? 16 : 26 }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', paddingBottom: 16, borderBottom: '1px solid rgba(15,23,42,0.08)' }}>
             <div>
@@ -322,7 +324,7 @@ export default function LandingHeroPreview({
                       flexWrap: 'wrap'
                     }}
                   >
-                    <div style={{ minWidth: 200, flex: '1 1 260px' }}>
+                    <div style={{ minWidth: 'min(100%, 220px)', flex: '1 1 240px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                         <span style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--lp-ink)' }}>{lead.name || lead.title}</span>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', borderRadius: 8, background: '#ecfdf5', color: '#047857', border: '1px solid rgba(5,150,105,0.24)', fontSize: 11, fontWeight: 700 }}>

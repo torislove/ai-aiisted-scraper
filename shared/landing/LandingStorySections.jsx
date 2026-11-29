@@ -44,16 +44,16 @@ export default function LandingStorySections({
   return (
     <>
       {/* SECTION 3: 5 SOVEREIGN MARKETS */}
-      <section id="markets" style={{ padding: '44px 16px', maxWidth: 1080, margin: '0 auto', width: '100%' }}>
+      <section id="markets" className="lp-section-container">
         <div style={{ textAlign: 'center', marginBottom: 22 }}>
-          <span style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#b45309' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', padding: '4px 12px', borderRadius: 999, background: '#fffbeb', border: '1px solid rgba(217,119,6,0.3)', fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#b45309' }}>
             5 High-Revenue Markets
           </span>
-          <h2 style={{ margin: '6px 0 8px', fontSize: 'var(--lp-text-xl)', fontWeight: 800, color: 'var(--lp-ink)' }}>
+          <h2 style={{ margin: '8px 0 8px', fontSize: 'var(--lp-text-xl)', fontWeight: 850, color: 'var(--lp-ink)', letterSpacing: '-0.02em' }}>
             Localized Phone Rules &amp; Municipal Boundaries
           </h2>
-          <p style={{ margin: '0 auto', maxWidth: 620, fontSize: 13.5, color: 'var(--lp-ink-3)' }}>
-            Click any nation to inspect E.164 phone classification, local business vocabulary, and administrative hierarchy.
+          <p style={{ margin: '0 auto', maxWidth: 640, fontSize: 13.5, color: 'var(--lp-ink-3)', lineHeight: 1.55 }}>
+            Select any active country below to inspect E.164 phone validation rules, local business vocabulary, and zone hierarchy before launching a sweep.
           </p>
         </div>
 
@@ -77,8 +77,8 @@ export default function LandingStorySections({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            className="lp-glass"
-            style={{ padding: 24 }}
+            className="lp-futuristic-card"
+            style={{ padding: 'clamp(16px, 3vw, 26px)' }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', paddingBottom: 16, borderBottom: '1px solid rgba(15,23,42,0.08)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -132,16 +132,16 @@ export default function LandingStorySections({
       </section>
 
       {/* SECTION 4: WORKFLOW & CATEGORY GATE WITH SCULPTED 3D ICONS */}
-      <section ref={stepsRef} id="how-it-works" style={{ padding: '44px 16px', maxWidth: 1080, margin: '0 auto', width: '100%' }}>
+      <section ref={stepsRef} id="how-it-works" className="lp-section-container">
         <div style={{ textAlign: 'center', marginBottom: 22 }}>
-          <span style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#b45309' }}>
-            Zero-Chromium Native Pipeline
+          <span style={{ display: 'inline-flex', alignItems: 'center', padding: '4px 12px', borderRadius: 999, background: '#fffbeb', border: '1px solid rgba(217,119,6,0.3)', fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#b45309' }}>
+            How Scraper.co.in Works
           </span>
-          <h2 style={{ margin: '6px 0 8px', fontSize: 'var(--lp-text-xl)', fontWeight: 800, color: 'var(--lp-ink)' }}>
-            Target Wards → Verify Phones → Export Ready Lists
+          <h2 style={{ margin: '8px 0 8px', fontSize: 'var(--lp-text-xl)', fontWeight: 850, color: 'var(--lp-ink)', letterSpacing: '-0.02em' }}>
+            Precision Zones → Verified Mobiles &amp; Socials → Clean Folders
           </h2>
-          <p style={{ margin: '0 auto', maxWidth: 640, fontSize: 13.5, color: 'var(--lp-ink-3)' }}>
-            Every listing passes strict country phone validation and domain-intent rules so your outreach sheets stay focused and duplicate-free.
+          <p style={{ margin: '0 auto', maxWidth: 660, fontSize: 13.5, color: 'var(--lp-ink-3)', lineHeight: 1.55 }}>
+            Every query runs through domain-intent filtering and live phone classification so your Saved Folders contain accurate, ready-to-contact businesses instead of noisy web links.
           </p>
         </div>
 
@@ -158,19 +158,19 @@ export default function LandingStorySections({
               IconComp: Pin3DIcon
             },
             {
-              step: '02 · DUAL RESCUE',
+              step: '02 · DUAL EXTRACTION',
               title: 'Extract Mobiles, STD & Socials',
-              desc: 'Multi-engine harvesting separates WhatsApp-ready direct mobiles from office landlines and crawls official sites for public emails and socials.',
+              desc: 'Multi-engine harvesting separates WhatsApp-ready direct mobiles from office landlines and visits official sites for public emails and socials.',
               IconComp: PhoneShield3DIcon
             },
             {
-              step: '03 · INSTANT FOLDERS',
-              title: 'Organize & Export Clean Files',
-              desc: 'Leads organize automatically into searchable folders by sub-category and ward for one-click CSV spreadsheets and vCard (.vcf) phone imports.',
+              step: '03 · SAVED FOLDERS VAULT',
+              title: 'Inspect Anytime & Export Clean Files',
+              desc: 'Every sweep saves cleanly into your Folders vault (never cluttering the home page) so you can reopen inside Cockpit or download CSV & vCard files anytime.',
               IconComp: RocketVault3DIcon
             }
           ].map(({ step, title, desc, IconComp }) => (
-            <motion.div key={step} whileHover={{ y: -3 }} transition={{ duration: 0.16 }} className="lp-glass-subtle" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <motion.div key={step} whileHover={{ y: -3 }} transition={{ duration: 0.16 }} className="lp-futuristic-card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
                 <span style={{ fontFamily: 'var(--lp-font-mono)', fontSize: 11, fontWeight: 800, color: '#b45309' }}>{step}</span>
                 <IconComp size={38} />
@@ -182,7 +182,7 @@ export default function LandingStorySections({
         </div>
 
         {/* Category Gate Inspector */}
-        <div className="lp-glass" style={{ padding: 20 }}>
+        <div className="lp-futuristic-card" style={{ padding: 'clamp(16px, 3vw, 24px)' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <Layers3DIcon size={32} />
@@ -244,24 +244,24 @@ export default function LandingStorySections({
         </div>
       </section>
 
-      {/* SECTION 5: WORKSPACE EDITIONS & EXTENSION v2.0 */}
-      <section id="editions" style={{ padding: '44px 16px', maxWidth: 1080, margin: '0 auto', width: '100%' }}>
+      {/* SECTION 5: WORKSPACE EDITIONS & DESKTOP EXTENSION / MOBILE PWA */}
+      <section id="editions" className="lp-section-container">
         <div style={{ textAlign: 'center', marginBottom: 22 }}>
-          <span style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#b45309' }}>
-            Client Workspace · Master Fleet · Edge Extension
+          <span style={{ display: 'inline-flex', alignItems: 'center', padding: '4px 12px', borderRadius: 999, background: '#fffbeb', border: '1px solid rgba(217,119,6,0.3)', fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#b45309' }}>
+            Client Cockpit · Master Fleet · Hardware Turbo
           </span>
-          <h2 style={{ margin: '6px 0 8px', fontSize: 'var(--lp-text-xl)', fontWeight: 800, color: 'var(--lp-ink)' }}>
+          <h2 style={{ margin: '8px 0 8px', fontSize: 'var(--lp-text-xl)', fontWeight: 850, color: 'var(--lp-ink)', letterSpacing: '-0.02em' }}>
             Choose Your Workspace Scale
           </h2>
           {freeTrialDays > 0 && (
-            <p style={{ margin: '0 auto', maxWidth: 560, fontSize: 13, color: 'var(--lp-ink-3)' }}>
-              Includes a {freeTrialDays}-day free trial with instant access to all 5 high-revenue markets.
+            <p style={{ margin: '0 auto', maxWidth: 580, fontSize: 13.5, color: 'var(--lp-ink-3)' }}>
+              Unified authentication lets you sign in once across Client &amp; Master with {freeTrialDays}-day free trial access across all 5 active markets.
             </p>
           )}
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 16, marginBottom: 16 }}>
-          <motion.article whileHover={{ y: -3 }} transition={{ duration: 0.16 }} className="lp-glass" style={{ padding: 24, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 16 }}>
+          <motion.article whileHover={{ y: -3 }} transition={{ duration: 0.16 }} className="lp-futuristic-card" style={{ padding: 24, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 16 }}>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -294,7 +294,7 @@ export default function LandingStorySections({
             </div>
           </motion.article>
 
-          <motion.article whileHover={{ y: -3 }} transition={{ duration: 0.16 }} className="lp-glass" style={{ padding: 24, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 16 }}>
+          <motion.article whileHover={{ y: -3 }} transition={{ duration: 0.16 }} className="lp-futuristic-card" style={{ padding: 24, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 16 }}>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -329,7 +329,7 @@ export default function LandingStorySections({
         </div>
 
         {/* Browser Extension v2.0 Hardware Turbo Card */}
-        <div className="lp-glass-subtle" style={{ padding: 18, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
+        <div className="lp-futuristic-card" style={{ padding: 20, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <ExtensionBolt3DIcon size={38} />
             <div>
@@ -357,8 +357,8 @@ export default function LandingStorySections({
       </section>
 
       {/* SECTION 6: METHODOLOGY & COMPLIANCE */}
-      <section id="compliance" style={{ padding: '16px 16px 64px', maxWidth: 1080, margin: '0 auto', width: '100%' }}>
-        <div className="lp-glass" style={{ padding: 24 }}>
+      <section id="compliance" className="lp-section-container" style={{ paddingBottom: 64 }}>
+        <div className="lp-futuristic-card" style={{ padding: 'clamp(18px, 3vw, 26px)' }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 24 }}>
             <div>
               <span style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#0369a1' }}>

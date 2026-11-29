@@ -301,7 +301,7 @@ export default function MasterOmniSearchBar({
   const dropdownItems = showingRecents ? recentList.map((r) => ({ ...r, type: 'recent', badge: 'Recent' })) : suggestions;
 
   return (
-    <div ref={wrapRef} style={{ position: 'relative', zIndex: 40, marginBottom: 12 }}>
+    <div ref={wrapRef} style={{ position: 'relative', zIndex: 55, marginBottom: 12 }}>
       <div className="lp-liquid-ring">
         <div className="lp-liquid-pod-surface">
           <div className="lp-search-row">

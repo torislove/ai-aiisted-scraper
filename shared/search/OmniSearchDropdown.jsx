@@ -72,7 +72,7 @@ export default function OmniSearchDropdown({
         >
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             {isRecentMode ? <Clock size={12} /> : <Search size={12} />}
-            {isRecentMode ? headerLabel : 'Google-Grade Instant Suggestions'}
+            {isRecentMode ? headerLabel : 'Instant Suggestions'}
           </span>
           {isRecentMode && onClearRecents && (
             <button

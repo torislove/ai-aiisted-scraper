@@ -348,7 +348,7 @@ export default function OmniSearchBar({
   );
 
   return (
-    <div ref={wrapRef} style={{ position: 'relative', zIndex: 40, marginBottom: 12 }}>
+    <div ref={wrapRef} style={{ position: 'relative', zIndex: 55, marginBottom: 12 }}>
       <div className="lp-liquid-ring">
         <div className="lp-liquid-pod-surface">
           {/* Row 1: Country Picker + Search Input + Sweep CTA */}

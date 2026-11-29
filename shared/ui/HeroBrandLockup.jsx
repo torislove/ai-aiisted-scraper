@@ -124,7 +124,7 @@ export default function HeroBrandLockup({ onClick }) {
         </svg>
       </motion.div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', lineHeight: 1.08, position: 'relative', zIndex: 1 }}>
+      <div style={{ display: 'flex', alignItems: 'center', lineHeight: 1.08, position: 'relative', zIndex: 1 }}>
         <span
           style={{
             fontFamily: '"Inter Tight", "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif',
@@ -151,18 +151,6 @@ export default function HeroBrandLockup({ onClick }) {
           >
             .co.in
           </span>
-        </span>
-        <span
-          style={{
-            fontSize: isMobile ? 9 : 10,
-            fontWeight: 800,
-            letterSpacing: '0.16em',
-            textTransform: 'uppercase',
-            color: '#64748b',
-            marginTop: 3
-          }}
-        >
-          Sovereign Lead Radar
         </span>
       </div>
     </motion.div>

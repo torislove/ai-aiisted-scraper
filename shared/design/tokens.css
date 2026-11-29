@@ -111,28 +111,69 @@
   font-family: var(--lp-font-sans);
 }
 
-/* Core 3D Liquid Glass Surface */
+/* Core Futuristic 3D Liquid Glass Surface */
 .lp-glass {
-  background: linear-gradient(155deg, rgba(255, 255, 255, 0.95) 0%, rgba(255, 252, 242, 0.84) 100%);
-  backdrop-filter: blur(26px) saturate(190%);
-  -webkit-backdrop-filter: blur(26px) saturate(190%);
-  border: 1px solid rgba(217, 119, 6, 0.3);
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.96) 0%, rgba(255, 251, 240, 0.85) 55%, rgba(255, 255, 255, 0.92) 100%);
+  backdrop-filter: blur(28px) saturate(195%);
+  -webkit-backdrop-filter: blur(28px) saturate(195%);
+  border: 1.5px solid rgba(217, 119, 6, 0.28);
   box-shadow:
     inset 0 2px 0 rgba(255, 255, 255, 0.98),
-    inset 0 -1px 0 rgba(217, 119, 6, 0.1),
-    var(--lp-shadow-2);
-  border-radius: var(--lp-r-lg);
+    inset 0 -2px 0 rgba(217, 119, 6, 0.08),
+    0 20px 44px -16px rgba(15, 23, 42, 0.14),
+    0 8px 20px -8px rgba(180, 83, 9, 0.1);
+  border-radius: 22px;
 }
 
 .lp-glass-subtle {
-  background: linear-gradient(160deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 251, 240, 0.8) 100%);
-  backdrop-filter: blur(20px) saturate(170%);
-  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.94) 0%, rgba(255, 251, 242, 0.82) 100%);
+  backdrop-filter: blur(22px) saturate(175%);
+  -webkit-backdrop-filter: blur(22px) saturate(175%);
   border: 1px solid rgba(217, 119, 6, 0.22);
   box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.96),
-    var(--lp-shadow-1);
-  border-radius: var(--lp-r-md);
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.98),
+    0 10px 24px -10px rgba(15, 23, 42, 0.09);
+  border-radius: 18px;
+}
+
+.lp-futuristic-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 22px;
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.97) 0%, rgba(255, 251, 240, 0.88) 65%, rgba(248, 250, 252, 0.92) 100%);
+  backdrop-filter: blur(28px) saturate(195%);
+  -webkit-backdrop-filter: blur(28px) saturate(195%);
+  border: 1.5px solid rgba(217, 119, 6, 0.28);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.99),
+    inset 0 -3px 0 rgba(217, 119, 6, 0.12),
+    0 22px 48px -16px rgba(15, 23, 42, 0.14);
+  transition: transform 0.22s var(--lp-ease), box-shadow 0.22s var(--lp-ease), border-color 0.22s var(--lp-ease);
+}
+
+.lp-futuristic-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(217, 119, 6, 0.48);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 1),
+    inset 0 -3px 0 rgba(217, 119, 6, 0.18),
+    0 28px 56px -14px rgba(180, 83, 9, 0.2);
+}
+
+.lp-section-container {
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: clamp(28px, 4vw, 52px) clamp(14px, 3vw, 24px);
+  scroll-margin-top: 84px;
+  box-sizing: border-box;
+}
+
+.lp-title-gold {
+  background: linear-gradient(125deg, #78350f 0%, #d97706 40%, #f59e0b 75%, #fbbf24 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
 }
 
 /* Animated 24K 3D Liquid Gold & Crystal Prism Search Pod Ring */

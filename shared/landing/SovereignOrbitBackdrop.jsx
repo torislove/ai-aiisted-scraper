@@ -18,9 +18,9 @@ const ORBIT_PINS = [
 
 export default function SovereignOrbitBackdrop({ activeCountry = 'IN' }) {
   const reduceMotion = useReducedMotion();
-  const isMobile = useIsMobileViewport(960);
+  const isCompact = useIsMobileViewport(1120);
 
-  if (isMobile) return null;
+  if (isCompact) return null;
 
   return (
     <div

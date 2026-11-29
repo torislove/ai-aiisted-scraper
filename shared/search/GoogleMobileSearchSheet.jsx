@@ -41,8 +41,9 @@ export default function GoogleMobileSearchSheet({
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 120,
-        background: 'rgba(250, 249, 246, 0.98)',
+        zIndex: 220,
+        paddingTop: 'env(safe-area-inset-top)',
+        background: 'rgba(250, 249, 246, 0.99)',
         backdropFilter: 'blur(24px) saturate(180%)',
         display: 'flex',
         flexDirection: 'column',
