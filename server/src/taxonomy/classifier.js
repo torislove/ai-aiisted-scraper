@@ -78,6 +78,28 @@ function passesUniversalPurityGate(leadOrName, specificityOrCategory, ...rest) {
     }
   }
 
+  // Explicit Intermediate / Junior College separation: accept authentic +2/Junior colleges, reject high schools, play schools & cross-sector universities
+  if (specificity?.key === 'intermediate_colleges') {
+    const isMismatch = /\b(elementary\s*school|primary\s*school|middle\s*school|preschool|kindergarten|play\s*school|day\s*care|child\s*care|nursery|engineering\s*college|medical\s*college|law\s*college|b-school|mba\s*institute)\b/i.test(`${rawCat} ${nameWithoutLandmark}`);
+    if (isMismatch && !/(intermediate|junior\s*college|\+2|plus\s*two|inter\s*college)/i.test(nameWithoutLandmark)) {
+      return false;
+    }
+    if (!/(intermediate|junior\s*college|\+2|plus\s*two|inter\s*college|vocational\s*junior|college)/i.test(`${nameWithoutLandmark} ${rawCat}`)) {
+      return false;
+    }
+  }
+
+  // Explicit Degree College separation
+  if (specificity?.key === 'degree_colleges') {
+    const isMismatch = /\b(elementary\s*school|primary\s*school|middle\s*school|preschool|kindergarten|play\s*school|day\s*care|child\s*care|nursery)\b/i.test(`${rawCat} ${nameWithoutLandmark}`);
+    if (isMismatch && !/(degree\s*college|arts\s*(&|and)\s*science|degree\s*(&|and)\s*pg)/i.test(nameWithoutLandmark)) {
+      return false;
+    }
+    if (!/(degree|arts\s*(&|and)\s*science|degree\s*(&|and)\s*pg|b\.?sc|b\.?com|b\.?a\b|college)/i.test(`${nameWithoutLandmark} ${rawCat}`)) {
+      return false;
+    }
+  }
+
   // Category-First Veto for Agro Commodities (reject building materials, hardware, electronics, vegetables, fruits, dry fruits, grocery, supermarkets)
   if (specificity?.categoryFamily === 'agro_commodity') {
     const isCommodityMismatch = /\b(building\s*materials?\s*store|hardware\s*store|dry\s*fruit\s*store|vegetable\s*(?:wholesale\s*market|shop|market)|fruits?\s*wholesaler|supermarket|grocery\s*store|wholesale\s*grocer|industrial\s*chemicals|beverage|book\s*store|shoe\s*store|clothing|salon|parlou?r|hospital|clinic)\b/i.test(rawCat);
@@ -445,6 +467,100 @@ const PARTICULAR_NICHE_REGISTRY = [
     strictFilterRe: /(divorce|family\s*law|child\s*custody|matrimonial)/i,
     rejectRe: /(personal\s*injury|accident|corporate\s*tax|criminal)/i,
     synonyms: { default: ['Family Law & Divorce Attorneys', 'Child Custody Advocates'] }
+  },
+  // ── 12. Educational Disciplinary Particular Niches ──
+  {
+    key: 'intermediate_colleges',
+    patterns: [/\b(intermediate\s*college\w*|junior\s*college\w*|inter\s*college\w*|\+2\s*college\w*|plus\s*two\s*college\w*)\b/i],
+    categoryFamily: 'education',
+    label: 'Intermediate & Junior Colleges (+2)',
+    strictFilterRe: /(intermediate|junior\s*college|\+2|plus\s*two|inter\s*college)/i,
+    rejectRe: /(primary\s*school|elementary|kindergarten|preschool|play\s*school|daycare|nursery|engineering\s*college|medical\s*college|law\s*college|mba|b-school)/i,
+    synonyms: {
+      IN: [
+        'Intermediate Colleges',
+        'Junior Colleges',
+        '+2 Junior Colleges',
+        'Intermediate College for Girls',
+        'Intermediate College for Boys',
+        'MPC & BiPC Intermediate Colleges',
+        'Intermediate Residential Colleges'
+      ],
+      default: [
+        'Junior Colleges',
+        'Community Colleges',
+        'Higher Secondary Colleges',
+        'Pre-University Colleges'
+      ]
+    }
+  },
+  {
+    key: 'degree_colleges',
+    patterns: [/\b(degree\s*college\w*|arts\s*(?:&|and)\s*science\s*college\w*|degree\s*(?:&|and)\s*pg\s*college\w*)\b/i],
+    categoryFamily: 'education',
+    label: 'Degree Colleges (Arts, Science & Commerce)',
+    strictFilterRe: /(degree\s*college|arts\s*(&|and)\s*science|degree\s*(&|and)\s*pg|b\.?sc|b\.?com|b\.?a\s*college)/i,
+    rejectRe: /(primary\s*school|elementary|kindergarten|preschool|play\s*school|daycare|nursery)/i,
+    synonyms: {
+      IN: [
+        'Degree Colleges',
+        'Degree College for Women',
+        'Degree College for Men',
+        'Govt Degree Colleges',
+        'Degree & PG Colleges',
+        'B.Sc, B.Com & B.A Degree Colleges'
+      ],
+      default: [
+        'Degree Colleges',
+        'Undergraduate Degree Colleges',
+        'Arts & Science Colleges',
+        'Degree Colleges for Women'
+      ]
+    }
+  },
+  {
+    key: 'engineering_colleges',
+    patterns: [/\b(engineering\s*college\w*|polytechnic\s*(?:college|institute)\w*|b\.?tech\s*college\w*)\b/i],
+    categoryFamily: 'education',
+    label: 'Engineering & Technology Colleges',
+    strictFilterRe: /(engineering|technology\s*institute|polytechnic|b\.?tech|m\.?tech|institute\s*of\s*technology)/i,
+    rejectRe: /(primary\s*school|elementary|preschool|intermediate\s*college|junior\s*college)/i,
+    synonyms: {
+      IN: [
+        'Engineering Colleges',
+        'B.Tech & M.Tech Engineering Colleges',
+        'Autonomous Engineering Colleges',
+        'Polytechnic & Diploma Institutes',
+        'Computer Science & IT Institutes'
+      ],
+      default: [
+        'Engineering Colleges',
+        'Colleges of Technology',
+        'Polytechnic Institutes'
+      ]
+    }
+  },
+  {
+    key: 'medical_colleges',
+    patterns: [/\b(medical\s*college\w*|nursing\s*college\w*|pharmacy\s*college\w*|mbbs\s*college\w*)\b/i],
+    categoryFamily: 'education',
+    label: 'Medical, Nursing & Pharmacy Colleges',
+    strictFilterRe: /(medical\s*college|nursing\s*college|pharmacy\s*college|dental\s*college|mbbs|medical\s*institute)/i,
+    rejectRe: /(primary\s*school|elementary|preschool|intermediate\s*college|junior\s*college)/i,
+    synonyms: {
+      IN: [
+        'Medical Colleges & Hospitals',
+        'Govt Medical Colleges',
+        'Private Medical Teaching Hospitals',
+        'Nursing & Paramedical Colleges',
+        'Dental & Pharmacy Medical Colleges'
+      ],
+      default: [
+        'Medical Colleges',
+        'Teaching Hospitals',
+        'Nursing Colleges'
+      ]
+    }
   }
 ];
 

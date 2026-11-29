@@ -23,6 +23,23 @@ module.exports = {
         'Medical & Pharmacy Colleges',
         'Junior Colleges & IIT Academies'
       ],
+      intermediate_colleges: [
+        'Intermediate Colleges',
+        'Junior Colleges',
+        '+2 Junior Colleges',
+        'Intermediate College for Girls',
+        'Intermediate College for Boys',
+        'MPC & BiPC Intermediate Colleges',
+        'Intermediate Residential Colleges'
+      ],
+      degree_colleges: [
+        'Degree Colleges',
+        'Degree College for Women',
+        'Degree College for Men',
+        'Govt Degree Colleges',
+        'Degree & PG Colleges',
+        'B.Sc, B.Com & B.A Degree Colleges'
+      ],
       coaching: [
         'IIT-JEE & NEET Coaching Centers',
         'Civil Services & UPSC Academies',

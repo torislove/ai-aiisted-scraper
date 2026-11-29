@@ -152,7 +152,12 @@ function registerPublicRoutes(app, orchestrator) {
         subcategories: pickSubs(p.byCountry)
       });
     }
-    const tradeKeys = ['plumbing_trades', 'electrical_trades', 'hvac_trades', 'roofing_trades', 'pest_control', 'cleaning_services', 'solar_energy', 'borewell_pump_repair', 'geyser_appliance_repair', 'business_formation_pro'];
+    const tradeKeys = [
+      'plumbing_trades', 'electrical_trades', 'hvac_trades', 'roofing_trades',
+      'pest_control', 'cleaning_services', 'solar_energy', 'borewell_pump_repair',
+      'geyser_appliance_repair', 'business_formation_pro',
+      'intermediate_colleges', 'degree_colleges', 'engineering_colleges', 'medical_colleges'
+    ];
     for (const n of PARTICULAR_NICHE_REGISTRY.filter((x) => tradeKeys.includes(x.key))) {
       pushItem({
         key: n.key,

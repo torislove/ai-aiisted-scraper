@@ -384,6 +384,10 @@ export function suggestTypoFix(rawQuery = '') {
 }
 
 const PARTICULAR_CLIENT_EXPANSIONS = [
+  { key: 'intermediate_colleges', label: 'Intermediate & Junior Colleges (+2)', matchRe: /\b(intermediate\s*college\w*|junior\s*college\w*|inter\s*college\w*|\+2\s*college\w*|plus\s*two\s*college\w*)\b/i, subcategories: ['Intermediate Colleges', 'Junior Colleges', '+2 Junior Colleges', 'Intermediate College for Girls', 'Intermediate College for Boys', 'MPC & BiPC Intermediate Colleges', 'Intermediate Residential Colleges'] },
+  { key: 'degree_colleges', label: 'Degree Colleges (Arts, Science & Commerce)', matchRe: /\b(degree\s*college\w*|arts\s*(?:&|and)\s*science\s*college\w*|degree\s*(?:&|and)\s*pg\s*college\w*)\b/i, subcategories: ['Degree Colleges', 'Degree College for Women', 'Degree College for Men', 'Govt Degree Colleges', 'Degree & PG Colleges', 'B.Sc, B.Com & B.A Degree Colleges'] },
+  { key: 'engineering_colleges', label: 'Engineering & Technology Colleges', matchRe: /\b(engineering\s*college\w*|polytechnic\s*(?:college|institute)\w*|b\.?tech\s*college\w*)\b/i, subcategories: ['Engineering Colleges', 'B.Tech & M.Tech Engineering Colleges', 'Autonomous Engineering Colleges', 'Polytechnic & Diploma Institutes', 'Computer Science & IT Institutes'] },
+  { key: 'medical_colleges', label: 'Medical, Nursing & Pharmacy Colleges', matchRe: /\b(medical\s*college\w*|nursing\s*college\w*|pharmacy\s*college\w*|mbbs\s*college\w*)\b/i, subcategories: ['Medical Colleges & Hospitals', 'Govt Medical Colleges', 'Private Medical Teaching Hospitals', 'Nursing & Paramedical Colleges', 'Dental & Pharmacy Medical Colleges'] },
   { key: 'eye_hospital', label: 'Eye Hospitals & Ophthalmology', matchRe: /\b(eye\s*(?:hospital|clinic|care|cent(?:er|re))?|netralaya\w*|ophthalmolog\w*|cataract|lasik|augenklinik)\b/i, subcategories: ['Eye Hospitals & Laser Centers', 'Ophthalmology & Cataract Clinics', 'Retina & Eye Care Centers'] },
   { key: 'dental_implants', label: 'Dental Implants Centers', matchRe: /\b(dental\s*implants?|implants?\s*cent(?:er|re)|^implants?$)\b/i, subcategories: ['Dental Implants Centers', 'Implant Dentistry & Oral Surgery', 'Full Mouth Dental Implants'] },
   { key: 'wedding_photography', label: 'Wedding & Candid Photography', matchRe: /\b(wedding\s*photograph\w*|candid\s*photograph\w*|pre\s*wedding|maternity\s*shoot|drone\s*photograph\w*)\b/i, subcategories: ['Wedding Photographers & Cinematographers', 'Candid Wedding Photographers'] },
@@ -397,6 +401,14 @@ export function classifyClientQuery(rawQuery = '', country = 'IN') {
   const stripped = normalized.replace(/\s+(?:in|near|at|around)\s+[\w\s,.-]+$/i, '').trim();
   const intent = detectClientIntent(stripped || normalized, country);
 
+  // 1. Particular Specific Niches take absolute priority over broad umbrellas
+  for (const niche of PARTICULAR_CLIENT_EXPANSIONS) {
+    if (niche.matchRe.test(normalized) || (stripped && niche.matchRe.test(stripped))) {
+      return { mode: 'niche', intentType: intent.intentType || 'service', intentMeta: intent.meta || INTENT_META.service, umbrella: { key: niche.key, label: niche.label }, subcategories: niche.subcategories };
+    }
+  }
+
+  // 2. Generic Umbrellas (Broad search)
   for (const item of UMBRELLA_TAXONOMY) {
     if (item.matchRe.test(normalized) || (stripped && item.matchRe.test(stripped)) || normalized.toLowerCase() === item.key || (stripped && stripped.toLowerCase() === item.key)) {
       const subs = item.key === 'clinics' ? getDoctorSubsForCountry(country) : item.subcategories;
@@ -422,11 +434,6 @@ export function classifyClientQuery(rawQuery = '', country = 'IN') {
   if (trade) {
     const iType = trade.intentType || 'service';
     return { mode: 'niche', intentType: iType, intentMeta: INTENT_META[iType] || INTENT_META.service, umbrella: { key: trade.key, label: trade.label }, subcategories: trade.subcategories };
-  }
-  for (const niche of PARTICULAR_CLIENT_EXPANSIONS) {
-    if (niche.matchRe.test(normalized) || (stripped && niche.matchRe.test(stripped))) {
-      return { mode: 'niche', intentType: intent.intentType, intentMeta: intent.meta, umbrella: { key: niche.key, label: niche.label }, subcategories: niche.subcategories };
-    }
   }
   return { mode: 'niche', intentType: intent.intentType, intentMeta: intent.meta, umbrella: null, subcategories: [] };
 }

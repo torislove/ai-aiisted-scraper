@@ -75,8 +75,97 @@ const MASTER_ENTRIES = [
 
   { key: 'colleges', sector: 'education', intentType: 'service',
     label: 'Colleges & Universities',
-    aliases: ['college','colleges','university','universities','engineering college','medical college','degree college','polytechnic','tafe','higher education'],
+    aliases: ['college','colleges','university','universities','tafe','higher education'],
     subvectors: { IN: ['Engineering & Technology Colleges','Medical & Nursing Colleges','Degree, Arts & Science Colleges','Management & MBA Institutes','Pharmacy & Polytechnic Colleges','Law Colleges'], default: ['Universities & State Colleges','Community & Junior Colleges','Medical & Nursing Schools','Business & MBA Schools'] }
+  },
+
+  { key: 'intermediate_colleges', sector: 'education', intentType: 'service', isParticular: true, mode: 'laser_domain_purity',
+    label: 'Intermediate & Junior Colleges (+2)',
+    aliases: ['intermediate college','intermediate colleges','junior college','junior colleges','inter college','inter colleges','+2 college','+2 colleges','plus two college','plus two colleges','intermediate education','inter collge','inter collegs','intermediate collges','junior collges'],
+    strictFilterRe: /(intermediate|junior\s*college|\+2|plus\s*two|inter\s*college)/i,
+    rejectRe: /(primary\s*school|elementary|kindergarten|preschool|play\s*school|daycare|nursery|engineering\s*college|medical\s*college|law\s*college|mba|b-school)/i,
+    subvectors: {
+      IN: [
+        'Intermediate Colleges',
+        'Junior Colleges',
+        '+2 Junior Colleges',
+        'Intermediate College for Girls',
+        'Intermediate College for Boys',
+        'MPC & BiPC Intermediate Colleges',
+        'Intermediate Residential Colleges'
+      ],
+      default: [
+        'Junior Colleges',
+        'Community Colleges',
+        'Higher Secondary Colleges',
+        'Pre-University Colleges'
+      ]
+    }
+  },
+
+  { key: 'degree_colleges', sector: 'education', intentType: 'service', isParticular: true, mode: 'laser_domain_purity',
+    label: 'Degree Colleges (Arts, Science & Commerce)',
+    aliases: ['degree college','degree colleges','arts and science college','arts and science colleges','degree and pg college','degree and pg colleges','degree college for women','degree college for men','degree collges','degree colege','govt degree college'],
+    strictFilterRe: /(degree\s*college|arts\s*(&|and)\s*science|degree\s*(&|and)\s*pg|b\.?sc|b\.?com|b\.?a\s*college)/i,
+    rejectRe: /(primary\s*school|elementary|kindergarten|preschool|play\s*school|daycare|nursery)/i,
+    subvectors: {
+      IN: [
+        'Degree Colleges',
+        'Degree College for Women',
+        'Degree College for Men',
+        'Govt Degree Colleges',
+        'Degree & PG Colleges',
+        'B.Sc, B.Com & B.A Degree Colleges'
+      ],
+      default: [
+        'Degree Colleges',
+        'Undergraduate Degree Colleges',
+        'Arts and Science Colleges',
+        'Degree Colleges for Women'
+      ]
+    }
+  },
+
+  { key: 'engineering_colleges', sector: 'education', intentType: 'service', isParticular: true, mode: 'laser_domain_purity',
+    label: 'Engineering & Technology Colleges',
+    aliases: ['engineering college','engineering colleges','technology institute','technology institutes','btech college','btech colleges','polytechnic','polytechnic college','polytechnic colleges','polytechnic institute','polytecnic college'],
+    strictFilterRe: /(engineering|technology\s*institute|polytechnic|b\.?tech|m\.?tech|institute\s*of\s*technology)/i,
+    rejectRe: /(primary\s*school|elementary|preschool|intermediate\s*college|junior\s*college)/i,
+    subvectors: {
+      IN: [
+        'Engineering Colleges',
+        'B.Tech & M.Tech Engineering Colleges',
+        'Autonomous Engineering Colleges',
+        'Polytechnic & Diploma Institutes',
+        'Computer Science & IT Institutes'
+      ],
+      default: [
+        'Engineering Colleges',
+        'Colleges of Technology',
+        'Polytechnic Institutes'
+      ]
+    }
+  },
+
+  { key: 'medical_colleges', sector: 'education', intentType: 'service', isParticular: true, mode: 'laser_domain_purity',
+    label: 'Medical, Nursing & Pharmacy Colleges',
+    aliases: ['medical college','medical colleges','medical school','medical schools','nursing college','nursing colleges','pharmacy college','pharmacy colleges'],
+    strictFilterRe: /(medical\s*college|nursing\s*college|pharmacy\s*college|dental\s*college|mbbs|medical\s*institute)/i,
+    rejectRe: /(primary\s*school|elementary|preschool|intermediate\s*college|junior\s*college)/i,
+    subvectors: {
+      IN: [
+        'Medical Colleges & Hospitals',
+        'Govt Medical Colleges',
+        'Private Medical Teaching Hospitals',
+        'Nursing & Paramedical Colleges',
+        'Dental & Pharmacy Medical Colleges'
+      ],
+      default: [
+        'Medical Colleges & Teaching Hospitals',
+        'Colleges of Medicine',
+        'Nursing Schools & Colleges'
+      ]
+    }
   },
 
   { key: 'coaching', sector: 'education', intentType: 'service',
@@ -448,18 +537,19 @@ try { _getSqliteDb(); } catch (_) {}
 // ─── 4. RESOLUTION ───────────────────────────────────────────────────────────
 function _buildResult(entry, cc) {
   const subvectors = entry.subvectors[cc] || entry.subvectors.default || [];
+  const isParticular = Boolean(entry.isParticular || entry.mode === 'laser_domain_purity');
   return {
     key: entry.key,
     label: entry.label,
     sector: entry.sector,
     intentType: entry.intentType,
-    isGeneric: true,
-    isParticular: false,
-    mode: 'umbrella',
+    isGeneric: !isParticular,
+    isParticular,
+    mode: isParticular ? 'laser_domain_purity' : 'umbrella',
     countryCode: cc,
     subvectors,
-    strictFilterRe: null,
-    rejectRe: null,
+    strictFilterRe: entry.strictFilterRe || null,
+    rejectRe: entry.rejectRe || null,
   };
 }
 

@@ -28,6 +28,14 @@ const WORD_TYPOS = {
   slon: 'salons', lawer: 'lawyers', lwayer: 'lawyers', lawyrs: 'lawyers', attorny: 'attorneys', attornies: 'attorneys',
   scool: 'schools', shools: 'schools', schols: 'schools',
   colege: 'colleges', collegs: 'colleges', colloge: 'colleges', colloges: 'colleges', coleges: 'colleges', collages: 'colleges', collage: 'colleges', colleg: 'colleges',
+  intermidiate: 'intermediate', intermedate: 'intermediate', intemediate: 'intermediate', intermediat: 'intermediate', intermadiate: 'intermediate',
+  degre: 'degree', deree: 'degree', dgree: 'degree', degri: 'degree',
+  polytecnic: 'polytechnic', polytechinc: 'polytechnic', politechnic: 'polytechnic', polytecnik: 'polytechnic',
+  engeneering: 'engineering', enginering: 'engineering', enigneering: 'engineering', engneering: 'engineering',
+  orthopidic: 'orthopedic', orthopadic: 'orthopedic', ortho: 'orthopedic',
+  pediatrc: 'pediatric', paediatric: 'pediatric', pedatric: 'pediatric', paediatrics: 'pediatric',
+  dermatologst: 'dermatologist', dermotologist: 'dermatologist', dermatology: 'dermatology',
+  videogrpher: 'videographers', cinematogrpher: 'cinematographers', cinematographer: 'cinematographers',
   univercity: 'universities', univercities: 'universities', univeristy: 'universities', universites: 'universities',
   realtorss: 'realtors', reltors: 'realtors', proprty: 'property',
   acountants: 'accountants', manufacuring: 'manufacturing', manufcturing: 'manufacturing',
@@ -59,6 +67,12 @@ const WORD_TYPOS = {
   'sweet shop': 'sweet shops', mithai: 'sweet shops',
   'rice mill': 'rice mills', 'dal mill': 'flour mills', 'oil mill': 'oil mills',
   chekku: 'oil mills', 'flour mill': 'flour mills',
+  // Specific educational discipline phrases
+  'inter college': 'intermediate colleges', 'inter colleges': 'intermediate colleges',
+  'intermediate college': 'intermediate colleges', 'junior college': 'junior colleges',
+  'degree college': 'degree colleges', 'engineering college': 'engineering colleges',
+  'medical college': 'medical colleges', 'polytechnic college': 'polytechnic colleges',
+  'polytechnic institute': 'polytechnic colleges',
 };
 
 const CITY_ALIASES = {
@@ -83,7 +97,7 @@ const CITY_ALIASES = {
 const CANONICAL_CATEGORIES = [
   'hospitals', 'clinics', 'doctors', 'dental', 'dentists', 'dental implants', 'dental clinic', 'orthopedic', 'eye hospital',
   'maternity', 'pediatric', 'cardiology', 'oncology', 'neurology', 'ent', 'gastroenterology', 'urology',
-  'schools', 'colleges', 'universities', 'contractors', 'builders', 'plumbers', 'electricians', 'roofing',
+  'schools', 'colleges', 'universities', 'intermediate', 'degree', 'junior colleges', 'intermediate colleges', 'degree colleges', 'engineering colleges', 'medical colleges', 'polytechnic', 'contractors', 'builders', 'plumbers', 'electricians', 'roofing',
   'lawyers', 'attorneys', 'solicitors', 'advocates', 'restaurants', 'hotels', 'automotive', 'salons', 'real estate', 'accountants',
   'manufacturing', 'wholesale', 'pharmacies', 'chemists', 'diagnostics', 'pathology',
   'retail', 'supermarkets', 'electronics', 'jewellery', 'furniture', 'clothing',
@@ -191,7 +205,12 @@ function normalizeCategory(raw = '') {
     if (f) { changed = true; return f; }
     return w;
   });
-  return { value: out.join(' '), changed };
+  const candidate = out.join(' ');
+  const candidateLow = candidate.toLowerCase();
+  if (WORD_TYPOS[candidateLow]) {
+    return { value: WORD_TYPOS[candidateLow], changed: true };
+  }
+  return { value: candidate, changed: changed || candidateLow !== low };
 }
 
 function normalizeLocation(raw = '') {

@@ -27,11 +27,19 @@ The Sovereign Lead Harvester is an ultra-fast, zero-Chromium lead extraction and
    - **Implants Safeguard**: Bare `implants` or `implant center` resolves strictly to `dental implants` and rejects hair, breast, or cochlear implants.
 
 3. **Generic Umbrella (`23` Sectors) vs. Particular Niche Taxonomy & Every-Zone Sweep**:
-   - Both Frontend (`shared/data/taxonomyClient.js`) and Backend (`server/src/taxonomy/umbrellas.js`) maintain **exact 1:1 parity across 23 Generic Umbrellas**:
-     1. `hospitals` (all 15 hospital specialties: *Multi-Speciality, Super Speciality, General/Nursing Homes, Dental Hospitals, Orthopedic, Eye/Ophthalmic, Maternity/IVF, Pediatric, Cardiac, Oncology, Neurology, ENT, Gastro, Urology, Trauma/Emergency*)
-     2. `clinics` | 3. `dental` | 4. `schools` | 5. `colleges` | 6. `contractors` | 7. `lawyers` | 8. `restaurants` | 9. `hotels` | 10. `automotive` | 11. `salons` | 12. `real_estate` | 13. `financial` | 14. `manufacturing` | 15. `wholesale` | 16. `pharmacies` | 17. `diagnostics` | 18. `retail` | 19. `it_software` | 20. `logistics` | 21. `fitness` | 22. `events` | 23. `veterinary`.
-   - **Generic Umbrella Mode**: Expands into ALL nation-localized specialty sub-categories and sweeps every municipal zone (`Ward 1..N`) while permitting all specialties inside that sector.
-   - **Particular Niche Mode**: Single-specialty searches (`orthopedic hospital`, `dental implants`, `eye hospital`, `plumber`, `pest control`) expand only tight synonyms, split `&`/`/` clauses as `OR` terms, require meaningful stems on descriptive queries, and reject cross-specialty results.
+   - Both Frontend (`shared/data/taxonomyClient.js`) and Backend (`server/src/taxonomy/umbrellas.js` & `classifier.js`) maintain **strict tri-tier differentiation**:
+     1. **Tier 1: Generic Umbrellas (23 Sectors)**:
+        `hospitals`, `clinics`, `dental`, `schools`, `colleges`, `contractors`, `lawyers`, `restaurants`, `hotels`, `automotive`, `salons`, `real_estate`, `financial`, `manufacturing`, `wholesale`, `pharmacies`, `diagnostics`, `retail`, `it_software`, `logistics`, `fitness`, `events`, `veterinary`.
+        - Expands into ALL nation-localized specialty sub-categories and sweeps every municipal zone (`Ward 1..N`) while permitting all specialties inside that sector.
+     2. **Tier 2: Particular Specific Niches (Laser Precision)**:
+        - Triggered when user specifies a specific discipline (e.g. `Intermediate Colleges`, `Degree Colleges`, `Engineering Colleges`, `Medical Colleges`, `Dental Clinics`, `Orthopedic Doctors`, `Eye Hospitals`, `Wedding Photographers`).
+        - **NEVER** collapses or bleeds into the broader generic umbrella (e.g., intermediate college searches never query MBA/engineering, nor return primary schools).
+        - Generates 5–7 **laser-targeted sub-facets** of that specific niche (e.g. for `Intermediate Colleges`: *Intermediate Colleges, Junior Colleges, +2 Junior Colleges, Intermediate College for Girls, Intermediate College for Boys, MPC & BiPC Intermediate Colleges, Intermediate Residential Colleges*; for `Degree Colleges`: *Degree Colleges, Degree College for Women, Degree College for Men, Govt Degree Colleges, Degree & PG Colleges, B.Sc & B.Com Degree Colleges*).
+        - Bypasses broad umbrella matching in both frontend (`taxonomyClient.js`) and backend (`classifier.js`).
+        - Sweeps all laser sub-facets across all engines (Gosom Go, Direct GMap RPC, JustDial JSON via exact `ncatid`, YellowPages, OSM POIs, Social Dorks) in every municipal zone.
+        - **Context-Aware Purity Gating**: Enforces strict discipline matching (`passesUniversalPurityGate`) and rejects cross-sector bleed.
+     3. **Tier 3: Compound & Freeform Niches**:
+        - Split `&`/`/` clauses as `OR` terms while preserving leading qualifiers and trailing head nouns (`expandCompoundSearchPhrases`).
 
 4. **Progressive Multi-Engine Streaming & Strict Resource Protection (Zero Chromium)**:
    - Never launch Chromium/Puppeteer/Playwright browsers for scraping.

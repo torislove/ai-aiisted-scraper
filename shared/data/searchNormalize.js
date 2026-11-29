@@ -28,6 +28,12 @@ export const STATIC_WORD_TYPOS = {
   lawer: 'lawyers', lwayer: 'lawyers', lawyrs: 'lawyers', attorny: 'attorneys', attornies: 'attorneys', soliciter: 'solicitors', advocat: 'advocates',
   scool: 'schools', shools: 'schools', schols: 'schools', schol: 'schools', schoools: 'schools',
   colege: 'colleges', collegs: 'colleges', colloge: 'colleges', colloges: 'colleges', coleges: 'colleges', collages: 'colleges', collage: 'colleges', colleg: 'colleges',
+  intermidiate: 'intermediate', intermedate: 'intermediate', intemediate: 'intermediate', intermediat: 'intermediate', intermadiate: 'intermediate',
+  degre: 'degree', deree: 'degree', dgree: 'degree', degri: 'degree',
+  polytecnic: 'polytechnic', polytechinc: 'polytechnic', politechnic: 'polytechnic',
+  orthopidic: 'orthopedic', orthopadic: 'orthopedic', ortho: 'orthopedic',
+  paediatric: 'pediatric', paediatrics: 'pediatric',
+  videogrpher: 'videographers', cinematogrpher: 'cinematographers',
   univercity: 'universities', univercities: 'universities', univeristy: 'universities', universites: 'universities', unversity: 'universities',
   enginering: 'engineering', enigneering: 'engineering', engeneering: 'engineering',
   realtorss: 'realtors', reltors: 'realtors', realtor: 'realtors', proprty: 'property',
@@ -49,6 +55,10 @@ export const STATIC_WORD_TYPOS = {
   tiffin: 'tiffin centers', dhaba: 'restaurants',
   mithai: 'sweet shops', chekku: 'oil mills',
   mandap: 'banquet halls',
+  'inter college': 'intermediate colleges', 'inter colleges': 'intermediate colleges',
+  'intermediate college': 'intermediate colleges', 'junior college': 'junior colleges',
+  'degree college': 'degree colleges', 'engineering college': 'engineering colleges',
+  'medical college': 'medical colleges', 'polytechnic college': 'polytechnic colleges',
 };
 
 export const CITY_ALIASES = {
@@ -74,7 +84,7 @@ export const CITY_ALIASES = {
 const CANONICAL_CATEGORIES = [
   'hospitals', 'clinics', 'doctors', 'dental', 'dentists', 'dental implants', 'dental clinic', 'orthopedic', 'eye hospital',
   'maternity', 'pediatric', 'cardiology', 'oncology', 'neurology', 'ent', 'gastroenterology', 'urology',
-  'schools', 'colleges', 'universities', 'engineering', 'contractors', 'builders', 'plumbers', 'electricians', 'roofing',
+  'schools', 'colleges', 'universities', 'engineering', 'intermediate', 'degree', 'junior colleges', 'intermediate colleges', 'degree colleges', 'engineering colleges', 'medical colleges', 'polytechnic', 'contractors', 'builders', 'plumbers', 'electricians', 'roofing',
   'lawyers', 'attorneys', 'solicitors', 'advocates', 'restaurants', 'hotels', 'automotive', 'salons', 'real estate', 'realtors', 'accountants',
   'manufacturing', 'manufacturers', 'wholesale', 'wholesalers', 'pharmacies', 'chemists', 'diagnostics', 'pathology',
   'retail', 'supermarkets', 'electronics', 'jewellery', 'furniture', 'clothing',
@@ -219,7 +229,12 @@ export function normalizeCategoryText(rawCat = '') {
     }
     return w;
   });
-  return { value: fixedWords.join(' '), changed };
+  const candidate = fixedWords.join(' ');
+  const candidateLow = candidate.toLowerCase();
+  if (STATIC_WORD_TYPOS[candidateLow]) {
+    return { value: STATIC_WORD_TYPOS[candidateLow], changed: true };
+  }
+  return { value: candidate, changed: changed || candidateLow !== wholeLower };
 }
 
 export function normalizeCityName(rawCity = '') {
