@@ -4,10 +4,7 @@ import AdminLayout from './components/AdminLayout';
 import AdminLogin from './views/AdminLogin';
 import { adminFetch, getAuthToken } from './apiConfig';
 
-const AdminOverview = lazy(() => import('./views/AdminOverview'));
-const AdminDataVault = lazy(() => import('./views/AdminDataVault'));
-const AdminCountries = lazy(() => import('./views/AdminCountries'));
-const AdminClients = lazy(() => import('./views/AdminClients'));
+
 
 function PageLoader() {
   return (
@@ -76,16 +73,8 @@ export default function App() {
   return (
     <Suspense fallback={<PageLoader />}>
       <Routes>
-        <Route path="/" element={<AdminLayout onLogout={handleLogout} />}>
-          <Route index element={<AdminOverview />} />
-          <Route path="data-vault" element={<AdminDataVault />} />
-          <Route path="countries" element={<AdminCountries />} />
-          <Route path="clients" element={<AdminClients />} />
-          {/* Backward compatibility redirects */}
-          <Route path="customers" element={<Navigate to="/clients" replace />} />
-          <Route path="trending" element={<Navigate to="/countries" replace />} />
-          <Route path="popups" element={<Navigate to="/" replace />} />
-        </Route>
+        <Route path="/" element={<AdminLayout onLogout={handleLogout} />} />
+        {/* Every legacy admin URL now lands on the single scrolling console. */}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Suspense>

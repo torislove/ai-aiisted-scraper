@@ -124,7 +124,10 @@ export function useMasterStream({ onVendorReceived, onActivePoint, onSweepFinish
     try {
       lastDoneKeyRef.current = '';
       setScanning(true);
-      if (sessionId) setActiveStreamSessionId(sessionId);
+      if (sessionId) {
+        setActiveStreamSessionId(sessionId);
+        try { streamRef.current?.reconnect(); } catch (_) {}
+      }
       const res = await startMasterSweepApi({
         query,
         location,
@@ -138,8 +141,11 @@ export function useMasterStream({ onVendorReceived, onActivePoint, onSweepFinish
       });
       if (res?.runId || res?.sessionId) {
         setCurrentRun(res);
-        setActiveStreamSessionId(res.sessionId || res.runId);
-        try { streamRef.current?.reconnect(); } catch (_) {}
+        const sid = res.sessionId || res.runId;
+        setActiveStreamSessionId(sid);
+        if (sid !== sessionId) {
+          try { streamRef.current?.reconnect(); } catch (_) {}
+        }
       }
       return res;
     } catch (err) {

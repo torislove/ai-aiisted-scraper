@@ -18,8 +18,6 @@ export default function SovereignFlagStrip({
   countriesOverview = {}
 }) {
   const activeCountry = getCountryByCode(selectedCountry);
-  const overviewList = countriesOverview?.[selectedCountry] || [];
-  const countMap = new Map(overviewList.map((item) => [item.city.toLowerCase(), item]));
 
   return (
     <div
@@ -78,7 +76,7 @@ export default function SovereignFlagStrip({
         ))}
       </div>
 
-      {/* 2. Target Cities & Wards for Active Country — Center-Aligned */}
+      {/* 2. Target Cities for Active Country — Center-Aligned */}
       {activeCountry.cities?.length > 0 && (
         <div
           style={{
@@ -112,12 +110,6 @@ export default function SovereignFlagStrip({
 
           {activeCountry.cities.map((ct) => {
             const active = Boolean(selectedCity && selectedCity.toLowerCase().includes(ct.toLowerCase()));
-            const stats = countMap.get(ct.toLowerCase());
-            const zoneLabel = stats
-              ? stats.allCount > stats.smartCount
-                ? `${stats.smartCount}/${stats.allCount}`
-                : `${stats.smartCount}`
-              : '';
             return (
               <button
                 key={ct}
@@ -141,21 +133,6 @@ export default function SovereignFlagStrip({
                 }}
               >
                 <span>{ct}</span>
-                {zoneLabel && (
-                  <span
-                    className="lp-tabular"
-                    style={{
-                      fontSize: 10,
-                      fontWeight: 800,
-                      padding: '1px 5px',
-                      borderRadius: 6,
-                      background: active ? 'rgba(255,255,255,0.22)' : '#f0f9ff',
-                      color: active ? '#ffffff' : '#0369a1'
-                    }}
-                  >
-                    {zoneLabel}
-                  </span>
-                )}
               </button>
             );
           })}

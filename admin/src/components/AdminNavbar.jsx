@@ -5,10 +5,12 @@ import { ExternalLink, Laptop, Server, LogOut, Menu, X } from 'lucide-react';
 import BrandLogo from './BrandLogo';
 import { adminFetch, MASTER_URL, CLIENT_URL } from '../apiConfig';
 import useIsMobileViewport from '../hooks/useIsMobileViewport';
+import { ADMIN_SECTIONS, scrollToAdminSection } from '../utils/adminSections';
 
 export default function AdminNavbar({ onLogout }) {
   const [engineAlive, setEngineAlive] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [section, setSection] = useState('overview');
   const isMobile = useIsMobileViewport(980);
 
   const masterUrl = `${MASTER_URL}/command`;
@@ -32,12 +34,16 @@ export default function AdminNavbar({ onLogout }) {
     };
   }, []);
 
-  const navLinks = [
-    { to: '/', label: '01 Fleet Overview', end: true },
-    { to: '/data-vault', label: '02 Universal Data Vault' },
-    { to: '/countries', label: '03 5 Sovereign Nations' },
-    { to: '/clients', label: '04 Client Accounts' }
-  ];
+  useEffect(() => {
+    const onSection = (event) => setSection(event.detail);
+    window.addEventListener('admin:active-section', onSection);
+    return () => window.removeEventListener('admin:active-section', onSection);
+  }, []);
+
+  const jump = (id) => {
+    setMobileOpen(false);
+    scrollToAdminSection(id);
+  };
 
   return (
     <header className="lx-single-nav" style={{ zIndex: 40 }}>
@@ -62,45 +68,47 @@ export default function AdminNavbar({ onLogout }) {
               boxShadow: 'inset 0 1px 1px rgba(255, 255, 255, 0.95)'
             }}
           >
-            {navLinks.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                style={({ isActive }) => ({
-                  position: 'relative',
-                  textDecoration: 'none',
-                  fontSize: 11.5,
-                  fontWeight: isActive ? 850 : 650,
-                  color: isActive ? '#92400e' : '#475569',
-                  padding: '5px 12px',
-                  borderRadius: 999,
-                  whiteSpace: 'nowrap',
-                  transition: 'color 0.16s ease'
-                })}
-              >
-                {({ isActive }) => (
-                  <>
-                    {isActive && (
-                      <motion.span
-                        layoutId="adminGoldNavPill"
-                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                        style={{
-                          position: 'absolute',
-                          inset: 0,
-                          borderRadius: 999,
-                          background: 'linear-gradient(135deg, #ffffff 0%, #fffbeb 100%)',
-                          border: '1.5px solid rgba(217, 119, 6, 0.45)',
-                          boxShadow: '0 2px 10px rgba(217, 119, 6, 0.18)',
-                          zIndex: 0
-                        }}
-                      />
-                    )}
-                    <span style={{ position: 'relative', zIndex: 1 }}>{item.label}</span>
-                  </>
-                )}
-              </NavLink>
-            ))}
+            {ADMIN_SECTIONS.map((item) => {
+              const isActive = section === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => jump(item.id)}
+                  aria-current={isActive ? 'true' : undefined}
+                  style={{
+                    position: 'relative',
+                    border: 0,
+                    background: 'transparent',
+                    cursor: 'pointer',
+                    fontSize: 11.5,
+                    fontWeight: isActive ? 850 : 650,
+                    color: isActive ? '#92400e' : '#475569',
+                    padding: '5px 12px',
+                    borderRadius: 999,
+                    whiteSpace: 'nowrap',
+                    transition: 'color 0.16s ease'
+                  }}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="adminGoldNavPill"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      style={{
+                        position: 'absolute',
+                        inset: 0,
+                        borderRadius: 999,
+                        background: 'linear-gradient(135deg, #ffffff 0%, #fffbeb 100%)',
+                        border: '1.5px solid rgba(217, 119, 6, 0.45)',
+                        boxShadow: '0 2px 10px rgba(217, 119, 6, 0.18)',
+                        zIndex: 0
+                      }}
+                    />
+                  )}
+                  <span style={{ position: 'relative', zIndex: 1 }}>{item.label}</span>
+                </button>
+              );
+            })}
           </nav>
         )}
 
@@ -239,26 +247,29 @@ export default function AdminNavbar({ onLogout }) {
           }}
         >
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 }}>
-            {navLinks.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                onClick={() => setMobileOpen(false)}
-                style={({ isActive }) => ({
-                  textDecoration: 'none',
-                  padding: '10px 12px',
-                  borderRadius: 10,
-                  fontSize: 12,
-                  fontWeight: 750,
-                  background: isActive ? '#fffbeb' : '#f8fafc',
-                  border: `1px solid ${isActive ? '#d97706' : '#e2e8f0'}`,
-                  color: isActive ? '#92400e' : '#334155'
-                })}
-              >
-                {item.label}
-              </NavLink>
-            ))}
+            {ADMIN_SECTIONS.map((item) => {
+              const isActive = section === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => jump(item.id)}
+                  style={{
+                    textAlign: 'left',
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    fontSize: 12,
+                    fontWeight: 750,
+                    background: isActive ? '#fffbeb' : '#f8fafc',
+                    border: `1px solid ${isActive ? '#d97706' : '#e2e8f0'}`,
+                    color: isActive ? '#92400e' : '#334155',
+                    cursor: 'pointer'
+                  }}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', paddingTop: 4 }}>
             <a href={masterUrl} target="_blank" rel="noreferrer" style={{ flex: 1, textAlign: 'center', textDecoration: 'none', padding: '9px 10px', borderRadius: 10, background: '#0b1120', color: '#fde68a', fontSize: 11.5, fontWeight: 750 }}>

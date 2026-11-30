@@ -1,27 +1,21 @@
 /**
  * shared/landing/SinglePageLanding.jsx
- * Single Primary Search Experience (/):
- *  - Hosts the Main OmniSearchBar + Live 11-Country CityZonesExplorer + Stacked 11-Country Flags
- *  - Submitting a search launches straight into the active /command Cockpit (with ?autoStart=1)
- *  - Keeps an optional 10-lead preview in Section 2 (#live-proof)
+ * Cinematic search-first landing. The search bar is the hero; the value
+ * sections explain outcomes without exposing internal zone/subcategory mechanics.
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import axios from 'axios';
 import { getCountryByCode } from '../data/countries';
-import { useCityZones } from '../cockpit/useCityZones';
-import LandingHeroPreview from './LandingHeroPreview';
-import LandingStorySections from './LandingStorySections';
+import AuroraLandingHero from './AuroraLandingHero';
+import LandingValueSections from './LandingValueSections';
 
 export const PENDING_LAUNCH_KEY = 'lp_pending_launch';
 
 export default function SinglePageLanding({
-  apiBase = '/api',
   suggestFn,
   isMaster = false,
   customSearchBar = null,
-  customZoneExplorer = undefined,
   onOpenClientWorkspace,
   onOpenMasterWorkspace,
   onOpenPortalLogin
@@ -30,141 +24,90 @@ export default function SinglePageLanding({
   const [country, setCountry] = useState('IN');
   const [query, setQuery] = useState('');
   const [city, setCity] = useState('');
-  const [liveStats, setLiveStats] = useState(null);
-  const [freeTrialDays, setFreeTrialDays] = useState(7);
-  const [previewState, setPreviewState] = useState({
-    loading: false,
-    error: '',
-    query: '',
-    city: '',
-    country: 'IN',
-    leads: []
-  });
 
-  const cityZones = useCityZones({ city, country, initialMode: 'smart' });
+  // A suggestion bubble is a complete, professional query — fill every field,
+  // then hand focus back to the search pod so the user can press Enter.
+  const pickSuggestion = useCallback((item) => {
+    if (!item) return;
+    if (item.code) setCountry(item.code);
+    if (item.query) setQuery(item.query);
+    if (item.city) setCity(item.city);
+    window.setTimeout(() => {
+      window.dispatchEvent(new CustomEvent('scraper:focus-search'));
+    }, 40);
+  }, []);
 
-  useEffect(() => {
-    let alive = true;
-    axios
-      .get(`${apiBase}/public/stats`, { timeout: 5000 })
-      .then(({ data }) => {
-        if (alive && data?.ok) {
-          setLiveStats(data);
-          if (typeof data.freeTrialDays === 'number') setFreeTrialDays(data.freeTrialDays);
-        }
-      })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, [apiBase]);
+  const launchCockpitSearch = useCallback((subsOrOptions = {}, maybePayload = {}) => {
+    const isSubsArray = Array.isArray(subsOrOptions);
+    const subcategories = isSubsArray ? subsOrOptions : subsOrOptions?.subcategories;
+    const payload = isSubsArray
+      ? maybePayload
+      : {
+        query: subsOrOptions?.qOverride,
+        city: subsOrOptions?.cityOverride,
+        country: subsOrOptions?.countryOverride
+      };
 
-  const runPreview = useCallback(
-    async (qInput, cityInput, countryInput) => {
-      const targetCountry = (countryInput || country || 'IN').toUpperCase();
-      const meta = getCountryByCode(targetCountry);
-      const qClean = String(qInput || query || meta.vocabulary[0]?.category || '').trim();
-      const cClean = String(cityInput || city || meta.defaultCity || '').trim();
+    const cc = String(payload?.country || country || 'IN').toUpperCase();
+    const meta = getCountryByCode(cc);
+    const qFinal = String(payload?.query ?? query ?? '').trim();
+    const cFinal = String(payload?.city ?? city ?? '').trim();
+    if (!qFinal || !cFinal) return;
 
-      setPreviewState({ loading: true, error: '', query: qClean, city: cClean, country: targetCountry, leads: [] });
-      document.getElementById('live-proof')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    try {
+      sessionStorage.setItem(PENDING_LAUNCH_KEY, JSON.stringify({
+        query: qFinal,
+        city: cFinal,
+        country: cc,
+        subcategories: Array.isArray(subcategories) && subcategories.length ? subcategories : undefined
+      }));
+    } catch (_) { /* storage can be blocked */ }
 
-      try {
-        const { data } = await axios.get(`${apiBase}/public/preview`, {
-          params: { q: qClean, city: cClean, country: targetCountry },
-          timeout: 8000
-        });
-        if (data?.ok) {
-          setPreviewState({
-            loading: false,
-            error: '',
-            query: data.query || qClean,
-            city: data.city || cClean,
-            country: targetCountry,
-            leads: Array.isArray(data.leads) ? data.leads : []
-          });
-        } else {
-          setPreviewState((p) => ({ ...p, loading: false, error: data?.message || 'Preview unavailable right now.' }));
-        }
-      } catch (err) {
-        const msg = err?.response?.data?.message || 'Live preview engine busy — search above to launch in Cockpit.';
-        setPreviewState((p) => ({ ...p, loading: false, error: msg }));
-      }
-    },
-    [apiBase, country, query, city]
-  );
+    const params = new URLSearchParams();
+    params.set('country', cc);
+    params.set('q', qFinal);
+    params.set('city', cFinal);
+    params.set('zoneMode', 'all');
+    params.set('autoStart', '1');
 
-  const launchCockpitSearch = useCallback(
-    ({ subcategories, selectedZones, qOverride, cityOverride, countryOverride, autoStart = true } = {}) => {
-      const cc = (countryOverride || country || 'IN').toUpperCase();
-      const meta = getCountryByCode(cc);
-      const qFinal = String(qOverride ?? query ?? meta.vocabulary[0]?.category ?? '').trim();
-      const cFinal = String(cityOverride ?? city ?? meta.defaultCity ?? '').trim();
+    const path = `/command?${params.toString()}`;
+    if (isMaster) onOpenMasterWorkspace?.(navigate, path);
+    else onOpenClientWorkspace?.(navigate, path);
+  }, [country, query, city, isMaster, navigate, onOpenClientWorkspace, onOpenMasterWorkspace]);
 
-      try {
-        sessionStorage.setItem(
-          PENDING_LAUNCH_KEY,
-          JSON.stringify({
-            query: qFinal,
-            city: cFinal,
-            country: cc,
-            zoneMode: cityZones.zoneMode,
-            subcategories: Array.isArray(subcategories) && subcategories.length > 0 ? subcategories : undefined,
-            selectedZones:
-              Array.isArray(selectedZones) && selectedZones.length > 0
-                ? selectedZones
-                : cityZones.selectedZoneNames
-                  ? cityZones.effectiveZones
-                  : undefined
-          })
-        );
-      } catch (_) {}
-
-      const params = new URLSearchParams();
-      params.set('country', cc);
-      if (qFinal) params.set('q', qFinal);
-      if (cFinal) params.set('city', cFinal);
-      params.set('zoneMode', cityZones.zoneMode || 'all');
-      if (autoStart && qFinal && cFinal) params.set('autoStart', '1');
-
-      const path = `/command?${params.toString()}`;
-      if (isMaster) onOpenMasterWorkspace?.(navigate, path);
-      else onOpenClientWorkspace?.(navigate, path);
-    },
-    [country, query, city, cityZones, isMaster, navigate, onOpenClientWorkspace, onOpenMasterWorkspace]
-  );
+  const searchBar = typeof customSearchBar === 'function'
+    ? customSearchBar({
+      query,
+      setQuery,
+      city,
+      setCity,
+      country,
+      setCountry,
+      launchCockpitSearch
+    })
+    : customSearchBar;
 
   return (
-    <div style={{ width: '100%', display: 'flex', flexDirection: 'column' }}>
-      <LandingHeroPreview
+    <div className="lp-landing-dark">
+      <AuroraLandingHero
         country={country}
         setCountry={setCountry}
         query={query}
         setQuery={setQuery}
         city={city}
         setCity={setCity}
-        cityZones={cityZones}
         suggestFn={suggestFn}
-        previewState={previewState}
-        onRunPreview={runPreview}
-        onSearchToCockpit={launchCockpitSearch}
-        liveStats={liveStats}
-        isMaster={isMaster}
-        customSearchBar={typeof customSearchBar === 'function' ? customSearchBar({ query, setQuery, city, setCity, country, setCountry, launchCockpitSearch }) : customSearchBar}
-        customZoneExplorer={typeof customZoneExplorer === 'function' ? customZoneExplorer({ query, setQuery, city, setCity, country, setCountry, launchCockpitSearch }) : customZoneExplorer}
+        onSearch={launchCockpitSearch}
+        onPickSuggestion={pickSuggestion}
+        customSearchBar={searchBar}
       />
 
-      <LandingStorySections
+      <LandingValueSections
         country={country}
-        setCountry={setCountry}
-        onSelectExample={(cCode, cat, sampleCity) => {
-          setCountry(cCode);
-          setQuery(cat);
-          setCity(sampleCity);
-          runPreview(cat, sampleCity, cCode);
-        }}
+        freeTrialDays={7}
         onOpenClient={() => onOpenClientWorkspace?.(navigate, `/command?country=${country}`)}
         onOpenMaster={() => onOpenMasterWorkspace?.(navigate, `/command?country=${country}`)}
         onSignIn={(role) => onOpenPortalLogin?.(role, navigate, 'signin')}
-        freeTrialDays={freeTrialDays}
       />
     </div>
   );

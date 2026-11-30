@@ -44,7 +44,7 @@ export default function GoogleDoodleHero({ country = 'IN', isMaster = false, onP
       >
         <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#10b981' }} />
         <span style={{ fontSize: 11, fontWeight: 800, color: '#92400e', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
-          {isMaster ? 'Territory Fleet · Multi-Zone Sweeps' : 'City Cockpit · Municipal Ward Precision'}
+          {isMaster ? 'Territory Fleet · District & State scale' : 'City Cockpit · Locality precision'}
         </span>
         <span style={{ color: '#cbd5e1' }}>·</span>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700, color: 'var(--lp-ink-2)' }}>
@@ -58,8 +58,8 @@ export default function GoogleDoodleHero({ country = 'IN', isMaster = false, onP
 
       <p style={{ margin: '0 0 12px', fontSize: 'var(--lp-text-sm)', color: 'var(--lp-ink-3)', maxWidth: 560, lineHeight: 1.5, fontWeight: 500 }}>
         {isMaster
-          ? 'District & State scale coverage across 5 markets: HQ Urban Wards first, then Towns and Mandals / Sub-Divisions.'
-          : 'Search publicly listed commercial and trade directories across 5 markets — separating direct mobiles, STD landlines, official websites, and social profiles.'}
+          ? 'District and state scale coverage across 5 markets, with locality-level completeness and one clean, verified contact list.'
+          : 'Search publicly listed commercial and trade directories across 5 markets — with direct mobiles, landlines, websites and social profiles resolved for you.'}
       </p>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 8, maxWidth: 680 }}>

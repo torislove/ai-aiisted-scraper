@@ -6,7 +6,7 @@
    ========================================================================== */
 
 :root {
-  --w-bg: #f8fafc;
+  --w-bg: #ffffff;
   --w-bg-subtle: #f1f5f9;
   --w-surface: #ffffff;
   --w-surface-hover: #f8fafc;
@@ -54,11 +54,8 @@ body {
 .v2-root,
 .v2-root.v2-command,
 .v2-root.v2-executive-canvas {
-  background: var(--w-bg) !important;
-  background-image:
-    radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.9) 0%, transparent 80%),
-    radial-gradient(#e2e8f0 1px, transparent 1px) !important;
-  background-size: 100% 100%, 28px 28px !important;
+  background: #ffffff !important;
+  background-image: none !important;
   color: var(--w-text-primary) !important;
 }
 

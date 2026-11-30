@@ -1,6 +1,6 @@
 import React, { useId } from 'react';
 
-export default function BrandLogo({ size = 30 }) {
+export default function BrandLogo({ size = 30, onDark = false }) {
   const uid = useId().replace(/:/g, '');
   const bodyId = `admin-goldpin-${uid}`;
   const sheenId = `admin-pinsheen-${uid}`;
@@ -58,7 +58,7 @@ export default function BrandLogo({ size = 30 }) {
             fontSize: 16,
             fontWeight: 800,
             letterSpacing: '-0.03em',
-            color: '#0f172a'
+            color: onDark ? '#f8fafc' : '#0f172a'
           }}
         >
           Scraper
@@ -80,7 +80,7 @@ export default function BrandLogo({ size = 30 }) {
             fontWeight: 800,
             letterSpacing: '0.15em',
             textTransform: 'uppercase',
-            color: '#92400e',
+            color: onDark ? '#fbbf24' : '#92400e',
             marginTop: '2px'
           }}
         >

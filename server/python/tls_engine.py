@@ -11,6 +11,8 @@ import json
 import re
 import base64
 import threading
+import socket
+import ipaddress
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from http.server import HTTPServer, BaseHTTPRequestHandler
@@ -60,7 +62,30 @@ class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
 _HTTP_LOCAL = threading.local()
 
 
+def _is_public_http_url(raw):
+    """SSRF guard: only http(s) URLs whose DNS answers are global addresses."""
+    try:
+        value = str(raw or '').strip()
+        if not value:
+            return False
+        parsed = urllib.parse.urlparse(value if '://' in value else f'https://{value}')
+        if parsed.scheme not in ('http', 'https') or not parsed.hostname:
+            return False
+        host = parsed.hostname.strip().lower()
+        if host in ('localhost', 'metadata.google.internal') or host.endswith('.local') or host.endswith('.internal'):
+            return False
+        for info in socket.getaddrinfo(host, None):
+            ip = ipaddress.ip_address(info[4][0])
+            if not ip.is_global or ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
+                return False
+        return True
+    except Exception:
+        return False
+
+
 def _tls_fetch_text(url, impersonate="chrome", impersonate_os="windows", timeout=5):
+    if not _is_public_http_url(url):
+        return 0, ""
     try:
         if curl_requests is not None:
             sess = getattr(_HTTP_LOCAL, "curl_sess", None)
@@ -386,7 +411,7 @@ class TLSEngineHandler(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
         try:
-            self.request.settimeout(18.0)
+            self.request.settimeout(22.0)
         except Exception:
             pass
 
@@ -483,6 +508,8 @@ class TLSEngineHandler(BaseHTTPRequestHandler):
                 t_out = payload.get('timeout', 6)
 
                 def _tls_get(target_u):
+                    if not _is_public_http_url(target_u):
+                        return ""
                     if primp:
                         c = primp.Client(impersonate="chrome", impersonate_os="windows")
                         return c.get(target_u, timeout=t_out).text

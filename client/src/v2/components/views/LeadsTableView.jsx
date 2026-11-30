@@ -28,20 +28,20 @@ function AutoFolderPill({ folder, active, onOpenFolder }) {
         borderRadius: 10,
         fontSize: 11.5,
         fontWeight: 700,
-        background: active ? '#fffbeb' : '#ffffff',
-        color: active ? '#78350f' : 'var(--lp-ink-2)',
-        border: `1.5px solid ${active ? '#d97706' : 'rgba(15, 23, 42, 0.1)'}`,
+        background: active ? '#f2f5f9' : '#ffffff',
+        color: '#0b1220',
+        border: `1px solid ${active ? '#0b1220' : '#e6eaf0'}`,
         cursor: 'pointer',
         flexShrink: 0,
-        transition: 'all 120ms ease'
+        transition: 'background 90ms ease, border-color 90ms ease'
       }}
       title="Open saved folder and sub-folders"
     >
-      <Folder size={12} color="#d97706" fill="#fef3c7" />
+      <Folder size={12} color="#64748b" />
       <span>{folder.title}</span>
       <span
         className="lp-tabular"
-        style={{ padding: '1px 6px', borderRadius: 999, fontSize: 10.5, fontWeight: 800, background: active ? '#fde68a' : '#f1f5f9', color: active ? '#78350f' : '#475569' }}
+        style={{ padding: '1px 6px', borderRadius: 999, fontSize: 10.5, fontWeight: 700, background: active ? '#e6eaf0' : '#f7f9fc', color: '#334155' }}
       >
         {folder.totalLeads || 0}
       </span>
@@ -204,7 +204,6 @@ export default function LeadsTableView({
           >
             <span>
               Viewing: {activeSelection.folderTitle}
-              {activeSelection.subcategory ? ` › ${activeSelection.subcategory}` : ''}
               {activeSelection.sublocation ? ` › ${activeSelection.sublocation}` : ''}
               {activeSelection.segment ? ` › ${activeSelection.segment}` : ''}
             </span>
@@ -238,10 +237,10 @@ export default function LeadsTableView({
             padding: '4px 10px',
             borderRadius: 10,
             fontSize: 11,
-            fontWeight: 700,
-            background: '#fffbeb',
-            color: '#92400e',
-            border: '1px solid rgba(217, 119, 6, 0.34)',
+            fontWeight: 600,
+            background: '#ffffff',
+            color: '#334155',
+            border: '1px solid #e6eaf0',
             cursor: 'pointer',
             flexShrink: 0
           }}
@@ -292,8 +291,8 @@ export default function LeadsTableView({
         {pageRows.length === 0 ? (
           <EmptyState
             icon={Search}
-            title={scanning ? 'Scanning municipal wards…' : 'No matching leads in view'}
-            description={scanning ? 'Leads stream into this table as each ward completes.' : 'Adjust your filters above or start a new sweep.'}
+            title={scanning ? 'Searching your market…' : 'No matching leads in view'}
+            description={scanning ? 'Verified leads stream in as each area completes.' : 'Adjust your filters above or start a new sweep.'}
           />
         ) : (
           <>

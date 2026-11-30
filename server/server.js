@@ -42,6 +42,7 @@ process.on('uncaughtException', (err) => {
 });
 
 app.disable('x-powered-by');
+if (process.env.NODE_ENV === 'production') app.set('trust proxy', 1);
 app.use(securityHeaders);
 app.use(cors(buildCorsOptions()));
 app.use(express.json({ limit: '2mb' }));
@@ -195,7 +196,8 @@ app.post('/api/auth/login', authRateLimiter, (req, res) => {
 
 app.post('/api/auth/register', authRateLimiter, (req, res) => {
   try {
-    const result = auth.register(req.body);
+    const { name, email, password, company, remember } = req.body || {};
+    const result = auth.register({ name, email, password, company, remember, plan: 'starter' });
     setSessionCookie(res, req, result.token);
     res.json(result);
   } catch (err) {
@@ -293,10 +295,40 @@ app.post('/api/auth/change-password', authRateLimiter, (req, res) => {
   }
 });
 
+app.post('/api/auth/forgot-password', authRateLimiter, (req, res) => {
+  try {
+    const result = auth.requestPasswordReset(req.body?.email);
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+});
+
+app.post('/api/auth/reset-password', authRateLimiter, (req, res) => {
+  const { email, code, newPassword } = req.body || {};
+  try {
+    const result = auth.resetPasswordWithCode(email, code, newPassword);
+    setSessionCookie(res, req, result.token);
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+});
+
+app.post('/api/auth/logout-all', (req, res) => {
+  const token = getBearerToken(req);
+  const payload = token ? auth.verifyToken(token) : null;
+  if (!payload?.uid) return res.status(401).json({ success: false, message: 'Authentication required' });
+  auth.logoutAll(payload.uid);
+  clearSessionCookie(res, req);
+  res.json({ success: true, message: 'All sessions revoked.' });
+});
+
 app.post('/api/auth/reset-with-code', authRateLimiter, (req, res) => {
   const { email, code, newPassword } = req.body || {};
   try {
-    const result = auth.redeemResetCode(email, code, newPassword);
+    const result = auth.resetPasswordWithCode(email, code, newPassword);
+    setSessionCookie(res, req, result.token);
     res.json(result);
   } catch (err) {
     res.status(400).json({ success: false, message: err.message });

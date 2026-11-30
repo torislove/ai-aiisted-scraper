@@ -93,13 +93,13 @@ function LeadTableRow({
             <div className="lx-biz-addr" title={leadAddress} style={{ maxWidth: 460 }}>
               <MapPin size={11} color="#d97706" style={{ flexShrink: 0 }} />
               <span>{leadAddress}</span>
-              {vendor.zone && <em>{vendor.zone}</em>}
+              {vendor.locality && <em>{vendor.locality}</em>}
               {vendor.district && <em>{vendor.district}</em>}
               {distKm != null && distKm <= 500 && <em>{distKm} km</em>}
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 11, fontWeight: 650, color: '#64748b' }}>
-              <span>{safeStr(vendor.category) || 'Business'}{vendor.subcategory ? ` · ${safeStr(vendor.subcategory)}` : ''}</span>
+              <span>{safeStr(vendor.category) || 'Business'}</span>
               {vendor.pincode && <span style={{ color: '#475569', fontFamily: 'var(--lp-font-mono)' }}>· {vendor.pincode}</span>}
               {quality != null && (
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: quality >= 70 ? '#047857' : '#b45309', fontWeight: 750 }}>

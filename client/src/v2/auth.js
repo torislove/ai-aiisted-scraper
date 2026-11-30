@@ -85,7 +85,11 @@ export function getSession() {
     const raw = localStorage.getItem(SESSION_KEY) || sessionStorage.getItem(SESSION_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (!parsed?.token) return null;
+    if (!parsed?.token || parsed.token === 'dev-local-bypass-token') {
+      localStorage.removeItem(SESSION_KEY);
+      sessionStorage.removeItem(SESSION_KEY);
+      return null;
+    }
     if (parsed.expiresAt && new Date(parsed.expiresAt).getTime() < Date.now()) {
       localStorage.removeItem(SESSION_KEY);
       sessionStorage.removeItem(SESSION_KEY);

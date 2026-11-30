@@ -2,16 +2,16 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertCircle, ArrowRight, Building2, CheckCircle2, Eye, EyeOff,
-  KeyRound, Laptop, Loader2, LockKeyhole, Mail, Server, Sparkles, User
+  KeyRound, Laptop, Loader2, LockKeyhole, Mail, Server, ShieldCheck, Sparkles, User
 } from 'lucide-react';
 import BrandLogo from './components/BrandLogo';
+import DevSkipAuth from './components/DevSkipAuth';
 import LoginBrandPane, { LoginTopbar, GoogleMark, passwordStrength, useGoogleGsiSlot } from '@shared/auth/LoginBrandPane';
 import { openPortalLogin } from './utils/editionSwitch';
 import {
-  AUTH_REQUIRED, confirmPasswordReset, fetchAuthConfig, isLocalDev, loginLocalDevBypass,
+  AUTH_REQUIRED, confirmPasswordReset, fetchAuthConfig,
   loginWithFirebaseGoogle, loginWithGoogle, loginWithPassword, registerWithPassword, requestPasswordReset, useAuthSession
 } from './auth';
-import GoldenParticleCanvas from '@shared/ui/GoldenParticleCanvas';
 import './login.css';
 
 export default function LoginV2({ variant = 'client', initialMode = 'signin' }) {
@@ -66,9 +66,6 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
     navigate(nextPath, { replace: true });
   }, [navigate, nextPath, isMaster]);
 
-  const isLocal = useMemo(() => isLocalDev(), []);
-  const handleDevSkip = () => finish(loginLocalDevBypass(isMaster ? 'admin' : 'user'));
-  const handleQuickFill = (e, p) => { setEmail(e); setPassword(p); };
   const googleSlot = useGoogleGsiSlot({ config, mode, isMaster, loginWithGoogle, finish, setBusy, setError });
 
   const switchMode = (nextMode) => {
@@ -159,8 +156,6 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
 
   return (
     <div className={`login-shell login-shell--${variant}`}>
-      <GoldenParticleCanvas tone="light" intensity={0.9} />
-      <div className="login-aurora" aria-hidden="true" />
       <LoginTopbar BrandLogoComp={BrandLogo} onHome={() => navigate('/')} />
 
       <main className="login-main">
@@ -169,12 +164,12 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
         <section className="login-card-wrap">
           <div className="login-card">
             {activeSession?.token && activeSession?.user && (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, padding: '10px 12px', marginBottom: 14, borderRadius: 12, background: 'linear-gradient(135deg, #fffbeb 0%, #ecfdf5 100%)', border: '1px solid rgba(217, 119, 6, 0.35)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, padding: '10px 12px', marginBottom: 14, borderRadius: 10, background: '#f7f9fc', border: '1px solid #e6eaf0' }}>
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 10.5, fontWeight: 800, color: '#b45309', textTransform: 'uppercase' }}>Unified Session Ready</div>
-                  <div style={{ fontSize: 12.5, fontWeight: 700, color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{activeSession.user.name || activeSession.user.email}</div>
+                  <div style={{ fontSize: 10.5, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Unified session ready</div>
+                  <div style={{ fontSize: 12.5, fontWeight: 600, color: '#0b1220', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{activeSession.user.name || activeSession.user.email}</div>
                 </div>
-                <button type="button" onClick={() => navigate(nextPath, { replace: true })} style={{ padding: '7px 12px', borderRadius: 10, border: 'none', background: '#d97706', color: '#ffffff', fontSize: 12, fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <button type="button" onClick={() => navigate(nextPath, { replace: true })} style={{ padding: '7px 12px', borderRadius: 8, border: '1px solid #0b1220', background: '#0b1220', color: '#ffffff', fontSize: 12, fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                   <span>Continue</span> <ArrowRight size={13} />
                 </button>
               </div>
@@ -198,26 +193,10 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
               </button>
             </div>
 
-            {isLocal && (
-              <div style={{ background: 'rgba(16, 185, 129, 0.1)', border: '1.5px solid #10b981', borderRadius: 14, padding: '10px 14px', marginBottom: 14, textAlign: 'center' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 11, fontWeight: 800, color: '#065f46', marginBottom: 6 }}>
-                  <Sparkles size={13} /> LOCAL DEV ENVIRONMENT
-                </div>
-                <button
-                  type="button"
-                  onClick={handleDevSkip}
-                  style={{ width: '100%', padding: '9px 12px', background: '#059669', color: '#ffffff', border: 'none', borderRadius: 10, fontWeight: 800, fontSize: 12.5, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
-                >
-                  <span>Skip to Workspace</span>
-                  <ArrowRight size={14} />
-                </button>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 8, fontSize: 11, color: '#065f46' }}>
-                  <span>Quick fill:</span>
-                  <button type="button" onClick={() => handleQuickFill('admin@scraper.co.in', 'admin123')} style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: 6, padding: '2px 8px', fontSize: 11, fontWeight: 700, color: '#047857', cursor: 'pointer' }}>Admin</button>
-                  <button type="button" onClick={() => handleQuickFill('demo@scraper.co.in', 'demo123')} style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: 6, padding: '2px 8px', fontSize: 11, fontWeight: 700, color: '#047857', cursor: 'pointer' }}>Demo</button>
-                </div>
-              </div>
-            )}
+            <p className="login-unified-note">
+              <ShieldCheck size={12} />
+              One account, one sign-in — the same credentials open Client and Master.
+            </p>
 
             <div className="login-card-head">
               <span className="login-card-badge">
@@ -464,6 +443,8 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
                 )}
               </button>
             </form>
+
+            {!isMaster && <DevSkipAuth nextPath={nextPath} />}
 
             <div className="login-card-foot">
               {isMaster ? (

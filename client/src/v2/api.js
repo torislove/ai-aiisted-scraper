@@ -150,13 +150,14 @@ export async function suggestLocations(q, limit = 8, country = '') {
 }
 
 export async function suggestSearch(params = {}, options = {}) {
+  const signal = options.signal || params.signal;
   const { data } = await client.get('/search/suggest', {
-    signal: options.signal,
+    signal,
     params: {
       q: params.q || undefined,
       category: params.category || undefined,
       location: params.location || undefined,
-      limit: params.limit || 6,
+      limit: params.limit || 10,
       isMaster: params.isMaster ?? false,
       country: params.country || undefined
     }

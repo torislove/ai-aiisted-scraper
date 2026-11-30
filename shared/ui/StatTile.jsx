@@ -1,31 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
 
 const TONES = {
-  gold: {
-    bg: 'linear-gradient(145deg, #ffffff 0%, #fffbeb 100%)',
-    border: 'rgba(217, 119, 6, 0.28)',
-    iconBg: '#fef3c7',
-    iconColor: '#b45309'
-  },
-  emerald: {
-    bg: 'linear-gradient(145deg, #ffffff 0%, #ecfdf5 100%)',
-    border: 'rgba(5, 150, 105, 0.24)',
-    iconBg: '#d1fae5',
-    iconColor: '#047857'
-  },
-  sapphire: {
-    bg: 'linear-gradient(145deg, #ffffff 0%, #f0f9ff 100%)',
-    border: 'rgba(2, 132, 199, 0.24)',
-    iconBg: '#e0f2fe',
-    iconColor: '#0369a1'
-  },
-  rose: {
-    bg: 'linear-gradient(145deg, #ffffff 0%, #fff1f2 100%)',
-    border: 'rgba(225, 29, 72, 0.24)',
-    iconBg: '#ffe4e6',
-    iconColor: '#be123c'
-  }
+  gold: { bg: '#fffbeb', color: '#b45309', ring: '#f3d9a4' },
+  emerald: { bg: '#ecfdf5', color: '#047857', ring: '#a7f3d0' },
+  sapphire: { bg: '#f0f9ff', color: '#0369a1', ring: '#bae6fd' },
+  rose: { bg: '#fff1f2', color: '#be123c', ring: '#fecdd3' }
 };
 
 function useAnimatedNumber(target) {
@@ -64,70 +43,94 @@ export default function StatTile({
   sub,
   icon: Icon,
   tone = 'gold',
-  pulse = false
+  pulse = false,
+  onClick
 }) {
   const t = TONES[tone] || TONES.gold;
   const formatted = useAnimatedNumber(value);
+  const Comp = onClick ? 'button' : 'div';
 
   return (
-    <motion.div
-      whileHover={{ y: -2 }}
-      transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+    <Comp
+      type={onClick ? 'button' : undefined}
+      onClick={onClick}
+      className="lp-stat-tile"
       style={{
         display: 'flex',
         alignItems: 'center',
         gap: 12,
-        padding: '12px 16px',
-        borderRadius: 'var(--lp-r-md)',
-        background: t.bg,
-        border: `1px solid ${t.border}`,
-        boxShadow: 'var(--lp-shadow-1)'
+        padding: '12px 14px',
+        borderRadius: 12,
+        background: '#ffffff',
+        border: '1px solid #e6eaf0',
+        boxShadow: '0 1px 2px rgba(16, 24, 40, 0.04)',
+        textAlign: 'left',
+        cursor: onClick ? 'pointer' : 'default',
+        transition: 'border-color 120ms ease, box-shadow 120ms ease',
+        minWidth: 0
       }}
     >
       {Icon && (
         <span
+          aria-hidden="true"
           style={{
             position: 'relative',
-            width: 38,
-            height: 38,
+            width: 36,
+            height: 36,
             borderRadius: 10,
-            background: t.iconBg,
-            color: t.iconColor,
+            background: t.bg,
+            color: t.color,
+            border: `1px solid ${t.ring}`,
             display: 'grid',
             placeItems: 'center',
             flexShrink: 0
           }}
         >
-          <Icon size={18} />
+          <Icon size={17} />
           {pulse && (
             <span
               style={{
                 position: 'absolute',
                 top: -2,
                 right: -2,
-                width: 8,
-                height: 8,
+                width: 7,
+                height: 7,
                 borderRadius: '50%',
-                background: '#10b981',
-                boxShadow: '0 0 0 3px rgba(16, 185, 129, 0.24)'
+                background: '#059669',
+                boxShadow: '0 0 0 3px rgba(5, 150, 105, 0.16)'
               }}
             />
           )}
         </span>
       )}
+
       <div style={{ minWidth: 0, flex: 1 }}>
-        <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--lp-ink-4)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+        <div
+          className="lp-stat-tile-label"
+          style={{
+            fontSize: 10.5,
+            fontWeight: 650,
+            color: '#64748b',
+            textTransform: 'uppercase',
+            letterSpacing: '0.06em',
+            lineHeight: 1.25,
+            display: '-webkit-box',
+            WebkitLineClamp: 2,
+            WebkitBoxOrient: 'vertical',
+            overflow: 'hidden'
+          }}
+        >
           {label}
         </div>
-        <div className="lp-tabular" style={{ fontSize: 20, fontWeight: 800, color: 'var(--lp-ink)', lineHeight: 1.2 }}>
+        <div className="lp-tabular lp-stat-tile-val" style={{ fontSize: 22, fontWeight: 700, color: '#0b1220', lineHeight: 1.25, letterSpacing: '-0.02em' }}>
           {formatted}
         </div>
         {sub && (
-          <div style={{ fontSize: 11, fontWeight: 500, color: 'var(--lp-ink-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          <div className="lp-stat-tile-sub" style={{ fontSize: 11, fontWeight: 450, color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {sub}
           </div>
         )}
       </div>
-    </motion.div>
+    </Comp>
   );
 }

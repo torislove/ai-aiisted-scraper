@@ -143,8 +143,8 @@ function generateToken(payload, expiresInMs) {
 function verifyToken(token) {
   if (!token || typeof token !== 'string') return null;
 
-  // Local Dev Bypass Token Support — NEVER allowed in production
-  if (!IS_PROD && token === 'dev-local-bypass-token') {
+  // Local Dev Bypass Token Support — only when explicitly opted in, never in production
+  if (!IS_PROD && process.env.ALLOW_DEV_AUTO_AUTH === '1' && token === 'dev-local-bypass-token') {
     const admin = Array.from(users.values()).find(u => u.role === 'admin') || {
       id: 'usr_admin_001',
       name: 'System Administrator',
@@ -305,22 +305,23 @@ function uniqueUsername(baseName) {
 function normalizePlanChoice(plan, allowElevated = false) {
   const raw = String(plan || 'starter').toLowerCase().trim();
   const mapped = raw === 'standard' ? 'starter' : raw === 'dedicated' ? 'pro' : raw === 'unlimited' ? 'enterprise' : raw;
-  if (!allowElevated) return mapped === 'pro' ? 'pro' : 'starter';
+  if (!allowElevated) return 'starter';
   return ['starter', 'pro', 'enterprise'].includes(mapped) ? mapped : 'starter';
 }
 
-function register({ name, email, password, company = '', plan = 'starter', remember = true, allowAdminPlan = false }) {
+function register({ name, email, password, company = '', plan = 'starter', remember = true }, options = {}) {
   const cleanEmail = String(email || '').toLowerCase().trim();
   if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
     throw new Error('Valid email address is required');
   }
-  if (!password || String(password).length < 6) {
-    throw new Error('Password must be at least 6 characters');
+  if (!password || String(password).length < 8) {
+    throw new Error('Password must be at least 8 characters');
   }
   if (Array.from(users.values()).some(u => u.email.toLowerCase() === cleanEmail)) {
     throw new Error('An account with this email already exists');
   }
-  const safePlan = normalizePlanChoice(plan, allowAdminPlan);
+  const allowElevated = options.allowElevated === true;
+  const safePlan = normalizePlanChoice(plan, allowElevated);
   const creditsByPlan = { starter: 5000, pro: 50000, enterprise: 500000 };
   const salt = crypto.randomBytes(16).toString('hex');
   const userId = `usr_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
@@ -357,9 +358,8 @@ function createAdminProvisionedClient({ name, email, password, company = '', pla
     email: cleanEmail,
     password: generatedPassword,
     company: company || cleanName,
-    plan,
-    allowAdminPlan: true
-  });
+    plan
+  }, { allowElevated: true });
   return {
     ...created,
     tempPassword: password ? undefined : generatedPassword
@@ -495,37 +495,88 @@ function deleteUser(id) {
   return existed;
 }
 
+function hashResetCode(code, userId) {
+  return crypto.createHash('sha256').update(`${userId}:${String(code)}:${TOKEN_SECRET}`).digest('hex');
+}
+
+function findUserByEmail(email) {
+  const clean = String(email || '').toLowerCase().trim();
+  if (!clean) return null;
+  return Array.from(users.values()).find((u) => String(u.email || '').toLowerCase() === clean) || null;
+}
+
 function issueResetCode(userId) {
   const user = users.get(userId);
   if (!user) return null;
-  const code = `CODE-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-  resetCodes.set(code, { userId: user.id, email: user.email, expiresAt: Date.now() + 15 * 60 * 1000 });
+  const code = String(crypto.randomInt(100000, 1000000));
+  resetCodes.set(user.id, {
+    hash: hashResetCode(code, user.id),
+    email: user.email,
+    expiresAt: Date.now() + 15 * 60 * 1000,
+    attempts: 0
+  });
   return code;
 }
 
+function requestPasswordReset(email) {
+  const generic = {
+    success: true,
+    message: 'If the account exists, a reset code has been generated.'
+  };
+  const user = findUserByEmail(email);
+  if (!user) return generic;
+  const code = issueResetCode(user.id);
+  if (IS_PROD) return generic;
+  return {
+    success: true,
+    devCode: code,
+    message: 'Reset code generated. Enter the 6-digit code and a new password.'
+  };
+}
+
 function redeemResetCode(email, code, newPassword) {
-  const entry = resetCodes.get(String(code || '').trim().toUpperCase());
+  const user = findUserByEmail(email);
+  const clean = String(code || '').trim();
+  if (!user) throw new Error('Invalid or expired reset code');
+
+  const entry = resetCodes.get(user.id);
   if (!entry || entry.expiresAt < Date.now()) {
-    resetCodes.delete(String(code || '').trim().toUpperCase());
+    resetCodes.delete(user.id);
     throw new Error('Reset code is invalid or expired');
   }
-  if (email && entry.email.toLowerCase() !== String(email).toLowerCase().trim()) {
-    throw new Error('Reset code does not match account email');
+  if (entry.attempts >= 5) {
+    resetCodes.delete(user.id);
+    throw new Error('Too many invalid attempts. Request a new code.');
+  }
+  if (!/^\d{6}$/.test(clean) || !timingSafeHexEqual(hashResetCode(clean, user.id), entry.hash)) {
+    entry.attempts += 1;
+    throw new Error('Invalid or expired reset code');
   }
   if (!newPassword || String(newPassword).length < 8) {
     throw new Error('New password must be at least 8 characters');
   }
-  const user = users.get(entry.userId);
-  if (!user) throw new Error('User not found');
+
   const newSalt = crypto.randomBytes(16).toString('hex');
   user.salt = newSalt;
   user.hashIterations = PBKDF2_ITERATIONS;
   user.passwordHash = hashPassword(newPassword, newSalt, PBKDF2_ITERATIONS);
   user.tokenVersion = (user.tokenVersion || 1) + 1;
   user.updatedAt = new Date().toISOString();
-  resetCodes.delete(String(code || '').trim().toUpperCase());
+  resetCodes.delete(user.id);
   saveUsersToDisk();
   return issueTokenForUser(user, true);
+}
+
+function resetPasswordWithCode(email, code, newPassword) {
+  return redeemResetCode(email, code, newPassword);
+}
+
+function logoutAll(userId) {
+  const user = users.get(userId);
+  if (!user) return false;
+  user.tokenVersion = (user.tokenVersion || 1) + 1;
+  saveUsersToDisk();
+  return true;
 }
 
 function updateUser(id, updates = {}) {
@@ -577,7 +628,10 @@ module.exports = {
   issueSsoTicket,
   redeemSsoTicket,
   issueResetCode,
+  requestPasswordReset,
+  resetPasswordWithCode,
   redeemResetCode,
+  logoutAll,
   changePassword,
   getUserById,
   getAllUsers,

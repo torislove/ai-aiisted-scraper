@@ -72,10 +72,9 @@ function getSubvectorsForQuery(query, countryCode = 'IN') {
 
   // 2. Collect Country Sector Matches & Specificity Subvectors Together (never starve one with the other)
   const specificity = classifyQuery(qClean, code);
-  if (specificity?.mode === 'direct_passthrough') {
-    return [qClean];
-  }
-  const specSubs = (Array.isArray(specificity?.subvectors) && specificity.subvectors.length > 0) ? specificity.subvectors : [];
+  const specSubs = (specificity?.mode !== 'direct_passthrough' && Array.isArray(specificity?.subvectors) && specificity.subvectors.length > 0)
+    ? specificity.subvectors
+    : [];
   if (specificity?.isParticular && specSubs.length > 0) {
     return specSubs;
   }
@@ -112,6 +111,10 @@ function getSubvectorsForQuery(query, countryCode = 'IN') {
         return synonyms.map(s => `${s} in this locality`);
       }
     }
+  }
+
+  if (specificity?.mode === 'direct_passthrough') {
+    return [qClean];
   }
 
   // 5. Fallback: High-Yield Domain-Aware Dynamic Subvectors (Intent-safe: never mix retail stores into services)

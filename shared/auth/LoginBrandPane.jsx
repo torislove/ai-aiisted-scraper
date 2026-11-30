@@ -102,7 +102,7 @@ const COPY = {
     points: [
       ['Unified client directory', 'Provision client logins, plans, and workspace access in one place.'],
       ['District & state sweeps', 'Run city, district, county, and state-scale sweeps across all 5 active markets.'],
-      ['Live engine telemetry', 'Monitor active wards, sub-category queues, and server RAM usage.']
+      ['Live run health', 'Track sweep progress, contacts found, and job status without exposing internal machinery.']
     ]
   }
 };
@@ -155,7 +155,7 @@ export default function LoginBrandPane({ variant = 'client' }) {
         ))}
       </ul>
 
-      <div className="login-markets" aria-label="Eleven supported markets">
+      <div className="login-markets" aria-label="Five supported markets">
         {COUNTRIES.map((c) => (
           <span key={c.code} className={`login-market-chip ${c.code === 'IN' ? 'is-home' : ''}`}>
             <FlagSphere code={c.code} size={18} active={c.code === 'IN'} />

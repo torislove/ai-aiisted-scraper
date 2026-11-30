@@ -55,8 +55,6 @@ export default function DossierGeoIntelligence({ vendor, country = 'IN' }) {
 
   const rows = [
     ['Query', vendor.query],
-    ['Subcategory', vendor.matchedSubcategory || vendor.subcategory],
-    ['Zone / Ward', vendor.zone || vendor.zoneName],
     ['Locality', vendor.locality || vendor.area],
     ['District', vendor.district],
     ['City / Town', vendor.city],

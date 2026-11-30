@@ -17,18 +17,14 @@ import { useLeadsVault } from './hooks/useLeadsVault';
 import { useScrapedFolders } from '@shared/folders/useScrapedFolders';
 import ScrapedFoldersModal from '@shared/folders/ScrapedFoldersModal';
 import StatTile from '@shared/ui/StatTile';
-import GoldenParticleCanvas from '@shared/ui/GoldenParticleCanvas';
 import { safeLeadId } from './utils/safeTypes';
 import CommandCenterHeader from './components/CommandCenterHeader';
-import MasterOmniSearchBar from './components/MasterOmniSearchBar';
 import MasterTerritoryExplorer from './components/MasterTerritoryExplorer';
-import GoogleDoodleHero from './components/GoogleDoodleHero';
 import CockpitMissionBar from '@shared/cockpit/CockpitMissionBar';
 import ZoneActivityHud from './components/ZoneActivityHud';
 import LeadsTableView from './components/views/LeadsTableView';
 import CockpitDossierDrawer from './components/dossier/CockpitDossierDrawer';
 import MissionCompleteDrawer from './components/popups/MissionCompleteDrawer';
-import { getMasterExamplesForCountry } from './data/searchExamples';
 import { deepEnrichBatch } from './apiMaster';
 import { exportLeadsToVcf } from '../utils/whatsappCatalog';
 import { getSessions, deleteSession, deepEnrichVendor } from './api';
@@ -264,12 +260,10 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
     navigate('/');
   }, [navigate]);
 
-  const isHeroMode = IS_DESKTOP && !hasExecutedSearch;
-  const quickExamples = getMasterExamplesForCountry(country);
+  const isHeroMode = false;
 
   return (
-    <div className="lp-canvas-bg lp-cockpit-shell">
-      <GoldenParticleCanvas tone="light" intensity={0.65} />
+    <div className="lp-canvas-bg lp-cockpit-shell lp-cockpit--aurora">
       <CommandCenterHeader
         navigate={navigate} activeTab={activeTab} setActiveTab={setActiveTab}
         effectiveRuns={scrapedFolders.folders.length ? scrapedFolders.folders : sessions}
@@ -280,38 +274,8 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       />
 
       <main className="lp-cockpit-main lp-cockpit-main--master">
-        {isHeroMode ? (
-          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', maxWidth: 920, width: '100%', margin: '-8px auto 0' }}>
-            <GoogleDoodleHero
-              country={country}
-              isMaster
-              onPickInspiration={(item) => {
-                if (item.flag) setCountry(item.flag);
-                setQuery(item.category);
-                setCity(item.city);
-              }}
-            />
-            <div style={{ width: '100%' }}>
-              <MasterOmniSearchBar
-                query={query} setQuery={setQuery} city={city} setCity={setCity} country={country} setCountry={setCountry}
-                scanning={stream.scanning} territoryCounts={masterZones.territory?.counts}
-                onStart={(subs, ov) => handleStartSweep(subs, undefined, ov)} onStop={handleStopSweep}
-                onExport={() => vault.exportCsv(`${query}_${city}_leads.csv`)} leadCount={vault.metrics.total}
-              />
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'center', marginTop: 8 }}>
-                {quickExamples.map((ex) => {
-                  const [cPart, lPart] = ex.split(/\s+(?:in|à|en)\s+/i);
-                  return (
-                    <button key={ex} type="button" onClick={() => { if (cPart) setQuery(cPart); if (lPart) setCity(lPart); }} style={{ padding: '4px 11px', borderRadius: 99, fontSize: 11.5, fontWeight: 700, background: 'rgba(255,255,255,0.88)', color: '#78350f', border: '1px solid rgba(217,119,6,0.28)', cursor: 'pointer' }}>
-                      {ex}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+          <div className="lp-cockpit-deck-aurora">
             <CockpitMissionBar
               query={query}
               city={city}
@@ -327,7 +291,8 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
             />
 
             <ZoneActivityHud
-              activePoint={stream.activePoint} sweepProgress={stream.sweepProgress}
+              activePoint={stream.activePoint}
+              sweepProgress={stream.sweepProgress}
               scanning={stream.scanning}
               totalLeads={Math.max(vault.metrics.total, stream.scanning ? Number(stream.sweepProgress?.vendorsFound || 0) : 0)}
               totalPhones={Math.max(vault.metrics.withPhone, stream.scanning ? Number(stream.sweepProgress?.phonesFound || 0) : 0)}
@@ -335,11 +300,10 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
               onResumeSweep={handleResumeSweep}
               onInspectZones={() => setIsZonesModalOpen(true)}
               onExportCsv={() => vault.exportCsv(`${query}_${city}_leads.csv`)}
-              zonesCount={masterZones.effectiveZones.length}
-              zoneMode={masterZones.territory?.counts ? `${masterZones.territory.counts.hqWards} HQ · ${masterZones.territory.counts.towns} Towns` : 'district'}
+              zonesCount={masterZones.effectiveZones?.length || 0}
             />
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: 12, marginBottom: 12, flexShrink: 0 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(148px, 1fr))', gap: 10 }}>
               <StatTile
                 label="Territory Leads"
                 value={Math.max(vault.metrics.total, stream.scanning ? Number(stream.sweepProgress?.vendorsFound || 0) : 0)}
@@ -370,6 +334,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
                 tone="gold"
               />
             </div>
+          </div>
 
             {activeTab === 'leads' ? (
               <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
@@ -427,15 +392,19 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
                 ))}
               </div>
             )}
-          </div>
-        )}
+        </div>
       </main>
 
       <MasterTerritoryExplorer
-        isOpen={isZonesModalOpen} onClose={() => setIsZonesModalOpen(false)}
-        territory={masterZones.territory} loading={masterZones.loading} labels={masterZones.labels}
-        effectiveZones={masterZones.effectiveZones} selectedZoneNames={masterZones.selectedZoneNames}
-        onToggleZone={masterZones.toggleZoneName} onSelectAllZones={masterZones.selectAllZones}
+        isOpen={isZonesModalOpen}
+        onClose={() => setIsZonesModalOpen(false)}
+        territory={masterZones.territory}
+        loading={masterZones.loading}
+        labels={masterZones.labels}
+        effectiveZones={masterZones.effectiveZones}
+        selectedZoneNames={masterZones.selectedZoneNames}
+        onToggleZone={masterZones.toggleZoneName}
+        onSelectAllZones={masterZones.selectAllZones}
         onSweepSelected={(subset) => handleStartSweep(activeSubcategories, subset)}
         scanning={stream.scanning}
       />

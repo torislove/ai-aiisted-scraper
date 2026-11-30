@@ -284,10 +284,11 @@ function mergeIntoExisting(existing, incoming) {
   if (incoming.mobilePhone && (!existing.mobilePhone || existing.mobileVerified !== 'Yes')) {
     existing.mobilePhone = incoming.mobilePhone;
     existing.isMobile = true;
-    existing.mobileVerified = 'Yes';
-    existing.verified = true;
-    existing.whatsappAvailable = true;
-    if (!existing.whatsappLink && incoming.whatsappLink) existing.whatsappLink = incoming.whatsappLink;
+    const incomingVerified = incoming.mobileVerified === 'Yes';
+    existing.mobileVerified = incomingVerified ? 'Yes' : (incoming.mobileVerified || existing.mobileVerified || 'Unverified');
+    existing.verified = incomingVerified;
+    existing.whatsappAvailable = Boolean(existing.whatsappLink || (incomingVerified && incoming.whatsappLink));
+    if (incomingVerified && !existing.whatsappLink && incoming.whatsappLink) existing.whatsappLink = incoming.whatsappLink;
     enriched = true;
   }
   if (!existing.whatsappLink && incoming.whatsappLink) {
@@ -793,6 +794,14 @@ function rebuildAllIndexes() {
   sessionLeadsMap.clear();
   for (const lead of leadsById.values()) {
     indexLeadKeys(lead);
+    const sids = Array.isArray(lead.sessionIds) && lead.sessionIds.length
+      ? lead.sessionIds
+      : (lead.sessionId ? [lead.sessionId] : []);
+    for (const sid of sids) {
+      if (!sid) continue;
+      if (!sessionLeadsMap.has(sid)) sessionLeadsMap.set(sid, new Set());
+      sessionLeadsMap.get(sid).add(lead.id);
+    }
   }
 }
 

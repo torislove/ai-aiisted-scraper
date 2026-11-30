@@ -9,6 +9,7 @@ import {
   AUTH_REQUIRED, fetchAuthConfig, getCachedAuthConfig, logout, useAuthSession
 } from './v2/auth';
 import { ExtensionProvider } from './v2/context/ExtensionContext';
+import { clearDevAuthSkip, devAuthSkipped } from './v2/devAuth';
 import './v2/v2.css';
 import './v2/whiteTheme.css';
 import './v2/designSystem.css';
@@ -149,12 +150,13 @@ function RequireAuth({ children }) {
 
   if (IS_DESKTOP || !authRequired) return children;
   if (session?.token) return children;
+  if (devAuthSkipped()) return children;
   const next = encodeURIComponent(`${location.pathname}${location.search}`);
   return <Navigate to={`/login?next=${next}`} replace />;
 }
 
 function LogoutRoute() {
-  useEffect(() => { logout(); }, []);
+  useEffect(() => { clearDevAuthSkip(); logout(); }, []);
   return <Navigate to="/login" replace />;
 }
 

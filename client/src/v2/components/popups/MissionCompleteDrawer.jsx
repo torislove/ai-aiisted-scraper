@@ -59,7 +59,7 @@ export default function MissionCompleteDrawer({
           {leadsCount} Leads Discovered
         </h4>
         <p className="text-xs text-slate-300 mb-3">
-          All allocated zones processed with full multi-engine reconciliation.
+          Every matching business in this market has been reviewed and reconciled.
         </p>
 
         <div className="grid grid-cols-2 gap-2 mb-3 bg-slate-950/80 p-2.5 rounded-xl border border-slate-800/80 text-xs">

@@ -138,7 +138,10 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
     try {
       lastDoneKeyRef.current = '';
       setScanning(true);
-      if (sessionId) setActiveStreamSessionId(sessionId);
+      if (sessionId) {
+        setActiveStreamSessionId(sessionId);
+        try { streamRef.current?.reconnect(); } catch (_) {}
+      }
       const res = await startAuto({
         query,
         city,
@@ -157,7 +160,9 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
         setCurrentRun(res);
         const sid = res.sessionId || res.runId;
         setActiveStreamSessionId(sid);
-        try { streamRef.current?.reconnect(); } catch (_) {}
+        if (sid !== sessionId) {
+          try { streamRef.current?.reconnect(); } catch (_) {}
+        }
       }
       return res;
     } catch (err) {

@@ -4,20 +4,16 @@ import toast from '@shared/ui/toast';
 import { Users, MessageCircle, Phone, Mail, RefreshCw, FolderArchive } from 'lucide-react';
 import EDITION_CONFIG from '../edition.config';
 import { IS_DESKTOP } from '../desktop';
-import CockpitMissionBar from '@shared/cockpit/CockpitMissionBar';
 import { useSweepStream } from './hooks/useSweepStream';
 import { useLeadsVault } from './hooks/useLeadsVault';
 import { useScrapedFolders } from '@shared/folders/useScrapedFolders';
 import ScrapedFoldersModal from '@shared/folders/ScrapedFoldersModal';
 import { useCityZones } from '@shared/cockpit/useCityZones';
 import CityZonesExplorer from '@shared/cockpit/CityZonesExplorer';
+import CockpitMissionBar from '@shared/cockpit/CockpitMissionBar';
 import StatTile from '@shared/ui/StatTile';
-import GoldenParticleCanvas from '@shared/ui/GoldenParticleCanvas';
 import { safeLeadId } from './utils/safeTypes';
 import CommandCenterHeader from './components/CommandCenterHeader';
-import OmniSearchBar from './components/OmniSearchBar';
-import GoogleDoodleHero from './components/GoogleDoodleHero';
-import SovereignFlagStrip from './components/SovereignFlagStrip';
 import ZoneActivityHud from './components/ZoneActivityHud';
 import LeadsTableView from './components/views/LeadsTableView';
 import CockpitDossierDrawer from './components/dossier/CockpitDossierDrawer';
@@ -269,14 +265,13 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
     handleLoadFolderScope(targetFolderId);
   }, [searchParams, handleLoadFolderScope]);
 
-  const isHeroMode = IS_DESKTOP && !hasExecutedSearch;
+  const isHeroMode = false;
   const displayedVendors = vault.filteredVendors;
   const pageRows = vault.pageRows;
   const pageCount = vault.pageCount;
 
   return (
-    <div className="lp-canvas-bg lp-cockpit-shell">
-      <GoldenParticleCanvas tone="light" intensity={0.65} />
+    <div className="lp-canvas-bg lp-cockpit-shell lp-cockpit--aurora">
       <CommandCenterHeader
         navigate={navigate}
         activeTab={activeTab}
@@ -293,40 +288,8 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       />
 
       <main className="lp-cockpit-main">
-        {isHeroMode ? (
-          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', maxWidth: 880, width: '100%', margin: '-8px auto 0' }}>
-            <GoogleDoodleHero
-              country={country}
-              onPickInspiration={(item) => {
-                if (item.flag) setCountry(item.flag);
-                setQuery(item.category);
-                setCity(item.city);
-              }}
-            />
-            <div style={{ width: '100%' }}>
-              <OmniSearchBar
-                query={query} setQuery={setQuery} city={city} setCity={setCity} country={country} setCountry={setCountry}
-                scanning={stream.scanning} onStart={(subs, ov) => handleStartSweep(subs, undefined, ov)} onStop={handleStopSweep}
-                onExport={() => vault.exportCsv(`${query}_${city}_leads.csv`)} leadCount={vault.metrics.total}
-                zoneCount={cityZones.effectiveZones?.length || 0}
-              />
-              <CityZonesExplorer
-                city={city} country={country} zoneData={cityZones.zoneData} loading={cityZones.loading}
-                zoneMode={cityZones.zoneMode} onChangeMode={cityZones.setZoneMode}
-                effectiveZones={cityZones.effectiveZones} selectedZoneNames={cityZones.selectedZoneNames}
-                onToggleZone={cityZones.toggleZoneName} onSelectAllZones={cityZones.selectAllZones}
-                onSetZoneSubset={cityZones.setZoneSubset} onSweepSelected={(zonesSubset) => handleStartSweep(undefined, zonesSubset)}
-                scanning={stream.scanning}
-              />
-              <SovereignFlagStrip
-                selectedCountry={country} onSelectCountry={setCountry}
-                selectedCity={city} onSelectCity={setCity} disabled={stream.scanning}
-                countriesOverview={cityZones.countriesOverview}
-              />
-            </div>
-          </div>
-        ) : (
-          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+          <div className="lp-cockpit-deck-aurora">
             <CockpitMissionBar
               query={query}
               city={city}
@@ -339,8 +302,6 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
               onInspectZones={() => setIsZonesModalOpen(true)}
               onExportCsv={() => vault.exportCsv(`${query || 'leads'}_${city || country}.csv`)}
             />
-
-            <CityZonesExplorer showInlineBar={false} city={city} country={country} zoneData={cityZones.zoneData} loading={cityZones.loading} zoneMode={cityZones.zoneMode} onChangeMode={cityZones.setZoneMode} effectiveZones={cityZones.effectiveZones} selectedZoneNames={cityZones.selectedZoneNames} onToggleZone={cityZones.toggleZoneName} onSelectAllZones={cityZones.selectAllZones} onSetZoneSubset={cityZones.setZoneSubset} onSweepSelected={(zonesSubset) => handleStartSweep(undefined, zonesSubset)} scanning={stream.scanning} externalModalOpen={isZonesModalOpen} onCloseExternalModal={() => setIsZonesModalOpen(false)} />
             <ZoneActivityHud
               activePoint={stream.activePoint}
               sweepProgress={stream.sweepProgress}
@@ -351,11 +312,9 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
               onResumeSweep={handleResumeSweep}
               onInspectZones={() => setIsZonesModalOpen(true)}
               onExportCsv={() => vault.exportCsv(`${query || 'leads'}_${city || country}.csv`)}
-              zonesCount={cityZones.effectiveZones.length}
-              zoneMode={cityZones.zoneMode}
+              zonesCount={cityZones.effectiveZones?.length || 0}
             />
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: 12, marginBottom: 12, flexShrink: 0 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(148px, 1fr))', gap: 10 }}>
               <StatTile
                 label="Extracted Leads"
                 value={Math.max(vault.metrics.total, stream.scanning ? Number(stream.sweepProgress?.vendorsFound || 0) : 0)}
@@ -386,6 +345,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
                 tone="gold"
               />
             </div>
+          </div>
 
             {activeTab === 'leads' ? (
               <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
@@ -441,9 +401,27 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
                 )}
               </div>
             )}
-          </div>
-        )}
+        </div>
       </main>
+
+      <CityZonesExplorer
+        showInlineBar={false}
+        city={city}
+        country={country}
+        zoneData={cityZones.zoneData}
+        loading={cityZones.loading}
+        zoneMode={cityZones.zoneMode}
+        onChangeMode={cityZones.setZoneMode}
+        effectiveZones={cityZones.effectiveZones}
+        selectedZoneNames={cityZones.selectedZoneNames}
+        onToggleZone={cityZones.toggleZoneName}
+        onSelectAllZones={cityZones.selectAllZones}
+        onSetZoneSubset={cityZones.setZoneSubset}
+        onSweepSelected={(zonesSubset) => handleStartSweep(undefined, zonesSubset)}
+        scanning={stream.scanning}
+        externalModalOpen={isZonesModalOpen}
+        onCloseExternalModal={() => setIsZonesModalOpen(false)}
+      />
 
       <ScrapedFoldersModal
         isOpen={isFoldersModalOpen} onClose={() => setIsFoldersModalOpen(false)}

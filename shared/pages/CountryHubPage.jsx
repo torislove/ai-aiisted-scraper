@@ -16,8 +16,6 @@ import FlagChip, { FlagSphere } from '../ui/FlagChip';
 import LiquidButton from '../ui/LiquidButton';
 import { Skeleton } from '../ui/Primitives';
 import OmniSearchBar from '../search/OmniSearchBar';
-import { useCityZones } from '../cockpit/useCityZones';
-import CityZonesExplorer from '../cockpit/CityZonesExplorer';
 import LandingNavbar from '../../client/src/v2/landing/LandingNavbar';
 
 function humanizeSlug(slug = '') {
@@ -37,7 +35,6 @@ export default function CountryHubPage({ apiBase = '/api', suggestFn }) {
   const [query, setQuery] = useState(() => humanizeSlug(subvectorSlug) || country.vocabulary[0]?.category || 'Hospitals');
   const [city, setCity] = useState(() => humanizeSlug(citySlug) || country.defaultCity);
   const [preview, setPreview] = useState({ loading: false, error: '', leads: [] });
-  const cityZones = useCityZones({ city, country: country.code });
 
   useEffect(() => {
     setUseNativeLang(Boolean(country.localizedCopy));
@@ -109,7 +106,6 @@ export default function CountryHubPage({ apiBase = '/api', suggestFn }) {
     const params = new URLSearchParams({ country: country.code });
     if (query) params.set('q', query);
     if (city) params.set('city', city);
-    if (cityZones.zoneMode === 'all') params.set('zoneMode', 'all');
     navigate(`/command?${params.toString()}`);
   };
 
@@ -165,8 +161,6 @@ export default function CountryHubPage({ apiBase = '/api', suggestFn }) {
           {/* Target Cities */}
           <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 6, marginTop: 4, marginBottom: 12 }}>
             {country.cities.map((ct) => {
-              const overviewItem = (cityZones.countriesOverview?.[country.code] || []).find((x) => x.city.toLowerCase() === ct.toLowerCase());
-              const zoneCount = overviewItem ? (overviewItem.allCount > overviewItem.smartCount ? `${overviewItem.smartCount}/${overviewItem.allCount}` : `${overviewItem.smartCount}`) : '';
               return (
                 <button
                   key={ct}
@@ -188,31 +182,9 @@ export default function CountryHubPage({ apiBase = '/api', suggestFn }) {
                 >
                   <MapPin size={11} />
                   <span>{ct}</span>
-                  {zoneCount && (
-                    <span className="lp-tabular" style={{ fontSize: 10, fontWeight: 800, padding: '1px 5px', borderRadius: 6, background: city === ct ? 'rgba(255,255,255,0.2)' : '#f0f9ff', color: city === ct ? '#ffffff' : '#0369a1' }}>
-                      {zoneCount}
-                    </span>
-                  )}
                 </button>
               );
             })}
-          </div>
-
-          <div style={{ width: '100%', maxWidth: 780, textAlign: 'left' }}>
-            <CityZonesExplorer
-              city={city}
-              country={country.code}
-              zoneData={cityZones.zoneData}
-              loading={cityZones.loading}
-              zoneMode={cityZones.zoneMode}
-              onChangeMode={cityZones.setZoneMode}
-              effectiveZones={cityZones.effectiveZones}
-              selectedZoneNames={cityZones.selectedZoneNames}
-              onToggleZone={cityZones.toggleZoneName}
-              onSelectAllZones={cityZones.selectAllZones}
-              onSetZoneSubset={cityZones.setZoneSubset}
-              onSweepSelected={openWorkspace}
-            />
           </div>
 
           <div style={{ display: 'flex', gap: 10, marginTop: 20, flexWrap: 'wrap', justifyContent: 'center' }}>

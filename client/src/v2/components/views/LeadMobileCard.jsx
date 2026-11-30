@@ -22,7 +22,7 @@ function LeadMobileCard({
   const vLng = vendor.longitude ?? vendor.lng;
   const distKm = calculateHaversineKm(originLat, originLng, vLat, vLng);
   const cleanTitle = safeStr(vendor.name || vendor.title) || safeStr(vendor.category) || 'Business Establishment';
-  const locality = [safeStr(vendor.locality || vendor.zone), safeStr(vendor.city || vendor.district)].filter(Boolean).join(', ');
+  const locality = [safeStr(vendor.locality), safeStr(vendor.city || vendor.district)].filter(Boolean).join(', ');
   const effectiveCc = resolveLeadCountry(vendor, country);
   const dual = getAllDisplayPhones(vendor, effectiveCc);
   const mobObj = dual?.mobile && typeof dual.mobile === 'object' ? dual.mobile : null;

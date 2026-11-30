@@ -17,37 +17,36 @@ export default function CockpitMissionBar({
 }) {
   return (
     <div
-      className="lp-glass-pill-3d"
+      className="lp-mission-aurora"
       style={{
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
         flexWrap: 'wrap',
         gap: 8,
-        padding: '8px 12px',
-        marginBottom: 8,
+        padding: '9px 12px',
+        marginBottom: 10,
         borderRadius: 14,
-        border: '1px solid rgba(217, 119, 6, 0.24)',
         flexShrink: 0
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
         <LiquidButton
-          variant="glass-gold"
+          variant="primary"
           size="sm"
           icon={ArrowLeft}
           onClick={onNewSearch}
           title="Return to Landing Page for a new search"
-          style={{ height: 30, padding: '0 10px', fontSize: 11.5, borderRadius: 8 }}
+          style={{ height: 32, padding: '0 12px', fontSize: 11.5, borderRadius: 9 }}
         >
           New Search
         </LiquidButton>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '3px 9px', borderRadius: 8, background: '#f8fafc', border: '1px solid rgba(15,23,42,0.06)' }}>
-          <span style={{ fontSize: 12.5, fontWeight: 800, color: '#0f172a' }}>{query || 'All Categories'}</span>
-          <span style={{ color: '#94a3b8', fontSize: 12 }}>·</span>
-          <span style={{ fontSize: 11.5, fontWeight: 700, color: '#475569' }}>{city ? `${city}, ${country}` : country}</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '4px 10px', borderRadius: 9, background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.12)' }}>
+          <span style={{ fontSize: 12.5, fontWeight: 750, color: '#f8fafc' }}>{query || (isMaster ? 'Territory Fleet Ready' : 'Cockpit Ready')}</span>
+          <span style={{ color: '#64748b', fontSize: 12 }}>·</span>
+          <span style={{ fontSize: 11.5, fontWeight: 650, color: '#cbd5e1' }}>{city ? `${city}, ${country}` : country}</span>
           {zoneCount > 0 && (
-            <span style={{ fontSize: 10.5, fontWeight: 800, padding: '1px 6px', borderRadius: 99, background: '#e0f2fe', color: '#0369a1' }}>
+            <span style={{ fontSize: 10.5, fontWeight: 750, padding: '1px 7px', borderRadius: 99, background: 'rgba(251, 191, 36, 0.16)', color: '#fde68a', border: '1px solid rgba(251, 191, 36, 0.35)' }}>
               {zoneCount} {zoneLabel}
             </span>
           )}
@@ -61,26 +60,39 @@ export default function CockpitMissionBar({
             size="sm"
             icon={Square}
             onClick={onStopSweep}
-            style={{ height: 30, padding: '0 11px', fontSize: 11.5, borderRadius: 8 }}
+            style={{ height: 32, padding: '0 11px', fontSize: 11.5, borderRadius: 9 }}
           >
             Stop Sweep
           </LiquidButton>
         )}
+        {typeof onInspectZones === 'function' && (
+          <button
+            type="button"
+            onClick={onInspectZones}
+            style={{
+              height: 32,
+              padding: '0 11px',
+              borderRadius: 9,
+              border: '1px solid rgba(255,255,255,0.16)',
+              background: 'rgba(255,255,255,0.08)',
+              color: '#e2e8f0',
+              fontSize: 11.5,
+              fontWeight: 650,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              cursor: 'pointer'
+            }}
+          >
+            <MapPin size={12} color="#34d399" /> {zoneLabel} ({zoneCount})
+          </button>
+        )}
         <LiquidButton
-          variant="ghost"
-          size="sm"
-          icon={MapPin}
-          onClick={onInspectZones}
-          style={{ height: 30, padding: '0 10px', fontSize: 11.5, borderRadius: 8 }}
-        >
-          {zoneLabel} ({zoneCount})
-        </LiquidButton>
-        <LiquidButton
-          variant="gold"
+          variant="glass-gold"
           size="sm"
           icon={Download}
           onClick={onExportCsv}
-          style={{ height: 30, padding: '0 11px', fontSize: 11.5, borderRadius: 8 }}
+          style={{ height: 32, padding: '0 11px', fontSize: 11.5, borderRadius: 9 }}
         >
           Export CSV
         </LiquidButton>

@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
-import { Search, LayoutDashboard, FolderArchive, Wifi, WifiOff, Layers, Menu, X } from 'lucide-react';
+import { Search, LayoutDashboard, FolderArchive, Wifi, WifiOff, Menu, X } from 'lucide-react';
 import { Logo, StatusPill } from '../ui';
 import { formatNumber } from '../uiFormatters';
 import AccountMenu from './AccountMenu';
 import LiquidButton from '@shared/ui/LiquidButton';
-import CategoryAtlasDrawer from '@shared/cockpit/CategoryAtlasDrawer';
 import EditionSwitchPill from '@shared/ui/EditionSwitchPill';
 import EditionCompareModal from '@shared/ui/EditionCompareModal';
 import { shouldSkipEditionModal, buildEditionSwitchUrl } from '@shared/utils/editionCompareHelpers';
@@ -26,7 +25,6 @@ export default function CommandCenterHeader({
   foldersCount = 0
 }) {
   const isMobile = useIsMobileViewport(767);
-  const [atlasOpen, setAtlasOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [switchTarget, setSwitchTarget] = useState(null);
 
@@ -42,22 +40,24 @@ export default function CommandCenterHeader({
   const isCockpitActive = !isHeroMode && (activeTab === 'cockpit' || activeTab === 'leads');
   const isFoldersActive = activeTab === 'runs' || activeTab === 'sessions';
   const countBadge = formatNumber(foldersCount || effectiveRuns?.length || 0);
+  const goLandingSearch = () => {
+    setMobileMenuOpen(false);
+    if (navigate) navigate('/');
+    else onResetToHero?.();
+  };
 
   return (
     <>
       {isMobile ? (
-        <header className="v2-cmd-top">
+        <header className="v2-cmd-top lp-cockpit-header-aurora">
           <div style={{ display: 'flex', width: '100%', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <button
               type="button"
               className="v2-cmd-home"
-              onClick={() => {
-                if (navigate) navigate('/');
-                else if (onResetToHero) onResetToHero();
-              }}
+              onClick={goLandingSearch}
               title="Back to Landing Page Search & Folders"
             >
-              <Logo compact theme={isMaster ? 'dark' : 'light'} />
+              <Logo compact theme="dark" />
             </button>
 
             <div className="v2-cmd-top-status">
@@ -70,16 +70,17 @@ export default function CommandCenterHeader({
                 onClick={() => setMobileMenuOpen((v) => !v)}
                 aria-label="Toggle workspace menu"
                 style={{
-                  width: 34,
-                  height: 34,
-                  borderRadius: 10,
-                  border: '1px solid rgba(217,119,6,0.34)',
-                  background: '#fffbeb',
-                  color: '#92400e',
+                  width: 36,
+                  height: 36,
+                  borderRadius: 8,
+                  border: '1px solid rgba(255,255,255,0.16)',
+                  background: 'rgba(255,255,255,0.08)',
+                  color: '#f8fafc',
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  cursor: 'pointer'
+                  cursor: 'pointer',
+                  flexShrink: 0
                 }}
               >
                 {mobileMenuOpen ? <X size={16} /> : <Menu size={16} />}
@@ -95,32 +96,29 @@ export default function CommandCenterHeader({
               gap: 6,
               overflowX: 'auto',
               paddingTop: 6,
-              borderTop: '1px solid rgba(15,23,42,0.08)'
+              borderTop: '1px solid rgba(255,255,255,0.1)'
             }}
           >
             <button
               type="button"
-              onClick={() => {
-                if (navigate) navigate('/');
-                else onResetToHero?.();
-              }}
+              onClick={goLandingSearch}
               style={{
                 minHeight: 36,
                 flexShrink: 0,
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 5,
-                borderRadius: 10,
-                border: '1px solid #e2e8f0',
-                background: '#ffffff',
+                borderRadius: 8,
+                border: '1px solid rgba(251,191,36,0.42)',
+                background: 'rgba(251,191,36,0.16)',
                 padding: '0 10px',
                 fontSize: 12,
-                fontWeight: 700,
-                color: '#334155',
+                fontWeight: 650,
+                color: '#fef3c7',
                 cursor: 'pointer'
               }}
             >
-              <Search size={12} /> Search
+              <Search size={12} /> New Search
             </button>
             <button
               type="button"
@@ -131,13 +129,13 @@ export default function CommandCenterHeader({
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 5,
-                borderRadius: 10,
-                border: `1px solid ${isCockpitActive ? '#d97706' : '#e2e8f0'}`,
-                background: isCockpitActive ? '#fffbeb' : '#ffffff',
+                borderRadius: 8,
+                border: `1px solid ${isCockpitActive ? 'rgba(52,211,153,0.45)' : 'rgba(255,255,255,0.14)'}`,
+                background: isCockpitActive ? 'rgba(16,185,129,0.16)' : 'rgba(255,255,255,0.06)',
                 padding: '0 10px',
                 fontSize: 12,
-                fontWeight: 700,
-                color: isCockpitActive ? '#92400e' : '#334155',
+                fontWeight: 600,
+                color: '#f8fafc',
                 cursor: 'pointer'
               }}
             >
@@ -156,43 +154,22 @@ export default function CommandCenterHeader({
                 alignItems: 'center',
                 gap: 5,
                 borderRadius: 10,
-                border: `1px solid ${isFoldersActive ? '#d97706' : '#e2e8f0'}`,
-                background: isFoldersActive ? '#fffbeb' : '#ffffff',
+                border: `1px solid ${isFoldersActive ? 'rgba(251,191,36,0.45)' : 'rgba(255,255,255,0.14)'}`,
+                background: isFoldersActive ? 'rgba(245,158,11,0.16)' : 'rgba(255,255,255,0.06)',
                 padding: '0 10px',
                 fontSize: 12,
-                fontWeight: 700,
-                color: isFoldersActive ? '#92400e' : '#334155',
+                fontWeight: 600,
+                color: '#f8fafc',
                 cursor: 'pointer'
               }}
             >
               <FolderArchive size={12} /> Folders ({countBadge})
             </button>
-            <button
-              type="button"
-              onClick={() => setAtlasOpen(true)}
-              style={{
-                minHeight: 36,
-                flexShrink: 0,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                borderRadius: 10,
-                border: 'none',
-                background: '#0284c7',
-                padding: '0 10px',
-                fontSize: 12,
-                fontWeight: 700,
-                color: '#ffffff',
-                cursor: 'pointer'
-              }}
-            >
-              <Layers size={12} /> Atlas
-            </button>
           </div>
 
           {mobileMenuOpen && (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', paddingTop: 6, borderTop: '1px solid rgba(15,23,42,0.08)' }}>
-              <EditionSwitchPill isMaster={isMaster} onRequestSwitch={handleRequestSwitch} />
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', paddingTop: 6, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+              <EditionSwitchPill theme="dark" isMaster={isMaster} onRequestSwitch={handleRequestSwitch} />
               <button
                 type="button"
                 onClick={() => {
@@ -202,12 +179,12 @@ export default function CommandCenterHeader({
                 style={{
                   minHeight: 34,
                   padding: '0 10px',
-                  borderRadius: 10,
-                  border: '1px solid rgba(217,119,6,0.34)',
-                  background: '#fffbeb',
-                  color: '#92400e',
+                  borderRadius: 8,
+                  border: '1px solid rgba(255,255,255,0.16)',
+                  background: 'rgba(255,255,255,0.08)',
+                  color: '#e2e8f0',
                   fontSize: 11.5,
-                  fontWeight: 700,
+                  fontWeight: 600,
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 5,
@@ -220,28 +197,30 @@ export default function CommandCenterHeader({
           )}
         </header>
       ) : (
-        <header
-          className="v2-cmd-top"
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'auto minmax(0, 1fr) auto',
-            alignItems: 'center',
-            gap: 12
-          }}
-        >
+        <header className="v2-cmd-top lp-cockpit-header-aurora">
+          {/* Same 1328px content rail as .lp-cockpit-main, so the centre nav,
+              brand and status line up seamlessly with the Aurora top deck. */}
+          <div
+            style={{
+              width: '100%',
+              maxWidth: 1328,
+              margin: '0 auto',
+              display: 'grid',
+              gridTemplateColumns: 'minmax(min-content, 1fr) auto minmax(min-content, 1fr)',
+              alignItems: 'center',
+              gap: 16
+            }}
+          >
           <div className="v2-cmd-brand">
             <button
               type="button"
               className="v2-cmd-home"
-              onClick={() => {
-                if (navigate) navigate('/');
-                else if (onResetToHero) onResetToHero();
-              }}
+              onClick={goLandingSearch}
               title="Back to Landing Page Search & Folders"
             >
-              <Logo compact theme={isMaster ? 'dark' : 'light'} />
+              <Logo compact theme="dark" />
             </button>
-            <EditionSwitchPill isMaster={isMaster} onRequestSwitch={handleRequestSwitch} />
+            <EditionSwitchPill theme="dark" isMaster={isMaster} onRequestSwitch={handleRequestSwitch} />
           </div>
 
           <nav
@@ -251,55 +230,50 @@ export default function CommandCenterHeader({
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: 8,
+              gap: 2,
+              height: 44,
+              padding: 3,
+              borderRadius: 12,
+              border: '1px solid rgba(255, 255, 255, 0.12)',
+              background: 'rgba(255, 255, 255, 0.06)',
               overflowX: 'auto',
-              padding: '2px 6px 5px',
-              minWidth: 0
+              minWidth: 0,
+              justifySelf: 'center'
             }}
           >
             <LiquidButton
               size="sm"
-              variant={isHeroMode ? 'gold' : 'glass-gold'}
+              variant="ghost"
               icon={Search}
-              onClick={() => {
-                if (navigate) navigate('/');
-                else onResetToHero?.();
-              }}
-              style={{ height: 32, padding: '0 13px', fontSize: 11.5, borderRadius: 10, flexShrink: 0 }}
+              onClick={goLandingSearch}
+              className="is-nav-link"
+              style={{ height: 36, padding: '0 14px', fontSize: 12, borderRadius: 9, flexShrink: 0 }}
             >
-              Search
+              New Search
             </LiquidButton>
             <LiquidButton
               size="sm"
-              variant={isCockpitActive ? 'gold' : 'glass-gold'}
+              variant="ghost"
               icon={LayoutDashboard}
               onClick={() => setActiveTab?.('leads')}
-              style={{ height: 32, padding: '0 13px', fontSize: 11.5, borderRadius: 10, flexShrink: 0 }}
+              className={`is-nav-link${isCockpitActive ? ' is-active' : ''}`}
+              style={{ height: 36, padding: '0 14px', fontSize: 12, borderRadius: 9, flexShrink: 0 }}
             >
               Cockpit
             </LiquidButton>
             <LiquidButton
               size="sm"
-              variant={isFoldersActive ? 'gold' : 'glass-gold'}
+              variant="ghost"
               icon={FolderArchive}
               badge={countBadge}
               onClick={() => {
                 if (typeof onOpenFolders === 'function') onOpenFolders();
                 else setActiveTab?.('sessions');
               }}
-              style={{ height: 32, padding: '0 13px', fontSize: 11.5, borderRadius: 10, flexShrink: 0 }}
+              className={`is-nav-link${isFoldersActive ? ' is-active' : ''}`}
+              style={{ height: 36, padding: '0 14px', fontSize: 12, borderRadius: 9, flexShrink: 0 }}
             >
               Folders
-            </LiquidButton>
-            <LiquidButton
-              size="sm"
-              variant={atlasOpen ? 'gold' : 'sapphire'}
-              icon={Layers}
-              onClick={() => setAtlasOpen(true)}
-              title="Browse Services vs. Product Stores & Malls animated tree across all 5 markets"
-              style={{ height: 32, padding: '0 13px', fontSize: 11.5, borderRadius: 10, flexShrink: 0 }}
-            >
-              Services vs Stores
             </LiquidButton>
           </nav>
 
@@ -310,9 +284,9 @@ export default function CommandCenterHeader({
             </StatusPill>
             <AccountMenu variant={isMaster ? 'master' : 'client'} />
           </div>
+          </div>
         </header>
       )}
-      <CategoryAtlasDrawer isOpen={atlasOpen} onClose={() => setAtlasOpen(false)} country={searchCountry} />
       <EditionCompareModal
         isOpen={Boolean(switchTarget)}
         currentEdition={isMaster ? 'master' : 'client'}

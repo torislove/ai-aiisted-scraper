@@ -312,6 +312,7 @@ class PolyglotOrchestrator {
       // Smooth progressive streaming in chunks of 50 leads to avoid UI freezing
       const CHUNK_SIZE = 50;
       const streamWarmCache = async () => {
+        await new Promise((resolve) => setImmediate(resolve));
         for (let i = 0; i < cachedLeads.length; i += CHUNK_SIZE) {
           if (session.abortController?.signal?.aborted) break;
           const chunk = cachedLeads.slice(i, i + CHUNK_SIZE);

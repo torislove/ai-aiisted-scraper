@@ -587,7 +587,7 @@ function pumpSocialQueue() {
         if (missingSocialOrEmail && !stoppedSessions.has(sessionId) && (await isTlsSidecarHealthy())) {
           const hunted = await postJson(`${(process.env.TLS_SIDECAR_URL || 'http://127.0.0.1:5003').replace(/\/+$/, '')}/enrich/lead`, {
             name: lead.name, locality: lead.locality, city: lead.city, country, website: lead.website || ''
-          }, 5500);
+          }, 20000);
           if (!stoppedSessions.has(sessionId) && hunted?.success && hunted.lead && bingMatchesLeadIdentity(JSON.stringify(hunted.lead), lead) && applyHuntedToLead(lead, hunted.lead)) {
             finalizeEnrichedLead(lead, sessionId);
           }

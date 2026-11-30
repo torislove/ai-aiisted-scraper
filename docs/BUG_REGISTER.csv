@@ -1,0 +1,68 @@
+ID,Severity,Area,Type,File,Line,Finding,Fix,Phase
+AUTH-01,P0,Privilege escalation,Confirmed,server/src/auth.js,312-323,register() reads allowAdminPlan and plan from the request body; plan=pro yields 50000 credits,Strip client plan/allowAdminPlan; assign starter server-side,1
+AUTH-02,P0,Auth bypass,Confirmed,server/src/auth.js,147-162,Bearer dev-local-bypass-token mints an admin identity whenever NODE_ENV is not production,Delete the token path; gate dev login to loopback plus env flag and never admin,1
+AUTH-03,P0,Deploy,Confirmed,server/src/auth.js,19-23,Production requires JWT_SECRET but compose/k8s define SESSION_SECRET and MASTER_KEY; dotenv is never loaded,Add JWT_SECRET and load dotenv at server entry,1
+AUTH-04,P0,Tenancy,Confirmed,server/server.js,500-511,/api/vendors /api/leads /api/export/csv return the entire vault and there is no ownerId anywhere,Decide single-tenant or add ownerId scoping to every read and export,1
+AUTH-05,P0,Privacy,Confirmed,server/src/routes/publicApi.js,183-289,Unauthenticated /api/public/preview returns real leads with phones and persists new ones,Mask phones; return demo rows; never persist; enforce country gate,1
+AUTH-06,P1,Auth routes,Confirmed,client/src/v2/auth.js,357-364,Client calls /auth/forgot-password and /auth/reset-password but neither route exists,Implement both or delete the UI path,1
+AUTH-07,P1,Reset,Confirmed,server/src/auth.js,501,Server issues CODE-XXXXXXXX while the UI accepts only 6 digits,Use 6-digit numeric codes hashed at rest with an attempt counter,1
+AUTH-08,P1,Auth routes,Confirmed,client/src/v2/auth.js,287-383,/auth/google and /auth/logout-all do not exist and logoutAll swallows the 404,Add logout-all via tokenVersion bump; remove Google password path,1
+AUTH-09,P1,Rate limit,Confirmed,server/src/middleware/security.js,175-181,Limiter key trusts the client-supplied X-Forwarded-For header,Use req.ip with configured trust proxy,1
+AUTH-10,P1,CSRF,Confirmed,server/server.js,70-80,SameSite=None on HTTPS with cookie auth and no CSRF token,Use SameSite=Lax plus __Host- prefix and a double-submit token,1
+AUTH-11,P1,Session,Confirmed,server/server.js,258-270,Refresh issues a fresh 30-day token every call and never revokes the old one,Rotate and revoke on refresh; add absolute max lifetime,1
+AUTH-12,P1,Admin,Confirmed,server/src/auth.js,539,updateUser can demote the last admin although deleteUser guards it,Share one assertNotLastAdmin for delete and role change,1
+AUTH-13,P2,Storage,Confirmed,admin/src/views/AdminLogin.jsx,28-30,Admin JWT stored in localStorage and the guard only checks for a string,Keep token in memory/HttpOnly cookie and validate via /auth/me,5
+AUTH-14,P2,Logging,Confirmed,server/src/auth.js,238,Generated bootstrap admin password is printed to stdout,Write once to a 0600 file or require ADMIN_PASSWORD,1
+AUTH-15,P2,Tokens,Confirmed,server/server.js,95-101,Query token accepted for any path containing /stream or /export,Use short-lived single-use stream tickets,5
+AUTH-16,P2,Headers,Confirmed,server/src/middleware/security.js,147-157,No Content-Security-Policy or frame-ancestors,Add CSP to API and all hosting targets,6
+AUTH-17,P2,Firebase,Confirmed,server/src/auth.js,432-447,email_verified enforced only for existing users,Enforce for every Firebase login,1
+AUTH-18,P2,Reset,Confirmed,server/src/auth.js,501,Reset code is 32-bit and has no per-code attempt counter,6 digits plus max 5 attempts,1
+AUTH-19,P2,Login,Confirmed,client/src/v2/auth.js,262-273,Client falls back to local password on Firebase invalid-credential bypassing Firebase throttling,Fall back only on configuration errors,1
+ENG-01,P1,Phones,Confirmed,server/src/engines/phoneUtils.js,153-174,US/CA FIXED_LINE_OR_MOBILE yields empty mobile and empty landline; (415) 555-2671 reproduced,Treat ambiguous NANP as landline,1B
+ENG-02,P1,Phones,Confirmed,server/src/engines/phoneUtils.js,30-80,Five identical digits reject valid Indian landlines; 044 2222 2222 reproduced,Apply the 5-run rule only to 10-digit mobiles,1B
+ENG-03,P1,Data loss,Confirmed,server/src/store.js,789-797,rebuildAllIndexes clears sessionLeadsMap and never repopulates; folders show 0 after purge,Rebuild session sets from lead.sessionIds,1B
+ENG-04,P1,Data quality,Confirmed,server/src/store.js,284-291,Merge stamps mobileVerified=Yes and whatsappAvailable on any incoming mobilePhone,Only trust incoming.mobileVerified=Yes; copy link only when present,1B
+ENG-05,P1,SSRF,Confirmed,server/python/tls_engine.py,473-493,Sidecar fetches arbitrary URL/website with no private-host check,Port resolveSafePublicHost into _tls_get,1B
+ENG-06,P1,Timeouts,Confirmed,server/src/services/leadEnricher.js,588-590,Node aborts at 5.5s while the Python handler can run about 20s,Derive the caller budget from the handler worst case,1B
+ENG-07,P1,Privacy,Confirmed,server/src/routes/publicApi.js,194-243,Preview bypasses assertCountryEnabled and persists unauthenticated results,Gate country; tag source; do not persist,1B
+ENG-08,P2,Dedupe,Reported,server/src/store.js,85-109,Dedupe keys lack a country prefix and can collapse same-name chains across markets,Prefix keys with lead.country,6
+ENG-09,P2,Folders,Reported,server/src/store.js,645-648,Soft-archived userHidden is never cleared on re-harvest,Clear userHidden/archivedAt in merge,4
+ENG-10,P2,Country gate,Reported,server/src/countryRegistry.js,49-51,Invalid enabledCountries silently re-enables all five primaries,Fail closed and warn,6
+ENG-11,P2,Purge,Reported,server/src/store.js,807,Substring purge also removes similarly named categories,Exact match or explicit wildcard,6
+ENG-12,P2,Queue,Reported,server/src/services/leadEnricher.js,607-648,websiteQueue has no cap unlike the other queues,Cap and drain,6
+ENG-13,P2,Resume,Reported,server/src/services/leadEnricher.js,473-479,stoppedSessions is FIFO-evicted and never cleared on resume,Key stops to a run token,6
+ENG-14,P2,Leak,Reported,server/src/engines/gosom/index.js,108-112,Abort listener remains after a timeout,Remove listener in the timer,6
+ENG-15,P2,Memory,Confirmed,server/src/routes/publicApi.js,18-33,previewRateMap is never pruned,TTL or LRU cap,6
+ENG-16,P2,Crash,Reported,server/src/engines/sulekha/index.js,72,Unguarded decodeURIComponent on scraped tel href,Per-card try/catch,6
+ENG-17,P2,Silence,Confirmed,server/src/store.js,405-446,Journal write failures are swallowed,Log and count failures,6
+ENG-18,P2,Perf,Reported,server/src/routes/folderRoutes.js,21-44,No pagination; serializes every lead in a folder,Add limit/offset and stream CSV,6
+UI-01,P1,Mobile search,Confirmed,client/src/v2/CommandCenter.jsx,43-272,Mobile cockpit renders no search bar because isHeroMode is desktop-only,Render the pod in both modes,4
+UI-02,P1,Search persistence,Confirmed,client/src/v2/CommandCenter.jsx,242-244,Pod unmounts after the first sweep; New Search navigates to the landing page,Keep a persistent pod with an inline edit state,4
+UI-03,P1,Panel anchoring,Confirmed,shared/search/OmniSearchDropdown.jsx,43-52,Panel spans the whole pod including picker and CTA,Anchor to the input group,3
+UI-04,P1,Motion,Confirmed,shared/search/OmniSearchDropdown.jsx,54-114,No enter/exit/stagger; mobile sheet mounts instantly,Apply the motion spec,3
+UI-05,P1,Keyboard,Confirmed,shared/search/OmniSearchBar.jsx,301-319,Active row never scrolls into view,Row refs plus scrollIntoView block nearest,3
+UI-06,P1,A11y,Confirmed,shared/search/OmniSearchDropdown.jsx,100,Rows are divs with onClick and no combobox/listbox ARIA,Implement the combobox pattern,3
+UI-07,P1,Race,Confirmed,shared/search/OmniSearchBar.jsx,156-179,No abort or sequence guard; stale responses overwrite newer queries,AbortController plus request id plus cleanup,3
+UI-08,P1,Mobile click loss,Likely,shared/search/OmniSearchBar.jsx,83-89,Portaled sheet sits outside wrapRef while outside-click listens on mousedown,Ignore pointer events inside the portal,3
+UI-09,P1,Canvas,Confirmed,shared/design/tokens.css,11,Pearl #faf9f6 canvas on cockpit while other routes force white or #f8fafc,One #FFFFFF canvas token,2
+UI-10,P1,CSS war,Confirmed,client/src/App.jsx,12-15,Three competing .v2-suggest definitions decided by import order,Delete dead layers and keep one os- namespace,2
+UI-11,P1,Hero clutter,Confirmed,shared/cockpit/CityZonesExplorer.jsx,61-130,Six zone chips plus count plus area plus three controls sit under the search,One-line coverage deck plus drawer,4
+UI-12,P1,Type drift,Confirmed,shared/design/tokens.css,57,Font token asks for Plus Jakarta Sans which is never loaded,Load it or remove it,2
+UI-13,P1,Ambient motion,Confirmed,shared/design/tokens.css,190-244,8s ring and 6.5s sweep run forever behind every keystroke,Remove loops; keep one live dot,5
+UI-14,P1,Touch targets,Confirmed,shared/search/OmniSearchBar.jsx,377,Clear button is about 22px and sheet back button is 38px,Minimum 44x44,5
+UI-15,P2,Header copy,Confirmed,shared/search/OmniSearchDropdown.jsx,75,headerLabel is ignored in suggestion mode,Honor the prop,3
+UI-16,P2,Hierarchy,Confirmed,shared/search/OmniSearchDropdown.jsx,11-25,Typed prefix is lighter and completion is bold,Invert to bold the matched prefix,3
+UI-17,P2,Dedupe,Confirmed,shared/search/suggestionBuilder.js,30-40,Always-on typed row duplicates the query,Collapse into the best-match row,3
+UI-18,P2,IME,Confirmed,shared/search/OmniSearchBar.jsx,309-315,Enter during IME composition triggers a sweep,Check isComposing,3
+UI-19,P2,Scroll nesting,Confirmed,shared/search/GoogleMobileSearchSheet.jsx,141,Sheet body scrolls and contains another scroll container,Single scroll owner,3
+UI-20,P2,Copy,Confirmed,client/src/v2/CommandCenter.jsx,148,Says on the Search page but the route is the cockpit,Reword,4
+UI-21,P2,Hooks,Confirmed,client/src/v2/CommandCenter.jsx,142-192,handleStartSweep uses searchParams without declaring the deps,Add deps or move URL cleanup out,4
+UI-22,P2,Data loss,Confirmed,client/src/v2/CommandCenter.jsx,171,Vault is cleared before the sweep starts,Clear only after a successful start,4
+UI-23,P2,Parity,Confirmed,master/src/v2/components/MasterOmniSearchBar.jsx,1-463,463-line fork of the shared bar drifts from it,Delete and use the shared bar with edition props,3
+UI-24,P2,Size,Confirmed,shared/search/OmniSearchBar.jsx,498,One edit from the 500-line gate,Extract hook panel and rows,3
+A11Y-01,P2,Dialog,Confirmed,shared/search/GoogleMobileSearchSheet.jsx,48-64,No focus trap and no inert background,Add both and restore focus,5
+A11Y-02,P2,Contrast,Confirmed,shared/search/OmniSearchBar.jsx,377,#94A3B8 text on white is 2.6 to 1,Use #64748B for text; reserve #94A3B8 for icons,5
+PERF-01,P1,Bundle,Confirmed,client/dist,-,index 543kB plus CommandCenter 354kB plus ThreeBrandLogo 565kB,Lazy-load three.js and split the cockpit,6
+PERF-02,P1,Fonts,Confirmed,client/src/index.css,2,Three families and 18 weights loaded render-blocking from Google,Two families and six weights with preconnect,6
+PERF-03,P1,CSS size,Confirmed,client/src/v2,-,26321 CSS lines across four override layers,Target under 8000 lines after consolidation,6
+DATA-01,P2,Docs,Confirmed,shared/search/suggestionBuilder.js,3,Comments claim 11 countries while policy is 5,Rewrite comments and remove test_all_11_countries.js,6

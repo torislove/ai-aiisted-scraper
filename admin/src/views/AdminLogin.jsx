@@ -1,219 +1,194 @@
-import React, { useState } from 'react';
-import { motion } from 'framer-motion';
-import { Shield, KeyRound, ArrowRight, Lock, CheckCircle2, AlertCircle } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  Activity, AlertCircle, ArrowRight, CheckCircle2, Database, Eye, EyeOff, Globe2,
+  KeyRound, Lock, Mail, RefreshCw, Shield, ShieldCheck, WifiOff
+} from 'lucide-react';
 import BrandLogo from '../components/BrandLogo';
 import { adminFetch } from '../apiConfig';
+import './adminLogin.css';
+
+async function engineIsOnline() {
+  try {
+    const res = await adminFetch('/api/health');
+    return res.ok;
+  } catch (_) {
+    return false;
+  }
+}
 
 export default function AdminLogin({ onLoginSuccess }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [engine, setEngine] = useState('checking');
+  const [probing, setProbing] = useState(false);
 
-  const handleLogin = async (e) => {
-    if (e) e.preventDefault();
+  useEffect(() => {
+    let alive = true;
+    const probe = async () => {
+      const online = await engineIsOnline();
+      if (alive) setEngine(online ? 'online' : 'offline');
+    };
+    probe();
+    const timer = window.setInterval(probe, 8000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, []);
+
+  const retryEngine = async () => {
+    setProbing(true);
+    const online = await engineIsOnline();
+    setEngine(online ? 'online' : 'offline');
+    setProbing(false);
+  };
+
+  const handleLogin = async (event) => {
+    event.preventDefault();
     setLoading(true);
     setError('');
-
     try {
       const res = await adminFetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), password: password.trim() })
+        body: JSON.stringify({ email: email.trim(), password })
       });
-      const data = await res.json();
-
+      const data = await res.json().catch(() => ({}));
+      if (data.backendOffline || res.status === 502) {
+        setEngine('offline');
+        setError('Backend engine is offline on port 5002. Start the full stack with node dev.js, then retry.');
+        return;
+      }
       if ((data.ok || data.success) && data.token && data.user?.role === 'admin') {
+        setEngine('online');
         try {
           localStorage.setItem('scraper_auth_token', data.token);
           localStorage.setItem('admin_user', JSON.stringify(data.user));
         } catch (_) {}
-        if (typeof onLoginSuccess === 'function') {
-          onLoginSuccess(data.user, data.token);
-        }
-      } else if (data.user && data.user.role !== 'admin') {
-        setError('Forbidden: This account does not have administrator privileges.');
-      } else {
-        setError(data.message || data.error || 'Invalid administrator credentials');
+        if (typeof onLoginSuccess === 'function') onLoginSuccess(data.user, data.token);
+        return;
       }
-    } catch (err) {
-      setError('Unable to reach Sovereign Engine (port 5002). Start the server and try again.');
+      if (data.user && data.user.role !== 'admin') {
+        setError('This account does not have administrator privileges.');
+        return;
+      }
+      setError(data.message || data.error || 'Invalid administrator credentials.');
+    } catch (_) {
+      setEngine('offline');
+      setError('Backend engine is offline on port 5002. Start the full stack with node dev.js, then retry.');
     } finally {
       setLoading(false);
     }
   };
 
+  const engineOnline = engine === 'online';
+  const engineOffline = engine === 'offline';
+
   return (
-    <div
-      style={{
-        minHeight: '100dvh',
-        width: '100%',
-        background: 'radial-gradient(ellipse at 50% 20%, #1c1917 0%, #090d16 65%, #030712 100%)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '20px 14px',
-        position: 'relative',
-        overflowX: 'hidden',
-        overflowY: 'auto',
-        boxSizing: 'border-box'
-      }}
-    >
-      {/* Subtle background glow */}
-      <div
-        style={{
-          position: 'fixed',
-          width: 420,
-          height: 420,
-          borderRadius: '50%',
-          background: 'radial-gradient(circle, rgba(217, 119, 6, 0.14) 0%, transparent 70%)',
-          top: '15%',
-          left: '50%',
-          transform: 'translateX(-50%)',
-          pointerEvents: 'none',
-          filter: 'blur(60px)'
-        }}
-      />
+    <div className="al-page">
+      <span className="al-aurora al-aurora--one" aria-hidden="true" />
+      <span className="al-aurora al-aurora--two" aria-hidden="true" />
+      <span className="al-grid" aria-hidden="true" />
 
-      <motion.div
-        initial={{ opacity: 0, y: 16, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.35, ease: 'easeOut' }}
-        style={{
-          width: '100%',
-          maxWidth: 420,
-          background: 'rgba(15, 23, 42, 0.88)',
-          backdropFilter: 'blur(24px)',
-          border: '1px solid rgba(217, 119, 6, 0.38)',
-          borderRadius: 20,
-          padding: 'clamp(22px, 5vw, 36px) clamp(18px, 5vw, 30px)',
-          boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.7), inset 0 1px 1px rgba(255, 255, 255, 0.14)',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          position: 'relative',
-          zIndex: 10
-        }}
-      >
-        <div style={{ marginBottom: 16 }}>
-          <BrandLogo size={44} />
-        </div>
-
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 12px', borderRadius: 999, background: 'rgba(217, 119, 6, 0.15)', border: '1px solid rgba(217, 119, 6, 0.4)', color: '#fbbf24', fontSize: 11, fontWeight: 800, marginBottom: 12 }}>
-          <Shield size={12} />
-          <span>SOVEREIGN COMMAND CONSOLE</span>
-        </div>
-
-        <h1 style={{ fontFamily: '"Space Grotesk", sans-serif', fontSize: 22, fontWeight: 800, color: '#f8fafc', margin: '0 0 6px', letterSpacing: '-0.02em', textAlign: 'center' }}>
-          Administrator Authentication
-        </h1>
-        <p style={{ fontSize: 12.5, color: '#94a3b8', margin: '0 0 24px', textAlign: 'center', lineHeight: 1.5 }}>
-          Access distributed telemetry, real-time lead feeds, and permanent vault governance.
-        </p>
-
-        {error && (
-          <div style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px', borderRadius: 10, background: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#fca5a5', fontSize: 12, fontWeight: 600, marginBottom: 18 }}>
-            <AlertCircle size={15} style={{ flexShrink: 0 }} />
-            <span>{error}</span>
+      <main className="al-shell">
+        <section className="al-story" aria-label="Sovereign admin console">
+          <BrandLogo size={44} onDark />
+          <div className="al-story-copy">
+            <span className="al-eyebrow"><Shield size={13} /> Sovereign command console</span>
+            <h1>Run every lead,<br /><em>from one screen.</em></h1>
+            <p>Live intake, five markets, client access and the permanent vault — one role-protected control room for the entire engine.</p>
           </div>
-        )}
+          <div className="al-proof">
+            <div><span><Activity size={15} /></span><strong>Live telemetry</strong><small>SSE feed with 5s failover</small></div>
+            <div><span><Database size={15} /></span><strong>Zero-loss vault</strong><small>Records survive deletion</small></div>
+            <div><span><Globe2 size={15} /></span><strong>Five markets</strong><small>IN · US · GB · AU · AE</small></div>
+          </div>
+          <div className="al-story-foot"><ShieldCheck size={14} /> Enterprise vault protection · role-gated access</div>
+        </section>
 
-        <form onSubmit={handleLogin} style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div>
-            <label style={{ display: 'block', fontSize: 11.5, fontWeight: 750, color: '#cbd5e1', marginBottom: 6, letterSpacing: '0.04em' }}>
-              ADMINISTRATOR EMAIL
-            </label>
-            <div style={{ position: 'relative' }}>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@scraper.co.in"
-                required
-                style={{
-                  width: '100%',
-                  minHeight: 46,
-                  padding: '11px 14px',
-                  borderRadius: 10,
-                  background: 'rgba(30, 41, 59, 0.7)',
-                  border: '1px solid rgba(255, 255, 255, 0.12)',
-                  color: '#f8fafc',
-                  fontSize: 16,
-                  outline: 'none',
-                  boxSizing: 'border-box',
-                  transition: 'border-color 0.15s ease'
-                }}
-              />
-            </div>
+        <section className="al-panel" aria-labelledby="al-title">
+          <div className="al-mobile-brand"><BrandLogo size={36} /></div>
+          <div className="al-panel-top">
+            <span className="al-lock"><Lock size={18} /></span>
+            <span><strong>Administrator access</strong><small>Client, Master and Admin · one identity</small></span>
           </div>
 
-          <div>
-            <label style={{ display: 'block', fontSize: 11.5, fontWeight: 750, color: '#cbd5e1', marginBottom: 6, letterSpacing: '0.04em' }}>
-              MASTER ACCESS KEY / PASSWORD
-            </label>
-            <div style={{ position: 'relative' }}>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••••••"
-                required
-                style={{
-                  width: '100%',
-                  minHeight: 46,
-                  padding: '11px 14px',
-                  borderRadius: 10,
-                  background: 'rgba(30, 41, 59, 0.7)',
-                  border: '1px solid rgba(255, 255, 255, 0.12)',
-                  color: '#f8fafc',
-                  fontSize: 16,
-                  outline: 'none',
-                  boxSizing: 'border-box',
-                  transition: 'border-color 0.15s ease'
-                }}
-              />
-            </div>
-          </div>
+          <h2 id="al-title">Welcome back</h2>
+          <p className="al-subtitle">Sign in to open the command console.</p>
 
-          <motion.button
-            whileHover={{ scale: 1.01 }}
-            whileTap={{ scale: 0.98 }}
-            type="submit"
-            disabled={loading}
-            style={{
-              marginTop: 6,
-              width: '100%',
-              padding: '12px 18px',
-              borderRadius: 11,
-              background: 'linear-gradient(135deg, #d97706 0%, #b45309 100%)',
-              border: '1px solid rgba(251, 191, 36, 0.4)',
-              color: '#ffffff',
-              fontSize: 13,
-              fontWeight: 800,
-              cursor: loading ? 'wait' : 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 8,
-              boxShadow: '0 4px 18px rgba(217, 119, 6, 0.35)'
-            }}
-          >
-            {loading ? (
-              <span>AUTHENTICATING ACCESS...</span>
+          <div className={'al-engine is-' + engine} role="status" aria-live="polite">
+            <span className="al-engine-icon">
+              {engineOnline ? <CheckCircle2 size={15} /> : engineOffline ? <WifiOff size={15} /> : <RefreshCw size={15} className="al-spin" />}
+            </span>
+            <span className="al-engine-copy">
+              <strong>{engineOnline ? 'All services connected' : engineOffline ? 'Engine offline' : 'Checking connection…'}</strong>
+              <small>{engineOnline ? 'Backend healthy on 127.0.0.1:5002' : engineOffline ? 'Waiting for the API on 127.0.0.1:5002' : 'Pinging the backend engine'}</small>
+            </span>
+            {engineOffline ? (
+              <button type="button" onClick={retryEngine} disabled={probing}>{probing ? 'Checking…' : 'Retry'}</button>
             ) : (
-              <>
-                <span>ENTER COMMAND CONSOLE</span>
-                <ArrowRight size={15} />
-              </>
+              <span className="al-engine-port">:5002</span>
             )}
-          </motion.button>
-        </form>
+          </div>
 
-        <div style={{ marginTop: 22, width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, color: '#64748b', fontSize: 11, fontWeight: 700 }}>
-          <Lock size={12} />
-          <span>Sovereign End-to-End Enterprise Vault Protection</span>
-        </div>
-      </motion.div>
+          {error ? (
+            <div className="al-alert" role="alert"><AlertCircle size={16} /><span>{error}</span></div>
+          ) : null}
+
+          <form className="al-form" onSubmit={handleLogin}>
+            <label className="al-field">
+              <span>Administrator email</span>
+              <span className="al-input">
+                <Mail size={16} aria-hidden="true" />
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder="admin@scraper.co.in"
+                  autoComplete="username"
+                  inputMode="email"
+                  required
+                  autoFocus
+                />
+              </span>
+            </label>
+
+            <label className="al-field">
+              <span>Master access key</span>
+              <span className="al-input">
+                <KeyRound size={16} aria-hidden="true" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  placeholder="Enter your password"
+                  autoComplete="current-password"
+                  required
+                />
+                <button type="button" className="al-eye" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>
+                  {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              </span>
+            </label>
+
+            <button type="submit" className="al-submit" disabled={loading}>
+              <span className="al-submit-sheen" aria-hidden="true" />
+              <span>{loading ? 'Authenticating access…' : 'Enter command console'}</span>
+              {loading ? <RefreshCw size={17} className="al-spin" /> : <ArrowRight size={17} />}
+            </button>
+          </form>
+
+          <div className="al-panel-foot">
+            <span><Lock size={12} /> Encrypted admin session</span>
+            <span>Access by invitation only</span>
+          </div>
+        </section>
+      </main>
+
+      <footer className="al-footer">
+        <span>Scraper.co.in · sovereign lead infrastructure</span>
+        <span>Admin console v2</span>
+      </footer>
     </div>
   );
 }

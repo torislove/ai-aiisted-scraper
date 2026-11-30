@@ -13,6 +13,7 @@ const { getPaymentProviderForCountry, PAYMENT_PROVIDERS_BY_COUNTRY } = require('
 const { scrapeSovereignSingleZone } = require('../engines/directories');
 const { scrapeDeepWebSerp } = require('../engines/serp');
 const { normalizeLead } = require('../engines/contract');
+const { assertCountryEnabled } = require('../countryRegistry');
 const store = require('../store');
 
 const previewRateMap = new Map();
@@ -21,6 +22,11 @@ const PREVIEW_MAX_PER_MIN = 8;
 
 function allowPreviewIp(ip) {
   const now = Date.now();
+  if (previewRateMap.size > 500) {
+    for (const [key, value] of previewRateMap.entries()) {
+      if (!value || now > value.resetAt) previewRateMap.delete(key);
+    }
+  }
   const key = String(ip || 'local');
   const entry = previewRateMap.get(key) || { count: 0, resetAt: now + PREVIEW_WINDOW_MS };
   if (now > entry.resetAt) {
@@ -30,6 +36,27 @@ function allowPreviewIp(ip) {
   entry.count += 1;
   previewRateMap.set(key, entry);
   return entry.count <= PREVIEW_MAX_PER_MIN;
+}
+
+/** Public previews never expose direct contact data or persist into the vault. */
+function maskPreviewLead(lead) {
+  if (!lead || typeof lead !== 'object') return lead;
+  return {
+    ...lead,
+    phone: '',
+    mobilePhone: '',
+    landlinePhone: '',
+    whatsappLink: '',
+    whatsappAvailable: false,
+    phones: [],
+    email: '',
+    website: '',
+    instagram: '',
+    facebook: '',
+    linkedin: '',
+    phoneMasked: true,
+    preview: true
+  };
 }
 
 function registerPublicRoutes(app, orchestrator) {
@@ -191,7 +218,12 @@ function registerPublicRoutes(app, orchestrator) {
     }
 
     const query = String(req.query.q || req.query.query || '').trim();
-    const country = String(req.query.country || 'IN').toUpperCase();
+    let country;
+    try {
+      country = assertCountryEnabled(req.query.country || 'IN');
+    } catch (err) {
+      return res.status(err.statusCode || 400).json({ ok: false, error: err.message });
+    }
     const geoData = geo.resolveZones(req.query.city || '', country);
     const city = String(req.query.city || geoData.cityName || '').trim();
 
@@ -223,7 +255,7 @@ function registerPublicRoutes(app, orchestrator) {
         city: city || geoData.cityName,
         country,
         mode: specificity.isParticular ? 'niche' : 'umbrella',
-        leads: vaultMatches
+        leads: vaultMatches.map(maskPreviewLead)
       });
     }
 
@@ -240,7 +272,6 @@ function registerPublicRoutes(app, orchestrator) {
         const key = String(norm.name || '').toLowerCase();
         if (!key || seen.has(key) || !matchesPurity(norm)) return;
         seen.add(key);
-        store.upsertVendor(norm);
         collected.push(norm);
       } catch (_) {}
     };
@@ -285,7 +316,7 @@ function registerPublicRoutes(app, orchestrator) {
       city: city || geoData.cityName,
       country,
       mode: specificity.isParticular ? 'niche' : 'umbrella',
-      leads: collected.slice(0, 10)
+      leads: collected.map(maskPreviewLead)
     });
   });
 }

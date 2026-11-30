@@ -21,15 +21,28 @@ function formatInMobile(d10) {
   return `+91 ${d10.slice(0, 5)} ${d10.slice(5)}`;
 }
 
-function isDummyPhoneDigits(digits) {
+function isDummyPhoneDigits(digits, { isLandline = false } = {}) {
   const d = String(digits || '').replace(/\D/g, '');
   if (!d || d.length < 7) return true;
   const last10 = d.slice(-10);
 
-  // 1. Any run of >= 5 consecutive identical digits anywhere (e.g. 9999999776, 8180000000, 0000000000)
+  // 1. A wholly repeated number is always synthetic.
+  if (/^(\d)\1{9}$/.test(last10)) return true;
+
+  // 2. Landlines may legally repeat digits (e.g. 044 2222 2222). Only the
+  //    sequential-number patterns are safe to reject for a landline.
+  if (isLandline) {
+    return ['1234567890', '0123456789', '9876543210', '0987654321', '1234512345', '5432154321'].includes(last10);
+  }
+
+  // 3. A plausible Indian STD landline (0 + area code + subscriber) may legally
+  //    contain repeated digits; never reject that shape.
+  if (/^0[1-9]\d{9,10}$/.test(d)) return false;
+
+  // 4. Any run of >= 5 consecutive identical digits on a mobile-style number.
   if (/(\d)\1{4,}/.test(d)) return true;
 
-  // 2. Frequency check: >= 7 identical digits in last 10, or >= 6 if 4-digit run exists
+  // 5. Frequency check: >= 7 identical digits in last 10, or >= 6 if 4-digit run exists
   if (last10.length === 10) {
     const freq = {};
     for (const ch of last10) freq[ch] = (freq[ch] || 0) + 1;
@@ -116,7 +129,7 @@ function parsePhoneDetails(rawPhone, countryCode = 'IN') {
       const natDigits = String(parsed.nationalNumber || '').replace(/\D/g, '');
       const e164Digits = e164.replace(/\D/g, '');
 
-      if (isDummyPhoneDigits(natDigits) || isDummyPhoneDigits(e164Digits)) {
+      if (isDummyPhoneDigits(natDigits, { isLandline: type !== 'MOBILE' }) || isDummyPhoneDigits(e164Digits, { isLandline: type !== 'MOBILE' })) {
         return empty;
       }
 
@@ -160,15 +173,16 @@ function parsePhoneDetails(rawPhone, countryCode = 'IN') {
       // US/CA NANP shares prefixes between mobile & fixed lines; FIXED_LINE_OR_MOBILE is Unverified (never fake-stamp wa.me)
       const isStrictMobile = isLocalCountry && type === 'MOBILE';
       const isNanpAmbiguous = isLocalCountry && !isFixed && type === 'FIXED_LINE_OR_MOBILE' && (cc === 'US' || cc === 'CA');
+      const isLandline = isFixed || isNanpAmbiguous;
       if (!isLocalCountry && !raw.startsWith('+')) {
         return empty;
       }
       return {
         primary: national || e164,
         mobile: isStrictMobile ? e164 : '',
-        landline: isFixed ? (national || e164) : '',
+        landline: isLandline ? (national || e164) : '',
         isMobile: isStrictMobile,
-        isLandline: isFixed,
+        isLandline,
         mobileVerified: isStrictMobile ? 'Yes' : (isNanpAmbiguous ? 'Unverified' : 'No'),
         whatsappLink: isStrictMobile ? `https://wa.me/${e164Digits}` : ''
       };

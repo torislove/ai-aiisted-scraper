@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Globe, ChevronDown } from 'lucide-react';
 import { COUNTRIES as CORE_5_COUNTRIES, flagOf } from '../data/countries';
 import { API_URL } from '../utils/apiConfig';
@@ -11,7 +11,7 @@ export default function OmniCountryPicker({
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [countries, setCountries] = useState(CORE_5_COUNTRIES);
-  const menuRef = useRef(null);
+  const wrapRef = useRef(null);
 
   useEffect(() => {
     let mounted = true;
@@ -34,7 +34,7 @@ export default function OmniCountryPicker({
             setCountry(merged[0].code);
           }
         }
-      } catch (_) {}
+      } catch (_) { /* offline is fine */ }
     };
     syncCountries();
     window.addEventListener('focus', syncCountries);
@@ -45,85 +45,60 @@ export default function OmniCountryPicker({
   }, [country, setCountry]);
 
   useEffect(() => {
-    const handleOutside = (e) => {
-      if (menuRef.current && !menuRef.current.contains(e.target)) setIsOpen(false);
+    if (!isOpen) return undefined;
+    const onDown = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) setIsOpen(false);
     };
-    document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
-  }, []);
+    const onKey = (e) => {
+      if (e.key === 'Escape') setIsOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [isOpen]);
 
   return (
-    <div style={{ position: 'relative', flexShrink: 0 }} ref={menuRef}>
+    <div className="os-country-wrap" style={{ position: 'relative', flexShrink: 0 }} ref={wrapRef}>
       <button
         type="button"
+        className="os-country"
         onClick={() => setIsOpen((p) => !p)}
         disabled={disabled}
-        title="Select Target Market"
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 7,
-          padding: '6px 10px',
-          borderRadius: 12,
-          background: '#fffbeb',
-          border: '1px solid rgba(217, 119, 6, 0.34)',
-          color: '#78350f',
-          fontSize: 12,
-          fontWeight: 800,
-          cursor: disabled ? 'not-allowed' : 'pointer'
-        }}
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        aria-label={`Target market: ${country}`}
+        title="Select target market"
       >
-        <FlagSphere code={country} size={20} active />
-        <span style={{ fontFamily: 'var(--lp-font-mono)' }}>{country}</span>
-        <ChevronDown size={13} color="#92400e" />
+        <FlagSphere code={country} size={18} active />
+        <span className="os-country__code">{country}</span>
+        <ChevronDown size={13} className="os-country__chev" aria-hidden="true" />
       </button>
 
       {isOpen && (
-        <div
-          className="lp-glass"
-          style={{
-            position: 'absolute',
-            left: 0,
-            top: 'calc(100% + 8px)',
-            width: 244,
-            maxWidth: 'calc(100vw - 32px)',
-            padding: 8,
-            zIndex: 60,
-            boxShadow: 'var(--lp-shadow-3)'
-          }}
-        >
-          <div style={{ fontSize: 10, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--lp-ink-4)', padding: '4px 8px', display: 'flex', alignItems: 'center', gap: 5 }}>
-            <Globe size={12} color="#d97706" /> {countries.length} Sovereign Markets
+        <div className="os-country__menu" role="listbox" aria-label="Target markets">
+          <div className="os-country__head">
+            <Globe size={12} aria-hidden="true" /> {countries.length} markets
           </div>
-          <div className="no-scrollbar" style={{ maxHeight: 260, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2, marginTop: 4 }}>
+          <div className="no-scrollbar" style={{ maxHeight: 280, overflowY: 'auto' }}>
             {countries.map((c) => {
               const selected = c.code === country;
               return (
                 <button
                   key={c.code}
                   type="button"
-                  onClick={() => { setCountry(c.code); setIsOpen(false); }}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: '7px 10px',
-                    borderRadius: 10,
-                    fontSize: 12.5,
-                    fontWeight: selected ? 800 : 600,
-                    background: selected ? 'linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)' : 'transparent',
-                    color: selected ? '#78350f' : 'var(--lp-ink-2)',
-                    border: selected ? '1px solid rgba(217, 119, 6, 0.42)' : '1px solid transparent',
-                    cursor: 'pointer'
-                  }}
+                  role="option"
+                  aria-selected={selected}
+                  className={`os-country__opt${selected ? ' is-active' : ''}`}
+                  onClick={() => { setCountry?.(c.code); setIsOpen(false); }}
                 >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                  <span className="os-country__name">
                     <FlagSphere code={c.code} size={18} active={selected} />
                     <span>{c.name}</span>
                   </span>
-                  <span style={{ fontFamily: 'var(--lp-font-mono)', fontSize: 10.5, color: selected ? '#b45309' : '#94a3b8' }}>
-                    {c.code}
-                  </span>
+                  <span className="os-country__code">{c.code}</span>
                 </button>
               );
             })}

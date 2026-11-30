@@ -59,141 +59,55 @@ export default function CityZonesExplorer({
   return (
     <>
       {showInlineBar && (
-      <div
-        className="lp-glass-subtle"
-        style={{
-          padding: '8px 12px',
-          marginBottom: 10,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 10,
-          flexWrap: 'wrap',
-          borderColor: 'rgba(2, 132, 199, 0.22)'
-        }}
-      >
-        {/* Left: Live Resolved Zone Count + Preview Pills */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0, flex: '1 1 320px' }}>
-          <span
-            className="lp-tabular"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              padding: '4px 10px',
-              borderRadius: 10,
-              background: '#f0f9ff',
-              border: '1px solid rgba(2, 132, 199, 0.25)',
-              color: '#0369a1',
-              fontSize: 11.5,
-              fontWeight: 800
-            }}
-          >
-            <FlagSphere code={country} size={14} />
-            {loading ? (
-              <span>Resolving {city} zones…</span>
-            ) : (
-              <span>
-                {effectiveZones.length.toLocaleString()} {effectiveZones.length === 1 ? 'Zone' : 'Zones'} in {zoneData?.cityName || city}
-                {zoneMode === 'smart' && totalAll > smartCount ? ` (${totalAll.toLocaleString()} OSM places)` : ''}
-              </span>
+        <div className="coverage-deck" style={{ marginBottom: 10 }}>
+          <div className="coverage-deck__main">
+            <FlagSphere code={country} size={16} />
+            <span className="coverage-deck__city">
+              {loading ? 'Resolving zones…' : (zoneData?.cityName || city)}
+            </span>
+            {!loading && (
+              <>
+                <span className="coverage-deck__dot" aria-hidden="true">·</span>
+                <span className="coverage-deck__meta">
+                  <b>{effectiveZones.length.toLocaleString()}</b> {effectiveZones.length === 1 ? 'zone' : 'zones'}
+                </span>
+                {areaKm2 > 0 && (
+                  <>
+                    <span className="coverage-deck__dot" aria-hidden="true">·</span>
+                    <span className="coverage-deck__meta">{areaKm2.toLocaleString()} km²</span>
+                  </>
+                )}
+              </>
             )}
-          </span>
-
-          {!loading && areaKm2 > 0 && (
-            <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--lp-ink-3)' }}>
-              {boundaryLabel} · {areaKm2.toLocaleString()} km²
-            </span>
-          )}
-
-          {!loading && allResolved.slice(0, 6).map((z) => (
-            <span
-              key={z.name}
-              style={{
-                fontSize: 11,
-                fontWeight: 600,
-                padding: '2px 8px',
-                borderRadius: 8,
-                background: '#ffffff',
-                border: '1px solid rgba(15, 23, 42, 0.08)',
-                color: 'var(--lp-ink-2)'
-              }}
-            >
-              {z.name}
-            </span>
-          ))}
-
-          {!loading && allResolved.length > 6 && (
-            <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--lp-ink-4)' }}>
-              +{allResolved.length - 6} more
-            </span>
-          )}
-        </div>
-
-        {/* Right: Mode Switch + Browse All Modal Button */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, flexWrap: 'wrap' }}>
-          {totalAll > smartCount && (
-            <div style={{ display: 'inline-flex', padding: 2, borderRadius: 10, background: '#ffffff', border: '1px solid rgba(15, 23, 42, 0.1)' }}>
-              <button
-                type="button"
-                disabled={scanning || loading}
-                onClick={() => onChangeMode?.('smart')}
-                style={{
-                  padding: '3px 9px',
-                  borderRadius: 8,
-                  border: 'none',
-                  fontSize: 11,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  background: zoneMode === 'smart' ? '#fffbeb' : 'transparent',
-                  color: zoneMode === 'smart' ? '#92400e' : '#64748b'
-                }}
-              >
-                Smart ({smartCount})
+          </div>
+          <div className="coverage-deck__actions">
+            {totalAll > smartCount && (
+              <div className="coverage-deck__seg" role="group" aria-label="Zone coverage mode">
+                <button
+                  type="button"
+                  className={zoneMode === 'smart' ? 'is-active' : ''}
+                  disabled={scanning || loading}
+                  onClick={() => onChangeMode?.('smart')}
+                >
+                  Smart
+                </button>
+                <button
+                  type="button"
+                  className={zoneMode === 'all' ? 'is-active' : ''}
+                  disabled={scanning || loading}
+                  onClick={() => onChangeMode?.('all')}
+                >
+                  All {totalAll}
+                </button>
+              </div>
+            )}
+            {allResolved.length > 0 && (
+              <button type="button" className="coverage-deck__inspect" onClick={() => setModalOpen(true)}>
+                <SlidersHorizontal size={13} /> Inspect zones
               </button>
-              <button
-                type="button"
-                disabled={scanning || loading}
-                onClick={() => onChangeMode?.('all')}
-                style={{
-                  padding: '3px 9px',
-                  borderRadius: 8,
-                  border: 'none',
-                  fontSize: 11,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  background: zoneMode === 'all' ? '#0284c7' : 'transparent',
-                  color: zoneMode === 'all' ? '#ffffff' : '#64748b'
-                }}
-              >
-                All Places ({totalAll})
-              </button>
-            </div>
-          )}
-
-          {allResolved.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setModalOpen(true)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                padding: '5px 11px',
-                borderRadius: 10,
-                fontSize: 11.5,
-                fontWeight: 800,
-                background: '#fffbeb',
-                color: '#92400e',
-                border: '1px solid rgba(217, 119, 6, 0.34)',
-                cursor: 'pointer'
-              }}
-            >
-              <SlidersHorizontal size={12} /> View All {allResolved.length} Zones
-            </button>
-          )}
+            )}
+          </div>
         </div>
-      </div>
       )}
 
       {/* Full Searchable Multi-Zone Inspector & Custom Selector Modal */}

@@ -26,7 +26,7 @@ const PROGRESSION_STEPS = [
     color: '#10b981',
     bg: '#ecfdf5',
     icon: MapPin,
-    headline: 'Locks exact geospatial boundary across 11 nations',
+    headline: 'Locks the exact geospatial boundary in all 5 markets',
     detail: 'Rather than running vague, broad queries, the engine anchors the latitude, longitude, and administrative bounds down to mandals, wards, ZIP codes, and industrial sectors.',
     statLabel: 'Boundary Precision',
     statVal: 'Mandal & Ward Level'

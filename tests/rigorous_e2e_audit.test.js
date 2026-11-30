@@ -161,7 +161,7 @@ async function run() {
 
     const resetCodeRes = await req(server, 'POST', `/api/admin/clients/${created.json.client.id}/reset-code`, { headers: authHdr });
     assert.strictEqual(resetCodeRes.status, 200);
-    assert.ok(resetCodeRes.json.code.startsWith('CODE-'));
+    assert.match(String(resetCodeRes.json.code || ''), /^\d{6}$/);
 
     const redeemRes = await req(server, 'POST', '/api/auth/reset-with-code', {
       body: { email: created.json.client.email, code: resetCodeRes.json.code, newPassword: 'NewStrongPassword99!' }

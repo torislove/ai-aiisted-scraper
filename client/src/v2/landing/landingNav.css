@@ -1,0 +1,509 @@
+/* White Precision landing navigation */
+
+.ln-nav {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  min-height: 60px;
+  padding: 0 24px;
+  background: rgba(5, 8, 14, 0.72);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ln-nav--mobile {
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  padding: 0 12px;
+  min-height: 60px;
+}
+
+.ln-nav--mobile .ln-logo {
+  padding: 4px;
+  margin-left: -4px;
+  border-radius: 8px;
+}
+
+.ln-nav--mobile .ln-actions {
+  gap: 4px;
+  margin-left: auto;
+  justify-content: flex-end;
+}
+
+.ln-nav--mobile .ln-brand {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.ln-nav--mobile .ln-logo {
+  flex-shrink: 0;
+}
+
+.ln-nav--mobile .lx-account-wrap {
+  flex-shrink: 0;
+}
+
+.ln-nav--mobile .ln-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+}
+
+.ln-nav--mobile .lp-btn {
+  min-height: 42px;
+  height: 42px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
+}
+
+.ln-nav--mobile .lx-account-pill {
+  min-height: 42px;
+  padding: 4px 6px !important;
+  border-radius: 10px;
+}
+
+.ln-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ln-logo {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  flex-shrink: 0;
+}
+
+.ln-links {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ln-links::-webkit-scrollbar {
+  display: none;
+}
+
+.ln-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #cbd5e1;
+  font-family: var(--lp-font-sans, "Inter", system-ui, sans-serif);
+  font-size: 12.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 90ms ease, color 90ms ease;
+}
+
+.ln-link:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.ln-link.is-active {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.ln-link--quiet {
+  color: #cbd5e1;
+}
+
+.ln-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ln-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: #cbd5e1;
+  cursor: pointer;
+  transition: background 90ms ease, border-color 90ms ease, color 90ms ease;
+  flex-shrink: 0;
+}
+
+.ln-icon:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.ln-icon--kbd {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.ln-icon kbd {
+  font-family: var(--lp-font-mono, monospace);
+  font-size: 10px;
+  font-weight: 600;
+  color: #94a3b8;
+}
+
+/* Sign in is real liquid glass, not a flat white chip: the shared button
+   supplies the sheen + specular sweep, this only tints it for the dark rail. */
+.ln-nav .lp-btn--primary {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.99) 0%, rgba(241, 245, 249, 0.92) 100%);
+  border-color: rgba(255, 255, 255, 0.72);
+  color: #0b1220;
+  backdrop-filter: blur(14px) saturate(170%);
+  -webkit-backdrop-filter: blur(14px) saturate(170%);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    inset 0 -1px 0 rgba(15, 23, 42, 0.1),
+    0 1px 0 rgba(255, 255, 255, 0.18),
+    0 8px 20px -9px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(251, 191, 36, 0.16);
+}
+
+.ln-nav .lp-btn--primary:hover {
+  background:
+    linear-gradient(180deg, #ffffff 0%, #fffbeb 100%);
+  border-color: rgba(251, 191, 36, 0.58);
+  color: #0b1220;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    inset 0 -1px 0 rgba(180, 83, 9, 0.12),
+    0 12px 26px -10px rgba(0, 0, 0, 0.7),
+    0 0 0 1px rgba(251, 191, 36, 0.3);
+}
+
+.ln-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  border: 0;
+  padding: 0;
+  background: rgba(2, 5, 10, 0.45);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  animation: ln-fade-in 160ms ease both;
+}
+
+.ln-mobile-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 10px;
+  z-index: 62;
+  width: min(312px, calc(100vw - 20px));
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(8, 12, 20, 0.97);
+  box-shadow:
+    0 30px 70px -20px rgba(0, 0, 0, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(26px) saturate(160%);
+  -webkit-backdrop-filter: blur(26px) saturate(160%);
+  transform-origin: top right;
+  animation: ln-menu-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ln-mobile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.ln-mobile-link {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #cbd5e1;
+  font-size: 12.5px;
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ln-mobile-link.is-active {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+.ln-mobile-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+@keyframes ln-menu-in {
+  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes ln-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.ln-mobile-action {
+  flex: 1;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+@media (max-width: 360px) {
+  .ln-nav--mobile {
+    padding: 0 9px;
+    gap: 6px;
+  }
+
+  .ln-nav--mobile .lp-btn {
+    padding: 0 9px;
+    font-size: 12px;
+  }
+}
+
+.ln-mobile-action:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+@media (max-width: 1180px) {
+  .ln-link {
+    padding: 0 7px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 900px) {
+  .ln-links {
+    justify-content: flex-start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ln-link,
+  .ln-icon {
+    transition: none;
+  }
+
+  .ln-mobile-menu,
+  .ln-scrim {
+    animation: none !important;
+  }
+}
+
+
+/* Folders gets a readable label next to its folder glyph on desktop. */
+.ln-folder {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 10px 0 9px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #cbd5e1;
+  font-family: var(--lp-font-sans, 'Inter', system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease, transform 120ms ease;
+}
+
+.ln-folder svg { flex-shrink: 0; }
+
+.ln-folder:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(251, 191, 36, 0.32);
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+@media (max-width: 767px) {
+  .ln-folder {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    justify-content: center;
+    border-color: transparent;
+    background: transparent;
+  }
+
+  .ln-folder span { display: none; }
+}
+
+/* Desktop header architecture: brand left, section links centred on the
+   search-pod axis, and the full account cluster pinned to the right edge.
+   The links are taken out of flow so the action cluster can never be dragged
+   toward the middle by long labels or a narrow right grid track. */
+@media (min-width: 768px) {
+  .ln-nav {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    position: relative;
+  }
+
+  .ln-brand {
+    flex: 0 0 auto;
+    align-self: center;
+  }
+
+  .ln-links {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    justify-content: center;
+    max-width: min(900px, calc(100vw - 760px));
+    overflow: visible;
+    z-index: 1;
+  }
+
+  .ln-nav .ln-actions {
+    position: relative;
+    z-index: 2;
+    margin-left: auto;
+    justify-self: auto;
+    padding-left: 12px;
+    border-left: 1px solid rgba(255, 255, 255, 0.1);
+  }
+
+  .ln-nav .ln-actions > * { align-self: center; }
+}
+
+/* Keep the links readable before the nav gets tight. */
+@media (min-width: 1024px) and (max-width: 1599px) {
+  .ln-link {
+    padding: 0 4px;
+    font-size: 11.5px;
+  }
+}
+
+@media (min-width: 1280px) and (max-width: 1499px) {
+  .ln-link {
+    padding: 0 3px;
+    font-size: 11px;
+  }
+
+  .ln-icon--kbd { display: none; }
+}
+
+@media (min-width: 1500px) {
+  .ln-icon--kbd { display: inline-flex; }
+}
+
+/* Below 1280 the links and the action cluster cannot share one line without
+   colliding, so secondary links step out first; the primary pair remains. */
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .ln-link {
+    padding: 0 3px;
+    font-size: 11px;
+  }
+
+  .ln-link:nth-child(3),
+  .ln-link:nth-child(6),
+  .ln-link:nth-child(7) {
+    display: none;
+  }
+
+  .ln-icon--kbd { display: none; }
+}
+
+@media (min-width: 1024px) and (max-width: 1099px) {
+  .ln-link:nth-child(4) { display: none; }
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .ln-links { display: none; }
+  .ln-icon--kbd { display: none; }
+}
+
+/* Liquid-glass Sign in: translucent ice over the dark rail, with a bright
+   top bevel, a soft inner pool and a slow specular sweep. */
+.ln-nav .lp-btn--primary {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.14) 46%, rgba(255, 255, 255, 0.07) 100%);
+  border-color: rgba(255, 255, 255, 0.42);
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.82),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.28),
+    inset 0 0 22px rgba(255, 255, 255, 0.1),
+    0 10px 26px -12px rgba(0, 0, 0, 0.85),
+    0 0 0 1px rgba(251, 191, 36, 0.16);
+}
+
+.ln-nav .lp-btn--primary:hover {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(255, 251, 235, 0.9) 100%);
+  border-color: rgba(251, 191, 36, 0.66);
+  color: #0b1220;
+  text-shadow: none;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    inset 0 -1px 0 rgba(180, 83, 9, 0.14),
+    0 14px 30px -12px rgba(0, 0, 0, 0.8),
+    0 0 0 1px rgba(251, 191, 36, 0.34);
+}
+
+.ln-nav .lp-btn--primary::after {
+  width: 44%;
+  background: linear-gradient(100deg, transparent 0%, rgba(255, 255, 255, 0.72) 50%, transparent 100%);
+  animation: ln-glass-sheen 9s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes ln-glass-sheen {
+  0%, 58% { left: -60%; }
+  84%, 100% { left: 132%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ln-nav .lp-btn--primary::after { animation: none; }
+}
+
+

@@ -10,7 +10,7 @@ export default function DossierHeaderHUD({ vendor, country = 'IN', onClose }) {
   const initials = cleanTitle.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || 'B';
   const rating = Number(vendor.rating || vendor.totalScore || 0);
   const reviews = Number(vendor.reviewsCount || vendor.reviews || 0);
-  const locality = vendor.zone || vendor.locality || vendor.city || '';
+  const locality = vendor.locality || vendor.area || vendor.city || '';
   const cc = (vendor.country || country || 'IN').toUpperCase();
   const quality = qualityOf(vendor) ?? 50;
   const srcMeta = leadSourceMeta(vendor);

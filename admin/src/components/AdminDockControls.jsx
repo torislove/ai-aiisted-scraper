@@ -1,100 +1,72 @@
-import React, { useEffect } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
-import {
-  ChevronLeft, ChevronRight, LayoutDashboard, Globe, Database, Sliders, Users, TrendingUp, ShieldCheck
-} from 'lucide-react';
-
-const SCREENS = [
-  { path: '/', label: '01 Overview', short: 'Overview', icon: LayoutDashboard },
-  { path: '/customers', label: '02 Customers', short: 'Customers', icon: Users },
-  { path: '/trending', label: '03 Trending', short: 'Trending', icon: TrendingUp },
-  { path: '/data-vault', label: '04 Data Vault', short: 'Data Vault', icon: Database },
-  { path: '/popups', label: '05 Popups', short: 'Popups', icon: Sliders },
-  { path: '/countries', label: '06 11 Nations', short: '11 Nations', icon: Globe },
-  { path: '/clients', label: '07 Clients', short: 'Clients', icon: ShieldCheck }
-];
+import React, { useEffect, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ADMIN_SECTIONS, scrollToAdminSection } from '../utils/adminSections';
 
 export default function AdminDockControls() {
-  const location = useLocation();
-  const navigate = useNavigate();
-
-  const currentIndex = SCREENS.findIndex((s) => s.path === location.pathname);
-  const safeIndex = currentIndex >= 0 ? currentIndex : 0;
+  const [active, setActive] = useState('overview');
+  const index = Math.max(0, ADMIN_SECTIONS.findIndex((section) => section.id === active));
 
   useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+    const onSection = (event) => setActive(event.detail);
+    window.addEventListener('admin:active-section', onSection);
+    return () => window.removeEventListener('admin:active-section', onSection);
+  }, []);
 
-      if (e.key === 'ArrowRight' || e.key === 'PageDown') {
-        if (safeIndex < SCREENS.length - 1) {
-          navigate(SCREENS[safeIndex + 1].path);
-        }
-      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
-        if (safeIndex > 0) {
-          navigate(SCREENS[safeIndex - 1].path);
-        }
-      } else if (['1', '2', '3', '4', '5', '6', '7'].includes(e.key)) {
-        const idx = parseInt(e.key, 10) - 1;
-        if (SCREENS[idx]) navigate(SCREENS[idx].path);
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName)) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key === 'ArrowRight' && index < ADMIN_SECTIONS.length - 1) {
+        scrollToAdminSection(ADMIN_SECTIONS[index + 1].id);
+      } else if (event.key === 'ArrowLeft' && index > 0) {
+        scrollToAdminSection(ADMIN_SECTIONS[index - 1].id);
+      } else if (['1', '2', '3', '4'].includes(event.key)) {
+        const target = ADMIN_SECTIONS[Number(event.key) - 1];
+        if (target) scrollToAdminSection(target.id);
       }
     };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [safeIndex, navigate]);
-
-  const goPrev = () => {
-    if (safeIndex > 0) navigate(SCREENS[safeIndex - 1].path);
-  };
-
-  const goNext = () => {
-    if (safeIndex < SCREENS.length - 1) navigate(SCREENS[safeIndex + 1].path);
-  };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [index]);
 
   return (
-    <footer className="lx-bottom-dock" aria-label="Admin console navigation controls">
+    <footer className="lx-bottom-dock" aria-label="Admin section controls">
       <div className="lx-dock-inner" style={{ maxWidth: 1180 }}>
-        {/* Left: Previous / Next buttons */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <button
             type="button"
             className="lx-dock-arrow-btn"
-            onClick={goPrev}
-            disabled={safeIndex === 0}
-            aria-label="Previous screen (Left Arrow)"
-            title="Previous screen (← key)"
+            onClick={() => index > 0 && scrollToAdminSection(ADMIN_SECTIONS[index - 1].id)}
+            disabled={index === 0}
+            aria-label="Previous section"
           >
             <ChevronLeft size={18} />
           </button>
-
           <button
             type="button"
             className="lx-dock-arrow-btn"
-            onClick={goNext}
-            disabled={safeIndex === SCREENS.length - 1}
-            aria-label="Next screen (Right Arrow)"
-            title="Next screen (→ key)"
+            onClick={() => index < ADMIN_SECTIONS.length - 1 && scrollToAdminSection(ADMIN_SECTIONS[index + 1].id)}
+            disabled={index === ADMIN_SECTIONS.length - 1}
+            aria-label="Next section"
           >
             <ChevronRight size={18} />
           </button>
-
-          <span style={{ fontSize: 11, color: '#94a3b8', fontWeight: 650, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <kbd style={{ padding: '2px 5px', borderRadius: 4, background: '#fffbeb', border: '1px solid rgba(217, 119, 6, 0.3)', color: '#92400e', fontSize: 10 }}>←</kbd>
+          <span style={{ fontSize: 10.5, color: '#94a3b8', fontWeight: 650 }}>
+            <kbd style={{ padding: '2px 5px', borderRadius: 4, background: '#fffbeb', border: '1px solid rgba(217, 119, 6, 0.3)', color: '#92400e', fontSize: 10 }}>←</kbd>{' '}
             <kbd style={{ padding: '2px 5px', borderRadius: 4, background: '#fffbeb', border: '1px solid rgba(217, 119, 6, 0.3)', color: '#92400e', fontSize: 10 }}>→</kbd>
-            <span>(or keys 1–7)</span>
           </span>
         </div>
 
-        {/* Center: Screen indicator pills (Liquid 3D Gold) */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-          {SCREENS.map((screen, idx) => {
-            const isActive = idx === safeIndex;
-            const Icon = screen.icon;
+          {ADMIN_SECTIONS.map((section) => {
+            const isActive = section.id === active;
+            const Icon = section.icon;
             return (
               <button
-                key={screen.path}
+                key={section.id}
                 type="button"
-                onClick={() => navigate(screen.path)}
+                onClick={() => scrollToAdminSection(section.id)}
+                aria-current={isActive ? 'true' : undefined}
                 style={{
                   padding: '5px 11px',
                   borderRadius: 999,
@@ -112,29 +84,27 @@ export default function AdminDockControls() {
                 }}
               >
                 <Icon size={12} color={isActive ? '#d97706' : '#94a3b8'} />
-                <span>{screen.short}</span>
+                <span>{section.label}</span>
               </button>
             );
           })}
         </div>
 
-        {/* Right: Edition Badge */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span
-            style={{
-              fontSize: 10.5,
-              fontWeight: 800,
-              letterSpacing: '0.06em',
-              color: '#92400e',
-              background: '#fffbeb',
-              border: '1px solid rgba(217, 119, 6, 0.35)',
-              padding: '4px 10px',
-              borderRadius: 999
-            }}
-          >
-            SOVEREIGN ADMIN v2.0
-          </span>
-        </div>
+        <span
+          style={{
+            fontSize: 10.5,
+            fontWeight: 800,
+            letterSpacing: '0.06em',
+            color: '#92400e',
+            background: '#fffbeb',
+            border: '1px solid rgba(217, 119, 6, 0.35)',
+            padding: '4px 10px',
+            borderRadius: 999,
+            whiteSpace: 'nowrap'
+          }}
+        >
+          SOVEREIGN ADMIN
+        </span>
       </div>
     </footer>
   );

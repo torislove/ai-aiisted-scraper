@@ -1,5 +1,10 @@
 'use strict';
 
+try {
+  require('dotenv').config();
+  require('dotenv').config({ path: require('path').join(__dirname, '.env'), override: false });
+} catch (_) { /* dotenv optional */ }
+
 /**
  * server/index.js
  * Clean-slate entrypoint. Delegates directly to server/server.js.

@@ -172,8 +172,7 @@ function createRateLimiter({ windowMs = 15 * 60 * 1000, max = 100, message = 'To
       lastPrune = now;
     }
 
-    const rawFwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-    const key = rawFwd || String(req.ip || req.socket?.remoteAddress || 'unknown');
+    const key = String(req.ip || req.socket?.remoteAddress || 'unknown');
     let entry = hits.get(key);
     if (!entry || now > entry.resetAt) {
       entry = { count: 0, resetAt: now + windowMs };
