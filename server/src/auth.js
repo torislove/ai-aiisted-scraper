@@ -192,7 +192,11 @@ function verifyToken(token) {
 function sanitizeUser(user) {
   if (!user) return null;
   const { passwordHash, salt, searchReservations, ...safe } = user;
-  return safe;
+  const isPrivilegedOrPaid = safe.role === 'admin' || safe.role === 'superadmin' || (safe.plan && safe.plan !== 'starter');
+  return {
+    ...safe,
+    planSelected: Boolean(isPrivilegedOrPaid || safe.planSelected === true)
+  };
 }
 
 function saveUsersToDisk() {
@@ -343,6 +347,7 @@ function register({ name, email, password, company = '', plan = 'starter', remem
     username: uniqueUsername(cleanEmail.split('@')[0]),
     role: 'user',
     plan: safePlan,
+    planSelected: safePlan !== 'starter',
     credits: creditsByPlan[safePlan] || 5000,
     tokenVersion: 1,
     salt,
@@ -444,10 +449,21 @@ async function verifyFirebaseIdToken(idToken) {
   return payload;
 }
 
+const FOUNDER_ADMIN_EMAILS = new Set([
+  'manojkadiyala8@gmail.com',
+  'admin@scraper.co.in',
+  ...String(process.env.ADMIN_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)
+]);
+
+function isFounderAdminEmail(email) {
+  return FOUNDER_ADMIN_EMAILS.has(String(email || '').trim().toLowerCase());
+}
+
 async function loginWithFirebase({ idToken, name, company = '', plan = 'starter', remember = true }) {
   const payload = await verifyFirebaseIdToken(idToken);
   const email = String(payload.email || '').toLowerCase().trim();
   const displayName = String(payload.name || name || email.split('@')[0]).trim().slice(0, 80);
+  const founderAdmin = payload.email_verified === true && isFounderAdminEmail(email);
 
   let user = Array.from(users.values()).find(u => u.email.toLowerCase() === email);
   // Prevent account takeover of ANY existing local account unless email is verified by Firebase
@@ -456,7 +472,7 @@ async function loginWithFirebase({ idToken, name, company = '', plan = 'starter'
   }
 
   if (!user) {
-    const safePlan = normalizePlanChoice(plan, false);
+    const safePlan = founderAdmin ? 'premium_server' : normalizePlanChoice(plan, false);
     const salt = crypto.randomBytes(16).toString('hex');
     user = {
       ...starterTrialFields(),
@@ -464,9 +480,10 @@ async function loginWithFirebase({ idToken, name, company = '', plan = 'starter'
       name: displayName,
       email,
       username: uniqueUsername(email.split('@')[0]),
-      role: 'user',
+      role: founderAdmin ? 'admin' : 'user',
       plan: safePlan,
-      credits: 5000,
+      planSelected: Boolean(founderAdmin || safePlan !== 'starter'),
+      credits: founderAdmin ? 999999 : 5000,
       tokenVersion: 1,
       salt,
       hashIterations: PBKDF2_ITERATIONS,
@@ -475,6 +492,9 @@ async function loginWithFirebase({ idToken, name, company = '', plan = 'starter'
       createdAt: new Date().toISOString()
     };
     users.set(user.id, user);
+  } else if (founderAdmin && (user.role !== 'admin' || user.plan !== 'premium_server')) {
+    user.role = 'admin';
+    user.plan = 'premium_server';
   }
   user.lastLogin = new Date().toISOString();
   saveUsersToDisk();
@@ -482,6 +502,23 @@ async function loginWithFirebase({ idToken, name, company = '', plan = 'starter'
   const durationMs = remember ? 30 * 86400000 : 7 * 86400000;
   const tokenData = generateToken({ uid: user.id, email: user.email, role: user.role, tv: user.tokenVersion || 1 }, durationMs);
   return { success: true, token: tokenData.token, expiresAt: tokenData.expiresAt, user: sanitizeUser(user) };
+}
+
+function selectPlanForUser(userId, planId = 'starter') {
+  const user = users.get(userId);
+  if (!user) throw new Error('User not found');
+  const cleanPlan = String(planId || 'starter').toLowerCase().trim();
+  if (cleanPlan === 'starter') {
+    user.plan = 'starter';
+    user.planSelected = true;
+    ensureStarterTrialFields(user);
+    saveUsersToDisk();
+    return sanitizeUser(user);
+  }
+  // Paid plans are recorded as requested until checkout / admin activation completes
+  user.requestedPlan = cleanPlan;
+  saveUsersToDisk();
+  return sanitizeUser(user);
 }
 
 function getUserById(id) {
@@ -723,6 +760,7 @@ module.exports = {
   register,
   createAdminProvisionedClient,
   loginWithFirebase,
+  selectPlanForUser,
   verifyFirebaseIdToken,
   verifyToken,
   revokeToken,

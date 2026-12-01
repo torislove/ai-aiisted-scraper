@@ -113,6 +113,9 @@ export default defineConfig(({ mode }) => {
           agent: proxyAgent,
           configure: releaseOnClose
         }
+      },
+      headers: {
+        'Cross-Origin-Opener-Policy': 'unsafe-none'
       }
     },
     plugins: [react()],

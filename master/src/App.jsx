@@ -7,7 +7,7 @@ import { IS_DESKTOP } from './desktop';
 import { safeReturnPath } from '@shared/auth/safeReturnPath';
 import { lazyRetry, isChunkLoadError } from './v2/lazyRetry';
 import {
-  AUTH_REQUIRED, fetchAuthConfig, getCachedAuthConfig, logout, useAuthReady, useAuthSession
+  AUTH_REQUIRED, fetchAuthConfig, getCachedAuthConfig, isLocalDev, logout, useAuthReady, useAuthSession
 } from './v2/auth';
 import { ExtensionProvider } from './v2/context/ExtensionContext';
 import EditionSwitchHost from '@shared/ui/EditionSwitchHost';
@@ -163,10 +163,18 @@ function RequireAuth({ children }) {
     return () => { alive = false; };
   }, []);
 
-  if (IS_DESKTOP) return children;
+  if (IS_DESKTOP || (import.meta.env.DEV && isLocalDev())) return children;
   if (!authReady || !configReady) return <PageLoader />;
   if (!authRequired) return children;
-  if (session?.token) return children;
+  if (session?.token) {
+    const u = session.user;
+    const isAdminUser = u?.role === 'admin' || u?.role === 'superadmin';
+    const trialExpired = u?.plan === 'starter' && u?.trialExpiresAt && Date.parse(u.trialExpiresAt) <= Date.now();
+    if (!isAdminUser && (u?.planSelected === false || trialExpired)) {
+      return <Navigate to={`/pricing?onboarding=1${trialExpired ? '&expired=1' : ''}`} replace />;
+    }
+    return children;
+  }
   const next = encodeURIComponent(safeReturnPath(`${location.pathname}${location.search}`));
   return (
     <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24, background: '#f8fafc', color: '#0f172a' }}>

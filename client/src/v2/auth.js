@@ -103,6 +103,10 @@ export function getSession() {
 
 export function setSession(session, { persistent = true } = {}) {
   try {
+    const prev = getSession();
+    if (prev?.user?.id && session?.user?.id && prev.user.id !== session.user.id) {
+      sessionStorage.removeItem('scraper.activeStreamSession.v1');
+    }
     const store = persistent ? localStorage : sessionStorage;
     store.setItem(SESSION_KEY, JSON.stringify(session));
     (persistent ? sessionStorage : localStorage).removeItem(SESSION_KEY);
@@ -117,6 +121,7 @@ export function clearSession() {
   try {
     localStorage.removeItem(SESSION_KEY);
     sessionStorage.removeItem(SESSION_KEY);
+    sessionStorage.removeItem('scraper.activeStreamSession.v1');
   } catch (_) { /* ignore */ }
   window.dispatchEvent(new CustomEvent('scraper:auth-changed', { detail: null }));
 }

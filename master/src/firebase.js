@@ -77,9 +77,14 @@ export async function firebaseLogout() {
   }
 }
 
-export const analyticsPromise =
-  typeof window !== 'undefined' && !IS_DESKTOP
-    ? isSupported()
-        .then((supported) => (supported ? getAnalytics(firebaseApp) : null))
-        .catch(() => null)
-    : Promise.resolve(null);
+const canInitAnalytics =
+  typeof window !== 'undefined' &&
+  !IS_DESKTOP &&
+  /^https?:$/.test(window.location?.protocol || '') &&
+  !(window.chrome && window.chrome.runtime && window.chrome.runtime.id);
+
+export const analyticsPromise = canInitAnalytics
+  ? isSupported()
+      .then((supported) => (supported ? getAnalytics(firebaseApp) : null))
+      .catch(() => null)
+  : Promise.resolve(null);

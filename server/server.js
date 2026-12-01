@@ -107,26 +107,50 @@ function getBearerToken(req, { allowQuery = false } = {}) {
   return parseSessionCookie(req);
 }
 
+const LOCAL_DEV_USER = Object.freeze({
+  id: 'local_dev_owner',
+  email: 'local@scraper.co.in',
+  name: 'Local Developer',
+  role: 'admin',
+  plan: 'premium_server',
+  isLocalDev: true
+});
+
+function isLocalDevBypass(req) {
+  return process.env.NODE_ENV !== 'production'
+    && process.env.ENFORCE_LOCAL_AUTH !== '1'
+    && isRealLoopback(req);
+}
+
 function requireAuth(req, res, next) {
   const fullUrl = String(req.originalUrl || req.url || '');
   const allowQuery = fullUrl.includes('/stream') || fullUrl.includes('/export');
   const token = getBearerToken(req, { allowQuery });
+  const localBypass = isLocalDevBypass(req);
   if (token) {
     const payload = auth.verifyToken(token);
     if (!payload || !payload.uid) {
+      if (localBypass) {
+        req.user = { ...LOCAL_DEV_USER };
+        return next();
+      }
       return res.status(401).json({ ok: false, success: false, message: 'Invalid or expired session token' });
     }
     const user = auth.getUserById(payload.uid);
     if (!user) {
+      if (localBypass) {
+        req.user = { ...LOCAL_DEV_USER };
+        return next();
+      }
       return res.status(401).json({ ok: false, success: false, message: 'User not found' });
     }
-    req.user = user;
+    req.user = localBypass ? { ...user, role: 'admin', plan: 'premium_server', isLocalDev: true } : user;
     return next();
   }
 
-  // Enforce strict Bearer JWT in production or whenever AUTH_REQUIRED=1
-  const enforceAuth = process.env.NODE_ENV === 'production' || process.env.AUTH_REQUIRED === '1';
-  if (!enforceAuth && isRealLoopback(req)) {
+  // Localhost dev entity: zero auth/pricing walls on true loopback when NODE_ENV !== 'production'
+  if (localBypass) {
+    req.user = { ...LOCAL_DEV_USER };
     return next();
   }
   return res.status(401).json({ ok: false, success: false, message: 'Authentication required' });
@@ -366,6 +390,102 @@ app.get('/api/auth/me', (req, res) => {
   res.json({ success: true, authenticated: true, user, token, expiresAt: payload.exp ? new Date(payload.exp).toISOString() : undefined });
 });
 
+// Local-only dev password vault (strictly disabled when NODE_ENV === 'production')
+const LOCAL_DEV_AUTH_FILE = path.join(__dirname, 'data', 'local_dev_auth.json');
+function readLocalDevPassword() {
+  try {
+    if (fs.existsSync(LOCAL_DEV_AUTH_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(LOCAL_DEV_AUTH_FILE, 'utf8'));
+      if (typeof parsed?.password === 'string' && parsed.password.length > 0) return parsed.password;
+    }
+  } catch (_) { }
+  return String(process.env.LOCAL_DEV_PASSWORD || 'dev1234');
+}
+
+app.get('/api/local-dev/status', (req, res) => {
+  if (!isLocalDevBypass(req)) return res.status(404).json({ ok: false, error: 'Not available' });
+  res.json({
+    ok: true,
+    enabled: true,
+    email: LOCAL_DEV_USER.email,
+    hasCustomPassword: fs.existsSync(LOCAL_DEV_AUTH_FILE),
+    role: LOCAL_DEV_USER.role,
+    plan: LOCAL_DEV_USER.plan
+  });
+});
+
+app.post('/api/local-dev/login', (req, res) => {
+  if (!isLocalDevBypass(req)) return res.status(404).json({ ok: false, error: 'Not available' });
+  const supplied = String(req.body?.password ?? '');
+  const expected = readLocalDevPassword();
+  if (supplied !== expected) {
+    return res.status(401).json({ ok: false, success: false, message: 'Incorrect local dev password.' });
+  }
+  const admin = auth.getAllUsers().find((u) => u.role === 'admin') || LOCAL_DEV_USER;
+  const issued = typeof auth.issueTokenForUser === 'function'
+    ? auth.issueTokenForUser({ ...admin, role: 'admin', plan: 'premium_server' }, true)
+    : { token: 'local-dev-token', expiresAt: new Date(Date.now() + 30 * 86400000).toISOString(), user: LOCAL_DEV_USER };
+  setSessionCookie(res, req, issued.token);
+  res.json({ ok: true, success: true, ...issued, user: { ...(issued.user || LOCAL_DEV_USER), role: 'admin', plan: 'premium_server', isLocalDev: true } });
+});
+
+app.post('/api/local-dev/change-password', (req, res) => {
+  if (!isLocalDevBypass(req)) return res.status(404).json({ ok: false, error: 'Not available' });
+  const newPassword = String(req.body?.newPassword ?? '');
+  if (!newPassword.length) {
+    return res.status(400).json({ ok: false, error: 'Enter any password (no length or complexity restrictions on localhost).' });
+  }
+  fs.mkdirSync(path.dirname(LOCAL_DEV_AUTH_FILE), { recursive: true });
+  fs.writeFileSync(LOCAL_DEV_AUTH_FILE, JSON.stringify({ password: newPassword, updatedAt: new Date().toISOString() }, null, 2), 'utf8');
+  res.json({ ok: true, success: true, message: 'Local dev password updated (no restrictions applied).' });
+});
+
+app.post('/api/auth/select-plan', requireAuth, (req, res) => {
+  try {
+    if (req.user?.isLocalDev) {
+      return res.json({ ok: true, success: true, user: { ...req.user, planSelected: true } });
+    }
+    const updated = auth.selectPlanForUser(req.user.id, req.body?.planId || 'starter');
+    res.json({ ok: true, success: true, user: updated });
+  } catch (err) {
+    res.status(400).json({ ok: false, success: false, message: err.message });
+  }
+});
+
+app.get('/api/admin/monitor/live', requireAdmin, async (req, res) => {
+  try {
+    const telemetry = HardwareSafetyEngine.getLiveTelemetry(getEnricherStats());
+    const engineHealth = await getEngineHealth().catch(() => ({ healthy: false, status: 'degraded', labels: {} }));
+    const allUsers = auth.getAllUsers();
+    const byPlan = {};
+    for (const u of allUsers) {
+      const p = String(u.plan || 'starter').toLowerCase();
+      byPlan[p] = (byPlan[p] || 0) + 1;
+    }
+    const runningSessions = Array.from(orchestrator.activeSessions.values()).filter((s) => s.status === 'running');
+    res.json({
+      ok: true,
+      timestamp: Date.now(),
+      uptimeSec: Math.round(process.uptime()),
+      ramMb: telemetry.serverRamMb,
+      telemetry,
+      engineHealth,
+      sseClients: sse.getClientStats(),
+      activeSweeps: runningSessions.map((s) => ({
+        id: s.id,
+        query: s.query,
+        location: s.location,
+        country: s.country,
+        leadsHarvested: s.leadsHarvested || 0,
+        status: s.status
+      })),
+      usersSummary: { total: allUsers.length, byPlan }
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 app.post('/api/auth/refresh', (req, res) => {
   const token = getBearerToken(req);
   if (!token) return res.status(401).json({ success: false, message: 'Token required' });
@@ -558,41 +678,41 @@ const handleStartScrape = async (req, res) => {
     if (reservation?.trial && !reservation.resume) searchUsage.setLimits(usageUserId, usageKey, {});
     const sourceLimits = reservation?.resume ? reservation.limits || {} : {};
     try {
-    const result = await orchestrator.startSweep({
-      query,
-      location,
-      country,
-      subcategories: Array.isArray(subcategories) ? subcategories : undefined,
-      zoneMode,
-      selectedZones: Array.isArray(selectedZones) ? selectedZones : undefined,
-      resumeSessionId: resumeSessionId || sessionId,
-      resumeFolderId: typeof resumeFolderId === 'string' ? resumeFolderId : '',
-      maxLeads: reservation?.resume && Number.isFinite(Number(sourceLimits.maxLeads))
-        ? Math.min(requestedMax > 0 ? requestedMax : Number(sourceLimits.maxLeads), Number(sourceLimits.maxLeads))
-        : (requestedMax > 0 ? requestedMax : (directiveTarget > 0 ? directiveTarget : 0)),
-      depth: Number(depth || 6),
-      extractEmails: extractEmails !== false,
-      startZoneIndex: Number(startZoneIndex || 0),
-      locationMeta: locationMeta && typeof locationMeta === 'object' ? locationMeta : undefined,
-      leadFilters: {
-        phonesOnly: Boolean(normalized.directives?.phonesOnly),
-        websiteOnly: Boolean(normalized.directives?.websiteOnly)
-      },
-      ownerUserId: usageUserId || 'default'
-    });
-    if (reservation) {
-      const accepted = searchUsage.complete(usageUserId, usageKey, result);
-      if (reservation.resume && resumeSid) searchUsage.linkSession(usageUserId, usageKey, resumeSid);
-      if (reservation.resume && accepted?.sessionId) searchUsage.linkSession(usageUserId, usageKey, accepted.sessionId);
-    }
-    res.json({
-      ...result,
-      allowance: reservation ? { edition: 'client', remaining: reservation.remaining, trial: reservation.trial } : undefined,
-      normalizedQuery: query,
-      normalizedLocation: location,
-      correctedQuery: normalized.correctedQuery,
-      correctedLocation: normalized.correctedLocation
-    });
+      const result = await orchestrator.startSweep({
+        query,
+        location,
+        country,
+        subcategories: Array.isArray(subcategories) ? subcategories : undefined,
+        zoneMode,
+        selectedZones: Array.isArray(selectedZones) ? selectedZones : undefined,
+        resumeSessionId: resumeSessionId || sessionId,
+        resumeFolderId: typeof resumeFolderId === 'string' ? resumeFolderId : '',
+        maxLeads: reservation?.resume && Number.isFinite(Number(sourceLimits.maxLeads))
+          ? Math.min(requestedMax > 0 ? requestedMax : Number(sourceLimits.maxLeads), Number(sourceLimits.maxLeads))
+          : (requestedMax > 0 ? requestedMax : (directiveTarget > 0 ? directiveTarget : 0)),
+        depth: Number(depth || 6),
+        extractEmails: extractEmails !== false,
+        startZoneIndex: Number(startZoneIndex || 0),
+        locationMeta: locationMeta && typeof locationMeta === 'object' ? locationMeta : undefined,
+        leadFilters: {
+          phonesOnly: Boolean(normalized.directives?.phonesOnly),
+          websiteOnly: Boolean(normalized.directives?.websiteOnly)
+        },
+        ownerUserId: usageUserId || 'default'
+      });
+      if (reservation) {
+        const accepted = searchUsage.complete(usageUserId, usageKey, result);
+        if (reservation.resume && resumeSid) searchUsage.linkSession(usageUserId, usageKey, resumeSid);
+        if (reservation.resume && accepted?.sessionId) searchUsage.linkSession(usageUserId, usageKey, accepted.sessionId);
+      }
+      res.json({
+        ...result,
+        allowance: reservation ? { edition: 'client', remaining: reservation.remaining, trial: reservation.trial } : undefined,
+        normalizedQuery: query,
+        normalizedLocation: location,
+        correctedQuery: normalized.correctedQuery,
+        correctedLocation: normalized.correctedLocation
+      });
     } catch (err) {
       if (reservation) searchUsage.release(usageUserId, usageKey);
       throw err;
@@ -813,7 +933,7 @@ function requireAdmin(req, res, next) {
         req.adminUser = { id: 'usr_admin_vault_sync', role: 'admin', name: 'Sandbox Vault Sync' };
         return next();
       }
-    } catch (_) {}
+    } catch (_) { }
   }
   const isDev = process.env.NODE_ENV !== 'production';
   const allowQuery = String(req.originalUrl || req.url || '').includes('/stream');
@@ -1068,9 +1188,9 @@ app.post('/api/admin/data/purge-query', (req, res) => {
       ? folderStore.purgeFoldersByQuery(q, { forcePermanentDelete: true })
       : 0;
     if (clearCaches) {
-      try { require('./src/engines/osmPoi').clearOsmCache?.(); } catch (_) {}
-      try { require('./src/geo/dynamicZones').clearDynamicZoneCache?.(); } catch (_) {}
-      try { require('./src/taxonomy/adaptiveLearner').clearLearnedCategories?.(); } catch (_) {}
+      try { require('./src/engines/osmPoi').clearOsmCache?.(); } catch (_) { }
+      try { require('./src/geo/dynamicZones').clearDynamicZoneCache?.(); } catch (_) { }
+      try { require('./src/taxonomy/adaptiveLearner').clearLearnedCategories?.(); } catch (_) { }
     }
     res.json({ ok: true, success: true, removedLeads: purged.removedCount, removedFolders, clearedCaches: clearCaches });
   } catch (err) {

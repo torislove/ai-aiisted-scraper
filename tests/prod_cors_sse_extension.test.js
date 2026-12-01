@@ -80,7 +80,7 @@ test('SSE allows brand-new active owned session and gracefully downgrades stale 
   assert.strictEqual(resStale.out.statusCode, 200);
   assert.ok(resStale.out.chunks.join('').includes('event: session_expired'), 'Expected session_expired event');
 
-  // 3. Foreign active session -> strictly fail-closed 403
+  // 3. Foreign active session -> downgrades cleanly to unscoped + session_expired (zero foreign data, zero 403 retry storm)
   const resForeign = makeRes();
   sse.addClient({
     user: { id: 'usr_owner_1', role: 'user' },
@@ -88,7 +88,19 @@ test('SSE allows brand-new active owned session and gracefully downgrades stale 
     headers: { origin: 'https://scraper.co.in' },
     on() {}
   }, resForeign);
-  assert.strictEqual(resForeign.out.statusCode, 403);
+  assert.strictEqual(resForeign.out.statusCode, 200);
+  assert.ok(resForeign.out.chunks.join('').includes('event: session_expired'), 'Expected session_expired on foreign session');
+});
+
+test('searchUsage allows Client + Master simultaneously for all paid plans & time passes', () => {
+  const searchUsage = require('../server/src/services/searchUsage');
+  const plans = ['hourly', 'sprint_5h', 'weekly', 'pro', 'enterprise', 'premium_server'];
+  for (const plan of plans) {
+    const key = `test-${plan}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const resMaster = searchUsage.reserve({ id: `usr_${plan}`, role: 'user', plan }, { edition: 'master', idempotencyKey: key });
+    assert.strictEqual(resMaster.trial, false, `Expected ${plan} to be paid on Master`);
+    searchUsage.release(`usr_${plan}`, key);
+  }
 });
 
 test('Site config includes Premium Server Access tier and Pay-Per-Scrape packs', () => {

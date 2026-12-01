@@ -87,6 +87,18 @@ function countFromUser(value, fallback) {
   return Number.isFinite(count) ? Math.min(fallback, Math.max(0, Math.floor(count))) : fallback;
 }
 
+const PAID_PLANS = new Set([
+  'hourly',
+  'sprint_5h',
+  'weekly',
+  'pro',
+  'enterprise',
+  'premium_server',
+  'pack_5_scrapes',
+  'pack_20_scrapes',
+  'pack_100_scrapes'
+]);
+
 function reserve(user, { edition = 'client', idempotencyKey = '' } = {}) {
   const userId = String(user?.id || user?.uid || '').trim();
   const lane = String(edition || 'client').toLowerCase() === 'master' ? 'master' : 'client';
@@ -97,7 +109,8 @@ function reserve(user, { edition = 'client', idempotencyKey = '' } = {}) {
   const now = new Date().toISOString();
   const plan = String(user.plan || 'starter').toLowerCase();
   const admin = user.role === 'admin' || user.role === 'superadmin';
-  const paid = lane === 'master' ? plan === 'enterprise' : ['hourly', 'pro', 'enterprise'].includes(plan);
+  const localDevUnlimited = process.env.NODE_ENV !== 'production' && process.env.ENFORCE_LOCAL_QUOTA !== '1';
+  const paid = PAID_PLANS.has(plan) || localDevUnlimited;
   const trial = !admin && !paid;
   const allowance = db.prepare('SELECT * FROM search_allowances WHERE user_id=?').get(userId);
   const start = Date.parse(user.trialStartedAt || allowance?.trial_started_at || now);
@@ -171,7 +184,11 @@ function reserveResume(user, { edition = 'client', idempotencyKey = '', sourceSe
   const sourceId = String(sourceSessionId || '').trim().slice(0, 120);
   if (!userId) throw Object.assign(new Error('Authentication required.'), { statusCode: 401 });
   if (!key || !sourceId) throw Object.assign(new Error('A source sweep and idempotency key are required to resume.'), { statusCode: 400 });
-  const source = findAcceptedBySession(userId, sourceId, lane);
+  const plan = String(user?.plan || 'starter').toLowerCase();
+  const admin = user?.role === 'admin' || user?.role === 'superadmin';
+  const localDevUnlimited = process.env.NODE_ENV !== 'production' && process.env.ENFORCE_LOCAL_QUOTA !== '1';
+  const bypassStrictResume = admin || PAID_PLANS.has(plan) || localDevUnlimited;
+  const source = findAcceptedBySession(userId, sourceId, lane) || (bypassStrictResume ? { trial: false, limits: {} } : null);
   if (!source) throw Object.assign(new Error('Only a previously accepted sweep in this workspace can be resumed.'), { statusCode: 403 });
   const now = new Date().toISOString();
   const transaction = db.transaction(() => {

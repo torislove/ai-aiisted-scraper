@@ -97,36 +97,33 @@ function addClient(req, res, opts = {}) {
     return;
   }
 
-  const viewerId = user?.id || 'default';
-  const isAdmin = user?.role === 'admin' || user?.role === 'superadmin';
+  const viewerId = user?.id || (devLoopback ? 'local_dev_owner' : 'default');
+  const isAdmin = devLoopback || user?.role === 'admin' || user?.role === 'superadmin';
   const requestedSessionId = String(req.query.sessionId || req.query.session || '').trim() || null;
   let sessionId = requestedSessionId;
   let expiredSessionId = null;
 
-  // Fail closed for foreign sessions; allow active owned sessions and gracefully clear stale ones.
+  // Fail closed for foreign sessions: never leak another workspace's leads.
+  // If a browser sends a stale/foreign sessionId from sessionStorage, downgrade cleanly to unscoped
+  // with a `session_expired` event instead of trapping EventSource in an infinite 403 loop.
   if (sessionId && !isAdmin) {
     const active = typeof activeSessionResolver === 'function' ? activeSessionResolver(sessionId) : null;
     if (active) {
       const activeOwner = String(active.ownerUserId || 'default');
       if (activeOwner !== String(viewerId)) {
-        res.status(403).json({ ok: false, error: 'This active session belongs to another workspace.' });
-        return;
+        expiredSessionId = sessionId;
+        sessionId = null;
       }
     } else {
       const detail = folderStore.getFolderDetail(sessionId);
       if (detail?.folder) {
         if (!folderStore.canAccessFolder(detail.folder, viewerId, false)) {
-          res.status(403).json({ ok: false, error: 'This session belongs to another workspace.' });
-          return;
+          expiredSessionId = sessionId;
+          sessionId = null;
         }
       } else {
         const leads = store.getVendorsBySession(sessionId);
-        if (leads.length > 0 && leads.some((l) => String(l.ownerUserId || '') !== String(viewerId))) {
-          res.status(403).json({ ok: false, error: 'This session belongs to another workspace.' });
-          return;
-        }
-        if (leads.length === 0) {
-          // Stale sessionId (e.g. after Railway restart or failed start): downgrade cleanly instead of 403 loop
+        if (leads.length === 0 || leads.some((l) => String(l.ownerUserId || '') !== String(viewerId))) {
           expiredSessionId = sessionId;
           sessionId = null;
         }

@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Check, Sparkles, Zap, Globe2, Rocket, Building2, Tag, Cpu, ArrowRight, Server, Coins, Clock, MapPin } from 'lucide-react';
 import { usePricingCountry } from '../hooks/usePricingCountry';
 import { useSiteConfig } from '../hooks/useSiteConfig';
 import { formatPlanPrice, PAY_PER_SCRAPE_PACKS, TIME_PASSES, CITY_SCRAPE_PROOFS } from '../data/pricingModels';
+import { API_URL } from '../utils/apiConfig';
 import SeoHead from '../seo/SeoHead';
 
 const MARKET_NAMES = { IN: 'India', US: 'United States', GB: 'United Kingdom', AU: 'Australia', AE: 'UAE' };
@@ -27,10 +28,46 @@ const PLAN_STYLE = {
 
 export default function PricingPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { country, setCountry, pricing, markets } = usePricingCountry('IN');
   const { config } = useSiteConfig();
   const [billingMode, setBillingMode] = useState('subscriptions'); // 'subscriptions' | 'passes' | 'scrapes'
   const [annualBilling, setAnnualBilling] = useState(false);
+  const [activatingTrial, setActivatingTrial] = useState(false);
+
+  const searchParams = new URLSearchParams(location.search || '');
+  const isOnboarding = searchParams.get('onboarding') === '1';
+  const isUpgrade = searchParams.get('upgrade') === '1' || searchParams.get('expired') === '1';
+
+  const handleStartFreeTrial = async () => {
+    try {
+      const raw = localStorage.getItem('scraper.session.v1') || sessionStorage.getItem('scraper.session.v1');
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (!parsed?.token) {
+        navigate('/signup?plan=starter');
+        return;
+      }
+      setActivatingTrial(true);
+      const res = await fetch(`${API_URL}/auth/select-plan`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${parsed.token}` },
+        body: JSON.stringify({ planId: 'starter' })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const updated = { ...parsed, user: { ...(parsed.user || {}), ...(data.user || {}), planSelected: true } };
+        const store = localStorage.getItem('scraper.session.v1') ? localStorage : sessionStorage;
+        store.setItem('scraper.session.v1', JSON.stringify(updated));
+        window.dispatchEvent(new CustomEvent('scraper:auth-changed', { detail: updated }));
+      }
+      navigate('/command');
+    } catch (_) {
+      navigate('/command');
+    } finally {
+      setActivatingTrial(false);
+    }
+  };
 
   const adminPlans = Array.isArray(config?.pricing?.plans) && config.pricing.plans.length
     ? config.pricing.plans.filter((p) => p.active !== false)
@@ -145,6 +182,13 @@ export default function PricingPage() {
       />
 
       <div style={{ maxWidth: 1180, margin: '0 auto', position: 'relative', zIndex: 1 }}>
+        {(isOnboarding || isUpgrade) && (
+          <div style={{ marginBottom: 20, padding: '14px 18px', borderRadius: 16, background: 'linear-gradient(135deg, rgba(16,185,129,0.22), rgba(245,158,11,0.18))', border: '1px solid rgba(52,211,153,0.55)', color: '#ecfdf5', textAlign: 'center', fontSize: 13.5, fontWeight: 800 }}>
+            {isUpgrade
+              ? 'Your 15-day Starter trial has ended — pick any Per-Scrape Pack, Time Pass, or Monthly Plan below to unlock unlimited scraping.'
+              : 'Step 2 of 2: Choose the 15-Day Free Trial or any Paid Plan below to unlock your Cockpit.'}
+          </div>
+        )}
         <AnimatePresence>
           {offer.enabled && offer.headline && (
             <motion.div
@@ -330,9 +374,10 @@ export default function PricingPage() {
                   </ul>
                   <motion.button
                     type="button"
+                    disabled={finalAmount === 0 && activatingTrial}
                     whileHover={{ scale: 1.02 }}
                     whileTap={{ scale: 0.98 }}
-                    onClick={() => navigate(finalAmount === 0 ? '/command' : `/signup?plan=${encodeURIComponent(plan.id)}&billing=${annualBilling ? 'annual' : 'monthly'}&country=${encodeURIComponent(country)}`)}
+                    onClick={() => (finalAmount === 0 ? handleStartFreeTrial() : navigate(`/signup?plan=${encodeURIComponent(plan.id)}&billing=${annualBilling ? 'annual' : 'monthly'}&country=${encodeURIComponent(country)}`))}
                     style={{
                       marginTop: 10, padding: '12px 16px', borderRadius: 12, border: 'none',
                       background: plan.popular ? 'linear-gradient(135deg, #d97706, #f59e0b)' : 'linear-gradient(135deg, #0f172a, #1e293b)',
@@ -340,7 +385,7 @@ export default function PricingPage() {
                       display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6
                     }}
                   >
-                    <span>{finalAmount === 0 ? 'Start 15-Day Free Trial' : `Unlock ${plan.name}`}</span>
+                    <span>{finalAmount === 0 ? (activatingTrial ? 'Activating 15-Day Trial...' : 'Start 15-Day Free Trial') : `Unlock ${plan.name}`}</span>
                     <ArrowRight size={14} />
                   </motion.button>
                 </motion.article>
