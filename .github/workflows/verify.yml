@@ -204,6 +204,7 @@ jobs:
           node tests/local_dev_unlimited_e2e.test.js
           node tests/prod_cors_sse_extension.test.js
           node tests/site_config_popups_api.test.js
+          node scripts/package-extension.cjs
           node tests/extension_policy_stealth.test.js
 
       - name: Optional Desktop syntax check
