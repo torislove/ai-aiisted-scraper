@@ -81,8 +81,7 @@ jobs:
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::error::Production release was confirmed, but RAILWAY_TOKEN is missing."
-            exit 1
+            echo "::warning::RAILWAY_TOKEN secret is not set; skipping CLI upload (relying on Railway GitHub auto-deploy) and verifying live /api/health."
           fi
 
       - name: Deploy Server to Railway
@@ -102,7 +101,6 @@ jobs:
           npx --yes @railway/cli@latest up $ARGS
 
       - name: Check Live Backend Health
-        if: steps.creds.outputs.enabled == 'true'
         env:
           HEALTH_URL: ${{ vars.VITE_BACKEND_URL || 'https://api.scraper.co.in' }}
         run: |

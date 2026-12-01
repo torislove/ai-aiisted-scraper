@@ -200,6 +200,11 @@ jobs:
           node tests/store_cross_merge.test.js
           node tests/enrichment_drain.test.js
           node tests/pincode_and_virtual_quarantine.test.js
+          node tests/vault_prepump_soft_delete.test.js
+          node tests/local_dev_unlimited_e2e.test.js
+          node tests/prod_cors_sse_extension.test.js
+          node tests/site_config_popups_api.test.js
+          node tests/extension_policy_stealth.test.js
 
       - name: Optional Desktop syntax check
         run: |

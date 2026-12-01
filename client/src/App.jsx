@@ -147,6 +147,11 @@ function RequireAuth({ children }) {
     () => Boolean(AUTH_REQUIRED || getCachedAuthConfig().authRequired)
   );
   const [configReady, setConfigReady] = useState(() => IS_DESKTOP);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    setNowMs(Date.now());
+  }, [session?.token, session?.user?.trialExpiresAt]);
 
   useEffect(() => {
     if (IS_DESKTOP) {
@@ -171,7 +176,7 @@ function RequireAuth({ children }) {
   if (session?.token) {
     const u = session.user;
     const isAdminUser = u?.role === 'admin' || u?.role === 'superadmin';
-    const trialExpired = u?.plan === 'starter' && u?.trialExpiresAt && Date.parse(u.trialExpiresAt) <= Date.now();
+    const trialExpired = u?.plan === 'starter' && u?.trialExpiresAt && Date.parse(u.trialExpiresAt) <= nowMs;
     if (!isAdminUser && (u?.planSelected === false || trialExpired)) {
       return <Navigate to={`/pricing?onboarding=1${trialExpired ? '&expired=1' : ''}`} replace />;
     }
