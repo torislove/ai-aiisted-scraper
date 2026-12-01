@@ -19,3 +19,17 @@ tmp/
 .DS_Store
 Thumbs.db
 geo-data/
+server/data/users.json
+server/data/revoked_tokens.json
+server/db/vendors_journal.jsonl*
+server/db/search_usage.sqlite*
+server/db/scrape_folders.json
+server/db/geo_cache.json
+server/db/master_geo_cache.json
+server/db/learned_categories.json
+server/db/brain.sqlite*
+server/.qa-live/
+server/.qa-live-eta/
+server/.qa-*/
+server/.env
+server/.env.*
