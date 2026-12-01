@@ -12,6 +12,7 @@
 const { resolveUmbrella, UMBRELLA_REGISTRY } = require('./umbrellas');
 const { resolveQuerySync } = require('./universalBrain');
 const { SPECIALIST_NICHES } = require('./specialists');
+const { TRENDING_5_COUNTRY_NICHES } = require('./trendingNiches');
 const { resolveCommodity } = require('./commodities');
 const { detectIntentAndProduct, isServiceStoreMismatch, resolveIntentForUmbrellaKey, shouldRejectByCrossDomain } = require('./intentDifferentiator');
 const { isUnsafeLeadOrUrl } = require('./safetyFilter');
@@ -76,15 +77,17 @@ function passesUniversalPurityGate(leadOrName, specificityOrCategory, ...rest) {
   const coreOf = (text) => String(text || '').replace(GENERIC_RETAIL_RE, ' ').replace(/\s+/g, ' ').trim();
 
   if (specificity?.isProductQuery) {
-    // Category-first: when a category exists, the name alone cannot overrule it.
-    // "Embroidery shop" with "Computers" in the name is still not a computer store.
+    // Category-first: when a category exists, generic/compatible categories require name confirmation too.
     if (rawCat && specificity.strictFilterRe) {
       const catCore = coreOf(rawCat) || rawCat;
-      const categoryCompatible = specificity.compatibleCategoryRe?.test(rawCat);
-      if (!categoryCompatible && !specificity.strictFilterRe.test(catCore) && !specificity.strictFilterRe.test(rawCat)) return false;
+      const categoryCompatible = Boolean(specificity.compatibleCategoryRe?.test(rawCat));
+      const catDirectMatch = specificity.strictFilterRe.test(catCore) || specificity.strictFilterRe.test(rawCat);
+      if (!catDirectMatch) {
+        if (!categoryCompatible || !specificity.strictFilterRe.test(nameWithoutLandmark)) return false;
+      }
     }
     if (specificity.rejectCategoryRe && rawCat && specificity.rejectCategoryRe.test(rawCat)) return false;
-    if (specificity.rejectCategorySoftRe && rawCat && specificity.rejectCategorySoftRe.test(rawCat) && !/computer|laptop|electronics|it\s*hardware/i.test(rawCat)) return false;
+    if (specificity.rejectCategorySoftRe && rawCat && specificity.rejectCategorySoftRe.test(rawCat) && !specificity.strictFilterRe.test(nameWithoutLandmark)) return false;
     if (/\b(?:hospital|nursing\s*home|clinic|dental|eye\s*care|diagnostic|pathology)\b/i.test(nameWithoutLandmark) && !/\b(?:computer|laptop|store|shop)\b/i.test(nameWithoutLandmark)) return false;
   }
 
@@ -159,11 +162,14 @@ function passesUniversalPurityGate(leadOrName, specificityOrCategory, ...rest) {
   // Universal Noise Category Filter: drops blatant cross-sector retail/amenity pins on non-store searches
   const isRetailOrNoiseQuery = specificity?.key === 'retail' ||
     specificity?.categoryFamily === 'retail' ||
+    specificity?.categoryFamily === 'retail_store' ||
+    specificity?.isProductQuery ||
     specificity?.key === 'supermarket' ||
     specificity?.key === 'furniture' ||
     specificity?.key === 'hardware' ||
-    specificity?.intentType === 'store';
-  if (!isRetailOrNoiseQuery && rawCat && UNIVERSAL_NOISE_CATEGORY_RE.test(rawCat)) {
+    specificity?.intentType === 'store' ||
+    UNIVERSAL_NOISE_CATEGORY_RE.test(String(specificity?.label || ''));
+  if (!isRetailOrNoiseQuery && rawCat && UNIVERSAL_NOISE_CATEGORY_RE.test(rawCat) && !specificity?.strictFilterRe?.test(rawCat)) {
     return false;
   }
 
@@ -185,12 +191,9 @@ function passesUniversalPurityGate(leadOrName, specificityOrCategory, ...rest) {
     }
   }
 
-  // For structured primary scrapers returning container categories ("Hospital", "Clinic", "Doctor"), preserve genuine leads not hit by rejectRe ONLY on healthcare/dental searches
-  const isHealthcareSearch = specificity?.categoryFamily === 'healthcare' ||
-    specificity?.categoryFamily === 'dental' ||
-    specificity?.key === 'hospitals' ||
-    specificity?.key === 'clinics' ||
-    specificity?.key === 'dental';
+  // For structured primary scrapers returning container categories ("Hospital", "Clinic", "Doctor"),
+  // preserve generic Hospital/Clinic leads ONLY on broad Hospitals/Clinics umbrella searches (never Dental or specialty niches).
+  const isHealthcareSearch = specificity?.key === 'hospitals' || specificity?.key === 'clinics';
   if (isHealthcareSearch && PRIMARY_STRUCTURED_SOURCES.has(lead.source) && CONTAINER_CATEGORY_RE.test(rawCat)) {
     return true;
   }
@@ -382,7 +385,7 @@ const PARTICULAR_NICHE_REGISTRY = [
   // ── 8d. Company Formation, PRO & Business Setup Services ──
   {
     key: 'business_formation_pro',
-    patterns: [/\b(company\s*formation|business\s*setup|pro\s*services|freezone\s*setup|gst\s*registration|roc\s*filing)\b/i],
+    patterns: [/\b(company\s*(?:formation|setup)|business\s*setup|pro\s*services|free[\s-]*zone(?:\s*(?:company|business)\s*(?:setup|formation))?|gst\s*registration|roc\s*filing)\b/i],
     categoryFamily: 'corporate',
     label: 'Company Formation & Corporate PRO Services',
     strictFilterRe: /\b(formation|business\s*setup|pro\s*service|freezone|licensing|corporate\s*service|registration|company\s*secretary)\b/i,
@@ -399,7 +402,7 @@ const PARTICULAR_NICHE_REGISTRY = [
   // ── 9. Electrical & Solar ──
   {
     key: 'electrical_trades',
-    patterns: [/\b(electr\w*(?!.*goods|.*store|.*shop|.*dealer)|wiring|switchboard|inverter\s*repair|ups\s*repair|solar\s*installer|elektrik\w*|électricien\w*)\b/i],
+    patterns: [/\b(electr\w*(?!.*goods|.*store|.*shop|.*dealer|.*vehicle)|spark(?:y|ies)|wiring|switchboard|inverter\s*repair|ups\s*repair|solar\s*installer|elektrik\w*|électricien\w*)\b/i],
     categoryFamily: 'electrical',
     label: 'Electricians & Electrical Contractors',
     strictFilterRe: /(electr|wiring|circuit|switchboard|inverter|generator|transformer|elektro|électricien)/i,
@@ -416,7 +419,7 @@ const PARTICULAR_NICHE_REGISTRY = [
   // ── 10. HVAC, Roofing, Pest Control, Cleaning, Painting, Solar ──
   {
     key: 'hvac_trades',
-    patterns: [/\b(hvac|air\s*conditioning|ac\s*(?:repair|service|installation)|aircon|heating\s*contractor|chiller)\b/i],
+    patterns: [/\b(hvac|air\s*conditioning|ac\s*(?:repair|service|installation|duct\s*clean\w*)|duct\s*clean\w*|aircon|heating\s*contractor|chiller\w*)\b/i],
     categoryFamily: 'hvac',
     label: 'HVAC & Air Conditioning Contractors',
     strictFilterRe: /(hvac|air\s*condition|\bac\b|aircon|cooling|heating|furnace|duct|chiller|ventilation|refrigerat)/i,
@@ -464,10 +467,10 @@ const PARTICULAR_NICHE_REGISTRY = [
   },
   {
     key: 'cleaning_services',
-    patterns: [/\b(cleaning\s*service|deep\s*cleaning|housekeeping|janitorial|sofa\s*cleaning|carpet\s*cleaning|facility\s*management)\b/i],
+    patterns: [/\b(cleaning\s*service|deep\s*cleaning|housekeeping|janitorial|sofa\s*cleaning|carpet\s*cleaning|facility\s*management|(?:airbnb|short[\s-]*stay|bond|end\s*of\s*lease|vacate|pool)\s*clean\w*|pressure\s*wash\w*|power\s*wash\w*)\b/i],
     categoryFamily: 'cleaning',
     label: 'Deep Cleaning & Facility Services',
-    strictFilterRe: /(clean|housekeep|janitor|facility|carpet|sofa|maid|sanitiz|tank\s*clean)/i,
+    strictFilterRe: /(clean|housekeep|janitor|facility|carpet|sofa|maid|sanitiz|tank\s*clean|pressure\s*wash|power\s*wash)/i,
     rejectRe: /(dry\s*clean\s*clothes|laundry\s*only|hospital)/i,
     synonyms: {
       IN: ['Home Deep Cleaning Services', 'Office & Commercial Housekeeping', 'Water Tank & Sump Cleaning', 'Sofa & Carpet Cleaning'],
@@ -606,8 +609,122 @@ const PARTICULAR_NICHE_REGISTRY = [
         'Nursing Colleges'
       ]
     }
-  }
+  },
+  {
+    key: 'coaching_tuition',
+    patterns: [/\b(coachings?(?:\s*(?:cent(?:er|re)s?|institutes?|classes?|academ(?:y|ies)))?|tuitions?(?:\s*(?:cent(?:er|re)s?|classes?))?|tutorials?|(?:iit|jee|neet|upsc|appsc|ssc|bank|ielts|gre|gmat)\s*(?:coaching|institute|academy|prep)|test\s*prep(?:aration)?)\b/i],
+    categoryFamily: 'education',
+    label: 'Coaching, Tuition & Exam Prep Centers',
+    strictFilterRe: /\b(coachings?|tuitions?|tutorials?|jee|neet|upsc|appsc|ssc|ielts|gre|gmat|competitive\s*exam|test\s*prep\w*|study\s*cent(?:er|re)s?|career\s*institutes?|allen\b|aakash|fiitjee|byju|vedantu|time\s*institute|kumon|kaplan|princeton\s*review)\b/i,
+    rejectRe: /\b(primary\s*school|elementary\s*school|preschool|kindergarten|play\s*school|daycare|nursery|computer\s*(?:store|shop|hardware)|laptop|hospital|clinic|dental|driving\s*school|dance\s*school|pharmacy|restaurant|hotel|shopping\s*mall)\b/i,
+    synonyms: {
+      IN: ['IIT-JEE & NEET Coaching Centers', 'Civil Services & UPSC Coaching', 'Bank, SSC & Railway Coaching', 'Degree & Junior College Tuitions', 'IELTS, GRE & Spoken English Coaching'],
+      US: ['SAT, ACT & Test Prep Centers', 'Academic Tutoring & Learning Centers', 'MCAT, LSAT & GMAT Prep Institutes', 'Coding & Exam Prep Academies'],
+      GB: ['11+ & GCSE Tuition Centres', 'A-Level & Oxbridge Prep Tutors', 'GAMSAT, UCAT & IELTS Prep Centres'],
+      AU: ['HSC, VCE & NAPLAN Tutoring Centres', 'GAMSAT, UCAT & Selective School Coaching', 'University Academic Tuition Centres'],
+      AE: ['IELTS, SAT & EmSAT Coaching Centers', 'British & IB Curriculum Tuition Centers', 'Medical, Engineering & Professional Exam Prep'],
+      default: ['Competitive Exam Coaching Centers', 'Academic Tuition & Tutoring Centers', 'Test Prep & Language Coaching']
+    }
+  },
+  // ── 13. Sovereign Market Regional Specialties (AE, AU, SG) ──
+  {
+    key: 'ae_typing_pro',
+    patterns: [/\b(typing\s*cent(?:er|re)s?|amer\s*cent(?:er|re)s?|tasheel(?:\s*cent(?:er|re)s?)?|tadbeer|document\s*clearing|golden\s*visa(?:\s*typing)?)\b/i],
+    categoryFamily: 'corporate',
+    label: 'Typing Centers, PRO & Document Clearing',
+    strictFilterRe: /(typing|amer\b|tasheel|tadbeer|pro\s*service|document\s*clear|business\s*cent|visa\s*service|attestation)/i,
+    rejectRe: /(hospital|clinic|restaurant|hotel|supermarket|hypermarket|school|plumber|electrician)/i,
+    synonyms: {
+      AE: ['Typing Centers & Document Clearing', 'PRO Services & Business Setup', 'Amer, Tasheel & Visa Typing Centers', 'Corporate Attestation & Translation'],
+      default: ['Document Clearing & Business Centers', 'PRO & Visa Services']
+    }
+  },
+  {
+    key: 'au_panel_beaters',
+    patterns: [/\b(panel\s*beaters?|smash\s*repairs?|crash\s*repairs?|auto\s*body\s*repair\w*)\b/i],
+    categoryFamily: 'automotive',
+    label: 'Panel Beaters, Smash & Collision Repairs',
+    strictFilterRe: /(panel\s*beat|smash\s*repair|crash\s*repair|auto\s*body|collision|dent|spray\s*paint|car\s*repair|body\s*shop)/i,
+    rejectRe: /(supermarket|department\s*store|hospital|clinic|pharmacy|restaurant|driving\s*school)/i,
+    synonyms: {
+      AU: ['Panel Beaters & Smash Repairs', 'Insurance Collision & Hail Repairers', 'Auto Body & Spray Painting Workshops'],
+      GB: ['Crash Repair & Body Shops', 'Accident & Dent Repair Centres'],
+      default: ['Auto Body & Collision Repair Shops', 'Panel Beaters & Dent Painting']
+    }
+  },
+  {
+    key: 'sg_hdb_renovation',
+    patterns: [/\b(hdb\s*renovation\w*|bto\s*renovation\w*|condo\s*renovation\w*)\b/i],
+    categoryFamily: 'renovation',
+    label: 'HDB & Condo Renovation Contractors',
+    strictFilterRe: /(renovation|interior|hdb|bto|carpentry|contractor|fit[\s-]*out|design)/i,
+    rejectRe: /(hospital|clinic|restaurant|hotel|supermarket|school)/i,
+    synonyms: {
+      SG: ['HDB Registered Renovation Contractors', 'BTO & Condo Interior Renovation', 'Commercial Fit-Out Contractors'],
+      default: ['Home Renovation & Interior Contractors', 'Commercial Fit-Out Contractors']
+    }
+  },
+  ...TRENDING_5_COUNTRY_NICHES
 ];
+
+const ENTITY_TERM_RE = /^(near|with|best|top|service|services|center|centre|company|companies|care|clinic|clinics|hospital|hospitals|store|stores|shop|shops|dealer|dealers|supplier|suppliers|merchant|merchants|distributor|distributors|contractor|contractors|wholesale|wholesaler|wholesalers)$/i;
+const CONTAINER_NOUN_TOKENS = new Set([
+  'school', 'schools', 'college', 'colleges', 'institute', 'institutes', 'academy', 'academies',
+  'hotel', 'hotels', 'lab', 'labs', 'club', 'clubs', 'center', 'centre', 'centers', 'centres',
+  'clinic', 'clinics', 'hospital', 'hospitals', 'store', 'stores', 'shop', 'shops',
+  'park', 'parks', 'kitchen', 'kitchens', 'agency', 'agencies', 'studio', 'studios',
+  'farm', 'farms', 'mill', 'mills', 'class', 'classes', 'firm', 'firms'
+]);
+
+function buildCustomDomainFilters(lower = '') {
+  const clauses = String(lower || '')
+    .split(/\s*(?:&|\/|\band\b|,)\s*/i)
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+  const domainTokens = [];
+  for (const clause of clauses) {
+    const normalizedClause = clause.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const rawWords = normalizedClause.split(/\s+/).map((w) => w.replace(/[^a-z0-9]/g, '')).filter(Boolean);
+    for (const w of rawWords) {
+      if (w.length < 3 && !/^(?:ca|it|ac|ev|tv|hr|ai|pr|dj)$/i.test(w)) continue;
+      if (!ENTITY_TERM_RE.test(w)) domainTokens.push(w);
+    }
+  }
+
+  const toStem = (w) => {
+    if (w.length === 2) return `\\b${w}\\b`;
+    const stripped = w.replace(/(?:ing|ers?|ies|ed|s)$/i, '');
+    return (stripped.length >= 3 ? stripped : w).slice(0, 6).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  };
+
+  const uniqueTokens = Array.from(new Set(domainTokens));
+  const qualifierTokens = uniqueTokens.filter((w) => !CONTAINER_NOUN_TOKENS.has(w));
+  const containerTokens = uniqueTokens.filter((w) => CONTAINER_NOUN_TOKENS.has(w));
+  const hasModifiedContainer = clauses.length === 1 && qualifierTokens.length >= 1 && containerTokens.length >= 1;
+
+  const uniqueStems = [];
+  for (const w of (hasModifiedContainer ? qualifierTokens : uniqueTokens)) {
+    uniqueStems.push(toStem(w));
+    if (w === 'ca') uniqueStems.push('chartered\\s*account', 'audit', 'tax');
+    if (w.startsWith('semiconductor')) uniqueStems.push('semi');
+  }
+  if (hasModifiedContainer && /\bbusiness\b/i.test(lower) && /\bschools?\b/i.test(lower)) {
+    uniqueStems.push('mba', 'pgdm', 'b[\\s-]*school', 'managem', 'commer');
+  }
+  const stems = uniqueStems.length > 0 ? uniqueStems : ['commercial'];
+  const customFilter = new RegExp(stems.map((s) => `(?:${s})`).join('|'), 'i');
+
+  let sectorRejectRe = null;
+  const isChemicalPaintQuery = /(?:paint|waterproof|chemi|coat|hardware|tile|marble|granite|cement|steel)/i.test(lower);
+  if (isChemicalPaintQuery) {
+    sectorRejectRe = /\b(book\s*(?:store|shop)|stationery|computer|laptop|mobile\s*phone|electronics\s*store|saw\s*mill|timber|seed\s*store|fertilizer|pesticide|pharmacy|chemist|dental|hospital|clinic|doctor|jewell?er|clothing|apparel|shoe\s*store|bakery|restaurant|hotel)\b/i;
+  } else if (hasModifiedContainer && containerTokens.some((t) => /^schools?$/i.test(t)) && !/\b(high|primary|elementary|pre|play|montessori|cbse|icse|public|international)\b/i.test(lower)) {
+    sectorRejectRe = /\b(kindergarten|preschool|pre[\s-]*school|play\s*school|montessori|elementary\s*school|primary\s*school|high\s*school|highschool|junior\s*college|nursery\s*school|cbse|icse)\b/i;
+  }
+
+  return { stems, customFilter, sectorRejectRe, isChemicalPaintQuery };
+}
 
 function classifyQuery(query, countryCode = 'IN') {
   const code = String(countryCode || 'IN').toUpperCase();
@@ -657,7 +774,7 @@ function classifyQuery(query, countryCode = 'IN') {
         key: niche.key,
         isGeneric: false,
         isParticular: true,
-        intentType: intent.intentType || 'service',
+        intentType: intent.intentType === 'b2b' ? 'b2b' : (niche.intentType || intent.intentType || 'service'),
         businessModelLabel: intent.businessModelLabel,
         mode: 'laser_domain_purity',
         expansionMode: syns && syns.length > 1 ? 'expanded' : 'direct',
@@ -695,13 +812,18 @@ function classifyQuery(query, countryCode = 'IN') {
   // Only expand generic umbrellas when query is purely generic (e.g. 'manufacturers'), NOT specific qualifiers ('corrugated box manufacturers', 'Apollo Pharmacy')
   const brainHit = resolveQuerySync(clean, code);
   if (brainHit && brainHit.subvectors && brainHit.subvectors.length > 0) {
-    const isUmbrella = UMBRELLA_REGISTRY.some((u) => u.key === brainHit.key);
+    const canonicalUmbrella = resolveUmbrella(brainHit.key, code);
+    const isUmbrella = Boolean(canonicalUmbrella) || UMBRELLA_REGISTRY.some((u) => u.key === brainHit.key);
     const wordCount = lower.split(/\s+/).filter(Boolean).length;
     const isBrandLike = /^[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*$/.test(clean) && wordCount >= 2;
     const hasSpecificQualifier = wordCount >= 2 && isUmbrella && !/^(?:best|top|all|local|near|nearby)\b/i.test(lower);
     if (!hasSpecificQualifier && !isBrandLike) {
+      const derived = buildCustomDomainFilters(lower);
       return {
         ...brainHit,
+        subvectors: canonicalUmbrella?.subvectors?.length ? canonicalUmbrella.subvectors : brainHit.subvectors,
+        strictFilterRe: canonicalUmbrella?.strictFilterRe || brainHit.strictFilterRe || derived.customFilter,
+        rejectRe: canonicalUmbrella?.rejectRe || brainHit.rejectRe || derived.sectorRejectRe || /\b(shopping\s*mall|general\s*store|kirana)\b/i,
         isGeneric: isUmbrella,
         isParticular: !isUmbrella,
         mode: isUmbrella ? 'umbrella' : 'laser_domain_purity',
@@ -713,69 +835,8 @@ function classifyQuery(query, countryCode = 'IN') {
     }
   }
 
-  // Multi-word & compound niche fallback: split `&` / `/` / `and` as OR clauses; match any core domain noun cleanly
-  const clauses = lower
-    .split(/\s*(?:&|\/|\band\b|,)\s*/i)
-    .map((c) => c.trim())
-    .filter(Boolean);
-
-  const domainTokens = [];
-  const intentWords = [];
-  const ENTITY_TERMS = /^(near|with|best|top|service|services|center|centre|company|companies|care|clinic|clinics|hospital|hospitals|store|stores|shop|shops|dealer|dealers|supplier|suppliers|merchant|merchants|distributor|distributors|contractor|contractors|wholesale|wholesaler|wholesalers)$/i;
-
-  for (const clause of clauses) {
-    const normalizedClause = clause.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    const rawWords = normalizedClause.split(/\s+/).map((w) => w.replace(/[^a-z0-9]/g, '')).filter(Boolean);
-    for (const w of rawWords) {
-      if (w.length < 3) continue;
-      if (ENTITY_TERMS.test(w)) {
-        intentWords.push(w);
-      } else {
-        domainTokens.push(w);
-      }
-    }
-  }
-
-  // Deduplicate domain tokens and form clean search stems (min length 3, strip trailing suffixes)
-  const CONTAINER_NOUN_TOKENS = new Set([
-    'school', 'schools', 'college', 'colleges', 'institute', 'institutes', 'academy', 'academies',
-    'hotel', 'hotels', 'lab', 'labs', 'club', 'clubs', 'center', 'centre', 'centers', 'centres',
-    'clinic', 'clinics', 'hospital', 'hospitals', 'store', 'stores', 'shop', 'shops',
-    'park', 'parks', 'kitchen', 'kitchens', 'agency', 'agencies', 'studio', 'studios',
-    'farm', 'farms', 'mill', 'mills', 'class', 'classes'
-  ]);
-  const toStem = (w) => {
-    const stripped = w.replace(/(?:ing|ers?|ies|ed|s)$/i, '');
-    return (stripped.length >= 3 ? stripped : w).slice(0, 6).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  };
-
-  const uniqueTokens = Array.from(new Set(domainTokens));
-  const qualifierTokens = uniqueTokens.filter((w) => !CONTAINER_NOUN_TOKENS.has(w));
-  const containerTokens = uniqueTokens.filter((w) => CONTAINER_NOUN_TOKENS.has(w));
-  const hasModifiedContainer = clauses.length === 1 && qualifierTokens.length >= 1 && containerTokens.length >= 1;
-
-  const uniqueStems = [];
-  for (const w of (hasModifiedContainer ? qualifierTokens : uniqueTokens)) {
-    uniqueStems.push(toStem(w));
-    if (w.startsWith('semiconductor')) uniqueStems.push('semi');
-  }
-  if (hasModifiedContainer && /\bbusiness\b/i.test(lower) && /\bschools?\b/i.test(lower)) {
-    uniqueStems.push('mba', 'pgdm', 'b[\\s-]*school', 'managem', 'commer');
-  }
-  const stems = uniqueStems.length > 0 ? uniqueStems : ['commercial'];
-
-  // When searching "<modifier> <container>" (e.g. "business schools", "driving schools", "pet hotels"),
-  // require the modifier/qualifier stem so bare generic schools/hotels/labs never leak in.
-  const customFilter = new RegExp(stems.map((s) => `(?:${s})`).join('|'), 'i');
-
-  // Sector-aware reject regex
-  let sectorRejectRe = null;
-  const isChemicalPaintQuery = /(?:paint|waterproof|chemi|coat|hardware|tile|marble|granite|cement|steel)/i.test(lower);
-  if (isChemicalPaintQuery) {
-    sectorRejectRe = /\b(book\s*(?:store|shop)|stationery|computer|laptop|mobile\s*phone|electronics\s*store|saw\s*mill|timber|seed\s*store|fertilizer|pesticide|pharmacy|chemist|dental|hospital|clinic|doctor|jewell?er|clothing|apparel|shoe\s*store|bakery|restaurant|hotel)\b/i;
-  } else if (hasModifiedContainer && containerTokens.some((t) => /^schools?$/i.test(t)) && !/\b(high|primary|elementary|pre|play|montessori|cbse|icse|public|international)\b/i.test(lower)) {
-    sectorRejectRe = /\b(kindergarten|preschool|pre[\s-]*school|play\s*school|montessori|elementary\s*school|primary\s*school|high\s*school|highschool|junior\s*college|nursery\s*school|cbse|icse)\b/i;
-  }
+  // Multi-word & compound niche fallback: reuse unified domain-stem & sector-reject builder
+  const { stems, customFilter, sectorRejectRe, isChemicalPaintQuery } = buildCustomDomainFilters(lower);
 
   // 6. Clean Direct Pass-Through for specialized/uncataloged queries (e.g. "business schools", "culinary schools", "driving schools"):
   // Keep exact spell-corrected phrasing untouched without appending "Enterprises" or collapsing into K-12 umbrellas.

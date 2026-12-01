@@ -11,6 +11,9 @@
 const { normalizeLead } = require('../contract');
 const { extractPhonesFromText } = require('../phoneUtils');
 const { isUnsafeLeadOrUrl } = require('../../taxonomy/safetyFilter');
+const { classifyQuery, passesUniversalPurityGate } = require('../../taxonomy/classifier');
+
+const REGISTRY_SPEC_ANCHOR_RE = /\b(dentist\w*|dental|orthodont\w*|endodont\w*|dermatolog\w*|cardiolog\w*|orthop[ae]d\w*|pediatr\w*|paediatr\w*|gyna?ecolog\w*|obstetr\w*|ophthalmolog\w*|neurolog\w*|neurosurg\w*|gastroenterolog\w*|urolog\w*|nephrolog\w*|oncolog\w*|endocrinolog\w*|diabetolog\w*|pulmonolog\w*|psychiatr\w*|psycholog\w*|otolaryngolog\w*|\bent\b|general\s*practitioner\w*|family\s*medicine|physiotherap\w*)\b/i;
 
 const REGISTRY_DOMAINS_BY_COUNTRY = {
   GB: [
@@ -53,6 +56,7 @@ async function scrapeIntlPractitioners({
   if (!sources || sources.length === 0 || signal?.aborted) return [];
 
   const cleanCity = String(city || '').split(',')[0].trim();
+  const puritySpec = classifyQuery(category, cc);
   const collected = [];
   const seen = new Set();
 
@@ -95,11 +99,12 @@ async function scrapeIntlPractitioners({
         const snippetMatch = block.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
         const snippet = snippetMatch ? snippetMatch[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : '';
         const ph = extractPhonesFromText(snippet, cc);
+        const detectedSpec = `${rawTitle} ${snippet} ${targetUrl}`.match(REGISTRY_SPEC_ANCHOR_RE)?.[1] || '';
 
         const rawLead = {
           name: rawTitle,
-          category: `${String(category || '').trim()} · Doctors & Medical Practitioners`,
-          matchedSubcategory: category,
+          category: detectedSpec ? `${detectedSpec} · Doctors & Medical Practitioners` : 'Doctors & Medical Practitioners',
+          matchedSubcategory: detectedSpec || category,
           practitionerTitle: reg.label,
           city: cleanCity,
           locality: cleanCity,
@@ -118,7 +123,7 @@ async function scrapeIntlPractitioners({
         };
 
         const lead = normalizeLead(rawLead, reg.source);
-        if (isUnsafeLeadOrUrl(lead)) continue;
+        if (isUnsafeLeadOrUrl(lead) || !passesUniversalPurityGate(lead, puritySpec)) continue;
 
         seen.add(key);
         collected.push(lead);

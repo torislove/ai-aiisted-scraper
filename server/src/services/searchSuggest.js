@@ -334,7 +334,8 @@ async function suggest(input = {}, countryFallback = 'IN') {
       const cached = store.findExistingLeadsForSearch({
         city: searchTargetCity,
         query: searchTargetQuery,
-        umbrellaKey: umbrella?.key || ''
+        umbrellaKey: umbrella?.key || '',
+        country: sCountry
       });
       if (Array.isArray(cached) && cached.length > 0) {
         s.cachedLeadCount = cached.length;

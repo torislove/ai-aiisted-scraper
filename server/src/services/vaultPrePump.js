@@ -40,15 +40,26 @@ function cityMatches(lead, targetCity, targetCountry) {
   return false;
 }
 
+const GENERIC_PUMP_TOKENS = new Set([
+  'near', 'best', 'center', 'centre', 'centers', 'centres', 'india',
+  'service', 'services', 'store', 'stores', 'shop', 'shops', 'showroom', 'showrooms',
+  'dealer', 'dealers', 'supplier', 'suppliers', 'company', 'companies', 'firm', 'firms',
+  'enterprise', 'enterprises', 'agency', 'agencies', 'product', 'products', 'equipment',
+  'world', 'point', 'house', 'mart', 'solution', 'solutions'
+]);
+
 function buildCategoryMatchTokens(query, queriesToRun = []) {
+  const qNorm = norm(query);
+  const queryWantsHardware = /\bhardware\b/.test(qNorm);
   const tokens = new Set();
   const addTokens = (text) => {
     const clean = norm(text);
-    if (clean.length >= 3) tokens.add(clean);
+    if (clean.length >= 3 && !GENERIC_PUMP_TOKENS.has(clean)) tokens.add(clean);
     for (const w of clean.split(' ')) {
-      if (w.length >= 4 && !['near', 'best', 'center', 'centre', 'services', 'service', 'india'].includes(w)) {
-        tokens.add(w);
-      }
+      if (w.length < 4) continue;
+      if (GENERIC_PUMP_TOKENS.has(w)) continue;
+      if (w === 'hardware' && !queryWantsHardware) continue;
+      tokens.add(w);
     }
   };
   addTokens(query);
@@ -61,16 +72,17 @@ function buildCategoryMatchTokens(query, queriesToRun = []) {
 }
 
 function matchesCategoryTree(lead, specificity, tokens) {
-  const leadText = norm(`${lead.name || ''} ${lead.category || ''} ${lead.subcategory || ''} ${lead.searchQuery || ''}`);
-  if (!leadText) return false;
-  const tokenHit = tokens.some((t) => leadText.includes(t));
-  if (!tokenHit) return false;
-  if (!specificity) return true;
-  try {
-    return Boolean(passesUniversalPurityGate(lead, specificity));
-  } catch (_) {
-    return true;
+  if (specificity) {
+    try {
+      if (!passesUniversalPurityGate(lead, specificity)) return false;
+    } catch (_) {
+      return false;
+    }
   }
+  // Never trust historical echoed lead.searchQuery to re-pump wrongly categorized old leads
+  const leadText = norm(`${lead.name || ''} ${lead.category || ''} ${lead.subcategory || ''}`);
+  if (!leadText) return false;
+  return tokens.some((t) => leadText.includes(t));
 }
 
 function pumpMatchingVaultLeads({
@@ -83,6 +95,7 @@ function pumpMatchingVaultLeads({
   searchSandboxId = '',
   sseAudience = {},
   maxPump = 2500,
+  withinBoundsFn = null,
   onLeadPumped = null
 } = {}) {
   if (!query || !city || !sessionId) return { pumpedCount: 0, pumpedLeads: [] };
@@ -93,7 +106,7 @@ function pumpMatchingVaultLeads({
   }
 
   const tokens = buildCategoryMatchTokens(query, queriesToRun);
-  const specificity = typeof classifyQuery === 'function' ? classifyQuery(query) : null;
+  const specificity = typeof classifyQuery === 'function' ? classifyQuery(query, country) : null;
   const seen = new Set();
   const pumpedLeads = [];
 
@@ -103,6 +116,7 @@ function pumpMatchingVaultLeads({
     if (pumpedLeads.length >= maxPump) break;
     if (!candidate || !candidate.name) continue;
     if (!cityMatches(candidate, city, country)) continue;
+    if (typeof withinBoundsFn === 'function' && !withinBoundsFn(candidate)) continue;
     if (!matchesCategoryTree(candidate, specificity, tokens)) continue;
 
     const dedupeKey = `${norm(candidate.name)}|${String(candidate.phone || '').replace(/\D/g, '').slice(-8) || norm(candidate.website || candidate.address || '')}`;

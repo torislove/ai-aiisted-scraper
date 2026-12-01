@@ -4,6 +4,8 @@
  * 1:1 synced with server/src/taxonomy/intentDifferentiator.js across IN, US, GB, AU, AE.
  */
 
+import { EXTRA_PRODUCT_STORE_EXPANSIONS } from './extraIntentRules.js';
+
 export const INTENT_META = {
   healthcare: { key: 'healthcare', label: 'Healthcare & Medical', badge: 'Healthcare', tone: 'emerald', description: 'Hospitals, multi-speciality medical centers, dental clinics, doctors & diagnostic labs' },
   service: { key: 'service', label: 'Services & Trades', badge: 'Service', tone: 'gold', description: 'Contractors, repairs, lawyers, agencies, salons & field trades' },
@@ -39,7 +41,7 @@ export const PRODUCT_STORE_EXPANSIONS = [
   {
     key: 'electrical_lighting_products',
     label: 'Electrical, Cable & Lighting Stores',
-    matchRe: /\b(electrical\s*goods|cables?\s*(?:and|&)?\s*wires?|switchgear|mcb|led\s*lights?|chandeliers?|inverters?|ups\s*batter(?:y|ies)|solar\s*panels?|generators?|fans?|motors?)\b/i,
+    matchRe: /\b(electricals?|electrical\s*(?:goods|suppl(?:y|ies)|stores?|shops?|showrooms?|dealers?)|cables?\s*(?:and|&)?\s*wires?|switchgears?|mcbs?|led\s*lights?|chandeliers?|inverters?|ups\s*batter(?:y|ies)|solar\s*panels?|generators?|ceiling\s*fans?|electric\s*motors?|lighting\s*(?:stores?|shops?|showrooms?))\b/i,
     byCountry: {
       IN: ['Electrical Goods & Cable Stores', 'Lighting & Chandelier Showrooms', 'Inverter, Battery & Solar Dealers', 'Switchgear & Motor Shops'],
       US: ['Electrical Supply Houses', 'Lighting & Ceiling Fan Showrooms', 'Solar & Backup Generator Dealers', 'Wire & Conduit Supply Stores'],
@@ -78,20 +80,20 @@ export const PRODUCT_STORE_EXPANSIONS = [
   {
     key: 'mobile_phone_products',
     label: 'Mobile Phone & Smartphone Stores',
-    matchRe: /\b(smartphones?|mobile\s*phones?|cell\s*phones?|iphones?|tablets?)\b/i,
+    matchRe: /\b(smartphones?|mobile\s*phones?|cell\s*phones?|iphones?|tablets?|mobiles?|mobile\s*(?:shops?|stores?|showrooms?|points?|dealers?))\b/i,
     byCountry: {
-      IN: ['Mobile Phone & Smartphone Shops', 'Apple & Samsung Authorized Stores', 'Mobile Accessories & Repair Shops'],
-      US: ['Mobile Phone & Carrier Stores', 'Smartphone & Accessory Retailers', 'Phone Repair & Unlock Shops'],
-      GB: ['Mobile Phone Shops', 'Smartphone & Accessory Stores', 'Phone Repair Centres'],
-      AU: ['Mobile Phone & Carrier Stores', 'Smartphone Accessory Shops', 'Phone Repair Stores'],
-      AE: ['Smartphone & Gadget Shops', 'Mobile Accessory Stores', 'Phone Trading & Repair Shops'],
-      default: ['Mobile Phone & Smartphone Shops', 'Smartphone & Accessory Stores', 'Phone Repair Shops']
+      IN: ['Mobile Phone & Smartphone Shops', 'Apple & Samsung Authorized Stores', 'Mobile Accessories & Dealers'],
+      US: ['Mobile Phone & Carrier Stores', 'Smartphone & Accessory Retailers', 'Phone & Tablet Outlets'],
+      GB: ['Mobile Phone Shops', 'Smartphone & Accessory Stores', 'Mobile Network Boutiques'],
+      AU: ['Mobile Phone & Carrier Stores', 'Smartphone Accessory Shops', 'Mobile Retail Stores'],
+      AE: ['Smartphone & Gadget Shops', 'Mobile Accessory Stores', 'Phone Trading Stores'],
+      default: ['Mobile Phone & Smartphone Shops', 'Smartphone & Accessory Stores', 'Mobile Carrier Outlets']
     }
   },
   {
     key: 'tv_appliance_products',
     label: 'TV, Appliance & Home Electronics Stores',
-    matchRe: /\b(televisions?|tvs?|refrigerators?|washing\s*machines?|air\s*conditioners?|home\s*appliances?|microwaves?|cameras?)\b/i,
+    matchRe: /\b(televisions?|tvs?|tv\s*showrooms?|refrigerators?|fridges?|washing\s*machines?|air\s*conditioners?|(?:home\s*)?appliances?(?:\s*(?:stores?|shops?|showrooms?|dealers?))?|microwaves?|whitegoods|cameras?)\b/i,
     byCountry: {
       IN: ['Electronics & Home Appliance Showrooms', 'TV & Home Entertainment Stores', 'Refrigerator & Washing Machine Dealers', 'AC & Kitchen Appliance Showrooms'],
       US: ['Consumer Electronics & Appliance Stores', 'TV & Home Theater Stores', 'Appliance & Refrigeration Retailers'],
@@ -140,19 +142,7 @@ export const PRODUCT_STORE_EXPANSIONS = [
       default: ['Car & Bike Tyre Dealers', 'Automobile Spare Parts Shops', 'Car Accessories Stores']
     }
   },
-  {
-    key: 'fashion_jewel_products',
-    label: 'Jewellery, Fashion & Lifestyle Stores',
-    matchRe: /\b(gold\s*jewel\w*|diamonds?|jewel\w*|sarees?|bridal\s*wear|clothes|apparel|garments?|shoes|footwear|sneakers?|watches?|eyewear|spectacles?|sunglasses?|cosmetics?|perfumes?|toys?|stationery|books)\b/i,
-    byCountry: {
-      IN: ['Jewellery & Gold Showrooms', 'Saree, Ethnic & Apparel Stores', 'Footwear & Shoe Stores', 'Optical, Eyewear & Watch Showrooms'],
-      US: ['Fine Jewelry & Watch Stores', 'Apparel & Boutique Stores', 'Shoe & Sneaker Retailers', 'Optical & Eyewear Boutiques'],
-      GB: ['Jewellers & Watch Boutiques', 'Clothing & Fashion Stores', 'Footwear Retailers', 'Opticians & Eyewear Shops'],
-      AU: ['Jewellery & Diamond Showrooms', 'Fashion & Apparel Boutiques', 'Footwear & Surf Stores', 'Optical & Eyewear Stores'],
-      AE: ['Gold Souk & Fine Jewellery Galleries', 'Luxury Fashion & Abaya Boutiques', 'Perfume, Oud & Cosmetics Stores', 'Watch & Eyewear Showrooms'],
-      default: ['Jewellery & Gold Showrooms', 'Clothing & Apparel Stores', 'Footwear Stores', 'Optical & Watch Showrooms']
-    }
-  },
+  ...EXTRA_PRODUCT_STORE_EXPANSIONS,
   {
     key: 'shopping_malls',
     label: 'Shopping Malls & Supermarkets',
@@ -169,21 +159,22 @@ export const PRODUCT_STORE_EXPANSIONS = [
   {
     key: 'medical_pharma_products',
     label: 'Pharmacies, Surgical Supply & Medical Stores',
-    matchRe: /\b(medicines?|pharmaceuticals?|surgical\s*equipment|wheelchairs?|hearing\s*aids?|medical\s*devices?|medical\s*supplies?|pet\s*food)\b/i,
+    matchRe: /\b(medicines?|pharmaceuticals?|surgical\s*equipments?|wheelchairs?|hearing\s*aids?|medical\s*devices?|medical\s*suppl(?:y|ies))\b/i,
     byCountry: {
       IN: ['Medical Stores & Chemists', '24/7 Pharmacies', 'Surgical & Hospital Supply Stores', 'Hearing Aid & Mobility Stores'],
-      US: ['Retail Pharmacies & Drugstores', 'Medical Supply & Mobility Stores', 'Hearing Aid Centers', 'Pet Food & Supply Stores'],
-      GB: ['Chemists & Community Pharmacies', 'Mobility & Medical Equipment Shops', 'Hearing Care Retailers', 'Pet Supply Stores'],
-      AU: ['Chemists & Discount Pharmacies', 'Medical & Mobility Supply Stores', 'Hearing Clinics & Retailers', 'Pet Supply Superstores'],
+      US: ['Retail Pharmacies & Drugstores', 'Medical Supply & Mobility Stores', 'Hearing Aid Centers'],
+      GB: ['Chemists & Community Pharmacies', 'Mobility & Medical Equipment Shops', 'Hearing Care Retailers'],
+      AU: ['Chemists & Discount Pharmacies', 'Medical & Mobility Supply Stores', 'Hearing Clinics & Retailers'],
       AE: ['Pharmacies & Medical Stores', 'Surgical & Clinic Supply Dealers', 'Optical & Hearing Aid Stores'],
       default: ['Retail Pharmacies & Medical Stores', 'Surgical & Medical Equipment Stores', 'Hearing Aid & Mobility Stores']
     }
   }
 ];
 
-const SERVICE_RE = /\b(services?|plumbers?|plumbing|electricians?|contractors?|repairs?|maintenance|mechanics?|installers?|cleaning|pest\s*control|doctors?|dentists?|lawyers?|advocates?|solicitors?|attorneys?|accountants?|consultants?|agencies|packers|movers|salons?|spas?|borewell|pro\s*services|company\s*formation|studios?|pilates|yoga|grooming)\b/i;
-const B2B_RE = /\b(wholesal\w*|distribut\w*|stockist\w*|manufactur\w*|factor(?:y|ies)|mills?|exporter\w*|importer\w*|bulk\b)\b/i;
-const STORE_RE = /\b(stores?|shops?|showrooms?|dealers?|retail\w*|merchants?|malls?|supermarkets?|outlets?|boutiques?|mart\b)\b/i;
+const SERVICE_RE = /\b(services?|plumbers?|plumbing|electricians?|contractors?|repairs?|maintenance|mechanics?|installers?|cleaning|cleaners?|fitters?|pest\s*control|doctors?|dentists?|lawyers?|advocates?|solicitors?|attorneys?|accountants?|consultants?|agencies|packers|movers|removal\w*|salons?|spas?|med\s*spas?|borewell|pro\s*services|company\s*(?:setup|formation)|golden\s*visa|studios?|pilates|yoga|grooming|tradies|sparkies|chipp(?:y|ie|ies)|conveyanc\w*|physios?|physiotherap\w*|chiropractors?|towing|oil\s*change|lube|bail\s*bonds?|skip\s*hire|dumpster\s*rental|junk\s*removal|pressure\s*wash\w*|panel\s*beaters?|smash\s*repairs?|locksmiths?|glaziers?|typing\s*cent\w*|maids?|nann\w*)\b/i;
+const SERVICE_SHOP_RE = /\b(?:oil\s*change|lube|auto\s*repair|car\s*repair|body|panel|tyre\s*repair|muffler|brake|barber|print(?:ing)?|xerox|photocopy|repair|tailor|tattoo)\s*shops?\b/i;
+const B2B_RE = /\b(wholesal\w*|distribut\w*|stockist\w*|manufactur\w*|factor(?:y|ies)|mills?|exporter\w*|importer\w*|bulk(?!\s*bill)|cold\s*(?:chain|storage))\b/i;
+const STORE_RE = /\b(stores?|shops?|showrooms?|dealers?|retail\w*|merchants?|malls?|supermarkets?|outlets?|boutiques?|mart\b|off[\s-]*licen[cs]es?|baqala|milk\s*bars?|dispensar(?:y|ies)|souks?)\b/i;
 
 export function detectClientIntent(rawQuery = '', country = 'IN') {
   const q = String(rawQuery || '').trim();
@@ -193,13 +184,13 @@ export function detectClientIntent(rawQuery = '', country = 'IN') {
   if (B2B_RE.test(low)) return { intentType: 'b2b', meta: INTENT_META.b2b, productMatch: null };
 
   for (const prod of PRODUCT_STORE_EXPANSIONS) {
-    if (prod.matchRe.test(low) && !SERVICE_RE.test(low)) {
+    if (prod.matchRe.test(low) && !SERVICE_RE.test(low) && !SERVICE_SHOP_RE.test(low)) {
       const subs = prod.byCountry[cc] || prod.byCountry.default;
       return { intentType: 'store', meta: INTENT_META.store, productMatch: { key: prod.key, label: prod.label, subcategories: subs } };
     }
   }
 
-  if (SERVICE_RE.test(low)) return { intentType: 'service', meta: INTENT_META.service, productMatch: null };
+  if (SERVICE_RE.test(low) || SERVICE_SHOP_RE.test(low)) return { intentType: 'service', meta: INTENT_META.service, productMatch: null };
   if (STORE_RE.test(low)) return { intentType: 'store', meta: INTENT_META.store, productMatch: null };
   return { intentType: 'service', meta: INTENT_META.service, productMatch: null };
 }

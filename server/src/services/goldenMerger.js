@@ -135,7 +135,7 @@ function computeQualityScore(lead = {}) {
   return Math.max(0, Math.min(100, Math.round(score)));
 }
 
-const UNIVERSAL_MISMATCH_RE = /\b(?:book\s*store|stationery|computer\s*(?:store|shop|repair)|electronics\s*store|cell\s*phone\s*store|sporting\s*goods|saw\s*mill|timber|seed\s*store|fertilizer\s*shop|shoe\s*store|clothing\s*store|apparel|supermarket|bakery|beauty\s*salon)\b/i;
+const UNIVERSAL_MISMATCH_RE = /\b(?:book\s*store|stationery|computer\s*(?:store|shop|repair)|electronics\s*(?:store|repair)|electrical\s*(?:supply\s*)?(?:store|shop)|cell\s*phone\s*store|mobile\s*(?:phone\s*)?store|sporting\s*goods|saw\s*mill|timber|seed\s*store|fertilizer\s*shop|shoe\s*store|clothing\s*store|apparel|supermarket|shopping\s*mall|general\s*store|bakery|beauty\s*salon|beauty\s*supply|dental\s*lab|veterinary)\b/i;
 const STOP_QUERY_WORDS = new Set(['stores', 'store', 'shops', 'shop', 'dealers', 'dealer', 'suppliers', 'supplier', 'services', 'service', 'contractors', 'contractor', 'center', 'centre', 'companies', 'company', 'agency', 'agencies', 'in', 'at', 'near', 'around', 'the', 'and', 'for', 'best', 'top', 'all']);
 
 const COMMODITY_QUERY_RE = /\b(?:turmeric|chilli|cotton|grain|flour|dall|spice|spices|agro|oil|rice|seed|seeds|pulses|paddy|tobacco|copra|coffee|tea|wheat|corn|maize)\b/i;
@@ -193,10 +193,10 @@ function computeRelevanceScore(lead = {}, queryContext = {}) {
     const catMatchesQuery = hasBizSchoolSyn || matchPool.some((tok) => leadCat.includes(tok) || (tok.length >= 4 && leadCat.includes(tok.slice(0, 4))));
     if (catMatchesQuery) {
       score += 45;
-    } else if (lead.matchedSubcategory) {
-      score += 35;
+    } else if (lead.matchedSubcategory && matchPool.some((tok) => String(lead.matchedSubcategory).toLowerCase().includes(tok))) {
+      score += 25;
     } else {
-      score += 15;
+      score += 10;
     }
   }
 

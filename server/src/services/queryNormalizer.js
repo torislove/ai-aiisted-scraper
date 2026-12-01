@@ -51,7 +51,7 @@ const WORD_TYPOS = {
   turmaric: 'turmeric', termaric: 'turmeric', tumeric: 'turmeric', turmairc: 'turmeric', paspu: 'pasupu', mirchi: 'chilli',
   chemcal: 'chemical', chemcals: 'chemicals', waterproffing: 'waterproofing', waterprofing: 'waterproofing',
   // Indian colloquials
-  kirana: 'grocery stores', kirna: 'grocery stores', krana: 'grocery stores',
+  kirana: 'kirana', kirna: 'kirana', krana: 'kirana', kiryana: 'kirana',
   'medical shop': 'pharmacies', 'medical store': 'pharmacies',
   netralayam: 'eye hospitals', netralayas: 'eye hospitals',
   'scan center': 'diagnostic centers', 'blood test': 'diagnostic labs',
@@ -184,7 +184,13 @@ const PROTECTED_MODIFIERS = new Set([
   'rental', 'rentals', 'hire', 'near', 'best', 'house', 'centre', 'center',
   'room', 'rooms', 'home', 'shop', 'shops', 'store', 'stores', 'service',
   'services', 'contractor', 'contractors', 'dealer', 'dealers', 'trader',
-  'traders', 'agent', 'agents', 'maker', 'makers',
+  'traders', 'agent', 'agents', 'maker', 'makers', 'repair', 'repairs',
+  'hostel', 'hostels', 'painter', 'painters', 'painting', 'tent', 'tents',
+  'cleaner', 'cleaners', 'cleaning', 'dairy', 'dairies', 'flower', 'florist',
+  'bike', 'bikes', 'book', 'books', 'pet', 'pets', 'cake', 'cakes', 'bakery',
+  'firm', 'firms', 'panel', 'beaters', 'typing', 'laundry', 'optic', 'optical',
+  'mobile', 'mobiles', 'phone', 'phones', 'salon', 'salons', 'chemical',
+  'stationery', 'jewellery', 'jewelry', 'electrical', 'electricals', 'clothing',
   'wholesale', 'wholesaler', 'wholesalers', 'distributor', 'distributors',
   'manufacturer', 'manufacturers', 'supplier', 'suppliers', 'merchant', 'merchants',
   'exporter', 'exporters', 'importer', 'importers', 'broker', 'brokers', 'commission', 'agencies',
@@ -193,8 +199,11 @@ const PROTECTED_MODIFIERS = new Set([
   'syndicate', 'syndicates', 'doctor', 'doctors', 'dentist', 'dentists', 'surgeon', 'surgeons',
   'physician', 'physicians', 'pediatrician', 'pediatricians', 'photographer', 'photographers',
   'photography', 'advocate', 'advocates', 'lawyer', 'lawyers', 'attorney', 'attorneys', 'cpa', 'architect',
-  'space', 'spaces', 'working', 'coworking', 'hospital', 'orthodontist', 'orthodontists', 'speciality', 'specialty', 'multispeciality',
-  'business', 'driving', 'culinary', 'aviation', 'robotics', 'acting', 'music', 'dance', 'swimming', 'martial', 'coding', 'language', 'labs', 'academy', 'academies', 'cloud', 'kitchen', 'kitchens'
+  'space', 'spaces', 'working', 'coworking', 'hospital', 'hospitals', 'clinic', 'clinics', 'school', 'schools', 'college', 'colleges', 'orthodontist', 'orthodontists', 'speciality', 'specialty', 'multispeciality',
+  'mall', 'malls', 'hall', 'halls', 'stall', 'stalls', 'mill', 'mills', 'car', 'cars', 'auto', 'autos', 'tire', 'tires', 'tyre', 'tyres', 'tile', 'tiles', 'pipe', 'pipes', 'wire', 'wires', 'coat', 'paint', 'paints', 'roof', 'gate', 'gates', 'lock', 'locks', 'tool', 'tools', 'hotel', 'hotels', 'spice', 'spices', 'food', 'foods', 'shoe', 'shoes', 'part', 'parts', 'gear', 'gears', 'lamp', 'lamps', 'pump', 'pumps', 'fan', 'fans', 'tax', 'taxes', 'law', 'laws', 'bar', 'bars', 'inn', 'inns',
+  'business', 'driving', 'culinary', 'aviation', 'robotics', 'acting', 'music', 'dance', 'swimming', 'martial', 'coding', 'language', 'labs', 'academy', 'academies', 'cloud', 'kitchen', 'kitchens',
+  'event', 'planner', 'planners', 'medical', 'supply', 'supplies', 'equipment',
+  'wedding', 'weddings', 'bridal', 'tiffin', 'xerox', 'maids', 'chiller', 'physio', 'tradie', 'tradies', 'sparkie', 'sparkies', 'chippy', 'chippie', 'chippies', 'conveyancer', 'conveyancers', 'chemist', 'chemists', 'glazier', 'glaziers', 'locksmith', 'locksmiths', 'roofer', 'roofers', 'towing', 'bail', 'bonds', 'dumpster', 'skip', 'strata', 'ndis', 'amer', 'tasheel', 'golden', 'visa', 'baqala', 'freezone', 'abaya', 'oud', 'souk', 'yacht', 'lube', 'oil', 'change', 'fitter', 'fitters', 'sweep', 'sweeps', 'drilling', 'borewell', 'arborist', 'lopping', 'podiatrist', 'chiropodist', 'caravan', 'scaffolding', 'airbnb'
 ]);
 
 function fuzzyMatchWord(token, candidates) {
@@ -204,7 +213,7 @@ function fuzzyMatchWord(token, candidates) {
     return clean.endsWith('s') ? 'investors' : 'investor';
   }
   if (candidates.some((c) => c.toLowerCase() === clean)) return null;
-  const maxDist = clean.length >= 6 ? 2 : 1;
+  const maxDist = clean.length >= 7 ? 2 : 1;
   let best = null;
   let bestScore = Infinity;
   for (const cand of candidates) {
@@ -213,12 +222,11 @@ function fuzzyMatchWord(token, candidates) {
     const sameFirst = clean[0] === candLow[0] ? 0 : 1;
     const d = damerauLevenshtein(clean, candLow);
     if (d > maxDist) continue;
-    if (sameFirst !== 0 && clean.length <= 4 && d > 1) continue;
-    if (sameFirst !== 0 && clean.length <= 6 && d > 1) continue;
+    if (sameFirst !== 0 && clean.length <= 6) continue;
     let prefixLen = 0;
     while (prefixLen < clean.length && prefixLen < candLow.length && clean[prefixLen] === candLow[prefixLen]) prefixLen++;
-    const effectiveMax = clean.length >= 5 && prefixLen >= 2 ? 2 : maxDist;
-    if (d <= effectiveMax && (sameFirst === 0 || d === 1)) {
+    const effectiveMax = clean.length >= 7 && prefixLen >= 2 ? 2 : 1;
+    if (d <= effectiveMax && sameFirst === 0) {
       const score = d * 10 + sameFirst * 3 - prefixLen;
       if (score < bestScore) {
         bestScore = score;

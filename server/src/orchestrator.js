@@ -11,7 +11,6 @@
 const { resolveZonesAsync, isWithinCityBounds } = require('./geo');
 const { getSubvectorsForQuery } = require('./taxonomy');
 const { classifyQuery, passesUniversalPurityGate } = require('./taxonomy/classifier');
-const { resolveUmbrella } = require('./taxonomy/umbrellas');
 const { expandCompoundSearchPhrases, normalizeScrapeIntent, disambiguateEntity } = require('./services/queryNormalizer');
 const { runGosomZoneBatch } = require('./engines/gosom');
 const { scrapeDirectGoogleMapsBatch } = require('./engines/gmapDirect');
@@ -339,6 +338,7 @@ class PolyglotOrchestrator {
         ownerUserId: cleanOwnerId,
         searchSandboxId,
         sseAudience,
+        withinBoundsFn: (l) => isWithinCityBounds(l, resolvedCity, geoData),
         onLeadPumped: (lead) => {
           session.leadsHarvested = (session.leadsHarvested || 0) + 1;
           if (extractEmails && (!lead.email || !lead.phone)) {
@@ -357,50 +357,6 @@ class PolyglotOrchestrator {
       }
     } catch (_) {
       // Never disturb the live zone-to-zone sweep
-    }
-
-    // Instant Warm Database Pre-Hydration (strictly filtered through Purity Gate + Geo Bounds!)
-    const umbrella = resolveUmbrella ? resolveUmbrella(cleanQuery, cc) : null;
-    const rawCachedLeads = store.findExistingLeadsForSearch({
-      city: resolvedCity,
-      query: cleanQuery,
-      umbrellaKey: umbrella?.key || (specificity?.isUmbrella ? specificity?.umbrellaKey : '') || ''
-    });
-    const cachedLeads = rawCachedLeads.filter((l) =>
-      passesUniversalPurityGate(l, specificity) && isWithinCityBounds(l, resolvedCity, geoData)
-    );
-
-    if (cachedLeads.length > 0) {
-      store.bindLeadsToSession(sessionId, cachedLeads.map((l) => l.id));
-      session.leadsHarvested = cachedLeads.length;
-
-      // Broadcast initial warm cache summary immediately
-      sse.broadcastProgress({
-        sessionId,
-        status: 'running',
-        currentZone: 'Database Instant Cache (Replay)',
-        overallCompletedMandals: initialZIdx,
-        totalMandalsAcrossAll: zones.length,
-        vendorsFound: session.leadsHarvested,
-        engineCounts: { cache: cachedLeads.length }
-      }, sessionId, sseAudience);
-
-      // Smooth progressive streaming in chunks of 50 leads to avoid UI freezing
-      const CHUNK_SIZE = 50;
-      const streamWarmCache = async () => {
-        await new Promise((resolve) => setImmediate(resolve));
-        for (let i = 0; i < cachedLeads.length; i += CHUNK_SIZE) {
-          if (session.abortController?.signal?.aborted) break;
-          const chunk = cachedLeads.slice(i, i + CHUNK_SIZE);
-          for (const lead of chunk) {
-            sse.broadcastVendor(lead, sessionId, sseAudience);
-          }
-          if (i + CHUNK_SIZE < cachedLeads.length) {
-            await new Promise((resolve) => setImmediate(resolve));
-          }
-        }
-      };
-      streamWarmCache().catch(() => {});
     }
 
     const NON_HEALTHCARE_CAT_RE = /\b(furniture|manufacturer|hardware|restaurant|bakery|cafe|salon|beauty\s*parlo?ur|jewel|boutique|clothing|grocery|supermarket|real\s*estate|property|school|college|temple|church|mosque|petrol|fuel|car\s*wash|auto\s*repair|tire|tyre|atm|bank)\b/i;

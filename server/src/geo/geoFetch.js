@@ -10,8 +10,8 @@
  * assumed at each call site.
  *
  * Env:
- *   NOMINATIM_URL         default https://nominatim.openstreetmap.org
- *   PHOTON_URL            default https://photon.komoot.io
+ *   NOMINATIM_URL         default http://127.0.0.1:8089
+ *   PHOTON_URL            default off (disabled)
  *   OVERPASS_URLS         comma separated mirrors, default the public ones
  *   QLEVER_URL            'off' disables the public QLever SPARQL fallback
  *   GEO_COUNTRIES         default IN,US,GB,AU,AE (data scope, not a gate)
@@ -20,9 +20,9 @@
  *   NOMINATIM_PUBLIC_GAP_MS  default 1100 (public policy is 1 request/second)
  */
 
-const DEFAULT_NOMINATIM = 'https://nominatim.openstreetmap.org';
-const DEFAULT_PHOTON = 'https://photon.komoot.io';
-const DEFAULT_QLEVER = 'https://qlever.cs.uni-freiburg.de/api/osm-planet';
+const DEFAULT_NOMINATIM = 'http://127.0.0.1:8089';
+const DEFAULT_PHOTON = '';
+const DEFAULT_QLEVER = '';
 const DEFAULT_OVERPASS = [
   'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
   'https://overpass-api.de/api/interpreter'
@@ -77,11 +77,13 @@ function isSelfHostedUrl(raw) {
 function geoConfig() {
   const nominatim = trimUrl(process.env.NOMINATIM_URL) || DEFAULT_NOMINATIM;
   const photonRaw = String(process.env.PHOTON_URL || '').trim();
-  const photonOff = /^(off|none|disabled|false|0)$/i.test(photonRaw);
-  const photon = photonOff ? '' : (trimUrl(photonRaw) || DEFAULT_PHOTON);
+  const photonExplicitOff = /^(off|none|disabled|false|0)$/i.test(photonRaw);
+  const photon = photonExplicitOff ? '' : (trimUrl(photonRaw) || DEFAULT_PHOTON);
+  const photonOff = !photon;
   const qleverRaw = String(process.env.QLEVER_URL || '').trim();
-  const qleverOff = /^(off|none|disabled|false|0)$/i.test(qleverRaw);
-  const qlever = qleverOff ? '' : (trimUrl(qleverRaw) || DEFAULT_QLEVER);
+  const qleverExplicitOff = /^(off|none|disabled|false|0)$/i.test(qleverRaw);
+  const qlever = qleverExplicitOff ? '' : (trimUrl(qleverRaw) || DEFAULT_QLEVER);
+  const qleverOff = !qlever;
   const selfHostedNominatim = isSelfHostedUrl(nominatim);
   const selfHostedPhoton = isSelfHostedUrl(photon);
   return {
@@ -170,7 +172,7 @@ async function geoFetch(url, options = {}) {
     const localOnly = process.env.GEO_LOCAL_ONLY === '1' || process.env.GEO_EXTERNAL_DISABLED === '1';
     const allowPublicSlowGeo = process.env.GEO_ALLOW_PUBLIC_FALLBACK === '1';
     const isExternalPublic = !isSelfHostedUrl(url);
-    if (isExternalPublic && (localOnly || (!allowPublicSlowGeo && (kind === 'photon' || kind === 'overpass')) || (cfg.selfHostedNominatim && (kind === 'photon' || kind === 'overpass')))) {
+    if (isExternalPublic && (localOnly || !allowPublicSlowGeo)) {
       const skipped = new Error(`External geo host skipped in local-first mode (${host})`);
       skipped.code = 'GEO_LOCAL_FIRST_SKIP';
       throw skipped;
@@ -273,6 +275,7 @@ async function nominatimSearch(params, options = {}) {
 
 function photonSearchUrl(query, limit = 6) {
   const cfg = geoConfig();
+  if (!cfg.photon) return '';
   const url = new URL(cfg.photon + '/api/');
   url.searchParams.set('q', String(query || ''));
   url.searchParams.set('limit', String(limit));

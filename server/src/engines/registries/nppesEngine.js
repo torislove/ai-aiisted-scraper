@@ -11,6 +11,7 @@
 const { normalizeLead } = require('../contract');
 const { parsePhoneDetails } = require('../phoneUtils');
 const { isUnsafeLeadOrUrl } = require('../../taxonomy/safetyFilter');
+const { classifyQuery, passesUniversalPurityGate } = require('../../taxonomy/classifier');
 
 const US_STATE_BY_CITY = {
   dallas: 'TX', houston: 'TX', austin: 'TX', sanantonio: 'TX', fortworth: 'TX', plano: 'TX', frisco: 'TX', irving: 'TX', arlington: 'TX',
@@ -26,16 +27,31 @@ const TAXONOMY_MAP = {
   dental: 'Dentist',
   dentist: 'Dentist',
   dentists: 'Dentist',
-  orthopedic: 'Orthopedic',
+  orthodont: 'Orthodontics',
+  orthopedic: 'Orthopaedic',
+  ophthalmolog: 'Ophthalmology',
+  eye: 'Ophthalmology',
+  ent: 'Otolaryngology',
+  otolaryngolog: 'Otolaryngology',
+  gastroenterolog: 'Gastroenterology',
+  urolog: 'Urology',
+  nephrolog: 'Nephrology',
+  oncolog: 'Oncology',
+  endocrinolog: 'Endocrinology',
+  diabetolog: 'Endocrinology',
+  pulmonolog: 'Pulmonary',
+  psychiatr: 'Psychiatry',
+  gynecolog: 'Obstetrics & Gynecology',
+  'ob-gyn': 'Obstetrics & Gynecology',
   cardiology: 'Cardiology',
   cardiologist: 'Cardiology',
   dermatology: 'Dermatology',
   dermatologist: 'Dermatology',
   neurology: 'Neurology',
   surgeon: 'Surgery',
-  doctor: 'Allopathic & Osteopathic Physicians',
-  doctors: 'Allopathic & Osteopathic Physicians',
-  physician: 'General Practice'
+  doctor: 'Internal Medicine',
+  doctors: 'Internal Medicine',
+  physician: 'Family Medicine'
 };
 
 function resolveTaxonomy(category = '') {
@@ -65,6 +81,7 @@ async function scrapeUsNppesDoctors({
   const cleanCity = String(city || 'Dallas').split(',')[0].trim();
   const state = resolveState(cleanCity);
   const taxonomyDesc = resolveTaxonomy(category);
+  const puritySpec = classifyQuery(category, 'US');
   const collected = [];
 
   const params = new URLSearchParams({
@@ -120,7 +137,7 @@ async function scrapeUsNppesDoctors({
 
       const rawLead = {
         name: fullName,
-        category: 'Doctors & Medical Practitioners',
+        category: tax.desc ? `${tax.desc} · Doctor` : 'Doctors & Medical Practitioners',
         matchedSubcategory: tax.desc || taxonomyDesc,
         address: `${addr.address_1 || ''}, ${addr.city || cleanCity}, ${addr.state || state || 'US'} ${addr.postal_code || ''}`.trim(),
         locality: addr.city || cleanCity,
@@ -131,7 +148,7 @@ async function scrapeUsNppesDoctors({
         mobilePhone: phoneInfo?.mobile || '',
         landlinePhone: phoneInfo?.landline || '',
         isMobile: Boolean(phoneInfo?.isMobile),
-        isLandline: Boolean(phoneInfo?.isLandline),
+        isLandline: Boolean(phoneInfo?.isMobile ? false : phoneInfo?.isLandline),
         whatsappAvailable: Boolean(phoneInfo?.isMobile && phoneInfo?.whatsappLink),
         whatsappLink: phoneInfo?.isMobile ? (phoneInfo?.whatsappLink || '') : '',
         npi: r.number ? String(r.number) : '',
@@ -141,7 +158,7 @@ async function scrapeUsNppesDoctors({
       };
 
       const lead = normalizeLead(rawLead, 'us_nppes_registry');
-      if (isUnsafeLeadOrUrl(lead)) continue;
+      if (isUnsafeLeadOrUrl(lead) || !passesUniversalPurityGate(lead, puritySpec)) continue;
 
       collected.push(lead);
       if (typeof onLead === 'function') onLead(lead);

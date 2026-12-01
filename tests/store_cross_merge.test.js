@@ -82,4 +82,36 @@ assert.strictEqual(finalLead.rating, 4.4, 'Rating should be merged');
 assert.strictEqual(finalLead.reviewsCount, 7, 'Reviews count should be merged');
 assert(finalLead.sourceCount >= 3, `Expected at least 3 sources, got ${finalLead.sourceCount}`);
 
+// 4. Cross-session category/subcategory isolation check:
+// A later scrape session for "Dental Clinic" matching the same entity must NOT pollute
+// the earlier "Hospital" session's category, subcategory, query, or searchZone, nor vice versa.
+const dentalRaw = {
+  name: venueName,
+  city: 'Vijayawada',
+  phone: rndMob,
+  category: 'Dental Clinic',
+  subcategory: 'Dental Clinics & Dental Care',
+  matchedSubcategory: 'Implant & Cosmetic Dentistry',
+  query: 'dentists',
+  searchZone: 'Benz Circle',
+  country: 'IN',
+  source: 'gmap_direct_rpc'
+};
+const dentalLead = normalizeLead(dentalRaw, 'gmap_direct_rpc');
+dentalLead.query = 'dentists';
+dentalLead.searchZone = 'Benz Circle';
+const resDental = store.saveVendor(dentalLead, 'test_session_dental_iso');
+assert.strictEqual(resDental.lead.id, targetId, 'Should deduplicate to same entity');
+assert.strictEqual(resDental.lead.category, 'Dental Clinic', 'Second session must see its own category');
+assert.strictEqual(resDental.lead.subcategory, 'Dental Clinics & Dental Care', 'Second session must see its own subcategory');
+assert.strictEqual(resDental.lead.query, 'dentists', 'Second session must see its own query');
+
+const origSessView = store.getVendorsBySession('test_session_isolated').find((l) => l.id === targetId);
+assert(origSessView, 'Original session must still contain the lead');
+assert.strictEqual(origSessView.category, 'Hospital', 'Previous session category must remain isolated');
+assert.strictEqual(origSessView.query !== 'dentists', true, 'Previous session query must not be overwritten');
+const dentalSessView = store.getVendorsBySession('test_session_dental_iso').find((l) => l.id === targetId);
+assert.strictEqual(dentalSessView.category, 'Dental Clinic', 'New session projection must keep Dental Clinic');
+assert.strictEqual(dentalSessView.matchedSubcategory, 'Implant & Cosmetic Dentistry', 'New session matchedSubcategory must be isolated');
+
 console.log('✔ All store cross-engine merging tests passed!');

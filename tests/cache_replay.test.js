@@ -62,4 +62,21 @@ const foundDental = store.findExistingLeadsForSearch({
 assert.ok(foundDental.some(l => l.name.includes('Smile Dental')), 'Dental search should find dental clinics');
 console.log('✓ Test 3 Passed: Dedicated dental umbrella query properly targets dental clinics.');
 
+// 5. Per-session bind isolation: overriding category/subcategory context in a new session must not mutate the cached source session
+const customBoundSession = 'isolated_bound_session_xyz';
+store.bindLeadsToSession(customBoundSession, [leadA.id], {
+  query: 'clinics',
+  category: 'Clinic',
+  subcategory: 'General Medical Clinics',
+  matchedSubcategory: 'Polyclinics',
+  searchZone: 'Banjara Hills Zone 1'
+});
+const boundView = store.getVendorsBySession(customBoundSession).find(l => l.id === leadA.id);
+const prevView = store.getVendorsBySession(newSessionId).find(l => l.id === leadA.id);
+assert.strictEqual(boundView.category, 'Clinic');
+assert.strictEqual(boundView.subcategory, 'General Medical Clinics');
+assert.strictEqual(prevView.category, 'Hospital', 'Earlier session category must stay Hospital');
+assert.strictEqual(prevView.subcategory, 'Multi-Speciality Hospitals', 'Earlier session subcategory must stay Multi-Speciality Hospitals');
+console.log('✓ Test 4 Passed: bindLeadsToSession isolates per-session category and subcategory metadata.');
+
 console.log('\n--- All Cache Replay Tests Passed Cleanly! ---');

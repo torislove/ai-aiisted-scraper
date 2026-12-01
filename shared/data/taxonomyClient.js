@@ -38,7 +38,7 @@ export const UMBRELLA_TAXONOMY = [
   },
   {
     key: 'clinics',
-    matchRe: /^(?:clinics?(?:\s*(?:&|and|\/)\s*doctors?)?|medical\s+clinics?|doctors?(?:\s*(?:&|and|\/)\s*clinics?)?|physicians?|polyclinics?|arztprax(?:is|en)|[aä]rzte|cabinets?\s+m[eé]dicaux|m[eé]decins?)$/i,
+    matchRe: /^(?:clinics?(?:\s*(?:&|and|\/)\s*doctors?)?|medical\s+clinics?|doctors?(?:\s*(?:&|and|\/)\s*clinics?)?|physicians?|polyclinics?|(?:private|bulk[\s-]*billing)\s*(?:gp|general\s*practitioners?|doctors?|clinics?)|arztprax(?:is|en)|[aä]rzte|cabinets?\s+m[eé]dicaux|m[eé]decins?)$/i,
     label: 'Clinics & Doctors (16 Medical Specialties)',
     subcategories: [
       'General Physicians & Family Doctors',
@@ -103,7 +103,7 @@ export const UMBRELLA_TAXONOMY = [
   },
   {
     key: 'contractors',
-    matchRe: /^(?:contractors?|trades|tradies|home\s+services?|builders?|handwerk(?:er)?|artisans?)$/i,
+    matchRe: /^(?:contractors?|trades|tradies|home\s+services?|builders?|mep\s*contractors?|fit[\s-]*out\s*(?:compan(?:y|ies)|contractors?)|handwerk(?:er)?|artisans?)$/i,
     label: 'Contractors & Trades (10 Trades)',
     subcategories: [
       'General Building Contractors',
@@ -161,7 +161,7 @@ export const UMBRELLA_TAXONOMY = [
   },
   {
     key: 'automotive',
-    matchRe: /^(?:automotive|auto\s+services?|car\s+services?|garages?)$/i,
+    matchRe: /^(?:automotive|auto\s*(?:services?|repairs?|mechanics?)|car\s*(?:services?|repairs?|garages?|mechanics?)|mechanics?|garages?|mot\s*garages?)$/i,
     label: 'Automotive (7 Services)',
     subcategories: [
       'Authorized Vehicle Dealerships',
@@ -201,7 +201,7 @@ export const UMBRELLA_TAXONOMY = [
   },
   {
     key: 'financial',
-    matchRe: /^(?:accountants?|accounting|financial\s+services?|tax\s+consultants?|steuerberater)$/i,
+    matchRe: /^(?:accountants?|accounting|auditors?|auditing|chartered\s*accountants?|ca\s*firms?|cpa\s*firms?|financial\s+services?|tax\s*(?:consultants?|advisors?)|steuerberater)$/i,
     label: 'Accountants & Financial (6 Segments)',
     subcategories: [
       'Chartered Accountants & CPAs',
@@ -241,7 +241,7 @@ export const UMBRELLA_TAXONOMY = [
   },
   {
     key: 'pharmacies',
-    matchRe: /^(?:pharmac(?:y|ies)|chemists?|medical\s+stores?|drugstores?|apothek(?:e|en)|pharmacies?)$/i,
+    matchRe: /^(?:pharmac(?:y|ies)|(?:discount|community|late[\s-]*night|24\/7)?\s*chemists?|medical\s+stores?|drugstores?|apothek(?:e|en))$/i,
     label: 'Pharmacies & Chemists (5 Segments)',
     subcategories: ['Retail Pharmacies & Chemists', '24/7 Medical & Drug Stores', 'Surgical & Medical Supplies', 'Ayurvedic & Homeopathy Pharmacies', 'Wholesale Pharma Distributors']
   },
@@ -253,7 +253,7 @@ export const UMBRELLA_TAXONOMY = [
   },
   {
     key: 'retail',
-    matchRe: /^(?:retail|stores?|shops?|showrooms?|supermarkets?|jewellery|jewelry|electronics|furniture\s*stores?|clothing|boutiques?)$/i,
+    matchRe: /^(?:retail|retail\s*stores?|stores?|shops?|showrooms?|retailers?)$/i,
     label: 'Retail & Showrooms (7 Segments)',
     subcategories: ['Supermarkets & Hypermarkets', 'Electronics & Appliances', 'Jewellery & Gold Showrooms', 'Clothing & Apparel Boutiques', 'Furniture & Home Decor', 'Optical & Eyewear Stores', 'Mobile & Computer Shops']
   },
@@ -309,7 +309,7 @@ export const UMBRELLA_TAXONOMY = [
   },
   {
     key: 'banquet_halls',
-    matchRe: /^(?:banquet\s*halls?|function\s*halls?|marriage\s*halls?|kalyana\s*mandapams?|convention\s*cent(?:er|re)s?|sabha\s*halls?)$/i,
+    matchRe: /^(?:banquet\s*halls?|function\s*halls?|marriage\s*halls?|wedding\s*venues?|reception\s*halls?|kalyana\s*mandapams?|convention\s*cent(?:er|re)s?|sabha\s*halls?)$/i,
     label: 'Banquet Halls & Event Venues',
     subcategories: [
       'AC Kalyana Mandapams & Marriage Halls',
@@ -321,7 +321,7 @@ export const UMBRELLA_TAXONOMY = [
   },
   {
     key: 'tent_house',
-    matchRe: /^(?:tent\s*house|shamiyana|shamiana|mandap\s*decorations?|stage\s*decorations?)$/i,
+    matchRe: /^(?:(?:(?:wedding|marriage|function|party)\s*)?tent\s*wal(?:a|e|ah)s?|tent\s*houses?|tent\s*rentals?|marquee\s*hire|party\s*(?:tent\s*)?rentals?|shamiyanas?|shamianas?|pandals?|mandap\s*decorations?|stage\s*decorations?)$/i,
     label: 'Tent House & Stage Decoration',
     subcategories: [
       'Tent House & Shamiyana Rentals',
@@ -333,7 +333,7 @@ export const UMBRELLA_TAXONOMY = [
   },
   {
     key: 'kirana',
-    matchRe: /^(?:kirana|kiryana|provision\s*stores?|grocery\s*stores?)$/i,
+    matchRe: /^(?:kiran(?:a|as)(?:\s*(?:stores?|shops?))?|kiryana(?:\s*(?:stores?|shops?))?|provision\s*stores?|general\s*stores?|grocery\s*stores?|milk\s*bars?|dair(?:y|ies)(?:\s*(?:stores?|shops?|parlou?rs?))?|corner\s*shops?|baqala|mama\s*shops?)$/i,
     label: 'Kirana & Grocery Stores',
     subcategories: [
       'Kirana & Provision Stores',

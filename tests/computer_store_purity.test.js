@@ -3,6 +3,7 @@
 const assert = require('assert');
 const { classifyQuery, passesUniversalPurityGate } = require('../server/src/taxonomy/classifier');
 const { getSubvectorsForQuery } = require('../server/src/taxonomy');
+const { normalizeScrapeIntent } = require('../server/src/services/queryNormalizer');
 
 const COMPUTER = classifyQuery('computer stores', 'IN');
 
@@ -17,16 +18,20 @@ subs.forEach((sub) => {
   assert.ok(!/mobile|smartphone|appliance|television|\btv\b|cctv/i.test(sub), `leaked sibling subvector: ${sub}`);
 });
 
-// 2. Purity: computer shops and computer-selling electronics stores pass;
-//    mobile-only, appliance-only and CCTV vendors fail.
+// 2. Purity: computer shops and electronics stores explicitly carrying computers/laptops pass;
+//    generic electricals, malls, mobile-only, appliance-only and CCTV vendors fail.
 const accepts = (lead) => passesUniversalPurityGate({ source: 'gosom_google_maps_fast', ...lead }, COMPUTER);
 
 assert.strictEqual(accepts({ name: 'Lenovo Exclusive Store', category: 'Computer store' }), true);
 assert.strictEqual(accepts({ name: 'Sri Sai Computers', category: 'Computer hardware store' }), true);
-assert.strictEqual(accepts({ name: 'Croma', category: 'Electronics store' }), true);
-assert.strictEqual(accepts({ name: 'Bajaj Electronics', category: 'Electronics store' }), true);
+assert.strictEqual(accepts({ name: 'Dell Laptop Store', category: 'Electronics store' }), true);
 
-assert.strictEqual(accepts({ name: 'Reliance Digital', category: 'electronics' }), true);
+assert.strictEqual(accepts({ name: 'Sri Lakshmi Electricals', category: 'Electronics store' }), false);
+assert.strictEqual(accepts({ name: 'Bajaj Electricals', category: 'Electrical supply store' }), false);
+assert.strictEqual(accepts({ name: 'Croma', category: 'Electronics store' }), false);
+assert.strictEqual(accepts({ name: 'Bajaj Electronics', category: 'Electronics store' }), false);
+assert.strictEqual(accepts({ name: 'Reliance Digital', category: 'electronics' }), false);
+assert.strictEqual(accepts({ name: 'GVK One Mall', category: 'Shopping mall' }), false);
 
 assert.strictEqual(accepts({ name: 'Deekshitha general store', category: 'department store' }), false);
 assert.strictEqual(accepts({ name: 'Kirana store', category: 'department store' }), false);
@@ -73,7 +78,8 @@ assert.strictEqual(
   false
 );
 
-// 4. Repair stays a service search, never a store expansion.
+// 4. Repair stays a service search, never a store expansion or fuzzy corruption ("retail").
+assert.strictEqual(normalizeScrapeIntent('computer repair', 'Hyderabad', 'IN').query, 'computer repair');
 assert.strictEqual(classifyQuery('computer repair', 'IN').intentType, 'service');
 
 // 5. Every enabled market expands within the same vertical.

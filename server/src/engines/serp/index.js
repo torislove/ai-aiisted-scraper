@@ -10,6 +10,9 @@ const { normalizeLead } = require('../contract');
 const { extractPhonesFromText } = require('../phoneUtils');
 const { serpSemaphore } = require('../../services/concurrency');
 const { isUnsafeLeadOrUrl, isValidBusinessEmail, SPAM_ARTICLE_TITLE_RE } = require('../../taxonomy/safetyFilter');
+const { classifyQuery, passesUniversalPurityGate } = require('../../taxonomy/classifier');
+
+const SERP_STOP_TOKENS = new Set(['store', 'stores', 'shop', 'shops', 'service', 'services', 'repair', 'repairs', 'center', 'centre', 'centers', 'centres', 'firm', 'firms', 'company', 'companies', 'dealer', 'dealers', 'supplier', 'suppliers', 'club', 'clubs', 'house', 'mart', 'office']);
 
 const BLOCKED_SERP_RE = /\b(porn|xnxx|xvideos|xhamster|pornhub|eporner|pornmd|erotictube|fuckedtube|iwank|porzo|rat\.xxx|suhag\s*rat|suhagraat|sex\s*videos?|hot\s*sex|xxx|rotten\s*tomatoes|wikipedia|wikimedia|wikihow|britannica|libretexts|engineering\.com|merriam-webster|dictionary\.com|coursera|udemy|edx|khanacademy|geeksforgeeks|tutorialspoint|w3schools|stackoverflow|github\.com|duckduckgo|youtube\.com|play\.google\.com|support\.google\.com|about\.youtube|cricbuzz|zhihu\.com|baidu\.com|answers\.microsoft|t\.me\/|semrush|quora\.com|reddit\.com|indeed\.|glassdoor\.|naukri\.com)\b/i;
 const ARTICLE_URL_PATH_RE = /\/(?:wiki|what-is|types-of|kinds-of|definition|glossary|blog|article|articles|news|chapter|lesson|tutorial|course-description|meaning)\b/i;
@@ -139,11 +142,12 @@ function parseYahooCards(html) {
 
 function cardsToLeads(cards, category, city, country) {
   const leads = [];
+  const puritySpec = classifyQuery(category, country);
   const catTokens = String(category || '')
     .toLowerCase()
     .split(/[\s,&/()-]+/)
     .map(w => (w.endsWith('s') && w.length > 4 ? w.slice(0, -1) : w))
-    .filter(w => w.length >= 4);
+    .filter(w => w.length >= 4 && !SERP_STOP_TOKENS.has(w));
   const cityToken = String(city || '').toLowerCase().trim();
 
   for (const card of cards) {
@@ -214,7 +218,7 @@ function cardsToLeads(cards, category, city, country) {
       source: 'deep_web_serp',
       verified: Boolean(phoneInfo.mobilePhone)
     }, 'deep_web_serp');
-    if (isUnsafeLeadOrUrl(candidate)) continue;
+    if (isUnsafeLeadOrUrl(candidate) || !passesUniversalPurityGate(candidate, puritySpec)) continue;
     leads.push(candidate);
   }
   return leads;

@@ -11,15 +11,23 @@
  *   4. 'b2b'     -> Wholesalers, Stockists, Distributors, Manufacturers, Factories
  */
 
-const EXPLICIT_B2B_RE = /\b(wholesal\w*|distribut\w*|stockist\w*|manufactur\w*|factor(?:y|ies)|mills?|exporter\w*|importer\w*|supplier\w*|bulk\b|b2b|industrial\s*unit|gro[sß]handel|grossiste|usine|tooling|machin\w*|cnc|equipment|equipamento\w*|min(?:ing|eraç\w*)|processing\s*unit|cold\s*chain)\b/i;
-const EXPLICIT_STORE_RE = /\b(stores?|shops?|showrooms?|dealers?|retail\w*|merchants?|malls?|shopping\s*cent(?:er|re)s?|plazas?|supermarkets?|hypermarkets?|mart\b|emporium|outlets?|boutiques?|supply|supplies|warehaus|fachhandel|gesch[aä]ft|kaufhaus|einkaufszentrum|magasin|boutique|centre\s*commercial)\b/i;
-const EXPLICIT_HEALTHCARE_RE = /\b(hospitals?|clinics?|polyclinics?|nursing\s*homes?|medical\s*cent(?:er|re)s?|multi[\s-]*speciali?ty|super[\s-]*speciali?ty|doctors?|physicians?|dentists?|dental|surgeons?|diagnostics?|pathology|scan\s*cent(?:er|re)s?|maternity|ivf|cardiac|oncology|orthoped\w*|ophthalm\w*|neuro\w*|dermatol\w*|pediatr\w*|krankenhaus|klinik|kliniken|h[oô]pital|h[oô]pitaux)\b/i;
-const EXPLICIT_SERVICE_RE = /\b(services?|plumbers?|plumbing|electricians?|contractors?|repairs?|maintenance|mechanics?|installers?|installation|cleaning|pest\s*control|doctors?|physicians?|dentists?|surgeons?|lawyers?|advocates?|attorneys?|solicitors?|accountants?|consultants?|agencies|agency|packers|movers|salons?|parlours?|spas?|architects?|therapists?|photographers?|catering|technicians?|engineers?|studios?|pilates|yoga|grooming|roasters?|klempner|elektriker|plombier|[eé]lectricien)\b/i;
+const { EXTRA_PRODUCT_STORES, COMMON_STORE_NOISE_CAT } = require('./extraProductStores');
+
+const TRADE_HARDWARE_COMPAT_CAT_RE = /\b(hardware(?:\s*stores?|\s*shops?)?|building\s*materials?(?:\s*stores?|\s*shops?)?|home\s*improvement(?:\s*stores?)?)\b/i;
+const ELECTRONICS_COMPAT_CAT_RE = /\b(electronics?(?:\s*stores?|\s*shops?)?)\b/i;
+const NON_MALL_STORE_NOISE_CAT_RE = new RegExp(`\\b(${COMMON_STORE_NOISE_CAT})\\b`, 'i');
+const RETAIL_SOFT_NOISE_CAT_RE = /\b(general\s*stores?|kirana|convenience\s*stores?|grocery|supermarkets?|shopping\s*malls?|department\s*stores?|electronics?\s*stores?|electronics?)\b/i;
+
+const EXPLICIT_B2B_RE = /\b(wholesal\w*|distribut\w*|stockist\w*|manufactur\w*|factor(?:y|ies)|mills?|exporter\w*|importer\w*|supplier\w*|bulk(?!\s*bill)|b2b|industrial\s*unit|gro[sß]handel|grossiste|usine|tooling|machin\w*|cnc|equipment|equipamento\w*|min(?:ing|eraç\w*)|processing\s*unit|cold\s*(?:chain|storage))\b/i;
+const EXPLICIT_STORE_RE = /\b(stores?|shops?|showrooms?|dealers?|retail\w*|merchants?|malls?|shopping\s*cent(?:er|re)s?|plazas?|supermarkets?|hypermarkets?|mart\b|emporium|outlets?|boutiques?|supply|supplies|warehaus|fachhandel|gesch[aä]ft|kaufhaus|einkaufszentrum|magasin|boutique|centre\s*commercial|off[\s-]*licen[cs]es?|baqala|milk\s*bars?|dispensar(?:y|ies)|souks?)\b/i;
+const EXPLICIT_HEALTHCARE_RE = /\b(hospitals?|clinics?|polyclinics?|nursing\s*homes?|medical\s*cent(?:er|re)s?|multi[\s-]*speciali?ty|super[\s-]*speciali?ty|doctors?|physicians?|dentists?|dental|surgeons?|diagnostics?|pathology|scan\s*cent(?:er|re)s?|maternity|ivf|cardiac|oncology|orthoped\w*|ophthalm\w*|neuro\w*|dermatol\w*|pediatr\w*|urgent\s*care|private\s*gp|bulk\s*billing\s*(?:gp|doctor|clinic)|podiatrist\w*|chiropodist\w*|krankenhaus|klinik|kliniken|h[oô]pital|h[oô]pitaux)\b/i;
+const EXPLICIT_SERVICE_RE = /\b(services?|plumbers?|plumbing|electricians?|contractors?|repairs?|maintenance|mechanics?|installers?|installation|cleaning|cleaners?|fitters?|pest\s*control|termite|doctors?|physicians?|dentists?|surgeons?|orthodontists?|lawyers?|advocates?|attorneys?|solicitors?|conveyanc\w*|accountants?|consultants?|agencies|agency|packers|movers|removal\w*|salons?|parlours?|spas?|med\s*spas?|architects?|therapists?|chiropractors?|physiotherap\w*|physios?|photographers?|catering|tiffin|technicians?|engineers?|studios?|pilates|yoga|grooming|roasters?|artists?|operators?|instructors?|sweeps?|directors?|inspectors?|glaziers?|locksmiths?|drilling|borewell|renovation|fit[\s-]*out|tradies|sparkies|chipp(?:y|ie|ies)|towing|oil\s*change|lube|bail\s*bonds?|skip\s*hire|dumpster\s*rental|junk\s*removal|pressure\s*wash\w*|panel\s*beaters?|smash\s*repairs?|coaching|tuitions?|typing\s*cent\w*|pro\s*services|company\s*(?:setup|formation)|golden\s*visa|charter|xerox|printing|daycare|tattoo|arborist\w*|tree\s*lopp\w*|fencing|concret\w*|maids?|nann\w*|klempner|elektriker|plombier|[eé]lectricien)\b/i;
+const SERVICE_SHOP_RE = /\b(?:oil\s*change|lube|auto\s*repair|car\s*repair|body|panel|tyre\s*repair|muffler|brake|transmission|tint|detailing|barber|print(?:ing)?|xerox|photocopy|copy|repair|tailor|tattoo|alteration|shoe\s*repair|watch\s*repair)\s*shops?\b/i;
 const EXPLICIT_VENUE_RE = /\b(schools?|colleges?|universit(?:y|ies)|hotels?|resorts?|restaurants?|cafes?|gyms?|fitness|banquet|schule|[eé]cole)\b/i;
 
 const HEALTHCARE_SECTOR_KEYS = new Set(['hospitals', 'clinics', 'dental', 'diagnostics']);
 const SERVICE_SECTOR_KEYS = new Set(['contractors', 'lawyers', 'automotive', 'salons', 'real_estate', 'financial', 'it_software', 'logistics', 'events', 'veterinary']);
-const STORE_SECTOR_KEYS = new Set(['pharmacies', 'retail']);
+const STORE_SECTOR_KEYS = new Set(['pharmacies', 'retail', 'kirana']);
 const VENUE_SECTOR_KEYS = new Set(['schools', 'colleges', 'restaurants', 'hotels', 'fitness']);
 const B2B_SECTOR_KEYS = new Set(['manufacturing', 'wholesale']);
 
@@ -27,10 +35,13 @@ const B2B_SECTOR_KEYS = new Set(['manufacturing', 'wholesale']);
 const PRODUCT_TO_STORE_REGISTRY = [
   {
     key: 'plumbing_sanitary_products',
-    matchRe: /\b(pvc\s*pipes?|cpvc\s*pipes?|upvc\s*pipes?|pipes?\s*(?:and|&)?\s*fittings?|pipes?\s*(?:store|shop|dealer|supplier)|sanitary\s*ware|sanitary\s*(?:store|stores|shop|shops|showroom|dealers?|suppl(?:y|ies))|bathroom\s*fittings?|faucets?|taps?|commode|wash\s*basin|water\s*tanks?|bath\s*tubs?|shower\s*panels?|plumbing\s*(?:materials?|suppl(?:y|ies)|store|stores|shop|shops|showroom|dealers?))\b/i,
+    matchRe: /\b(pvc\s*pipes?|cpvc\s*pipes?|upvc\s*pipes?|pipes?\s*(?:and|&)?\s*fittings?|pipes?\s*(?:stores?|shops?|dealers?|suppliers?)|sanitary\s*wares?|sanitary\s*(?:stores?|shops?|showrooms?|dealers?|suppl(?:y|ies))|bathroom\s*fittings?|faucets?|taps?|commodes?|wash\s*basins?|water\s*tanks?|bath\s*tubs?|shower\s*panels?|plumbing\s*(?:materials?|suppl(?:y|ies)|stores?|shops?|showrooms?|dealers?))\b/i,
     label: 'Sanitaryware, Pipe Dealers & Plumbing Stores',
-    strictFilterRe: /(sanitary|pipe|pvc|cpvc|hardware|bathroom|plumbing\s*suppl|faucet|tile|ceramic|building\s*material|store|shop|showroom|dealer|merchant)/i,
-    rejectRe: /\b(computer|laptop|mobile\s*phone|smartphone|appliance|refrigerator|washing\s*machine|television|\btv\b|cctv|furniture|hospital|clinic|pharmacy|chemist|grocery|supermarket|clothing|shoe|jewel|tyre|auto\s*part)\b/i,
+    strictFilterRe: /\b(sanitary\s*(?:wares?|stores?|shops?|showrooms?|mart)?|pipes?|pvcs?|cpvcs?|upvcs?|bathrooms?\s*(?:fittings?|fixtures?|showrooms?|galleries)|plumbing\s*(?:suppl\w*|materials?|stores?|shops?)|faucets?|taps?|commodes?|wash\s*basins?|water\s*tanks?|bath\s*tubs?|shower\s*panels?|jaquar|kohler|hindware|astral\s*pipes?|ashirvad)\b/i,
+    compatibleCategoryRe: TRADE_HARDWARE_COMPAT_CAT_RE,
+    rejectCategoryRe: NON_MALL_STORE_NOISE_CAT_RE,
+    rejectCategorySoftRe: RETAIL_SOFT_NOISE_CAT_RE,
+    rejectRe: /\b(computer|laptop|mobile\s*phone|smartphone|appliance|refrigerator|washing\s*machine|television|\btv\b|cctv|furniture|hospital|clinic|pharmacy|chemist|grocery|supermarket|shopping\s*mall|clothing|shoe|jewel|tyre|auto\s*part|electronics?\s*repair|repair\s*shop|croma|bajaj\s*electronics|reliance\s*digital)\b/i,
     byCountry: {
       IN: ['Plumbing Supply Stores', 'Sanitaryware & Bathroom Showrooms', 'PVC & CPVC Pipe Dealers', 'Sintex & Water Tank Dealers'],
       US: ['Plumbing Supply Stores', 'Kitchen & Bath Showrooms', 'Pipe & Valve Supply Houses', 'Faucet & Fixture Showrooms'],
@@ -42,10 +53,13 @@ const PRODUCT_TO_STORE_REGISTRY = [
   },
   {
     key: 'electrical_lighting_products',
-    matchRe: /\b(electrical\s*(?:goods|suppl(?:y|ies)|store|stores|shop|shops|showroom|showrooms|dealers?)|cables?\s*(?:and|&)?\s*wires?|switchgear|mcb|led\s*lights?|chandeliers?|inverters?|ups\s*batter(?:y|ies)|solar\s*panels?|generators?|fans?|motors?)\b/i,
+    matchRe: /\b(electricals?|electrical\s*(?:goods|suppl(?:y|ies)|stores?|shops?|showrooms?|dealers?)|cables?\s*(?:and|&)?\s*wires?|switchgears?|mcbs?|led\s*lights?|chandeliers?|inverters?|ups\s*batter(?:y|ies)|solar\s*panels?|generators?|ceiling\s*fans?|electric\s*motors?|lighting\s*(?:stores?|shops?|showrooms?))\b/i,
     label: 'Electrical, Lighting & Power Supply Stores',
-    strictFilterRe: /(electr|light|cable|wire|switch|led|chandelier|inverter|battery|solar|generator|hardware|store|shop|showroom|dealer)/i,
-    rejectRe: /\b(computer|laptop|mobile\s*phone|smartphone|appliance|refrigerator|washing\s*machine|television|\btv\b|cctv|furniture|hospital|clinic|pharmacy|grocery|supermarket|clothing|shoe|jewel|tyre|auto\s*part|sanitary|bathroom|pipe)\b/i,
+    strictFilterRe: /\b(electricals?|electrical\s*(?:goods|suppl\w*|stores?|shops?|showrooms?|wholesal\w*)|lightings?|led\s*lights?|chandeliers?|lamps?|cables?|wires?|switchgears?|mcbs?|inverters?|ups\s*batter(?:y|ies)|solar\s*panels?|generators?|ceiling\s*fans?|electric\s*motors?|havells|polycab|finolex|anchor|luminous|legrand|schneider)\b/i,
+    compatibleCategoryRe: /\b(hardware(?:\s*stores?|\s*shops?)?|electronics?(?:\s*stores?|\s*shops?)?|building\s*materials?(?:\s*stores?|\s*shops?)?)\b/i,
+    rejectCategoryRe: NON_MALL_STORE_NOISE_CAT_RE,
+    rejectCategorySoftRe: RETAIL_SOFT_NOISE_CAT_RE,
+    rejectRe: /\b(electronics?\s*repair|repair\s*shop|consumer\s*electronics|bajaj\s*electronics|croma|reliance\s*digital|computer|laptop|mobile\s*phone|smartphone|appliance|refrigerator|washing\s*machine|television|\btv\b|cctv|furniture|hospital|clinic|pharmacy|grocery|supermarket|shopping\s*mall|clothing|shoe|jewel|tyre|auto\s*part|sanitary|bathroom|pipe)\b/i,
     byCountry: {
       IN: ['Electrical Goods & Cable Stores', 'Lighting & Chandelier Showrooms', 'Inverter, Battery & Solar Dealers', 'Switchgear & Motor Shops'],
       US: ['Electrical Supply Houses', 'Lighting & Ceiling Fan Showrooms', 'Solar & Backup Generator Dealers', 'Wire & Conduit Supply Stores'],
@@ -57,13 +71,13 @@ const PRODUCT_TO_STORE_REGISTRY = [
   },
   {
     key: 'paint_waterproofing_chemicals',
-    matchRe: /\b(paints?|asian\s*paints?|berger\s*paints?|nerolac|dulux|waterproofing|waterproofing\s*chemicals?|construction\s*chemicals?|wall\s*putty|distemper|enamel|primer|coatings?|pidilite|dr\.?\s*fixit|fosroc|sika)\b/i,
+    matchRe: /\b(paints?|asian\s*paints?|berger\s*paints?|nerolac|dulux|waterproofing|waterproofing\s*chemicals?|construction\s*chemicals?|wall\s*putt\w*|distempers?|enamels?|primers?|coatings?|pidilite|dr\.?\s*fixit|fosroc|sika)\b/i,
     label: 'Paint & Waterproofing Chemical Stores',
-    strictFilterRe: /(?:paint|coating|waterproof|chemi|distemper|enamel|primer|wall\s*putty|dr\.?\s*fixit|asian\s*paints?|berger|nerolac|dulux|pidilite|sika|fosroc|hardware\s*(?:&|and)\s*paint)/i,
-    // Hardware and building-material shops legitimately stock paint, waterproofing and construction chemicals.
-    // Allow those generic category labels when the business name itself matches the product terms above.
-    compatibleCategoryRe: /\b(?:paint|coating|waterproof\w*|chemi\w*|hardware|building\s*materials?|construction|cement|suppl(?:y|ier)s?|wholesal\w*|dealer)\b/i,
-    rejectRe: /(?:book\s*(?:store|shop)|stationery|computer|laptop|mobile\s*phone|electronics|saw\s*mill|timber|seed\s*store|fertilizer|pesticide|pharmacy|chemist|dental|hospital|clinic|doctor|jewell?er|clothing|apparel|shoe\s*store|bakery|restaurant|hotel)/i,
+    strictFilterRe: /\b(paints?|coatings?|waterproof\w*|chem(?:ical|icals)|distempers?|enamels?|primers?|wall\s*putt\w*|dr\.?\s*fixit|asian\s*paints?|berger|nerolac|dulux|pidilite|sika|fosroc|hardware\s*(?:&|and)\s*paints?)\b/i,
+    compatibleCategoryRe: TRADE_HARDWARE_COMPAT_CAT_RE,
+    rejectCategoryRe: NON_MALL_STORE_NOISE_CAT_RE,
+    rejectCategorySoftRe: RETAIL_SOFT_NOISE_CAT_RE,
+    rejectRe: /\b(book\s*(?:store|shop)|stationery|computer|laptop|mobile\s*phone|electronics|saw\s*mill|timber|seed\s*store|fertilizer|pesticide|pharmacy|chemist|dental|hospital|clinic|doctor|jewell?er|clothing|apparel|shoe\s*store|bakery|restaurant|hotel|shopping\s*mall|croma|repair\s*shop)\b/i,
     byCountry: {
       IN: ['Paint Stores & Asian Paints Dealers', 'Waterproofing Chemical Suppliers', 'Construction Chemical & Wall Putty Dealers', 'Berger Paints & Nerolac Showrooms'],
       US: ['Paint & Coating Stores', 'Waterproofing Supply Centers', 'Architectural Coatings & Primers', 'Commercial Paint Centers'],
@@ -75,10 +89,13 @@ const PRODUCT_TO_STORE_REGISTRY = [
   },
   {
     key: 'tiles_marble_granite',
-    matchRe: /\b(ceramic\s*tiles?|vitrified\s*tiles?|tiles?|marble|granite|natural\s*stone|quartz|slabs?)\b/i,
+    matchRe: /\b(ceramic\s*tiles?|vitrified\s*tiles?|tiles?|marbles?|granites?|natural\s*stones?|quartzs?|slabs?)\b/i,
     label: 'Ceramic Tiles, Marble & Granite Showrooms',
-    strictFilterRe: /(tile|ceramic|marble|granite|stone|quartz|flooring|slab|showroom|dealer|merchant)/i,
-    rejectRe: /(saw\s*mill|book\s*store|computer|laptop|mobile|pharmacy|hospital|clinic|clothing|shoe)/i,
+    strictFilterRe: /\b(tiles?|ceramics?|vitrified|marbles?|granites?|natural\s*stones?|quartzs?|stone\s*slabs?|floorings?|kajaria|somany|johnson\s*tiles?|rak\s*ceramics)\b/i,
+    compatibleCategoryRe: TRADE_HARDWARE_COMPAT_CAT_RE,
+    rejectCategoryRe: NON_MALL_STORE_NOISE_CAT_RE,
+    rejectCategorySoftRe: RETAIL_SOFT_NOISE_CAT_RE,
+    rejectRe: /\b(saw\s*mill|book\s*store|computer|laptop|mobile|pharmacy|hospital|clinic|clothing|shoe|electronics|croma|shopping\s*mall|repair\s*shop)\b/i,
     byCountry: {
       IN: ['Ceramic Tiles, Marble & Granite Showrooms', 'Vitrified Tile Galleries', 'Natural Stone & Granite Slabs'],
       US: ['Tile & Stone Showrooms', 'Granite & Marble Fabricators', 'Ceramic Tile Supply'],
@@ -90,10 +107,12 @@ const PRODUCT_TO_STORE_REGISTRY = [
   },
   {
     key: 'plywood_laminates_hardware',
-    matchRe: /\b(cement|steel\s*bars?|tmt\s*bars?|plywood|laminates?|veneer|tools?|power\s*tools?|hardware)\b/i,
+    matchRe: /\b(cements?|steel\s*bars?|tmt\s*bars?|plywoods?|laminates?|veneers?|power\s*tools?|hand\s*tools?|hardwares?|hardware\s*(?:stores?|shops?))\b/i,
     label: 'Hardware, Plywood & Building Material Stores',
-    strictFilterRe: /(hardware|plywood|laminate|timber|cement|steel|tool|power\s*tool|building\s*material|store|shop|showroom|dealer)/i,
-    rejectRe: /(book\s*store|computer|laptop|mobile|pharmacy|hospital|clinic|clothing|shoe)/i,
+    strictFilterRe: /\b(hardwares?|plywoods?|laminates?|timbers?|cements?|tmt\s*bars?|steel\s*bars?|veneers?|power\s*tools?|hand\s*tools?|tools?\s*(?:stores?|shops?|cent(?:er|re)s?)|fasteners?|building\s*materials?|plymart)\b/i,
+    rejectCategoryRe: NON_MALL_STORE_NOISE_CAT_RE,
+    rejectCategorySoftRe: /\b(general\s*stores?|kirana|convenience\s*stores?|grocery|supermarkets?|electronics?\s*stores?|electronics?|electricals?)\b/i,
+    rejectRe: /\b(book\s*store|computer|laptop|mobile|pharmacy|hospital|clinic|clothing|shoe|croma|bajaj\s*electronics|reliance\s*digital|shopping\s*mall|repair\s*shop)\b/i,
     byCountry: {
       IN: ['Hardware & Power Tool Stores', 'Plywood, Timber & Laminate Dealers', 'Cement & TMT Steel Stockists'],
       US: ['Hardware & Tool Stores', 'Lumber & Building Supply Yards', 'Fastener & Power Tool Houses'],
@@ -105,12 +124,13 @@ const PRODUCT_TO_STORE_REGISTRY = [
   },
   {
     key: 'computer_it_products',
-    matchRe: /\b(computers?|computer\s*(?:store|stores|shop|shops|showroom|showrooms|hardware|accessories|parts?|peripherals?)|laptops?|desktops?|\bpc\b|pcs\b|gaming\s*pcs?|custom\s*pcs?|printers?|scanners?|monitors?|motherboards?|graphics\s*cards?|\bit\s*(?:store|stores|shop|shops|hardware)|computer\s*it)\b/i,
+    matchRe: /\b(computers?|computer\s*(?:store|stores|shop|shops|showroom|showrooms|hardware|accessories|parts?|peripherals?)|laptops?|notebooks?|macbooks?|desktops?|\bpc\b|pcs\b|gaming\s*pcs?|custom\s*pcs?|printers?|scanners?|monitors?|motherboards?|graphics\s*cards?|\bit\s*(?:store|stores|shop|shops|hardware)|computer\s*it)\b/i,
     label: 'Computer, Laptop & IT Hardware Stores',
-    strictFilterRe: /(computer|laptop|desktop|\bpc\b|gaming\s*pc|workstation|it\s*(?:store|shop|hardware|equipment)|computer\s*hardware|peripheral|printer|scanner|monitor|motherboard|graphics\s*card|processor|\bram\b|ssd|router|server|electronics\s*(?:store|shop|showroom|retailer|dealer)|electronics|shopping\s*mall|hypermarket)/i,
-    rejectCategoryRe: /\b(computer\s*(?:support|repair|consultant|networking|security|service|software\s*store)|software\s*(?:company|training)|computer\s*training|training\s*(?:institute|school|centre|center)|educational\s*(?:institution|centre|center)|academy|institute|repair\s*shop|electronics\s*repair|wholesaler|distributor|school|college)\b/i,
-    rejectCategorySoftRe: /\b(hardware\s*store|hardware|general\s*store|kirana|convenience\s*store|grocery|supermarket|sanitary|plywood|bike\s*repair)\b/i,
-    rejectRe: /\b(mobile\s*phone|smartphone|cell\s*phone|iphone|tablet|appliance|refrigerator|washing\s*machine|air\s*conditioner|television|\btv\b|home\s*theatre|cctv|security\s*camera|surveillance|speaker|headphone|furniture|hospital|clinic|pharmacy|chemist|grocery|supermarket|clothing|shoe|jewel|mobile\s*(?:store|shop|point)|airtel|jio|vodafone|telecom|computer\s*(?:education|institute|academy|training))\b/i,
+    strictFilterRe: /\b(computers?|laptops?|notebooks?|macbooks?|desktops?|\bpcs?\b|gaming\s*pcs?|workstations?|it\s*(?:store|shop|hardware|equipment)s?|computer\s*(?:hardware|store|shop)|peripherals?|printers?|scanners?|monitors?|motherboards?|graphics\s*cards?|processors?|\bram\b|\bssd\b|\bgpu\b|routers?|servers?|dell|lenovo|acer|asus|hp\s*world|thinkpad)\b/i,
+    compatibleCategoryRe: /\b(electronics?(?:\s*store|\s*shop)?)\b/i,
+    rejectCategoryRe: /\b(computer\s*(?:support|repair|consultant|networking|security|service|software\s*store)|software\s*(?:company|training)|computer\s*training|training\s*(?:institute|school|centre|center)|educational\s*(?:institution|centre|center)|academy|institute|repair\s*shop|electronics\s*repair|electrical\s*(?:supply\s*)?(?:store|shop|wholesaler)|lighting\s*store|wholesaler|distributor|school|college|shopping\s*mall|hypermarket|mobile\s*phone\s*store)\b/i,
+    rejectCategorySoftRe: /(?:\b(?:general\s*store|kirana|convenience\s*store|grocery|supermarket|sanitary|plywood|bike\s*repair|electronics?\s*store|electronics?)\b|(?<!computer\s)\bhardware(?:\s*store)?\b)/i,
+    rejectRe: /\b(electricals?|electrician|cables?\s*(?:and|&)?\s*wires?|switchgear|mcb\b|lighting|led\s*lights?|chandeliers?|inverters?|transformers?|generators?|motor\s*winding|mobile\s*phone|smartphone|cell\s*phone|iphone|tablet|appliance|refrigerator|washing\s*machine|air\s*conditioner|television|\btv\b|home\s*theatre|cctv|security\s*camera|surveillance|speaker|headphone|furniture|hospital|clinic|pharmacy|chemist|grocery|supermarket|shopping\s*mall|hypermarket|clothing|shoe|jewel|mobile\s*(?:store|shop|point)|airtel|jio|vodafone|telecom|computer\s*(?:education|institute|academy|training))\b/i,
     byCountry: {
       IN: ['Computer & Laptop Stores', 'Computer Hardware & Peripheral Shops', 'Gaming PC & Custom Build Stores', 'IT & Networking Equipment Stores'],
       US: ['Computer & Laptop Stores', 'Custom PC & Gaming Builders', 'Computer Parts & Peripheral Stores', 'IT Hardware & Networking Suppliers'],
@@ -122,25 +142,31 @@ const PRODUCT_TO_STORE_REGISTRY = [
   },
   {
     key: 'mobile_phone_products',
-    matchRe: /\b(smartphones?|mobile\s*phones?|cell\s*phones?|iphones?|tablets?)\b/i,
+    matchRe: /\b(smartphones?|mobile\s*phones?|cell\s*phones?|iphones?|tablets?|mobiles?|mobile\s*(?:shops?|stores?|showrooms?|points?|dealers?))\b/i,
     label: 'Mobile Phone & Smartphone Stores',
-    strictFilterRe: /(mobile|smartphone|iphone|cell\s*phone|phone|tablet|gadget|telecom|cellular)/i,
-    rejectRe: /\b(computer|laptop|desktop|\bpc\b|appliance|refrigerator|washing\s*machine|air\s*conditioner|television|\btv\b|home\s*theatre|cctv|surveillance|security\s*camera|furniture|hospital|clinic|pharmacy)\b/i,
+    strictFilterRe: /\b(mobiles?(?:\s*(?:stores?|shops?|world|point|zone|galaxy))?|smartphones?|mobile\s*phones?|cell\s*phones?|iphones?|tablets?|telecom|cellular|sangeetha|poorvika|big\s*c\s*mobiles?|oneplus|apple\s*store|samsung\s*smart\s*cafe)\b/i,
+    compatibleCategoryRe: ELECTRONICS_COMPAT_CAT_RE,
+    rejectCategoryRe: new RegExp(`\\b(mobile\\s*(?:phone\\s*)?repair|phone\\s*repair|computers?\\s*(?:store|shop|hardware)|laptops?\\s*(?:store|shop)|electrical\\s*(?:supply\\s*)?(?:store|shop)|${COMMON_STORE_NOISE_CAT})\\b`, 'i'),
+    rejectCategorySoftRe: RETAIL_SOFT_NOISE_CAT_RE,
+    rejectRe: /\b(computer|laptop|desktop|\bpc\b|appliance|refrigerator|washing\s*machine|air\s*conditioner|television|\btv\b|cctv|surveillance|security\s*camera|furniture|hospital|clinic|pharmacy|electrical|wiring|repair\s*shop|croma|bajaj\s*electronics|reliance\s*digital|shopping\s*mall)\b/i,
     byCountry: {
-      IN: ['Mobile Phone & Smartphone Shops', 'Apple & Samsung Authorized Stores', 'Mobile Accessories & Repair Shops'],
-      US: ['Mobile Phone & Carrier Stores', 'Smartphone & Accessory Retailers', 'Phone Repair & Unlock Shops'],
-      GB: ['Mobile Phone Shops', 'Smartphone & Accessory Stores', 'Phone Repair Centres'],
-      AU: ['Mobile Phone & Carrier Stores', 'Smartphone Accessory Shops', 'Phone Repair Stores'],
-      AE: ['Smartphone & Gadget Shops', 'Mobile Accessory Stores', 'Phone Trading & Repair Shops'],
-      default: ['Mobile Phone & Smartphone Shops', 'Smartphone & Accessory Stores', 'Phone Repair Shops']
+      IN: ['Mobile Phone & Smartphone Shops', 'Apple & Samsung Authorized Stores', 'Mobile Accessories & Dealers'],
+      US: ['Mobile Phone & Carrier Stores', 'Smartphone & Accessory Retailers', 'Phone & Tablet Outlets'],
+      GB: ['Mobile Phone Shops', 'Smartphone & Accessory Stores', 'Mobile Network Boutiques'],
+      AU: ['Mobile Phone & Carrier Stores', 'Smartphone Accessory Shops', 'Mobile Retail Stores'],
+      AE: ['Smartphone & Gadget Shops', 'Mobile Accessory Stores', 'Phone Trading Stores'],
+      default: ['Mobile Phone & Smartphone Shops', 'Smartphone & Accessory Stores', 'Mobile Carrier Outlets']
     }
   },
   {
     key: 'tv_appliance_products',
-    matchRe: /\b(televisions?|tvs?|refrigerators?|washing\s*machines?|air\s*conditioners?|home\s*appliances?|microwaves?)\b/i,
+    matchRe: /\b(televisions?|tvs?|tv\s*showrooms?|refrigerators?|fridges?|washing\s*machines?|air\s*conditioners?|(?:home\s*)?appliances?(?:\s*(?:stores?|shops?|showrooms?|dealers?))?|microwaves?|whitegoods)\b/i,
     label: 'TV, Appliance & Home Electronics Stores',
-    strictFilterRe: /(television|\btv\b|led|lcd|oled|appliance|refrigerator|washing\s*machine|air\s*conditioner|\bac\b|microwave|kitchen\s*appliance|electronics|home\s*entertainment|camera)/i,
-    rejectRe: /\b(computer|laptop|desktop|\bpc\b|mobile\s*phone|smartphone|cctv|surveillance|furniture|hospital|clinic|pharmacy|grocery|supermarket|clothing|shoe|jewel)\b/i,
+    strictFilterRe: /\b(televisions?|tvs?|led\s*tvs?|oled|smart\s*tvs?|appliances?|home\s*appliances?|whitegoods?|refrigerators?|fridges?|washing\s*machines?|air\s*conditioners?|microwaves?|kitchen\s*appliances?|croma|reliance\s*digital|bajaj\s*electronics|pai\s*international|harvey\s*norman|currys|best\s*buy)\b/i,
+    compatibleCategoryRe: ELECTRONICS_COMPAT_CAT_RE,
+    rejectCategoryRe: NON_MALL_STORE_NOISE_CAT_RE,
+    rejectCategorySoftRe: RETAIL_SOFT_NOISE_CAT_RE,
+    rejectRe: /\b(computer|laptop|desktop|\bpc\b|mobile\s*phone|smartphone|cctv|surveillance|furniture|hospital|clinic|pharmacy|grocery|supermarket|shopping\s*mall|clothing|shoe|jewel|repair\s*shop)\b/i,
     byCountry: {
       IN: ['Electronics & Home Appliance Showrooms', 'TV & Home Entertainment Stores', 'Refrigerator & Washing Machine Dealers', 'AC & Kitchen Appliance Showrooms'],
       US: ['Consumer Electronics & Appliance Stores', 'TV & Home Theater Stores', 'Appliance & Refrigeration Retailers'],
@@ -152,10 +178,13 @@ const PRODUCT_TO_STORE_REGISTRY = [
   },
   {
     key: 'security_cctv_products',
-    matchRe: /\b(cctv|surveillance\s*(?:camera|system)?|security\s*(?:camera|system|dealer)|biometric|access\s*control|alarm\s*system)\b/i,
+    matchRe: /\b(cctvs?|surveillance\s*(?:cameras?|systems?)?|security\s*(?:cameras?|systems?|dealers?)|biometrics?|access\s*controls?|alarm\s*systems?)\b/i,
     label: 'CCTV & Security System Dealers',
-    strictFilterRe: /(cctv|surveillance|security\s*(?:camera|system|dealer|solution)|biometric|access\s*control|alarm)/i,
-    rejectRe: /\b(computer|laptop|desktop|\bpc\b|mobile\s*phone|smartphone|appliance|refrigerator|washing\s*machine|television|\btv\b|furniture|hospital|clinic|pharmacy)\b/i,
+    strictFilterRe: /\b(cctvs?|surveillances?|security\s*(?:cameras?|systems?|dealers?|solutions?)|biometrics?|access\s*controls?|alarms?|hikvision|dahua|cp\s*plus)\b/i,
+    compatibleCategoryRe: /\b(electronics?(?:\s*stores?|\s*shops?)?|computers?\s*(?:stores?|shops?|hardware))\b/i,
+    rejectCategoryRe: NON_MALL_STORE_NOISE_CAT_RE,
+    rejectCategorySoftRe: RETAIL_SOFT_NOISE_CAT_RE,
+    rejectRe: /\b(computer|laptop|desktop|\bpc\b|mobile\s*phone|smartphone|appliance|refrigerator|washing\s*machine|television|\btv\b|furniture|hospital|clinic|pharmacy|croma|shopping\s*mall|repair\s*shop)\b/i,
     byCountry: {
       IN: ['CCTV & Security System Dealers', 'Surveillance Camera Installers', 'Biometric & Access Control Dealers'],
       US: ['Security Camera & Smart Home Stores', 'CCTV & Alarm System Dealers', 'Access Control Installers'],
@@ -167,10 +196,12 @@ const PRODUCT_TO_STORE_REGISTRY = [
   },
   {
     key: 'home_furniture_products',
-    matchRe: /\b(furniture|sofas?|beds?|mattress(?:es)?|wardrobes?|office\s*chairs?|dining\s*tables?|carpets?|curtains?|blinds?|home\s*decor|modular\s*kitchen)\b/i,
+    matchRe: /\b(furnitures?|sofas?|beds?|mattress(?:es)?|wardrobes?|office\s*chairs?|dining\s*tables?|carpets?|curtains?|blinds?|home\s*decors?|modular\s*kitchens?)\b/i,
     label: 'Furniture, Mattress & Home Decor Showrooms',
-    strictFilterRe: /(furniture|sofa|mattress|bed|decor|furnishing|curtain|carpet|kitchen|interior|showroom|store|shop)/i,
-    rejectRe: /\b(computer|laptop|mobile\s*phone|smartphone|appliance|refrigerator|washing\s*machine|television|\btv\b|cctv|hospital|clinic|pharmacy|grocery|supermarket|clothing|shoe|jewel|tyre|auto\s*part|sanitary|bathroom|pipe)\b/i,
+    strictFilterRe: /\b(furnitures?|sofas?|mattress(?:es)?|beddings?|wardrobes?|cupboards?|dining\s*tables?|office\s*chairs?|home\s*decors?|furnishings?|curtains?|blinds?|rugs?|carpets?|modular\s*kitchens?|royaloak|ikea|pepperfry|urban\s*ladder|wakefit|kurlon|sleepwell|nilkamal|godrej\s*interio)\b/i,
+    rejectCategoryRe: new RegExp(`\\b(hardware\\s*(?:store|shop)|building\\s*materials?|electronics?\\s*store|electrical\\s*(?:supply\\s*)?(?:store|shop)|${COMMON_STORE_NOISE_CAT})\\b`, 'i'),
+    rejectCategorySoftRe: RETAIL_SOFT_NOISE_CAT_RE,
+    rejectRe: /\b(computer|laptop|mobile\s*phone|smartphone|appliance|refrigerator|washing\s*machine|television|\btv\b|cctv|hospital|clinic|pharmacy|grocery|supermarket|shopping\s*mall|clothing|shoe|jewel|tyre|auto\s*part|sanitary|bathroom|pipe|electronics|croma|bajaj\s*electronics|reliance\s*digital|hardware|repair\s*shop)\b/i,
     byCountry: {
       IN: ['Furniture & Sofa Showrooms', 'Mattress & Bedding Stores', 'Office Furniture Dealers', 'Curtains, Carpets & Home Decor Stores'],
       US: ['Furniture & Living Room Showrooms', 'Mattress & Sleep Stores', 'Office Furniture Outlets', 'Kitchen Cabinets & Home Decor Stores'],
@@ -182,10 +213,12 @@ const PRODUCT_TO_STORE_REGISTRY = [
   },
   {
     key: 'auto_tyre_products',
-    matchRe: /\b(car\s*tyres?|tires?|alloys?|car\s*batter(?:y|ies)|auto\s*parts?|spare\s*parts?|car\s*accessories?|helmets?|lubricants?)\b/i,
+    matchRe: /\b(car\s*tyres?|tyres?|tires?|alloys?|car\s*batter(?:y|ies)|auto\s*parts?|car\s*parts?|spare\s*parts?|car\s*accessories?|helmets?|lubricants?)\b/i,
     label: 'Tyres, Auto Spare Parts & Accessory Stores',
-    strictFilterRe: /(tyre|tire|wheel|auto\s*part|spare|accessor|battery|helmet|lubricant|alloy|motor|store|shop|dealer)/i,
-    rejectRe: /\b(computer|laptop|mobile\s*phone|smartphone|appliance|refrigerator|washing\s*machine|television|\btv\b|cctv|furniture|hospital|clinic|pharmacy|grocery|supermarket|clothing|shoe|jewel|paint|tile|marble)\b/i,
+    strictFilterRe: /\b(tyres?|tires?|alloy\s*wheels?|wheel\s*alignment|auto\s*parts?|car\s*parts?|spare\s*parts?|spares|car\s*accessories?|auto\s*accessories?|car\s*batter(?:y|ies)|helmets?|lubricants?|motor\s*factors?|mrf|apollo\s*tyres?|bridgestone|michelin|ceat|exide|amaron|repco|autozone|advance\s*auto)\b/i,
+    rejectCategoryRe: NON_MALL_STORE_NOISE_CAT_RE,
+    rejectCategorySoftRe: RETAIL_SOFT_NOISE_CAT_RE,
+    rejectRe: /\b(computer|laptop|mobile\s*phone|smartphone|appliance|refrigerator|washing\s*machine|television|\btv\b|cctv|furniture|hospital|clinic|pharmacy|grocery|supermarket|shopping\s*mall|clothing|shoe|jewel|paint|tile|marble|electronics?\s*repair|croma|bajaj\s*electronics|reliance\s*digital)\b/i,
     byCountry: {
       IN: ['Car & Bike Tyre Dealers', 'Automobile Spare Parts Shops', 'Car Accessories & Audio Stores', 'Exide & Amaron Car Battery Dealers'],
       US: ['Tire & Wheel Retailers', 'Auto Parts & Supply Stores', 'Car Audio & Truck Accessory Shops', 'Auto Battery & Oil Stores'],
@@ -195,27 +228,14 @@ const PRODUCT_TO_STORE_REGISTRY = [
       default: ['Car & Bike Tyre Dealers', 'Automobile Spare Parts Shops', 'Car Accessories & Audio Stores']
     }
   },
-  {
-    key: 'fashion_jewel_retail_products',
-    matchRe: /\b(gold\s*jewel\w*|diamonds?|jewel\w*|sarees?|bridal\s*wear|clothes|apparel|garments?|shoes|footwear|sneakers?|watches?|eyewear|spectacles?|sunglasses?|cosmetics?|perfumes?|toys?|stationery|books)\b/i,
-    label: 'Jewellery, Fashion, Footwear & Lifestyle Stores',
-    strictFilterRe: /(jewel|gold|diamond|saree|bridal|cloth|apparel|fashion|boutique|garment|shoe|footwear|watch|optic|eyewear|spectacle|cosmetic|perfume|toy|book|stationery|store|shop|showroom|mall)/i,
-    rejectRe: /\b(computer|laptop|mobile\s*phone|smartphone|appliance|refrigerator|washing\s*machine|television|\btv\b|cctv|furniture|hospital|clinic|pharmacy|tyre|auto\s*part|sanitary|bathroom|pipe|cement|steel)\b/i,
-    byCountry: {
-      IN: ['Jewellery & Gold Showrooms', 'Saree, Ethnic & Apparel Stores', 'Footwear & Shoe Stores', 'Optical, Eyewear & Watch Showrooms'],
-      US: ['Fine Jewelry & Watch Stores', 'Apparel & Boutique Stores', 'Shoe & Sneaker Retailers', 'Optical & Eyewear Boutiques'],
-      GB: ['Jewellers & Watch Boutiques', 'Clothing & Fashion Stores', 'Footwear Retailers', 'Opticians & Eyewear Shops'],
-      AU: ['Jewellery & Diamond Showrooms', 'Fashion & Apparel Boutiques', 'Footwear & Surf Stores', 'Optical & Eyewear Stores'],
-      AE: ['Gold Souk & Fine Jewellery Galleries', 'Luxury Fashion & Abaya Boutiques', 'Perfume, Oud & Cosmetics Stores', 'Watch & Eyewear Showrooms'],
-      default: ['Jewellery & Gold Showrooms', 'Clothing, Saree & Apparel Stores', 'Footwear & Shoe Stores', 'Optical, Eyewear & Watch Showrooms']
-    }
-  },
+  ...EXTRA_PRODUCT_STORES,
   {
     key: 'shopping_malls',
-    matchRe: /\b(shopping\s*malls?|malls?|shopping\s*cent(?:er|re)s?|department\s*stores?|hypermarkets?|supermarkets?|grocer(?:y|ies))\b/i,
+    matchRe: /\b(shopping\s*malls?|malls?|shopping\s*cent(?:er|re)s?|department\s*stores?|hypermarkets?|supermarkets?|grocer(?:y|ies)|grocery\s*stores?)\b/i,
     label: 'Shopping Malls, Supermarkets & Department Stores',
-    strictFilterRe: /(mall|shopping\s*cent(?:er|re)|plaza|galleria|department\s*store|hypermarket|supermarket|grocery|mart|megamart)/i,
-    rejectRe: /\b(computer\s*(?:store|shop)|laptop\s*(?:store|shop)|mobile\s*phone\s*(?:store|shop)|pharmacy|chemist|hospital|clinic|dentist|tyre|auto\s*part)\b/i,
+    strictFilterRe: /\b(malls?|shopping\s*cent(?:er|re)s?|plazas?|gallerias?|department\s*stores?|hypermarkets?|supermarkets?|grocer(?:y|ies)|megamarts?|westfield|lulu|carrefour|walmart|target|tesco|sainsbury|woolworths|coles|dmart|reliance\s*fresh|more\s*supermarket)\b/i,
+    rejectCategoryRe: /\b(computer\s*(?:store|shop)|laptop\s*(?:store|shop)|mobile\s*phone\s*(?:store|shop)|pharmacy|chemist|hospital|clinic|dentist|repair\s*shop)\b/i,
+    rejectRe: /\b(computer\s*(?:store|shop)|laptop\s*(?:store|shop)|mobile\s*phone\s*(?:store|shop)|pharmacy|chemist|hospital|clinic|dentist|tyre|auto\s*part|repair\s*shop)\b/i,
     byCountry: {
       IN: ['Shopping Malls & Plazas', 'Hypermarkets & Supermarkets', 'Kirana & Provision Superstores', 'Department Stores'],
       US: ['Shopping Malls & Lifestyle Centers', 'Department Stores', 'Supermarkets & Grocery Chains', 'Warehouse Clubs'],
@@ -227,22 +247,23 @@ const PRODUCT_TO_STORE_REGISTRY = [
   },
   {
     key: 'medical_pharma_products',
-    matchRe: /\b(medicines?|pharmaceuticals?|surgical\s*equipment|wheelchairs?|hearing\s*aids?|medical\s*devices?|medical\s*supplies?|pet\s*food)\b/i,
+    matchRe: /\b(medicines?|pharmaceuticals?|surgical\s*equipments?|wheelchairs?|hearing\s*aids?|medical\s*devices?|medical\s*suppl(?:y|ies))\b/i,
     label: 'Pharmacies, Surgical Supply & Medical Stores',
-    strictFilterRe: /(pharmac|chemist|drugstore|surgical|medical\s*store|medical\s*suppl|wheelchair|hearing\s*aid|pet\s*food|pet\s*shop)/i,
-    rejectRe: /\b(computer|laptop|mobile\s*phone|smartphone|appliance|furniture|grocery|supermarket|clothing|shoe|jewel|tyre|auto\s*part|hardware|paint|tile|hospital|clinic|dentist|eye\s*hospital)\b/i,
+    strictFilterRe: /\b(pharmac(?:y|ies)|chemists?|drugstores?|apothek\w*|surgicals?|medical\s*(?:stores?|shops?|suppl\w*)|wheelchairs?|hearing\s*aids?|apollo\s*pharmacy|medplus|cvs|walgreens|boots|chemist\s*warehouse)\b/i,
+    rejectCategoryRe: NON_MALL_STORE_NOISE_CAT_RE,
+    rejectRe: /\b(computer|laptop|mobile\s*phone|smartphone|appliance|furniture|grocery|supermarket|shopping\s*mall|clothing|shoe|jewel|tyre|auto\s*part|hardware|paint|tile|hospital|clinic|dentist|eye\s*hospital|veterinar|repair\s*shop)\b/i,
     byCountry: {
       IN: ['Medical Stores & Chemists', '24/7 Pharmacies', 'Surgical & Hospital Supply Stores', 'Hearing Aid & Mobility Stores'],
-      US: ['Retail Pharmacies & Drugstores', 'Medical Supply & Mobility Stores', 'Hearing Aid Centers', 'Pet Food & Supply Stores'],
-      GB: ['Chemists & Community Pharmacies', 'Mobility & Medical Equipment Shops', 'Hearing Care Retailers', 'Pet Supply Stores'],
-      AU: ['Chemists & Discount Pharmacies', 'Medical & Mobility Supply Stores', 'Hearing Clinics & Retailers', 'Pet Supply Superstores'],
+      US: ['Retail Pharmacies & Drugstores', 'Medical Supply & Mobility Stores', 'Hearing Aid Centers'],
+      GB: ['Chemists & Community Pharmacies', 'Mobility & Medical Equipment Shops', 'Hearing Care Retailers'],
+      AU: ['Chemists & Discount Pharmacies', 'Medical & Mobility Supply Stores', 'Hearing Clinics & Retailers'],
       AE: ['Pharmacies & Medical Stores', 'Surgical & Clinic Supply Dealers', 'Optical & Hearing Aid Stores'],
       default: ['Retail Pharmacies & Medical Stores', 'Surgical & Medical Equipment Stores', 'Hearing Aid & Mobility Stores']
     }
   }
 ];
 
-const NON_SERVICE_RETAIL_RE = /\b(plumbing\s*supply\s*store|bathroom\s*supply\s*store|hardware\s*(?:store|shop)|paint\s*store|tile\s*(?:store|showroom)|mirror\s*shop|electric\s*motor\s*store|electrical\s*(?:supply|goods)\s*(?:store|shop)|building\s*materials?\s*(?:store|shop)|home\s*goods\s*store|electronics\s*store|sanitary\s*ware\s*(?:store|shop|showroom|dealer)|pipe\s*(?:dealer|supplier|distributor|wholesaler|store|shop)|water\s*tank\s*(?:dealer|supplier|store|shop)|water\s*pump\s*(?:supplier|dealer)|pump\s*(?:supplier|dealer)|plymart|brand\s*store|shopping\s*mall|supermarket|hypermarket|department\s*store|retail\s*store|showroom)\b/i;
+const NON_SERVICE_RETAIL_RE = /\b(plumbing\s*supply\s*store|bathroom\s*supply\s*store|hardware\s*(?:store|shop)|paint\s*store|tile\s*(?:store|showroom)|mirror\s*shop|electric\s*motor\s*store|electrical\s*(?:supply|goods)\s*(?:store|shop)|building\s*materials?\s*(?:store|shop)|home\s*goods\s*store|electronics\s*store|beauty\s*supply\s*(?:store|shop)|salon\s*equipment|cosmetic\s*(?:store|shop|wholesale)|sanitary\s*ware\s*(?:store|shop|showroom|dealer)|pipe\s*(?:dealer|supplier|distributor|wholesaler|store|shop)|water\s*tank\s*(?:dealer|supplier|store|shop)|water\s*pump\s*(?:supplier|dealer)|pump\s*(?:supplier|dealer)|plymart|brand\s*store|shopping\s*mall|supermarket|hypermarket|department\s*store|retail\s*store|showroom)\b/i;
 
 const NON_ENGLISH_STORE_RE = /(దుకాణం|సరఫరా|స్టోర్|షాప్|డీలర్|షోరూమ్|दुकान|स्टोर|हार्डवेयर|सैनिटरी|डीलर|शोरूम|सप्लायर|متجر|محل|بيع|معرض|توريد|مستلزمات\s+السباكة|أدوات\s+صحية)/;
 
@@ -268,7 +289,7 @@ function detectIntentAndProduct(rawQuery = '', countryCode = 'IN') {
   }
 
   const storeQualified = EXPLICIT_STORE_RE.test(lower) || /\bsuppl(?:y|ies)\b/i.test(lower);
-  const serviceIntentWord = /\b(repairs?|services?|installation|maintenance|contractors?|mechanics?|technicians?|fitters?|layers?|plumbers?|electricians?)\b/i.test(lower);
+  const serviceIntentWord = /\b(repairs?|services?|installation|installers?|maintenance|contractors?|mechanics?|technicians?|fitters?|cleaners?|layers?|polishers?|washing|plumbers?|electricians?|operators?|instructors?|sweeps?|artists?)\b/i.test(lower);
 
   for (const prod of PRODUCT_TO_STORE_REGISTRY) {
     if (prod.matchRe.test(lower) && (!EXPLICIT_SERVICE_RE.test(lower) || (storeQualified && !serviceIntentWord))) {
@@ -284,7 +305,7 @@ function detectIntentAndProduct(rawQuery = '', countryCode = 'IN') {
   if (EXPLICIT_HEALTHCARE_RE.test(lower)) {
     return { intentType: 'healthcare', businessModelLabel: 'Healthcare & Medical', isProductQuery: false, matchedProduct: null };
   }
-  if (EXPLICIT_SERVICE_RE.test(lower)) {
+  if (EXPLICIT_SERVICE_RE.test(lower) || SERVICE_SHOP_RE.test(lower)) {
     return { intentType: 'service', businessModelLabel: 'Service & Trades', isProductQuery: false, matchedProduct: null };
   }
   if (EXPLICIT_STORE_RE.test(lower)) {

@@ -10,6 +10,9 @@ const { normalizeLead } = require('../contract');
 const { extractPhonesFromText, parsePhoneDetails } = require('../phoneUtils');
 const { serpSemaphore } = require('../../services/concurrency');
 const { isUnsafeLeadOrUrl, isValidBusinessEmail, SPAM_ARTICLE_TITLE_RE } = require('../../taxonomy/safetyFilter');
+const { classifyQuery, passesUniversalPurityGate } = require('../../taxonomy/classifier');
+
+const SOCIAL_STOP_TOKENS = new Set(['store', 'stores', 'shop', 'shops', 'service', 'services', 'repair', 'repairs', 'center', 'centre', 'centers', 'centres', 'firm', 'firms', 'company', 'companies', 'dealer', 'dealers', 'supplier', 'suppliers', 'club', 'clubs', 'house', 'mart']);
 
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36';
 const BLOCKED_NOISE_RE = /\b(porn|xnxx|xvideos|xhamster|pornhub|eporner|pornmd|erotictube|fuckedtube|iwank|porzo|rat\.xxx|suhag\s*rat|suhagraat|sex\s*videos?|hot\s*sex|xxx|rotten\s*tomatoes|wikipedia\.org|t\.me\/|play\.google\.com|semrush\.com|youtube\.com\/watch|reddit\.com|quora\.com)\b/i;
@@ -166,6 +169,7 @@ async function scrapeSocialDorks({
   signal
 }) {
   const baseCity = String(location || '').split(',')[0].trim();
+  const puritySpec = classifyQuery(category, countryCode);
   const isIndividual = /(?:doctor|dentist|surgeon|physician|pediatr|gynecol|cardiolog|dermatol|photographer|cinematographer|investor|partner|advocate|lawyer|cpa|architect)/i.test(category);
   const platforms = [
     { name: 'Instagram', site: 'instagram.com', field: 'instagram' },
@@ -213,8 +217,8 @@ async function scrapeSocialDorks({
         }
         // Strict authenticity gate: social engine only emits real verified profiles on that social platform
         if (!cleanUrl) continue;
-        // Guard against Bing honeypot/unrelated results: require city or category stem in title/snippet/url
-        const catStems = String(category || '').toLowerCase().split(/\s+/).filter((w) => w.length >= 4).map((w) => w.slice(0, 5));
+        // Guard against Bing honeypot/unrelated results: require city or domain category stem in title/snippet/url
+        const catStems = String(category || '').toLowerCase().split(/\s+/).filter((w) => w.length >= 4 && !SOCIAL_STOP_TOKENS.has(w)).map((w) => w.slice(0, 5));
         const relevanceText = `${cleanName} ${snippet} ${targetUrl}`.toLowerCase();
         if (catStems.length > 0 && !catStems.some((s) => relevanceText.includes(s))) continue;
 
@@ -238,7 +242,7 @@ async function scrapeSocialDorks({
           source: `social_${plat.field}`,
           verified: Boolean(phoneInfo.primary)
         }, `social_${plat.field}`);
-        if (isUnsafeLeadOrUrl(lead)) continue;
+        if (isUnsafeLeadOrUrl(lead) || !passesUniversalPurityGate(lead, puritySpec)) continue;
 
         if (typeof onLead === 'function') onLead(lead);
       }

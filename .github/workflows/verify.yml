@@ -204,6 +204,16 @@ jobs:
           node tests/local_dev_unlimited_e2e.test.js
           node tests/prod_cors_sse_extension.test.js
           node tests/site_config_popups_api.test.js
+          node tests/computer_store_purity.test.js
+          node tests/taxonomy_invariants.test.js
+          node tests/cache_replay.test.js
+          node tests/taxonomy_11_countries_purity.test.js
+          node tests/universal_all_categories_5countries_purity.test.js
+          node tests/geo_selfhost.test.js
+          node tests/geo_selfhost_live.test.js
+          node tests/five_market_engines.test.js
+          node scripts/verify/geo-disambiguation.test.cjs
+          node scripts/verify/taxonomy_audit.cjs
           node scripts/package-extension.cjs
           node tests/extension_policy_stealth.test.js
 

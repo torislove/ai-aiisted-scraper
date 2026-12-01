@@ -36,11 +36,14 @@ function restoreEnv() {
 console.log('Testing self-hosted geo endpoint configuration...');
 clearEnv();
 
-// Defaults stay on the public services so an unconfigured checkout still works.
+// Defaults point at the local Nominatim instance (legacy public Photon/QLever off).
 const base = geoConfig();
-assert.strictEqual(base.mode, 'public', 'default mode must be public');
-assert.strictEqual(base.nominatim, 'https://nominatim.openstreetmap.org');
-assert.strictEqual(base.photon, 'https://photon.komoot.io');
+assert.strictEqual(base.mode, 'self-hosted', 'default mode must be local self-hosted');
+assert.strictEqual(base.nominatim, 'http://127.0.0.1:8089');
+assert.strictEqual(base.photon, '');
+assert.strictEqual(base.photonOff, true);
+assert.strictEqual(base.qlever, '');
+assert.strictEqual(base.qleverOff, true);
 assert.deepStrictEqual(base.countries, ['IN', 'US', 'GB', 'AU', 'AE']);
 
 // A local endpoint flips the mode and must be recognised without a public host.
@@ -102,5 +105,14 @@ assert(status.nominatim.url.startsWith('http'));
 assert.strictEqual(typeof status.photon.url, 'string');
 assert(Array.isArray(status.overpass) && status.overpass.length >= 1);
 
-restoreEnv();
-console.log('geo self-host config tests passed');
+// External public Nominatim/Photon endpoints must be skipped locally unless explicitly enabled.
+clearEnv();
+const { geoFetch } = require('../server/src/geo/geoFetch');
+let skippedCode = null;
+geoFetch('https://nominatim.openstreetmap.org/search?q=Mumbai&format=json', { kind: 'nominatim' })
+  .catch((err) => { skippedCode = err && err.code; })
+  .finally(() => {
+    assert.strictEqual(skippedCode, 'GEO_LOCAL_FIRST_SKIP');
+    restoreEnv();
+    console.log('geo self-host config tests passed');
+  });

@@ -156,7 +156,7 @@ const SPECIALIST_NICHES = [
   },
   {
     key: 'physiotherapists',
-    patterns: [/\b(physiotherap\w*|physical\s*therap\w*|chiropract\w*|osteopath\w*|kin[eé]sith[eé]rapeute\w*)\b/i],
+    patterns: [/\b(physiotherap\w*|physios?|physical\s*therap\w*|chiropract\w*|osteopath\w*|kin[eé]sith[eé]rapeute\w*)\b/i],
     categoryFamily: 'physio',
     label: 'Physiotherapists & Rehab Centers',
     strictFilterRe: /(physio|physical\s*therap|rehab|chiropract|osteopath|kin[eé]|krankengymnastik|sports\s*injury)/i,

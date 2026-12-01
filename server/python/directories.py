@@ -83,6 +83,8 @@ def scrape_yp_au(category, location, max_pages=2):
             addr = _text(card.css_first(".listing-address, .mappable-address"))
             site_el = card.css_first("a.contact-url, a[data-click-event='website']")
             website = site_el.attributes.get("href", "") if site_el else ""
+            cat_el = card.css_first(".listing-heading, .category, .categories")
+            raw_cat = _text(cat_el)
             k = f"{name.lower()}::{phone}"
             if k in seen:
                 continue
@@ -90,7 +92,7 @@ def scrape_yp_au(category, location, max_pages=2):
             leads.append({
                 "name": name, "phone": phone, "website": website,
                 "address": addr or f"{location}, Australia", "city": location.split(",")[0].strip(),
-                "country": "AU", "category": category, "matchedSubcategory": category,
+                "country": "AU", "category": raw_cat, "matchedSubcategory": category,
                 "source": "yp_au_directory",
             })
     return leads
@@ -124,6 +126,8 @@ def scrape_yp_ae(category, location, max_pages=2):
             addr = _text(card.css_first(".address, .location"))
             site_el = card.css_first('a[rel*="nofollow"][href^="http"]:not([href*="yellowpages-uae"])')
             website = site_el.attributes.get("href", "") if site_el else ""
+            cat_el = card.css_first(".category, .categories, .business-category")
+            raw_cat = _text(cat_el)
             k = f"{name.lower()}::{phone}"
             if k in seen:
                 continue
@@ -131,7 +135,7 @@ def scrape_yp_ae(category, location, max_pages=2):
             leads.append({
                 "name": name, "phone": phone, "website": website,
                 "address": addr or f"{location}, UAE", "city": location.split(",")[0].strip(),
-                "country": "AE", "category": category, "matchedSubcategory": category,
+                "country": "AE", "category": raw_cat, "matchedSubcategory": category,
                 "source": "uae_directory",
             })
     return leads
@@ -157,6 +161,7 @@ def scrape_bing_local(category, location, country="US"):
         ph_m = re.search(r'"phone"\s*:\s*"([^"]{6,24})"', chunk)
         ws_m = re.search(r'"website"\s*:\s*"(https?://[^"]+)"', chunk)
         ad_m = re.search(r'"addressLine"\s*:\s*"([^"]{3,120})"', chunk)
+        cat_m = re.search(r'"(?:primaryCategoryName|entityCategory|category)"\s*:\s*"([^"]{2,60})"', chunk)
         leads.append({
             "name": name,
             "lat": lat,
@@ -166,7 +171,7 @@ def scrape_bing_local(category, location, country="US"):
             "address": ad_m.group(1) if ad_m else location,
             "city": location.split(",")[0].strip(),
             "country": cc,
-            "category": category,
+            "category": cat_m.group(1).strip() if cat_m else "",
             "matchedSubcategory": category,
             "source": "bing_local",
         })

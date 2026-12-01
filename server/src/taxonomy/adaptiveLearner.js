@@ -170,6 +170,31 @@ function isLikelyBrandOrFranchise(cleanQuery = '') {
   return false;
 }
 
+function buildLearnedFilterPatterns(cleanQuery = '') {
+  const tokens = String(cleanQuery || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .split(/\s+/)
+    .map((w) => w.replace(/[^a-z0-9]/g, ''))
+    .filter((w) => w.length >= 3 && !/^(?:near|best|top|service|services|center|centre|company|store|stores|shop|shops|farm|unit)$/i.test(w));
+  const stems = Array.from(new Set(tokens.map((w) => w.replace(/(?:ing|ers?|ies|ed|s)$/i, '')).filter((w) => w.length >= 3)));
+  if (stems.length === 0) return { strictPattern: null, rejectPattern: null };
+  return {
+    strictPattern: `(?:${stems.map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`,
+    rejectPattern: '\\b(shopping\\s*mall|general\\s*store|kirana|beauty\\s*salon|barber)\\b'
+  };
+}
+
+function compilePattern(pat) {
+  if (!pat) return null;
+  if (pat instanceof RegExp) return pat;
+  if (typeof pat === 'string') {
+    try { return new RegExp(pat, 'i'); } catch (_) { return null; }
+  }
+  return null;
+}
+
 function getOrLearnCategory(rawQuery = '', countryCode = 'IN') {
   const clean = String(rawQuery || '').trim();
   if (!clean || clean.length < 2 || isLikelyBrandOrFranchise(clean)) return null;
@@ -181,14 +206,24 @@ function getOrLearnCategory(rawQuery = '', countryCode = 'IN') {
     const existing = learnedMap.get(slug);
     existing.hits = (existing.hits || 1) + 1;
     existing.lastUsed = new Date().toISOString();
+    if (!existing.strictPattern) {
+      const pats = buildLearnedFilterPatterns(clean);
+      existing.strictPattern = pats.strictPattern;
+      existing.rejectPattern = pats.rejectPattern;
+    }
     scheduleSave();
-    return existing;
+    return {
+      ...existing,
+      strictFilterRe: compilePattern(existing.strictFilterRe || existing.strictPattern),
+      rejectRe: compilePattern(existing.rejectRe || existing.rejectPattern)
+    };
   }
 
   const intentType = deduceIntentType(clean);
   const sector = deduceSector(clean, intentType);
   const subvectors = generateSemanticSubcategories(clean, intentType);
   const title = toTitleCase(clean);
+  const { strictPattern, rejectPattern } = buildLearnedFilterPatterns(clean);
 
   const newEntry = {
     key: slug,
@@ -201,8 +236,8 @@ function getOrLearnCategory(rawQuery = '', countryCode = 'IN') {
     mode: 'particular',
     countryCode: String(countryCode || 'IN').toUpperCase(),
     subvectors,
-    strictFilterRe: null,
-    rejectRe: null,
+    strictPattern,
+    rejectPattern,
     hits: 1,
     createdAt: new Date().toISOString(),
     lastUsed: new Date().toISOString()
@@ -210,7 +245,11 @@ function getOrLearnCategory(rawQuery = '', countryCode = 'IN') {
 
   learnedMap.set(slug, newEntry);
   scheduleSave();
-  return newEntry;
+  return {
+    ...newEntry,
+    strictFilterRe: compilePattern(strictPattern),
+    rejectRe: compilePattern(rejectPattern)
+  };
 }
 
 function clearLearnedCategories() {

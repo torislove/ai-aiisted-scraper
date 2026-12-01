@@ -68,7 +68,7 @@ async function runTests() {
     lat: 16.2435,
     lng: 80.6410
   };
-  const allowed = isWithinCityBounds(tenaliLead, 'IN', gunturConf, 'Tenali');
+  const allowed = isWithinCityBounds(tenaliLead, 'Tenali', gunturConf);
   assert.strictEqual(allowed, true, 'Tenali lead should NOT be vetoed when user searches Tenali');
   console.log('  ✓ Passed: Tenali lead successfully accepted without false reject veto\n');
   passed++;
@@ -83,7 +83,7 @@ async function runTests() {
     lat: 16.3500,
     lng: 80.2500
   };
-  const siriAllowed = isWithinCityBounds(siriLead, 'IN', gunturConf, 'Siripuram, Guntur');
+  const siriAllowed = isWithinCityBounds(siriLead, 'Siripuram, Guntur', gunturConf);
   assert.strictEqual(siriAllowed, true, 'Siripuram lead should NOT be vetoed');
   console.log('  ✓ Passed: Siripuram lead successfully accepted\n');
   passed++;

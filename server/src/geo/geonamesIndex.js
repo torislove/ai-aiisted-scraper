@@ -191,6 +191,7 @@ function findPlaceByName(placeName, countryCode = 'IN') {
 
 module.exports = {
   buildCountryIndex,
+  loadCachedCountry,
   queryNearbyPlaces,
   findPlaceByName
 };

@@ -11,6 +11,7 @@
 const { normalizeLead } = require('../contract');
 const { extractPhonesFromText, parsePhoneDetails } = require('../phoneUtils');
 const { isUnsafeLeadOrUrl } = require('../../taxonomy/safetyFilter');
+const { classifyQuery, passesUniversalPurityGate } = require('../../taxonomy/classifier');
 
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36';
 
@@ -19,6 +20,7 @@ const SPECIALTY_MAP = {
   dentists: 'dentist',
   dental: 'dentist',
   'dental doctors': 'dentist',
+  orthodont: 'orthodontist',
   pediatrician: 'pediatrician',
   pediatrics: 'pediatrician',
   gynecologist: 'gynecologist',
@@ -32,6 +34,17 @@ const SPECIALTY_MAP = {
   neurologist: 'neurologist',
   neurology: 'neurologist',
   ophthalmologist: 'ophthalmologist',
+  'eye doctor': 'ophthalmologist',
+  ent: 'ear-nose-throat-ent-specialist',
+  gastroenterologist: 'gastroenterologist',
+  urologist: 'urologist',
+  nephrologist: 'nephrologist',
+  oncologist: 'oncologist',
+  diabetologist: 'diabetologist',
+  endocrinologist: 'endocrinologist',
+  pulmonologist: 'pulmonologist',
+  psychiatrist: 'psychiatrist',
+  physiotherapist: 'physiotherapist',
   doctor: 'doctors',
   doctors: 'doctors',
   physician: 'general-physician',
@@ -64,10 +77,11 @@ function parseJsonLdDoctors(html, { city, category }) {
         const locality = String(addrObj.addressLocality || addrObj.streetAddress || city).trim();
         const rawPhone = String(item.telephone || '').trim();
         const phoneInfo = rawPhone ? parsePhoneDetails(rawPhone, 'IN') : {};
+        const specLabel = String(item.medicalSpecialty || '').trim();
         results.push({
           name,
-          category: `${String(item.medicalSpecialty || category).trim()} · Doctors & Medical Practitioners`,
-          matchedSubcategory: String(item.medicalSpecialty || category).trim(),
+          category: specLabel ? `${specLabel} · Doctors & Medical Practitioners` : 'Doctors & Medical Practitioners',
+          matchedSubcategory: specLabel || category,
           address: [addrObj.streetAddress, locality, city].filter(Boolean).join(', ') || city,
           locality,
           city,
@@ -101,6 +115,7 @@ async function scrapePractoDoctors({
 }) {
   const cleanCity = String(city || 'Hyderabad').split(',')[0].trim().toLowerCase().replace(/\s+/g, '-');
   const specialtySlug = resolvePractoSlug(category);
+  const puritySpec = classifyQuery(category, 'IN');
   const collected = [];
   const seenNames = new Set();
 
@@ -135,7 +150,7 @@ async function scrapePractoDoctors({
           const k = raw.name.toLowerCase();
           if (seenNames.has(k)) continue;
           const lead = normalizeLead(raw, 'practo_registry');
-          if (isUnsafeLeadOrUrl(lead)) continue;
+          if (isUnsafeLeadOrUrl(lead) || !passesUniversalPurityGate(lead, puritySpec)) continue;
           seenNames.add(k);
           collected.push(lead);
           if (typeof onLead === 'function') onLead(lead);
@@ -158,7 +173,7 @@ async function scrapePractoDoctors({
 
         const specMatch = block.match(/<div[^>]*class="[^"]*u-d-flex[^"]*"[^>]*>\s*<span>([^<]+)<\/span>/i) ||
                           block.match(/<div class="[^"]*u-grey_3-text[^"]*"><span>([^<]+)<\/span>/i);
-        const specialization = specMatch ? specMatch[1].replace(/<[^>]+>/g, '').trim() : category;
+        const specialization = specMatch ? specMatch[1].replace(/<[^>]+>/g, '').trim() : '';
 
         const clinicMatch = block.match(/<span[^>]*data-qa-id="doctor_clinic_name"[^>]*>([^<]+)<\/span>/i);
         const clinic = clinicMatch ? clinicMatch[1].replace(/<[^>]+>/g, '').trim() : '';
@@ -177,8 +192,8 @@ async function scrapePractoDoctors({
 
         const rawLead = {
           name,
-          category: `${specialization} · Doctors & Medical Practitioners`,
-          matchedSubcategory: specialization,
+          category: specialization ? `${specialization} · Doctors & Medical Practitioners` : 'Doctors & Medical Practitioners',
+          matchedSubcategory: specialization || category,
           address: fullAddress,
           locality,
           city,
@@ -199,7 +214,7 @@ async function scrapePractoDoctors({
         };
 
         const lead = normalizeLead(rawLead, 'practo_registry');
-        if (isUnsafeLeadOrUrl(lead)) continue;
+        if (isUnsafeLeadOrUrl(lead) || !passesUniversalPurityGate(lead, puritySpec)) continue;
 
         seenNames.add(name.toLowerCase());
         collected.push(lead);

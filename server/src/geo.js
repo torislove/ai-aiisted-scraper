@@ -272,9 +272,12 @@ function isWithinCityBounds(lead, targetLocation, resolvedGeo = null) {
 
   if (!conf) return true;
   const rawTargetLow = String(targetLocation || '').toLowerCase().trim();
+  const primaryTarget = rawTargetLow.split(',')[0].trim();
   const targetCityLower = String(conf.city || conf.cityName || rawTargetLow).toLowerCase();
+  const hasPrimaryLocality = Boolean(primaryTarget && primaryTarget !== targetCityLower && (addr.includes(primaryTarget) || cityField.includes(primaryTarget)));
   const hasTargetCity = (targetCityLower && (addr.includes(targetCityLower) || cityField.includes(targetCityLower))) ||
-    (rawTargetLow && (addr.includes(rawTargetLow) || cityField.includes(rawTargetLow)));
+    (rawTargetLow && (addr.includes(rawTargetLow) || cityField.includes(rawTargetLow))) ||
+    hasPrimaryLocality;
 
   if (!hasTargetCity && Array.isArray(conf.rejectTerms)) {
     const isExplicitSubTarget = rawTargetLow && conf.rejectTerms.some((t) => rawTargetLow.includes(t));
@@ -294,7 +297,7 @@ function isWithinCityBounds(lead, targetLocation, resolvedGeo = null) {
     }
   }
 
-  if (hasCoords && conf.bounds) {
+  if (hasCoords && conf.bounds && !hasPrimaryLocality) {
     const { minLat, maxLat, minLng, maxLng } = conf.bounds;
     const pad = 0.08;
     if (lat < minLat - pad || lat > maxLat + pad || lng < minLng - pad || lng > maxLng + pad) {

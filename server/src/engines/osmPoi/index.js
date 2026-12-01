@@ -25,28 +25,75 @@ let _overpassMirrorIdx = 0;
 const SPECIALIZED_NON_K12_SCHOOL_RE = /\b(business|driving|culinary|acting|music|dance|art|flight|aviation|language|swim\w*|martial|karate|coding|law|medical|nursing|fashion|film|hotel\s*management)\s*(?:schools?|academ\w*|institutes?)\b/i;
 
 const OSM_TAG_GROUPS = [
-  { re: /plumb|pipe|sanit|bath|drain|borewell|water\s*tank|geyser|sewer|plombier|klempner/i, serviceClauses: [{ key: 'craft', tags: ['"plumber"', '"hvac"', '"heating_engineer"'] }], storeClauses: [{ key: 'shop', tags: ['"bathroom_furnishing"', '"hardware"', '"trade"', '"doityourself"'] }] },
-  { re: /electr|wiring|inverter|switchboard|elektro|led\s*light|cable/i, serviceClauses: [{ key: 'craft', tags: ['"electrician"', '"electronics_repair"'] }], storeClauses: [{ key: 'shop', tags: ['"electrical"', '"lighting"', '"electronics"'] }] },
-  { re: /hvac|air\s*cond|aircon|cooling|heating|solar|roof|waterproof|paint|carpent|mason|weld|contractor|builder|handwerk|couvreur|dachdecker/i, serviceClauses: [{ key: 'craft', tags: ['"hvac"', '"roofer"', '"carpenter"', '"painter"', '"builder"', '"metal_construction"', '"welder"', '"tiler"', '"floorer"'] }, { key: 'office', tags: ['"construction_company"', '"architect"'] }], storeClauses: [{ key: 'shop', tags: ['"doityourself"', '"hardware"', '"paint"', '"tiles"'] }] },
-  { re: /invest|venture|capital|equity|fund|angel|seed|wealth|private\s*equity|asset\s*management/i, clauses: [{ key: 'office', tags: ['"financial"', '"financial_advisor"', '"investment"', '"company"'] }] },
-  { re: /dental|dentist|orthodont|endodont|teeth|implant/i, clauses: [{ key: 'amenity', tags: ['"dentist"', '"clinic"'] }] },
+  { re: /electric\s*vehicle\s*charg|\bev\s*charg|charging\s*station|supercharger/i, clauses: [{ key: 'amenity', tags: ['"charging_station"'] }] },
+  { re: /xerox|photocop|copy\s*shop|print(?:ing)?\s*(?:shop|press|cent)|dtp/i, clauses: [{ key: 'shop', tags: ['"copyshop"'] }] },
+  { re: /self[\s_-]*stor|storage\s*(?:unit|locker)|mini[\s_-]*storage/i, clauses: [{ key: 'amenity', tags: ['"storage_rental"'] }] },
+  { re: /locksmith/i, clauses: [{ key: 'craft', tags: ['"locksmith"'] }] },
+  { re: /rent[\s-]*a[\s-]*car|car\s*rental/i, clauses: [{ key: 'amenity', tags: ['"car_rental"'] }] },
+  { re: /tattoo|piercing/i, clauses: [{ key: 'shop', tags: ['"tattoo"'] }] },
+  { re: /funeral|undertaker|cremat/i, clauses: [{ key: 'shop', tags: ['"funeral_directors"'] }] },
+  { re: /bottle\s*shop|off[\s-]*licen|liquor|wine\s*shop/i, clauses: [{ key: 'shop', tags: ['"alcohol"', '"beverages"', '"wine"'] }] },
+  { re: /cannabis\s*dispensar|marijuana\s*dispensar|weed\s*dispensar/i, clauses: [{ key: 'shop', tags: ['"cannabis"'] }] },
+  { re: /plumb|pipe|sanit|bath|drain|borewell|water\s*tank|geyser|sewer|plombier|klempner|gas\s*safe/i, serviceClauses: [{ key: 'craft', tags: ['"plumber"', '"hvac"', '"heating_engineer"'] }], storeClauses: [{ key: 'shop', tags: ['"bathroom_furnishing"', '"hardware"', '"trade"', '"doityourself"'] }] },
+  { re: /computer|laptop|desktop|\bpc\b|printer|workstation|server|it\s*(?:store|shop|hardware)/i, serviceClauses: [{ key: 'craft', tags: ['"electronics_repair"'] }, { key: 'office', tags: ['"it"'] }], storeClauses: [{ key: 'shop', tags: ['"computer"'] }] },
+  { re: /mobile|smartphone|iphone|cell\s*phone|tablet/i, serviceClauses: [{ key: 'craft', tags: ['"electronics_repair"'] }], storeClauses: [{ key: 'shop', tags: ['"mobile_phone"'] }] },
+  { re: /electr(?:ic|ician|ical)|spark(?:y|ies)|wiring|inverter|switchgear|switchboard|elektro|led\s*light|cable|chandelier/i, serviceClauses: [{ key: 'craft', tags: ['"electrician"', '"electronics_repair"'] }], storeClauses: [{ key: 'shop', tags: ['"electrical"', '"lighting"'] }] },
+  { re: /television|\btv\b|appliance|refrigerator|washing\s*machine|microwave|water\s*purifier|\bro\b\s*repair|consumer\s*electronics|electronics/i, serviceClauses: [{ key: 'craft', tags: ['"electronics_repair"'] }], storeClauses: [{ key: 'shop', tags: ['"electronics"', '"appliance"', '"hifi"'] }] },
+  { re: /hvac|\bac\s*(?:repair|service|install|maint|duct|unit)|air\s*cond|aircon|cooling|heating|chiller|duct|solar|roof|waterproof|paint|carpent|chippie|joiner|carpet\s*fitter|flooring|glazier|double\s*glaz|scaffold|concret|paving|pool\s*fenc|mason|weld|contractor|builder|tradie|renovation|fit[\s-]*out|loft\s*conver|shed|handwerk|couvreur|dachdecker/i, serviceClauses: [{ key: 'craft', tags: ['"hvac"', '"roofer"', '"carpenter"', '"painter"', '"builder"', '"metal_construction"', '"welder"', '"tiler"', '"floorer"', '"glaziery"', '"scaffolder"'] }, { key: 'office', tags: ['"construction_company"', '"architect"'] }], storeClauses: [{ key: 'shop', tags: ['"doityourself"', '"hardware"', '"paint"', '"tiles"', '"glaziery"'] }] },
+  { re: /invest|venture|capital|equity|fund|angel|seed|wealth|private\s*equity|asset\s*management|gold\s*loan/i, clauses: [{ key: 'office', tags: ['"financial"', '"financial_advisor"', '"investment"', '"company"'] }] },
+  { re: /dental|dentist|orthodont|endodont|teeth|implant|zahnarzt|dentiste/i, clauses: [{ key: 'amenity', tags: ['"dentist"', '"clinic"'] }] },
+  { re: /diagnostic|patholog|radiology|mri\b|ct\s*scan|blood\s*bank|scan\s*cent/i, clauses: [{ key: 'healthcare', tags: ['"laboratory"'] }, { key: 'amenity', tags: ['"clinic"'] }] },
   { re: /pharmac|chemist|medical\s*store|drugstore|apothek|medicine|surgical/i, clauses: [{ key: 'amenity', tags: ['"pharmacy"', '"chemist"'] }] },
-  { re: /veterinar|\bvet\b|pet\s*clinic|pet\s*hospital|animal/i, clauses: [{ key: 'amenity', tags: ['"veterinary"'] }] },
-  { re: /hospital|medical|clinic|health|cardiac|ortho|maternity|\beye\b|ophthalm|oncology|neuro|\bent\b|gastro|urology|trauma|pediatr|diagnostic|patholog|physio/i, clauses: [{ key: 'amenity', tags: ['"hospital"', '"clinic"', '"doctors"'] }] },
-  { re: /school|college|universit|preschool|coach|academ/i, clauses: [{ key: 'amenity', tags: ['"school"', '"college"', '"university"', '"kindergarten"'] }] },
-  { re: /hotel|resort|lodge|inn\b|hostel|motel|hospitality/i, clauses: [{ key: 'tourism', tags: ['"hotel"', '"guest_house"', '"motel"', '"hostel"', '"apartment"'] }] },
-  { re: /restaurant|cafe|bakery|food|biryani|cater|sweet/i, clauses: [{ key: 'amenity', tags: ['"restaurant"', '"cafe"', '"fast_food"', '"bakery"'] }] },
-  { re: /salon|spa|beauty|barber/i, clauses: [{ key: 'shop', tags: ['"hairdresser"', '"beauty"'] }] },
-  { re: /auto|car|garage|repair|motor|tyre|tire|spare\s*part/i, serviceClauses: [{ key: 'shop', tags: ['"car_repair"'] }], storeClauses: [{ key: 'shop', tags: ['"car"', '"tyres"', '"car_parts"'] }] },
+  { re: /veterinar|\bvet\b|pet\s*clinic|pet\s*hospital|animal\s*hospital|doggy\s*daycare|pet\s*board/i, clauses: [{ key: 'amenity', tags: ['"veterinary"'] }] },
+  { re: /pet\s*(?:shop|store|food|suppl)|aquarium|animalerie|zoohandlung/i, clauses: [{ key: 'shop', tags: ['"pet"'] }] },
+  { re: /hospital|medical|clinic|health|urgent\s*care|private\s*gp|bulk\s*bill|podiatr|chiropod|cardiac|ortho|maternity|\beye\s*(?:hospital|clinic)|ophthalm|oncology|neuro|\bent\b|gastro|urology|trauma|pediatr|physio|chiropract|krankenhaus|klinik|h[oô]pital/i, clauses: [{ key: 'amenity', tags: ['"hospital"', '"clinic"', '"doctors"'] }] },
+  { re: /optician|optometr|optical|opticals|eyewear|spectacle|sunglass|optiker|opticien/i, clauses: [{ key: 'shop', tags: ['"optician"'] }] },
+  { re: /preschool|kindergarten|play\s*school|nursery|montessori/i, clauses: [{ key: 'amenity', tags: ['"kindergarten"'] }] },
+  { re: /driving\s*(?:school|instructor)/i, clauses: [{ key: 'amenity', tags: ['"driving_school"'] }] },
+  { re: /college|universit|polytechnic|tafe|hochschul|universit[eé]/i, clauses: [{ key: 'amenity', tags: ['"college"', '"university"'] }] },
+  { re: /school|schule|[eé]cole|gymnasium|lyc[eé]e/i, clauses: [{ key: 'amenity', tags: ['"school"'] }] },
+  { re: /hotel|resort|lodge|inn\b|hostel|motel|hospitality|\bpg\b/i, clauses: [{ key: 'tourism', tags: ['"hotel"', '"guest_house"', '"motel"', '"hostel"', '"apartment"'] }] },
+  { re: /cater|tiffin|cloud\s*kitchen/i, clauses: [{ key: 'craft', tags: ['"caterer"'] }, { key: 'amenity', tags: ['"fast_food"', '"restaurant"'] }] },
+  { re: /bakery|bakeries|cake|pastry|patisserie|boulangerie|b[aä]ckerei|konditorei|confectionery|sweet/i, clauses: [{ key: 'shop', tags: ['"bakery"', '"confectionery"', '"pastry"'] }] },
+  { re: /restaurant|cafe|food\s*truck|fish\s*(?:and|&)\s*chip|biryani|dhaba/i, clauses: [{ key: 'amenity', tags: ['"restaurant"', '"cafe"', '"fast_food"'] }] },
+  { re: /salon|spa|beauty|barber|hairdresser|nail|bridal|makeup|med\s*spa|friseur|coiffeur/i, clauses: [{ key: 'shop', tags: ['"hairdresser"', '"beauty"', '"cosmetics"'] }] },
+  { re: /two[\s-]*wheeler\s*mechanic|motorcycle\s*(?:repair|mechanic)|bike\s*(?:mechanic|repair)|scooter\s*repair/i, clauses: [{ key: 'craft', tags: ['"motorcycle_repair"'] }, { key: 'shop', tags: ['"motorcycle_repair"', '"motorcycle"'] }] },
+  { re: /bike\s*(?:shop|store|showroom)|motorcycle|two\s*wheeler|scooter|bicycle|fahrrad/i, clauses: [{ key: 'shop', tags: ['"motorcycle"', '"bicycle"'] }] },
+  { re: /tyre|tire|car\s*part|spare\s*part|auto\s*part/i, clauses: [{ key: 'shop', tags: ['"tyres"', '"car_parts"'] }] },
+  { re: /caravan|\brv\b|car\s*(?:dealer|showroom)|auto\s*dealer/i, clauses: [{ key: 'shop', tags: ['"car"', '"caravan"'] }] },
+  { re: /auto|car|garage|mechanic|smash\s*repair|panel\s*beater|body\s*shop|car\s*wash|oil\s*change|lube|\bmot\b|towing/i, serviceClauses: [{ key: 'shop', tags: ['"car_repair"'] }], storeClauses: [{ key: 'shop', tags: ['"car"', '"tyres"', '"car_parts"'] }] },
   { re: /gym|fitness|yoga|pilates|crossfit|sport/i, clauses: [{ key: 'leisure', tags: ['"fitness_centre"', '"sports_centre"'] }] },
-  { re: /supermarket|retail|jewel|furniture|electronics|clothing|boutique|store|shop|mall|tile|marble|laptop|mobile\s*phone|mattress/i, clauses: [{ key: 'shop', tags: ['"supermarket"', '"department_store"', '"mall"', '"jewelry"', '"furniture"', '"electronics"', '"mobile_phone"', '"computer"', '"clothes"', '"hardware"'] }] },
-  { re: /manufactur|factory|factories|industrial|wholesal|distribut|trader|steel|packaging/i, clauses: [{ key: 'shop', tags: ['"wholesale"', '"trade"'] }, { key: 'craft', tags: ['"metal_construction"'] }, { key: 'office', tags: ['"company"'] }] },
-  { re: /lawyer|legal|attorney|advocate|accountant|tax|cpa|real\s*estate|property|software|it\s*service|logistics|packers|clean|pest/i, clauses: [{ key: 'office', tags: ['"lawyer"', '"accountant"', '"estate_agent"', '"it"', '"logistics"', '"company"'] }] },
-  { re: /event|wedding|photo|banquet|florist/i, clauses: [{ key: 'amenity', tags: ['"events_venue"', '"conference_centre"'] }, { key: 'craft', tags: ['"photographer"', '"caterer"'] }, { key: 'shop', tags: ['"florist"'] }] }
+  { re: /florist|flower|bouquet|blumen|fleuriste/i, clauses: [{ key: 'shop', tags: ['"florist"'] }] },
+  { re: /book\s*(?:store|shop)|bookstore|bookshop|stationery|buchhandlung|librairie/i, clauses: [{ key: 'shop', tags: ['"books"', '"stationery"'] }] },
+  { re: /jewel|gold|diamond|silver|bangle|juwelier|bijouterie/i, clauses: [{ key: 'shop', tags: ['"jewelry"', '"watches"'] }] },
+  { re: /perfume|oud\b|fragrance|attar/i, clauses: [{ key: 'shop', tags: ['"perfumery"'] }] },
+  { re: /clothing|clothes|apparel|saree|garment|fashion|boutique|shoe|footwear|sneaker|abaya/i, clauses: [{ key: 'shop', tags: ['"clothes"', '"boutique"', '"shoes"'] }] },
+  { re: /furniture|modular\s*kitchen|kitchen\s*(?:cabinet|furniture|showroom)|sofa|mattress|wardrobe|curtain|carpet|decor|m[oö]bel|meubles/i, clauses: [{ key: 'shop', tags: ['"furniture"', '"kitchen"', '"bed"', '"interior_decoration"', '"carpet"'] }] },
+  { re: /hardware|plywood|timber|cement|steel|marble|granite|tile/i, clauses: [{ key: 'shop', tags: ['"hardware"', '"doityourself"', '"tiles"'] }] },
+  { re: /supermarket|hypermarket|kirana|grocery|provision|dairy|dairies|milk\s*bar|baqala|corner\s*shop|shopping\s*mall|mall\b|department\s*store/i, clauses: [{ key: 'shop', tags: ['"supermarket"', '"convenience"', '"department_store"', '"mall"'] }] },
+  { re: /^(?:retail|retail\s*stores?|stores?|shops?|showrooms?|retailers?)$/i, clauses: [{ key: 'shop', tags: ['"supermarket"', '"department_store"', '"mall"', '"electronics"', '"clothes"', '"furniture"', '"hardware"'] }] },
+  { re: /manufactur|factory|factories|industrial|wholesal|distribut|trader|packaging|cold\s*stor/i, clauses: [{ key: 'shop', tags: ['"wholesale"', '"trade"'] }, { key: 'craft', tags: ['"metal_construction"'] }, { key: 'office', tags: ['"company"'] }] },
+  { re: /lawyer|legal|attorney|advocate|solicitor|conveyanc|bail\s*bond|notary|avocat|rechtsanw/i, clauses: [{ key: 'office', tags: ['"lawyer"', '"notary"'] }] },
+  { re: /accountant|tax|cpa|financial|\bca\s*firms?|audit|steuerberater|expert[\s-]comptable/i, clauses: [{ key: 'office', tags: ['"accountant"', '"tax_advisor"'] }] },
+  { re: /real[\s_]*estate|realtor|property|estate\s*agent|strata|body\s*corporate|immobilien/i, clauses: [{ key: 'office', tags: ['"estate_agent"'] }] },
+  { re: /software|it\s*compan|it\s*service|digital\s*marketing|web\s*design|saas|cloud/i, clauses: [{ key: 'office', tags: ['"it"'] }] },
+  { re: /logistics|packers|movers|removal|freight|cargo|courier|junk|dumpster|skip/i, clauses: [{ key: 'office', tags: ['"logistics"'] }] },
+  { re: /typing\s*cent|amer|tasheel|golden\s*visa|pro\s*service|company\s*(?:formation|setup)|freezone|clean|pest|maid|arborist|chimney|ndis|pressure\s*wash/i, clauses: [{ key: 'office', tags: ['"company"'] }] },
+  { re: /desert\s*safari|yacht|charter|tourism/i, clauses: [{ key: 'tourism', tags: ['"attraction"'] }, { key: 'office', tags: ['"travel_agent"'] }] },
+  { re: /photograph|photo\s*studio|videograph/i, clauses: [{ key: 'craft', tags: ['"photographer"'] }, { key: 'shop', tags: ['"photo"'] }] },
+  { re: /banquet|function\s*hall|marriage\s*hall|mandap|convention|reception\s*hall|wedding\s*venue|events?|wedding\s*planner/i, clauses: [{ key: 'amenity', tags: ['"events_venue"', '"conference_centre"'] }] },
+  { re: /tent[\s_]*house|tent\s*wal|marquee|party\s*(?:tent\s*)?rental|shamiyana|shamiana/i, clauses: [{ key: 'shop', tags: ['"party"'] }] }
 ];
 
-function resolveOsmTagFilter(category, intentType = 'service') {
+function resolveOsmTagFilter(category, intentType = null) {
   const clean = String(category || '').toLowerCase();
+  const effectiveIntent = intentType || (
+    /\b(stores?|shops?|showrooms?|outlets?|dealers?|marts?|retail\w*|boutiques?)\b/i.test(clean) &&
+    !/\b(repair\w*|services?|maintenance|install\w*|clean\w*|contractor\w*|technician\w*)\b/i.test(clean)
+      ? 'store'
+      : 'service'
+  );
+  if (/\b(coaching|tuition|tutorial|exam\s*prep|test\s*prep)\b/i.test(clean)) return [];
   if (SPECIALIZED_NON_K12_SCHOOL_RE.test(clean)) {
     return /\b(business|law|medical|nursing|engineering|hotel\s*management)\b/i.test(clean)
       ? [{ key: 'amenity', tags: ['"college"', '"university"'] }]
@@ -55,16 +102,14 @@ function resolveOsmTagFilter(category, intentType = 'service') {
   for (const grp of OSM_TAG_GROUPS) {
     if (grp.re.test(clean)) {
       if (grp.serviceClauses || grp.storeClauses) {
-        return intentType === 'store'
+        return effectiveIntent === 'store'
           ? (grp.storeClauses || grp.serviceClauses)
           : (grp.serviceClauses || grp.storeClauses);
       }
       return grp.clauses;
     }
   }
-  return intentType === 'store'
-    ? [{ key: 'shop', tags: ['"supermarket"', '"department_store"', '"hardware"', '"electronics"', '"furniture"', '"trade"'] }]
-    : [];
+  return [];
 }
 
 function parseWktPoint(wkt) {
@@ -175,10 +220,12 @@ async function fetchOverpassRows(clauses, box, signal) {
     parts.push(`nwr["${c.key}"~"^(${cleanTags})$"]["name"](${s},${w},${n},${e});`);
   }
   const ql = `[out:json][timeout:14];(${parts.join('')});out center 600;`;
-  const mirrors = geoConfig().overpass;
+  const { overpass: mirrors } = geoConfig();
+  const localOnly = process.env.GEO_LOCAL_ONLY === '1' || process.env.GEO_EXTERNAL_DISABLED === '1';
   for (let i = 0; i < mirrors.length; i++) {
     if (signal?.aborted) return [];
     const mirrorUrl = mirrors[(_overpassMirrorIdx + i) % mirrors.length];
+    if (localOnly && !require('../../geo/geoFetch').isSelfHostedUrl(mirrorUrl)) continue;
     try {
       const timeoutSig = AbortSignal.timeout(14000);
       const res = await fetch(mirrorUrl, {
@@ -215,8 +262,9 @@ async function fetchOverpassRows(clauses, box, signal) {
 async function queryOsmWithMirrors(clauses, box, city, signal) {
   return osmSemaphore.run(async () => {
     if (signal?.aborted) return [];
+    const cfg = geoConfig();
     const now = Date.now();
-    if (now >= _qleverCooldownUntil) {
+    if (cfg.qlever && now >= _qleverCooldownUntil) {
       try {
         const rows = await fetchQleverRows(clauses, box, signal);
         _qleverFailures = 0;

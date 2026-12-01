@@ -236,7 +236,85 @@ function isGenericBusinessName(name) {
   return !clean || GENERIC_CATEGORY_NAMES.has(clean) || clean.length < 3;
 }
 
+const GENERIC_SUBCATEGORY_RE = /Centers|Companies|Services|Specialists|Agencies/i;
+const SESSION_META_MAX = 25;
+
+function extractSessionMeta(src = {}) {
+  const meta = {};
+  if (src.query) meta.query = src.query;
+  if (src.searchCategory) meta.searchCategory = src.searchCategory;
+  if (src.category) meta.category = src.category;
+  if (src.subcategory) meta.subcategory = src.subcategory;
+  if (src.matchedSubcategory) meta.matchedSubcategory = src.matchedSubcategory;
+  if (src.searchZone) meta.searchZone = src.searchZone;
+  if (src.relevanceScore != null) meta.relevanceScore = src.relevanceScore;
+  if (src.suppressed != null) meta.suppressed = Boolean(src.suppressed);
+  return meta;
+}
+
+function recordSessionMeta(target, sessionId, src = {}, { higherTrust = false } = {}) {
+  if (!target || !sessionId) return false;
+  if (!target.sessionMeta || typeof target.sessionMeta !== 'object') target.sessionMeta = {};
+  const prev = target.sessionMeta[sessionId];
+  const incoming = extractSessionMeta(src);
+  if (!prev) {
+    target.sessionMeta[sessionId] = incoming;
+    const keys = Object.keys(target.sessionMeta);
+    if (keys.length > SESSION_META_MAX) {
+      for (const oldKey of keys.slice(0, keys.length - SESSION_META_MAX)) {
+        if (oldKey !== target.sessionId && oldKey !== sessionId) delete target.sessionMeta[oldKey];
+      }
+    }
+    return true;
+  }
+  let changed = false;
+  for (const field of ['query', 'searchCategory', 'category', 'searchZone']) {
+    if ((!prev[field] || higherTrust) && incoming[field] && prev[field] !== incoming[field]) {
+      prev[field] = incoming[field];
+      changed = true;
+    }
+  }
+  if (incoming.subcategory && (!prev.subcategory || GENERIC_SUBCATEGORY_RE.test(prev.subcategory))) {
+    if (prev.subcategory !== incoming.subcategory) {
+      prev.subcategory = incoming.subcategory;
+      changed = true;
+    }
+    const nextMatched = incoming.matchedSubcategory || incoming.subcategory;
+    if (nextMatched && prev.matchedSubcategory !== nextMatched) {
+      prev.matchedSubcategory = nextMatched;
+      changed = true;
+    }
+  } else if (!prev.matchedSubcategory && incoming.matchedSubcategory) {
+    prev.matchedSubcategory = incoming.matchedSubcategory;
+    changed = true;
+  }
+  if (incoming.relevanceScore != null && (prev.relevanceScore == null || higherTrust) && prev.relevanceScore !== incoming.relevanceScore) {
+    prev.relevanceScore = incoming.relevanceScore;
+    changed = true;
+  }
+  if (incoming.suppressed != null && (prev.suppressed == null || higherTrust) && prev.suppressed !== incoming.suppressed) {
+    prev.suppressed = incoming.suppressed;
+    changed = true;
+  }
+  return changed;
+}
+
+function projectLeadForSession(lead, sessionId) {
+  if (!lead || !sessionId) return lead;
+  const meta = lead.sessionMeta && lead.sessionMeta[sessionId];
+  if (!meta) return { ...lead, sessionId };
+  const projected = { ...lead, sessionId };
+  for (const field of ['query', 'searchCategory', 'category', 'subcategory', 'matchedSubcategory', 'searchZone', 'relevanceScore', 'suppressed']) {
+    if (meta[field] !== undefined) projected[field] = meta[field];
+  }
+  return projected;
+}
+
 function mergeIntoExisting(existing, incoming) {
+  if (existing.sessionId && (!existing.sessionMeta || !existing.sessionMeta[existing.sessionId])) {
+    recordSessionMeta(existing, existing.sessionId, existing);
+  }
+  const sameSession = !existing.sessionId || !incoming.sessionId || existing.sessionId === incoming.sessionId;
   const repaired = sanitizeStoredLead(existing);
   if (repaired) {
     for (const [key, id] of dedupeIndex) {
@@ -353,7 +431,7 @@ function mergeIntoExisting(existing, incoming) {
   if ((!existing.reviewsCount || (higherTrust && Number(incoming.reviewsCount) > Number(existing.reviewsCount || 0))) && incoming.reviewsCount) {
     existing.reviewsCount = incoming.reviewsCount; enriched = true;
   }
-  if ((!existing.category || higherTrust) && incoming.category) { existing.category = incoming.category; enriched = true; }
+  if (sameSession && (!existing.category || higherTrust) && incoming.category) { existing.category = incoming.category; enriched = true; }
   if ((!existing.address || higherTrust) && incoming.address && incoming.address.length > String(existing.address || '').length) {
     existing.address = incoming.address;
     if (incoming.state) existing.state = incoming.state;
@@ -375,12 +453,16 @@ function mergeIntoExisting(existing, incoming) {
       enriched = true;
     }
   }
-  if (incoming.subcategory) {
-    if (!existing.subcategory || /Centers|Companies|Services|Specialists|Agencies/i.test(existing.subcategory)) {
+  if (sameSession && incoming.subcategory) {
+    if (!existing.subcategory || GENERIC_SUBCATEGORY_RE.test(existing.subcategory)) {
       existing.subcategory = incoming.subcategory;
       existing.matchedSubcategory = incoming.matchedSubcategory || incoming.subcategory;
       enriched = true;
     }
+  }
+  const targetMetaSid = incoming.sessionId || existing.sessionId;
+  if (targetMetaSid && recordSessionMeta(existing, targetMetaSid, incoming, { higherTrust })) {
+    enriched = true;
   }
   if (Array.isArray(incoming.emails) && incoming.emails.length) {
     const merged = Array.from(new Set([...(existing.emails || []), ...incoming.emails]));
@@ -691,7 +773,12 @@ function saveVendor(arg1, arg2, arg3, arg4) {
       persistVendorUpdate(existing, { skipVaultSync: true });
       if (!options.skipVaultSync) adminVaultSync.enqueue(existing);
     }
-    return { isNew: false, isNewForSession, lead: existing, enriched };
+    return {
+      isNew: false,
+      isNewForSession,
+      lead: sessionId ? projectLeadForSession(existing, sessionId) : existing,
+      enriched
+    };
   }
 
   leadsById.set(lead.id, lead);
@@ -700,12 +787,17 @@ function saveVendor(arg1, arg2, arg3, arg4) {
     if (!sessionLeadsMap.has(lead.sessionId)) sessionLeadsMap.set(lead.sessionId, new Set());
     sessionLeadsMap.get(lead.sessionId).add(lead.id);
     lead.sessionIds = [lead.sessionId];
+    recordSessionMeta(lead, lead.sessionId, lead);
   }
   notifyChange([lead.sessionId]);
   enqueueJournalWrite(lead);
   if (!options.skipVaultSync) adminVaultSync.enqueue(lead);
 
-  return { isNew: true, isNewForSession: true, lead };
+  return {
+    isNew: true,
+    isNewForSession: true,
+    lead: lead.sessionId ? projectLeadForSession(lead, lead.sessionId) : lead
+  };
 }
 
 function getVendorsBySession(sessionId) {
@@ -715,7 +807,7 @@ function getVendorsBySession(sessionId) {
   const results = [];
   for (const id of ids) {
     const lead = leadsById.get(id);
-    if (lead) results.push(lead);
+    if (lead) results.push(projectLeadForSession(lead, sessionId));
   }
   return results;
 }
@@ -732,7 +824,7 @@ function getVendorsBySessionIds(sessionIds = []) {
       if (uniqueIds.has(id)) continue;
       uniqueIds.add(id);
       const lead = leadsById.get(id);
-      if (lead) results.push(lead);
+      if (lead) results.push(projectLeadForSession(lead, sid));
     }
   }
   return results;
@@ -921,11 +1013,21 @@ function getVaultSummary({ recentLimit = 30 } = {}) {
   };
 }
 
-function findExistingLeadsForSearch({ city, query = '', umbrellaKey = '' }) {
+function findExistingLeadsForSearch({ city, query = '', umbrellaKey = '', country = '' }) {
   const cleanCity = String(city || '').trim().toLowerCase();
   const cleanQ = String(query || '').trim().toLowerCase();
   const cleanU = String(umbrellaKey || '').trim().toLowerCase();
   if (!cleanCity) return [];
+
+  let puritySpec = null;
+  let purityGate = null;
+  if (cleanQ || cleanU) {
+    try {
+      const { classifyQuery, passesUniversalPurityGate } = require('./taxonomy/classifier');
+      puritySpec = classifyQuery(query || umbrellaKey, country || 'IN');
+      purityGate = passesUniversalPurityGate;
+    } catch (_) {}
+  }
 
   // Use city inverted index to avoid scanning unrelated cities
   const candidateIds = new Set();
@@ -941,28 +1043,23 @@ function findExistingLeadsForSearch({ city, query = '', umbrellaKey = '' }) {
     if (!lead) continue;
     const leadCat = String(lead.category || '').toLowerCase();
     const leadSub = String(lead.matchedSubcategory || lead.subcategory || '').toLowerCase();
-    const leadQuery = String(lead.query || '').toLowerCase();
 
-    // Cross-Domain Guard: prevent cross-contamination between unrelated sectors
-    const isInvestSearch = /invest|venture|capital|equity|fund|angel|seed/i.test(`${cleanQ} ${cleanU}`);
-    const isMedicalLead = /hospital|clinic|dental|dentist|\beye\b|health|medical|physio|doctor/i.test(`${leadCat} ${leadSub} ${leadQuery} ${lead.name || ''}`);
-    if (isInvestSearch && isMedicalLead) continue;
-
-    const isMedicalSearch = /hospital|clinic|dental|dentist|\beye\b|health|medical|physio|doctor/i.test(`${cleanQ} ${cleanU}`);
-    const isInvestLead = /invest|venture|capital|equity|fund|angel|broker/i.test(`${leadCat} ${leadSub} ${leadQuery} ${lead.name || ''}`);
-    if (isMedicalSearch && isInvestLead) continue;
+    if (purityGate && puritySpec) {
+      if (!purityGate(lead, puritySpec)) continue;
+    }
 
     const qHasModifier = cleanQ.includes(' ');
     let matched = false;
-    if (cleanU && cleanU.length >= 3 && ((leadCat && leadCat.includes(cleanU)) || (leadSub && leadSub.includes(cleanU)) || (leadQuery && leadQuery.includes(cleanU)))) {
+    if (cleanU && cleanU.length >= 3 && ((leadCat && leadCat.includes(cleanU)) || (leadSub && leadSub.includes(cleanU)))) {
       matched = true;
     } else if (cleanQ && cleanQ.length >= 3 && (
       (leadCat && leadCat.includes(cleanQ)) ||
       (leadSub && leadSub.includes(cleanQ)) ||
-      (leadQuery && leadQuery.includes(cleanQ)) ||
       (!qHasModifier && leadCat && leadCat.length >= 4 && cleanQ.includes(leadCat)) ||
       (!qHasModifier && leadSub && leadSub.length >= 4 && cleanQ.includes(leadSub))
     )) {
+      matched = true;
+    } else if (purityGate && puritySpec) {
       matched = true;
     }
     if (matched) {
@@ -972,10 +1069,11 @@ function findExistingLeadsForSearch({ city, query = '', umbrellaKey = '' }) {
   return results;
 }
 
-function bindLeadsToSession(sessionId, leadIds = []) {
+function bindLeadsToSession(sessionId, leadIds = [], context = {}) {
   if (!sessionId || !Array.isArray(leadIds) || leadIds.length === 0) return 0;
   if (!sessionLeadsMap.has(sessionId)) sessionLeadsMap.set(sessionId, new Set());
   const set = sessionLeadsMap.get(sessionId);
+  const hasContext = context && typeof context === 'object' && Object.keys(extractSessionMeta(context)).length > 0;
   let added = 0;
   for (const id of leadIds) {
     if (!set.has(id)) {
@@ -985,6 +1083,7 @@ function bindLeadsToSession(sessionId, leadIds = []) {
       if (lead) {
         if (!Array.isArray(lead.sessionIds)) lead.sessionIds = [lead.sessionId || sessionId];
         if (!lead.sessionIds.includes(sessionId)) lead.sessionIds.push(sessionId);
+        recordSessionMeta(lead, sessionId, hasContext ? context : lead, { higherTrust: Boolean(hasContext) });
       }
     }
   }

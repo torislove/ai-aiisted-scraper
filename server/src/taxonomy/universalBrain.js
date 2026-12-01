@@ -170,7 +170,7 @@ const MASTER_ENTRIES = [
 
   { key: 'coaching', sector: 'education', intentType: 'service',
     label: 'Coaching & Tuition Centers',
-    aliases: ['coaching','coaching center','coaching centre','tuition','tuition center','tutorial','jee coaching','neet coaching','upsc','appsc','ssc coaching','bank coaching','ielts','gre coaching','spoken english','abacus'],
+    aliases: ['coaching','coaching center','coaching centers','coaching centre','coaching centres','tuition','tuition center','tuition centers','tutorial','tutorials','jee coaching','neet coaching','upsc','appsc','ssc coaching','bank coaching','ielts','gre coaching','spoken english','abacus'],
     subvectors: { IN: ['IIT-JEE & NEET Coaching Centers','Civil Services & UPSC Coaching','Bank, SSC & Railway Coaching','Spoken English & Communication Skills','Degree & Junior College Tuitions','Abacus & Mental Math Centers'], default: ['Competitive Exam Coaching','Professional Certification Training','Language & Communication Coaching','Academic Tuition Centers'] }
   },
 
@@ -239,7 +239,7 @@ const MASTER_ENTRIES = [
   // ══ RETAIL & DAILY NEEDS ══════════════════════════════════════════════════
   { key: 'kirana', sector: 'retail', intentType: 'store',
     label: 'Kirana & Grocery Stores',
-    aliases: ['kirana','kirna','krana','kiryana','kirana store','provision store','general store','grocery store','departmental store','supermarket','daily needs store','ration shop','fair price shop','baqala','tienda'],
+    aliases: ['kirana','kirna','krana','kiryana','kirana store','kirana stores','kirana shop','kirana shops','provision store','provision stores','general store','general stores','grocery store','grocery stores','departmental store','daily needs store','ration shop','fair price shop','baqala','corner shop','corner shops','milk bar','milk bars','dairy','dairies','tienda'],
     subvectors: { IN: ['Kirana & Provision Stores','General & Departmental Stores','Wholesale Grocery & Ration Dealers'], default: ['Grocery & Convenience Stores','General Stores & Supermarkets'] }
   },
 
@@ -255,10 +255,34 @@ const MASTER_ENTRIES = [
     subvectors: { IN: ['Sarees & Ethnic Wear Showrooms','Readymade Garments & Boutiques','Designer Wear & Bridal Outfits','Kids & School Uniform Shops'], default: ['Fashion & Clothing Stores','Designer Boutiques','Sportswear & Casual Clothing'] }
   },
 
-  { key: 'electronics', sector: 'retail', intentType: 'store',
-    label: 'Electronics & Mobile Stores',
-    aliases: ['electronics','mobile shop','phone shop','laptop','computer store','tv showroom','led tv','smartphone','appliance store'],
-    subvectors: { IN: ['Mobile & Smartphone Showrooms','Laptop & Computer Stores','TV & Home Entertainment','Home Appliances & Refrigerators','Electronic Components & Parts'], default: ['Mobile & Electronics Stores','Laptop & Computer Retailers','Home Appliance Stores'] }
+  { key: 'electronics', sector: 'retail', intentType: 'store', isParticular: true, mode: 'product_store_purity',
+    label: 'Consumer Electronics & Gadget Stores',
+    aliases: ['electronics','electronics store','electronics showroom','gadget store','home entertainment','hifi store'],
+    subvectors: { IN: ['Consumer Electronics Showrooms','Audio, Home Theater & Camera Stores','Multi-Brand Electronics Megastores'], default: ['Consumer Electronics Showrooms','Audio Visual & Camera Stores','Smart Gadget Retailers'] }
+  },
+
+  { key: 'computer_it_products', sector: 'retail', intentType: 'store', isParticular: true, mode: 'product_store_purity',
+    label: 'Computer, Laptop & IT Hardware Stores',
+    aliases: ['computer','computers','computer shop','computer store','laptop','laptops','laptop store','gaming pc','desktop pc'],
+    subvectors: { IN: ['Computer & Laptop Stores','Computer Hardware & Peripheral Shops','Gaming PC & Custom Build Stores','IT & Networking Equipment Stores'], default: ['Computer & Laptop Stores','Computer Hardware & Peripheral Shops','IT & Networking Equipment Stores'] }
+  },
+
+  { key: 'mobile_phone_products', sector: 'retail', intentType: 'store', isParticular: true, mode: 'product_store_purity',
+    label: 'Mobile Phone & Smartphone Stores',
+    aliases: ['mobile shop','mobile store','phone shop','smartphone','mobile phone','iphone store'],
+    subvectors: { IN: ['Mobile Phone & Smartphone Shops','Apple & Samsung Authorized Stores','Mobile Accessories & Dealers'], default: ['Mobile Phone & Smartphone Shops','Smartphone & Accessory Stores','Mobile Carrier Outlets'] }
+  },
+
+  { key: 'tv_appliance_products', sector: 'retail', intentType: 'store', isParticular: true, mode: 'product_store_purity',
+    label: 'TV, Appliance & Home Electronics Stores',
+    aliases: ['tv showroom','tv showrooms','led tv','television','televisions','appliance store','appliance stores','home appliance','home appliances','refrigerator store','washing machine'],
+    subvectors: { IN: ['Electronics & Home Appliance Showrooms','TV & Home Entertainment Stores','Refrigerator & Washing Machine Dealers'], default: ['Electronics & Home Appliance Showrooms','TV & Home Entertainment Stores','Appliance Showrooms'] }
+  },
+
+  { key: 'bakery_cake_products', sector: 'retail', intentType: 'store', isParticular: true, mode: 'product_store_purity',
+    label: 'Bakeries, Cake Shops & Patisseries',
+    aliases: ['bakery','bakeries','cake shop','cake shops','patisserie','bäckerei','backerei','boulangerie','pastry shop'],
+    subvectors: { IN: ['Cake Shops & Custom Birthday Bakeries','Artisan Bakeries & Confectioneries'], DE: ['Handwerksbäckereien','Konditoreien & Torten'], FR: ['Boulangeries Artisanales','Pâtisseries & Viennoiseries'], default: ['Bakeries & Cake Shops','Patisseries & Confectioneries'] }
   },
 
   { key: 'furniture', sector: 'retail', intentType: 'store',
@@ -374,7 +398,7 @@ const MASTER_ENTRIES = [
 
   { key: 'accountants', sector: 'professional', intentType: 'service',
     label: 'Chartered Accountants & Tax Consultants',
-    aliases: ['chartered accountant','ca','ca firm','cpa','accountant','accountants','tax consultant','gst consultant','income tax','audit','bookkeeping','steuerberater','contador'],
+    aliases: ['chartered accountant','chartered accountants','ca','ca firm','ca firms','cpa','cpa firm','cpa firms','accountant','accountants','auditor','auditors','tax consultant','tax consultants','tax advisor','tax advisors','gst consultant','income tax','audit','bookkeeping','steuerberater','contador'],
     subvectors: { IN: ['Chartered Accountants (CA)','GST & Income Tax Consultants','Audit & Bookkeeping Firms','Wealth & Mutual Fund Advisors'], default: ['CPA & Chartered Accountants','Tax & VAT Consultants','Audit & Bookkeeping Services'] }
   },
 
@@ -539,7 +563,7 @@ const MASTER_ENTRIES = [
   // ══ MANUFACTURING ════════════════════════════════════════════════════════
   { key: 'manufacturing', sector: 'manufacturing', intentType: 'b2b',
     label: 'Manufacturing & Industrial Units',
-    aliases: ['manufacturing','manufacturer','factory','industrial','fabrication','machining','cnc','plastic','packaging','processing','engineering works','maschinenbau'],
+    aliases: ['manufacturing','manufacturer','manufacturers','factory','factories','industrial','industries','fabrication','machining','cnc','plastic','packaging','processing','engineering works','maschinenbau'],
     subvectors: { IN: ['Plastic & Polymer Manufacturing','Packaging & Printing Industries','Metal Fabrication & CNC Machining','Engineering Components & Auto Parts'], default: ['General Manufacturing Units','Metal Fabrication & Engineering','Plastic & Polymer Production'] }
   },
 ];
