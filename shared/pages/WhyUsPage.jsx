@@ -21,7 +21,7 @@ const SOLVED_PAINS = [
     color: '#0284c7',
     title: '40x Lighter RAM (~80 MB vs 3.2 GB)',
     problem: 'Headless Chromium scrapers eat 2–4 GB RAM per worker, crash laptops, and charge huge cloud compute fees.',
-    solution: 'Our Zero-Chromium polyglot engine runs in ~80 MB RAM with Go + Python TLS sidecars, plus optional User-RAM or Dedicated Server RAM.'
+    solution: 'Our Zero-Chromium proprietary engine runs in ~80 MB RAM with ultra-low overhead, plus optional User-RAM or Dedicated Server RAM.'
   },
   {
     icon: DollarSign,

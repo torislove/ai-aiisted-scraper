@@ -54,9 +54,9 @@ function markDismissed(popup) {
   } catch (_) {}
 }
 
-function matchesContext(popup, pathname, isMaster, extInstalled) {
+function matchesContext(popup, pathname, isMaster, extInstalled, directServerMode = false) {
   if (!popup || popup.enabled === false) return false;
-  if (popup.ctaUrl === 'auto-extension' && extInstalled) return false;
+  if (popup.ctaUrl === 'auto-extension' && (extInstalled || directServerMode)) return false;
   if (popup.edition === 'master' && !isMaster) return false;
   if (popup.edition === 'client' && isMaster) return false;
   const targets = Array.isArray(popup.targetPages) && popup.targetPages.length ? popup.targetPages : ['all'];
@@ -87,11 +87,12 @@ export default function AdminSitePopupHost({ isMaster = false }) {
 
   const { config } = useSiteConfig({ onImmediatePopup: handleImmediate });
 
+  const directServerMode = Boolean(config?.extensions?.directServerMode);
   const eligibleScheduled = useMemo(() => {
     return (config?.popups || []).filter(
-      (p) => matchesContext(p, location.pathname, isMaster, extInstalled) && !dismissedIds.has(p.id) && !isDismissed(p)
+      (p) => matchesContext(p, location.pathname, isMaster, extInstalled, directServerMode) && !dismissedIds.has(p.id) && !isDismissed(p)
     );
-  }, [config?.popups, location.pathname, isMaster, extInstalled, dismissedIds]);
+  }, [config?.popups, location.pathname, isMaster, extInstalled, directServerMode, dismissedIds]);
 
   useEffect(() => {
     const timers = [];
@@ -131,7 +132,20 @@ export default function AdminSitePopupHost({ isMaster = false }) {
 
   const renderCardBody = (popup, palette) => {
     const isAutoExt = popup.ctaUrl === 'auto-extension';
-    const primaryLabel = isAutoExt ? `Install for ${visitorBrowser.name}` : popup.ctaLabel;
+    const extCfg = config?.extensions || {};
+    const hasStoreForBrowser =
+      (visitorBrowser.slug === 'edge' && Boolean(extCfg.edgeUrl)) ||
+      (visitorBrowser.slug === 'firefox' && Boolean(extCfg.firefoxUrl)) ||
+      (['chrome', 'brave', 'opera'].includes(visitorBrowser.slug) && Boolean(extCfg.chromeUrl));
+    const displayTitle = isAutoExt && !hasStoreForBrowser
+      ? `We're Finalizing the ${visitorBrowser.name} Extension`
+      : popup.title;
+    const displayMessage = isAutoExt && !hasStoreForBrowser
+      ? `Our ${visitorBrowser.name} store package is currently in review. Microsoft Edge Add-ons is live right now — or unlock Priority Server Access for instant direct Server RAM speed without any extension.`
+      : popup.message;
+    const primaryLabel = isAutoExt
+      ? (hasStoreForBrowser ? `Install for ${visitorBrowser.name}` : 'Open Microsoft Edge Add-ons (Live)')
+      : popup.ctaLabel;
     return (
     <>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
@@ -156,8 +170,8 @@ export default function AdminSitePopupHost({ isMaster = false }) {
           <Browser3DEmblem browserSlug={visitorBrowser.slug} browserName={visitorBrowser.name} statusTone="standby" size={64} />
         </div>
       )}
-      <div style={{ fontSize: 17.5, fontWeight: 850, marginTop: 8, lineHeight: 1.3, textAlign: isAutoExt ? 'center' : 'left' }}>{popup.title}</div>
-      {popup.message && <p style={{ fontSize: 13, opacity: 0.88, margin: '6px 0 0', lineHeight: 1.55, textAlign: isAutoExt ? 'center' : 'left' }}>{popup.message}</p>}
+      <div style={{ fontSize: 17.5, fontWeight: 850, marginTop: 8, lineHeight: 1.3, textAlign: isAutoExt ? 'center' : 'left' }}>{displayTitle}</div>
+      {displayMessage && <p style={{ fontSize: 13, opacity: 0.88, margin: '6px 0 0', lineHeight: 1.55, textAlign: isAutoExt ? 'center' : 'left' }}>{displayMessage}</p>}
       <div style={{ marginTop: 16, display: 'flex', flexDirection: isAutoExt ? 'column' : 'row', gap: 8, alignItems: isAutoExt ? 'stretch' : 'center' }}>
         {primaryLabel && (
           <motion.button

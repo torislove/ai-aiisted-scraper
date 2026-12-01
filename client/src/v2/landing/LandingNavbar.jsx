@@ -9,6 +9,7 @@ import { useAuthSession } from '../auth';
 import AccountMenu from '../components/AccountMenu';
 import LiquidButton from '@shared/ui/LiquidButton';
 import useIsMobileViewport from '@shared/hooks/useIsMobileViewport';
+import { API_URL } from '@shared/utils/apiConfig';
 import './landingNav.css';
 
 const NAV_LINKS = [
@@ -26,6 +27,20 @@ export default function LandingNavbar() {
   const session = useAuthSession();
   const isMobile = useIsMobileViewport(767);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [serverHealthy, setServerHealthy] = useState(true);
+
+  useEffect(() => {
+    let alive = true;
+    const ping = () => {
+      fetch(`${API_URL}/health`, { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : { ok: false, healthy: false }))
+        .then((d) => { if (alive) setServerHealthy(Boolean(d?.ok && d?.healthy !== false)); })
+        .catch(() => { if (alive) setServerHealthy(false); });
+    };
+    ping();
+    const id = setInterval(ping, 30000);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
 
   const isActiveLink = (href) => (href === '/' ? location.pathname === '/' : location.pathname.startsWith(href));
 
@@ -88,6 +103,34 @@ export default function LandingNavbar() {
             </nav>
 
             <div className="ln-actions">
+              <span
+                title={serverHealthy ? 'Healthy Server' : 'Unhealthy Server'}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '5px 10px',
+                  borderRadius: 999,
+                  background: serverHealthy ? 'rgba(56,189,248,0.14)' : 'rgba(239,68,68,0.16)',
+                  border: `1px solid ${serverHealthy ? 'rgba(56,189,248,0.38)' : 'rgba(239,68,68,0.45)'}`,
+                  color: serverHealthy ? '#7dd3fc' : '#fca5a5',
+                  fontSize: 11.5,
+                  fontWeight: 750,
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                <span
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: '50%',
+                    background: serverHealthy ? '#38bdf8' : '#ef4444',
+                    boxShadow: serverHealthy ? '0 0 10px #38bdf8' : '0 0 8px #ef4444',
+                    animation: serverHealthy ? 'pulse 1.8s ease-in-out infinite' : 'none'
+                  }}
+                />
+                <span>{serverHealthy ? 'Healthy Server' : 'Unhealthy Server'}</span>
+              </span>
               <EditionSwitchPill theme="dark" isMaster={masterActive} onRequestSwitch={switchEdition} />
               <button
                 type="button"

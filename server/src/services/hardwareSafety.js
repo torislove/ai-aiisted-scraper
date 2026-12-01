@@ -43,25 +43,53 @@ function calculateProfile({ totalBytes, freeBytes, rssBytes, cpuCores, memoryLim
   const rssMb = Math.round(rss / MIB);
   const cores = Math.max(1, Number(cpuCores) || 4);
 
-  if (effectiveGb <= 2.5 || freeRatio < 0.12 || freeGb < 0.45 || rss > effectiveBytes * 0.76) {
+  // True OOM guard: only throttle to 1 slot when genuinely low on free RAM (< 185 MB) or RSS > 82% of container limit.
+  // Zero-Chromium Node + HTTP workers typically use ~75-180 MB RSS, so a 1 GB Railway container with ~800 MB free
+  // can safely run 4 concurrent lightweight zones without ever triggering emergency_throttle.
+  if (freeGb < 0.18 || freeRatio < 0.10 || rss > effectiveBytes * 0.82) {
     return {
       tier: 'emergency_throttle', totalGb: effectiveGb.toFixed(1), freeGb: freeGb.toFixed(1),
       zoneConcurrency: 1, gosomConcurrency: 1, gmapDirectConcurrency: 1,
       directoryConcurrency: 1, webEnrichWorkers: 1, huntWorkers: 1, totalSlots: 1,
-      isThrottled: true, message: `Emergency RAM guard (${rssMb} MB RSS, ${freeGb.toFixed(1)} GB available)`
+      isThrottled: true, message: `Emergency RAM guard (${rssMb} MB RSS, ${freeGb.toFixed(2)} GB available)`
     };
   }
-  if (effectiveGb <= 4 || freeGb < 1 || rss > effectiveBytes * 0.55) {
+  if (effectiveGb <= 2.5) {
+    const healthyCompact = freeGb >= 0.35 && rss <= effectiveBytes * 0.65;
+    if (healthyCompact) {
+      return {
+        tier: 'cloud_compact_parallel', totalGb: effectiveGb.toFixed(1), freeGb: freeGb.toFixed(1),
+        zoneConcurrency: 4, gosomConcurrency: 3, gmapDirectConcurrency: 3,
+        directoryConcurrency: 2, webEnrichWorkers: 4, huntWorkers: 2, totalSlots: 4,
+        isThrottled: false, message: `Compact Cloud Parallel (${rssMb} MB RSS, ${freeGb.toFixed(2)} GB free): 4 zones`
+      };
+    }
     return {
-      tier: 'rss_compacting_guard', totalGb: effectiveGb.toFixed(1), freeGb: freeGb.toFixed(1),
-      zoneConcurrency: 1, gosomConcurrency: 1, gmapDirectConcurrency: 1,
-      directoryConcurrency: 1, webEnrichWorkers: 2, huntWorkers: 1, totalSlots: 1,
-      isThrottled: true, message: `Conservative RAM guard (${rssMb} MB RSS)`
+      tier: 'cloud_compact_guarded', totalGb: effectiveGb.toFixed(1), freeGb: freeGb.toFixed(1),
+      zoneConcurrency: 2, gosomConcurrency: 2, gmapDirectConcurrency: 2,
+      directoryConcurrency: 1, webEnrichWorkers: 2, huntWorkers: 1, totalSlots: 2,
+      isThrottled: false, message: `Compact Cloud Guarded (${rssMb} MB RSS, ${freeGb.toFixed(2)} GB free): 2 zones`
+    };
+  }
+  if (effectiveGb <= 7.5) {
+    if (freeGb < 0.55 || rss > effectiveBytes * 0.72) {
+      return {
+        tier: 'rss_compacting_guard', totalGb: effectiveGb.toFixed(1), freeGb: freeGb.toFixed(1),
+        zoneConcurrency: 2, gosomConcurrency: 2, gmapDirectConcurrency: 2,
+        directoryConcurrency: 1, webEnrichWorkers: 3, huntWorkers: 2, totalSlots: 2,
+        isThrottled: true, message: `Conservative RAM guard (${rssMb} MB RSS)`
+      };
+    }
+    return {
+      tier: '4gb_cloud_parallel', totalGb: effectiveGb.toFixed(1), freeGb: freeGb.toFixed(1),
+      zoneConcurrency: 4, gosomConcurrency: 3, gmapDirectConcurrency: 3,
+      directoryConcurrency: 3, webEnrichWorkers: 6, huntWorkers: 3, totalSlots: 4,
+      isThrottled: false, message: `Cloud Parallel (${effectiveGb.toFixed(1)} GB): 4 concurrent zones`
     };
   }
   if (effectiveGb >= 14 && freeGb >= 3.5) {
-    const workers = Math.min(6, Math.max(2, Math.floor(cores * 0.45)));
-    const zones = effectiveGb >= 28 ? 5 : 4;
+    const workers = Math.min(6, Math.max(3, Math.floor(cores * 0.45)));
+    const zones = effectiveGb >= 28 ? 6 : 5;
     return {
       tier: effectiveGb >= 28 ? '32gb_balanced_turbo' : '16gb_turbo_parallel',
       totalGb: effectiveGb.toFixed(1), freeGb: freeGb.toFixed(1),
@@ -70,20 +98,20 @@ function calculateProfile({ totalBytes, freeBytes, rssBytes, cpuCores, memoryLim
       isThrottled: false, message: `Balanced Turbo (${effectiveGb.toFixed(0)} GB): ${zones} RAM-budgeted zones`
     };
   }
-  if (effectiveGb >= 7.5 && freeGb >= 2) {
+  if (effectiveGb >= 7.5 && freeGb >= 1.5) {
     return {
       tier: '8gb_standard', totalGb: effectiveGb.toFixed(1), freeGb: freeGb.toFixed(1),
-      zoneConcurrency: 3, gosomConcurrency: Math.min(4, Math.max(2, Math.floor(cores * 0.5))),
-      gmapDirectConcurrency: 3, directoryConcurrency: 2,
-      webEnrichWorkers: 6, huntWorkers: 3, totalSlots: 3,
-      isThrottled: false, message: 'Standard RAM mode: 3 bounded concurrent zones'
+      zoneConcurrency: 4, gosomConcurrency: Math.min(4, Math.max(2, Math.floor(cores * 0.5))),
+      gmapDirectConcurrency: 3, directoryConcurrency: 3,
+      webEnrichWorkers: 8, huntWorkers: 4, totalSlots: 4,
+      isThrottled: false, message: 'Standard RAM mode: 4 bounded concurrent zones'
     };
   }
   return {
     tier: 'eco_low_ram', totalGb: effectiveGb.toFixed(1), freeGb: freeGb.toFixed(1),
-    zoneConcurrency: 1, gosomConcurrency: 1, gmapDirectConcurrency: 1,
-    directoryConcurrency: 1, webEnrichWorkers: 2, huntWorkers: 1, totalSlots: 1,
-    isThrottled: false, message: 'Eco mode: 1 zone, one engine/enrichment lane'
+    zoneConcurrency: 2, gosomConcurrency: 2, gmapDirectConcurrency: 2,
+    directoryConcurrency: 1, webEnrichWorkers: 2, huntWorkers: 1, totalSlots: 2,
+    isThrottled: false, message: 'Eco mode: 2 bounded zones'
   };
 }
 
@@ -115,8 +143,8 @@ class HardwareSafetyEngine {
     if (global.gc && rssMb > 420) {
       try { global.gc(); } catch (_) {}
     }
-    if (profile.tier === 'emergency_throttle' || profile.freeGb < 0.45) {
-      await new Promise((resolve) => setTimeout(resolve, rssMb > 650 ? 600 : 1000));
+    if (profile.tier === 'emergency_throttle' || Number(profile.freeGb) < 0.22) {
+      await new Promise((resolve) => setTimeout(resolve, rssMb > 650 ? 600 : 350));
       return true;
     }
     return false;

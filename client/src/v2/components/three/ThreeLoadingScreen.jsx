@@ -4,7 +4,7 @@ import { Sparkles, Shield, Cpu } from 'lucide-react';
 
 export default function ThreeLoadingScreen({
   message = 'Initializing Sovereign Lead Harvester...',
-  subMessage = 'Calibrating multi-lane Go Gosom & 11 Sovereign Directory shards',
+  subMessage = 'Calibrating high-speed multi-lane lead discovery workspace',
   fullScreen = false
 }) {
   const content = (

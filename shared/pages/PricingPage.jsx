@@ -15,7 +15,7 @@ const FALLBACK_PLANS = [
   { id: 'starter', name: 'Starter (15-Day Trial)', priceKey: null, cadence: '15 days free only', blurb: 'Strictly 15-day test drive — auto-expires after 15 days', scrapesLabel: '5 Client + 2 Master scrapes', extensionPolicy: { maxLanes: 4 }, points: ['5 Client + 2 Master scrapes (15 days only)', 'Client + Master unlocked together', 'Up to 4 User-RAM lanes · Auto-expires Day 15'] },
   { id: 'pro', name: 'Pro Growth', priceKey: 'proMonthly', cadence: '/ month', blurb: '40 Full Scrapes / mo — unlimited leads inside each', scrapesLabel: '40 Full Scrapes / mo', popular: true, extensionPolicy: { maxLanes: 10 }, points: ['40 full city/territory scrapes (never per lead)', 'Client + Master unlocked simultaneously', 'Email + Phone + WhatsApp + 10 User-RAM lanes'] },
   { id: 'enterprise', name: 'Enterprise Master', priceKey: 'enterpriseMonthly', cadence: '/ month', blurb: '150 Full Scrapes / mo — state-wide scale', scrapesLabel: '150 Full Scrapes / mo', extensionPolicy: { maxLanes: 16 }, points: ['150 full city/state scrapes (unlimited leads)', 'Client + Master simultaneously (5 Sovereign Countries)', 'Developer API v1 + up to 16 User-RAM lanes'] },
-  { id: 'premium_server', name: 'Premium Server Access', priceKey: 'premiumServerMonthly', cadence: '/ month', blurb: '500 Full Scrapes / mo — zero extension, Dedicated Server RAM', scrapesLabel: '500 Full Scrapes / mo', noExtensionRequired: true, extensionPolicy: { maxLanes: 24, bypassExtensionGate: true }, points: ['500 full scrapes/mo — zero browser extension required', 'Client + Master simultaneously on Dedicated Server RAM', 'Zero-queue Gosom + TLS speed + 120 req/min API v1'] }
+  { id: 'premium_server', name: 'Premium Server Access', priceKey: 'premiumServerMonthly', cadence: '/ month', blurb: '500 Full Scrapes / mo — zero extension, Dedicated Server RAM', scrapesLabel: '500 Full Scrapes / mo', noExtensionRequired: true, extensionPolicy: { maxLanes: 24, bypassExtensionGate: true }, points: ['500 full scrapes/mo — zero browser extension required', 'Client + Master simultaneously on Dedicated Server RAM', 'Zero-queue priority multi-engine speed + 120 req/min API v1'] }
 ];
 
 const PLAN_STYLE = {
@@ -61,9 +61,9 @@ export default function PricingPage() {
         store.setItem('scraper.session.v1', JSON.stringify(updated));
         window.dispatchEvent(new CustomEvent('scraper:auth-changed', { detail: updated }));
       }
-      navigate('/command');
+      navigate('/?focus=search');
     } catch (_) {
-      navigate('/command');
+      navigate('/?focus=search');
     } finally {
       setActivatingTrial(false);
     }
@@ -316,21 +316,27 @@ export default function PricingPage() {
                 : rawAmount;
               const lanes = Number(plan.extensionPolicy?.maxLanes || 4);
 
+              const isFreeStarter = plan.id === 'starter' || finalAmount === 0;
               return (
                 <motion.article
                   key={plan.id}
                   initial={{ opacity: 0, y: 24, scale: 0.97 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  transition={{ delay: idx * 0.07, type: 'spring', stiffness: 220, damping: 22 }}
+                  animate={isFreeStarter ? { opacity: 1, y: 0, scale: 1, boxShadow: ['0 0 0 2px rgba(16,185,129,0.55), 0 18px 46px -14px rgba(16,185,129,0.45)', '0 0 0 4px rgba(16,185,129,0.9), 0 24px 62px -12px rgba(16,185,129,0.65)', '0 0 0 2px rgba(16,185,129,0.55), 0 18px 46px -14px rgba(16,185,129,0.45)'] } : { opacity: 1, y: 0, scale: 1 }}
+                  transition={isFreeStarter ? { boxShadow: { duration: 2.2, repeat: Infinity, ease: 'easeInOut' }, delay: idx * 0.07 } : { delay: idx * 0.07, type: 'spring', stiffness: 220, damping: 22 }}
                   whileHover={{ y: -7, boxShadow: `0 28px 56px -18px ${styleMeta.glow}` }}
                   style={{
-                    background: 'rgba(255, 255, 255, 0.96)',
-                    border: plan.popular ? `2px solid ${styleMeta.color}` : '1px solid #e2e8f0',
+                    background: isFreeStarter ? 'linear-gradient(180deg, #ecfdf5 0%, #ffffff 34%)' : 'rgba(255, 255, 255, 0.96)',
+                    border: isFreeStarter ? '2.5px solid #10b981' : (plan.popular ? `2px solid ${styleMeta.color}` : '1px solid #e2e8f0'),
                     borderRadius: 24, padding: 24, display: 'flex', flexDirection: 'column', gap: 14, position: 'relative',
                     boxShadow: plan.popular ? `0 22px 48px -18px ${styleMeta.glow}` : '0 10px 26px -14px rgba(15,23,42,0.12)'
                   }}
                 >
-                  {plan.popular && (
+                  {isFreeStarter && (
+                    <span style={{ position: 'absolute', top: 14, right: 14, padding: '4px 11px', borderRadius: 999, background: 'linear-gradient(135deg, #059669, #10b981)', color: '#ffffff', fontSize: 10.5, fontWeight: 900, letterSpacing: '0.04em', boxShadow: '0 6px 18px -4px rgba(16,185,129,0.65)' }}>
+                      TRY FREE FIRST · THEN PAY
+                    </span>
+                  )}
+                  {!isFreeStarter && plan.popular && (
                     <span style={{ position: 'absolute', top: 14, right: 14, padding: '3px 10px', borderRadius: 999, background: styleMeta.color, color: '#ffffff', fontSize: 10.5, fontWeight: 850 }}>
                       POPULAR
                     </span>

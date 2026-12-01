@@ -26,6 +26,7 @@ const { parseAddress } = require('./services/addressParser');
 const HardwareSafetyEngine = require('./services/hardwareSafety');
 const { applyResourceProfile } = require('./services/concurrency');
 const { createSweepEtaTracker } = require('./services/sweepEta');
+const { pumpMatchingVaultLeads } = require('./services/vaultPrePump');
 const folderStore = require('./folderStore');
 const store = require('./store');
 const sse = require('./sse');
@@ -324,6 +325,39 @@ class PolyglotOrchestrator {
     };
     sse.broadcastStatus(startPayload, sessionId, sseAudience);
     sse.broadcastProgress(startPayload, sessionId, sseAudience);
+
+    // Non-blocking Wave-0 Admin Vault Pre-Pump (ZERO zone caching, ZERO zone skipping).
+    // Immediately streams matching verified leads from the permanent Admin Master Vault
+    // (exact category + umbrella/subcategory tree) while 100% of live zone-to-zone scraping runs next.
+    try {
+      const pumped = pumpMatchingVaultLeads({
+        query: cleanQuery,
+        city: resolvedCity,
+        country: cc,
+        queriesToRun,
+        sessionId,
+        ownerUserId: cleanOwnerId,
+        searchSandboxId,
+        sseAudience,
+        onLeadPumped: (lead) => {
+          session.leadsHarvested = (session.leadsHarvested || 0) + 1;
+          if (extractEmails && (!lead.email || !lead.phone)) {
+            try { queueLeadEnrichment(lead, sessionId, sseAudience); } catch (_) {}
+          }
+        }
+      });
+      if (pumped.pumpedCount > 0) {
+        sse.broadcastProgress({
+          sessionId,
+          status: 'running',
+          vendorsFound: session.leadsHarvested,
+          vaultPumpedCount: pumped.pumpedCount,
+          message: `Pumped ${pumped.pumpedCount} verified leads from vault — live zone-to-zone sweep running across all ${zones.length} zones`
+        }, sessionId, sseAudience);
+      }
+    } catch (_) {
+      // Never disturb the live zone-to-zone sweep
+    }
 
     // Instant Warm Database Pre-Hydration (strictly filtered through Purity Gate + Geo Bounds!)
     const umbrella = resolveUmbrella ? resolveUmbrella(cleanQuery, cc) : null;

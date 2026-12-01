@@ -102,7 +102,7 @@ function buildDefaultConfig() {
           points: [
             '500 full scrapes/mo — zero browser extension required',
             'Client + Master simultaneously on Dedicated Server RAM',
-            'Zero-queue Gosom + TLS speed + 120 req/min API v1'
+            'Zero-queue priority multi-engine speed + 120 req/min API v1'
           ],
           extensionPolicy: { maxLanes: 24, allowClient: true, allowMaster: true, bypassExtensionGate: true },
           prices: { IN: 19999, US: 349, GB: 279, AU: 529, AE: 1299 }
@@ -174,6 +174,7 @@ function buildDefaultConfig() {
       ]
     },
     extensions: {
+      directServerMode: false,
       latestVersion: '3.3.1',
       liveEdgeVersion: '1.3.0',
       reviewEdgeVersion: '3.0.1',

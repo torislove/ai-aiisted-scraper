@@ -221,27 +221,24 @@ registerMasterRoutes(app, orchestrator);
 registerExtensionRoutes(app);
 
 app.get('/api/health', async (req, res) => {
-  const telemetry = HardwareSafetyEngine.getLiveTelemetry(getEnricherStats());
-  let engineHealth;
+  let healthy = true;
   try {
-    engineHealth = await getEngineHealth();
-  } catch (err) {
-    engineHealth = { healthy: false, status: 'degraded', engines: {}, labels: {}, error: err.message };
+    const engineHealth = await getEngineHealth();
+    healthy = Boolean(engineHealth?.healthy);
+  } catch (_) {
+    healthy = false;
   }
+  // Stealth public health: never expose internal engines, RAM, OS, or worker queues
   res.json({
     ok: true,
-    status: engineHealth.healthy ? 'online' : 'degraded',
-    degraded: !engineHealth.healthy,
-    uptime: Math.round(process.uptime()),
-    ramMb: telemetry.serverRamMb,
-    ...telemetry,
-    engines: engineHealth.labels,
-    engineHealth
+    healthy,
+    status: healthy ? 'online' : 'unhealthy',
+    timestamp: Date.now()
   });
 });
+
 app.get('/api/deep-profile/health', (req, res) => {
-  const telemetry = HardwareSafetyEngine.getLiveTelemetry(getEnricherStats());
-  res.json({ ok: true, status: 'healthy', ramMb: telemetry.serverRamMb, ...telemetry });
+  res.json({ ok: true, healthy: true, status: 'healthy', timestamp: Date.now() });
 });
 function geoModeDetail() {
   const info = geoStatus();
@@ -250,7 +247,7 @@ function geoModeDetail() {
   return 'Public Nominatim/Photon · ' + scope + ' · 1 req/s policy enforced';
 }
 
-app.get('/api/diagnostics/selftest', async (req, res) => {
+app.get('/api/diagnostics/selftest', requireAdmin, async (req, res) => {
   let health;
   try {
     health = await getEngineHealth();

@@ -20,7 +20,7 @@ export function VendorAvatar({ vendor, size = 36 }) {
   return (
     <span className="v2-vendor-avatar" style={{ width: size, height: size, borderRadius: 8, overflow: 'hidden', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
       {showLogo
-        ? <img src={imgSrc} alt="" loading="lazy" onError={() => setImgFailed(true)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+        ? <img src={imgSrc} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setImgFailed(true)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
         : <b>{vendorInitial(vendor)}</b>}
     </span>
   );

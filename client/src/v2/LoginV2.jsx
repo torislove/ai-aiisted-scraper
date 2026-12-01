@@ -66,9 +66,16 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
 
   const finish = useCallback((session) => {
     if (!session) return;
-    // Master login succeeds for ordinary accounts; execution is gated server-side.
-    navigate(nextPath, { replace: true });
-  }, [navigate, nextPath]);
+    const u = session.user || {};
+    const isAdminUser = u.role === 'admin' || u.role === 'superadmin';
+    const hasPaidPlan = u.plan && u.plan !== 'starter';
+    if (!isAdminUser && (!u.planSelected || !hasPaidPlan)) {
+      navigate('/pricing?onboarding=1', { replace: true });
+      return;
+    }
+    const hasExplicitNext = Boolean(new URLSearchParams(location.search).get('next') || location.state?.from);
+    navigate(hasExplicitNext ? nextPath : '/?focus=search', { replace: true });
+  }, [navigate, nextPath, location.search, location.state?.from]);
 
   const googleSlot = useGoogleGsiSlot({ config, mode, isMaster, loginWithGoogle, finish, setBusy, setError });
 

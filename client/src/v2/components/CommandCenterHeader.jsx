@@ -246,16 +246,6 @@ export default function CommandCenterHeader({
               justifySelf: 'center'
             }}
           >
-            <button
-              type="button"
-              className="lp-cockpit-search-pill"
-              onClick={goLandingSearch}
-              title="New search — open the landing searchbar"
-            >
-              <Search size={13} />
-              <span>Search a category or city…</span>
-              <kbd>⌘K</kbd>
-            </button>
             <LiquidButton
               size="sm"
               variant="ghost"
