@@ -6,6 +6,7 @@ import {
 import LiquidButton from '../ui/LiquidButton';
 import FounderEquitySection from './FounderEquitySection';
 import BrowserExtensionStatus from './BrowserExtensionStatus';
+import PricingSection from './PricingSection';
 
 const STATS = [
   { value: '5', suffix: ' markets', label: 'Sovereign coverage' },
@@ -192,6 +193,8 @@ export default function LandingValueSections({
         </section>
 
         <BrowserExtensionStatus />
+
+        <PricingSection />
 
         <FounderEquitySection />
 

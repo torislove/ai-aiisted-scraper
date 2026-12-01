@@ -194,6 +194,24 @@ export default function AdminConsole({ onLogout }) {
     }
   }, [fetchStatic]);
 
+  const approvePlanRequest = useCallback(async (client, plan) => {
+    try {
+      const res = await adminFetch('/api/admin/clients/' + encodeURIComponent(client.id), {
+        method: 'PATCH',
+        body: JSON.stringify({ plan })
+      });
+      const json = await res.json();
+      if (!res.ok || !(json.ok || json.success)) {
+        toast.error(json.message || 'Could not activate requested plan');
+        return;
+      }
+      await fetchStatic();
+      toast.success('Activated ' + plan + ' for ' + (client.name || client.email));
+    } catch (_) {
+      toast.error('Network error activating plan');
+    }
+  }, [fetchStatic]);
+
   const resetClientCode = useCallback(async (id) => {
     try {
       const res = await adminFetch('/api/admin/clients/' + encodeURIComponent(id) + '/reset-code', { method: 'POST' });
@@ -324,7 +342,7 @@ export default function AdminConsole({ onLogout }) {
                   loaded={countriesLoaded}
                 />
               ) : null}
-              {active === 'clients' ? <ClientsPanel clients={bundle.clients} loading={loading} onCreate={createClient} onResetCode={resetClientCode} /> : null}
+              {active === 'clients' ? <ClientsPanel clients={bundle.clients} loading={loading} onCreate={createClient} onResetCode={resetClientCode} onApprovePlan={approvePlanRequest} /> : null}
               {active === 'vault' ? <VaultPanel folders={bundle.folders} loading={loading} onExport={exportFolder} /> : null}
               </ConsoleBoundary>
             </div>

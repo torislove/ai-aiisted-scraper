@@ -3,7 +3,7 @@ import { Search, UserPlus, KeyRound, Users, Copy, Check, ShieldCheck, X } from '
 import { PanelHeader, Pill, Field, Modal, EmptyState } from './ConsolePrimitives';
 import { PLAN_OPTIONS, formatDate, formatNumber, initials, timeAgo } from './consoleData';
 
-export default function ClientsPanel({ clients, loading, onCreate, onResetCode }) {
+export default function ClientsPanel({ clients, loading, onCreate, onResetCode, onApprovePlan }) {
   const [query, setQuery] = useState('');
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState({ name: '', email: '', plan: 'enterprise', credits: 50000 });
@@ -85,6 +85,7 @@ export default function ClientsPanel({ clients, loading, onCreate, onResetCode }
             <div className="ac-table-head ac-client-grid" role="row">
               <span role="columnheader">Client</span>
               <span role="columnheader">Plan</span>
+              <span role="columnheader">Requested</span>
               <span role="columnheader">Role</span>
               <span role="columnheader">Credits</span>
               <span role="columnheader" className="ac-col-joined">Joined</span>
@@ -100,6 +101,20 @@ export default function ClientsPanel({ clients, loading, onCreate, onResetCode }
                   </span>
                 </div>
                 <div role="cell"><span className="ac-plan">{client.plan || 'enterprise'}</span></div>
+                <div role="cell">
+                  {client.requestedPlan ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <span className="ac-plan" style={{ background: 'rgba(217, 119, 6, 0.12)', color: '#b45309' }}>{client.requestedPlan}</span>
+                      {client.requestedPlan !== client.plan ? (
+                        <button type="button" className="ac-icon-text-btn" onClick={() => onApprovePlan?.(client, client.requestedPlan)} title="Activate requested plan">
+                          Approve
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <span style={{ color: '#94a3b8' }}>—</span>
+                  )}
+                </div>
                 <div role="cell"><span className={'ac-role' + (client.role === 'admin' ? ' is-admin' : '')}>{client.role || 'client'}</span></div>
                 <div className="ac-credits" role="cell">{formatNumber(client.credits ?? 0)}</div>
                 <div className="ac-col-joined ac-joined" role="cell">

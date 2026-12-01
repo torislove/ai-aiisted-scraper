@@ -17,6 +17,7 @@ const ANCHOR_LINKS = [
   { href: '/#how-it-works', hash: '#how-it-works', label: 'How it works' },
   { href: '/#editions', hash: '#editions', label: 'Client vs Master' },
   { href: '/#enterprise', hash: '#enterprise', label: 'Enterprise' },
+  { href: '/pricing', hash: '#pricing', label: 'Pricing' },
   { href: '/#start', hash: '#start', label: 'Get started' }
 ];
 

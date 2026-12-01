@@ -925,6 +925,9 @@ app.get('/api/admin/clients', (req, res) => {
     loginEmail: u.email,
     email: u.email,
     plan: u.plan || 'enterprise',
+    requestedPlan: u.requestedPlan || '',
+    pricingCountry: u.pricingCountry || '',
+    lastPlanRequestAt: u.lastPlanRequestAt || '',
     credits: u.credits ?? 50000,
     role: u.role || 'client',
     createdAt: u.createdAt || new Date().toISOString()
