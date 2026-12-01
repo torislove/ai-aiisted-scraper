@@ -1,17 +1,21 @@
 # ==============================================================================
-# Scraper.co.in - Zero-Chromium Polyglot Backend Server (:5002)
+# Scraper.co.in - Zero-Chromium Polyglot Backend Server (:5002/:8080)
 # Multi-tenant Sandbox Isolation + Native Linux Go Gosom + Python Sidecar
 # ==============================================================================
 
-FROM golang:1.23-bookworm AS gosom-builder
+FROM golang:1.27-bookworm AS gosom-builder
 RUN CGO_ENABLED=0 GOOS=linux go install github.com/gosom/google-maps-scraper@latest || true
 
-FROM node:20-bookworm-slim AS base
+FROM node:22-bookworm-slim AS base
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     dumb-init \
     ca-certificates \
+    python3 \
+    python3-pip \
+    make \
+    g++ \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -23,6 +27,7 @@ WORKDIR /app/server
 RUN npm ci --omit=dev && npm cache clean --force
 
 COPY server/ ./
+RUN pip install --no-cache-dir --break-system-packages -r /app/server/python/requirements.txt
 COPY --from=gosom-builder /go/bin/ /tmp/gobin/
 RUN if [ -f /tmp/gobin/google-maps-scraper ]; then cp /tmp/gobin/google-maps-scraper /app/server/bin/google_maps_scraper; fi \
     && rm -rf /tmp/gobin /app/server/bin/google_maps_scraper.exe \
@@ -30,7 +35,7 @@ RUN if [ -f /tmp/gobin/google-maps-scraper ]; then cp /tmp/gobin/google-maps-scr
     && chmod -R 775 /storage /app/server/data /app/server/db \
     && chmod +x /app/server/bin/* 2>/dev/null || true
 
-ENV PORT=5002
+ENV PORT=8080
 ENV SCRAPER_HOST=0.0.0.0
 ENV NODE_ENV=production
 ENV UV_THREADPOOL_SIZE=8
@@ -42,10 +47,10 @@ ENV FREE_TRIAL_DAYS=7
 ENV MEMORY_LIMIT_MB=1024
 ENV NODE_OPTIONS="--max-old-space-size=768"
 
-EXPOSE 5002
+EXPOSE 8080
 
 HEALTHCHECK --interval=20s --timeout=4s --start-period=10s --retries=3 \
-  CMD sh -c 'curl -f http://127.0.0.1:${PORT:-5002}/api/health || exit 1'
+  CMD sh -c 'curl -f http://127.0.0.1:${PORT:-8080}/api/health || exit 1'
 
 ENTRYPOINT ["/usr/bin/dumb-init", "--"]
-CMD ["node", "--expose-gc", "index.js"]
+CMD ["sh", "-c", "(while true; do python3 -u /app/server/python/tls_engine.py 5003; sleep 2; done) & exec node --expose-gc /app/server/index.js"]
