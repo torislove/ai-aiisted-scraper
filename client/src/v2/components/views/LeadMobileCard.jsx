@@ -28,13 +28,11 @@ function LeadMobileCard({
   const landObj = dual?.landline && typeof dual.landline === 'object' ? dual.landline : null;
   const mobDisplay = mobObj ? safeStr(mobObj.display) : safeStr(dual?.mobile);
   const landDisplay = landObj ? safeStr(landObj.display) : safeStr(dual?.landline);
-  const primaryPhone = mobDisplay || landDisplay || safeStr(vendor.phone);
-  const callHref = mobObj?.callUrl || landObj?.callUrl || (primaryPhone ? `tel:${primaryPhone.replace(/[^\d+]/g, '')}` : '');
+  const primaryPhone = mobDisplay || landDisplay;
+  const callHref = mobObj?.callUrl || landObj?.callUrl || '';
   const socialCount = vendor?._socialCount ?? countSocialProfiles(vendor);
   const rating = Number(vendor.rating || vendor.stars || 0);
-  const waUrl = (vendor.whatsappLink && /^https:\/\/wa\.me\//i.test(safeStr(vendor.whatsappLink)))
-    ? safeStr(vendor.whatsappLink)
-    : (mobObj?.whatsappUrl || (mobDisplay ? `https://wa.me/${mobDisplay.replace(/[^\d]/g, '')}` : ''));
+  const waUrl = mobObj?.whatsappUrl || '';
 
   return (
     <div

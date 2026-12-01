@@ -219,7 +219,7 @@ export function startLocalDeviceRamEngine({
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'x-scraper-extension': extInfo.version || '2.1.0',
+            'x-scraper-extension': extInfo.version || '3.3.1',
             'x-scraper-edition': edition,
             ...headers
           },
@@ -227,7 +227,7 @@ export function startLocalDeviceRamEngine({
           body: JSON.stringify({
             installed: true,
             edition,
-            version: extInfo.version || '2.1.0',
+            version: extInfo.version || '3.3.1',
             ramGb: hardware.ramGb,
             freeRamGb: hardware.freeRamGb,
             cpuCores: hardware.cpuCores,

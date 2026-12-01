@@ -4,9 +4,10 @@ import { Toaster } from 'react-hot-toast';
 import Terms from './pages/Terms';
 import Privacy from './pages/Privacy';
 import { IS_DESKTOP } from './desktop';
+import { safeReturnPath } from '@shared/auth/safeReturnPath';
 import { lazyRetry, isChunkLoadError } from './v2/lazyRetry';
 import {
-  AUTH_REQUIRED, fetchAuthConfig, getCachedAuthConfig, logout, useAuthSession
+  AUTH_REQUIRED, fetchAuthConfig, getCachedAuthConfig, logout, useAuthReady, useAuthSession
 } from './v2/auth';
 import { ExtensionProvider } from './v2/context/ExtensionContext';
 // Root edition-compare host: every Client/Master switch explains itself first.
@@ -137,24 +138,46 @@ class ErrorBoundary extends React.Component {
 function RequireAuth({ children }) {
   const location = useLocation();
   const session = useAuthSession();
+  const authReady = useAuthReady();
   const [authRequired, setAuthRequired] = useState(
     () => Boolean(AUTH_REQUIRED || getCachedAuthConfig().authRequired)
   );
+  const [configReady, setConfigReady] = useState(() => IS_DESKTOP);
 
   useEffect(() => {
-    if (IS_DESKTOP) return;
+    if (IS_DESKTOP) {
+      setConfigReady(true);
+      return undefined;
+    }
     let alive = true;
     fetchAuthConfig()
-      .then(cfg => { if (alive) setAuthRequired(Boolean(AUTH_REQUIRED || cfg?.authRequired)); })
-      .catch(() => {});
+      .then(cfg => {
+        if (alive) {
+          setAuthRequired(Boolean(AUTH_REQUIRED || cfg?.authRequired));
+          setConfigReady(true);
+        }
+      })
+      .catch(() => { if (alive) setConfigReady(true); });
     return () => { alive = false; };
   }, []);
 
-  if (IS_DESKTOP || !authRequired) return children;
+  if (IS_DESKTOP) return children;
+  if (!authReady || !configReady) return <PageLoader />;
+  if (!authRequired) return children;
   if (session?.token) return children;
   if (devAuthSkipped()) return children;
-  const next = encodeURIComponent(`${location.pathname}${location.search}`);
-  return <Navigate to={`/login?next=${next}`} replace />;
+  const next = encodeURIComponent(safeReturnPath(`${location.pathname}${location.search}`));
+  return (
+    <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24, background: '#f8fafc', color: '#0f172a' }}>
+      <div style={{ maxWidth: 420, width: '100%', background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 16, padding: 24, textAlign: 'center', boxShadow: '0 18px 40px -18px rgba(15,23,42,0.25)' }}>
+        <h1 style={{ margin: '0 0 8px', fontSize: 20, fontWeight: 800 }}>Sign in required</h1>
+        <p style={{ margin: '0 0 18px', color: '#475569', lineHeight: 1.5 }}>Your session is not active. Sign in to continue to this workspace.</p>
+        <a href={`/login?next=${next}`} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minHeight: 42, padding: '0 16px', borderRadius: 10, background: '#0f172a', color: '#ffffff', fontWeight: 700, textDecoration: 'none' }}>
+          Sign in
+        </a>
+      </div>
+    </div>
+  );
 }
 
 function LogoutRoute() {

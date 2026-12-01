@@ -385,3 +385,33 @@ export function useAuthSession() {
 
   return session;
 }
+
+export function useAuthReady() {
+  const [ready, setReady] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    return Boolean(getSession()?.token);
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      setReady(true);
+      return undefined;
+    }
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      if (alive) setReady(true);
+    }, 1500);
+    hydrateUnifiedSession({ apiUrl: API_URL, getSession, setSession })
+      .then(() => { if (alive) setReady(true); })
+      .catch(() => { if (alive) setReady(true); });
+    const sync = () => { if (alive) setReady(true); };
+    window.addEventListener('scraper:auth-changed', sync);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+      window.removeEventListener('scraper:auth-changed', sync);
+    };
+  }, []);
+
+  return ready;
+}

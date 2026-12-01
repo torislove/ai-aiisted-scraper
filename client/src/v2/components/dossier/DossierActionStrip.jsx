@@ -17,7 +17,7 @@ export default function DossierActionStrip({ vendor, country = 'IN', onSaveToFol
 
   const dual = getAllDisplayPhones(vendor, vendor.country || country);
   const primaryCall = dual.mobile?.callUrl || dual.landline?.callUrl;
-  const waUrl = dual.mobile?.whatsappUrl || vendor.whatsappLink;
+  const waUrl = dual.mobile?.whatsappUrl || '';
   const mapsQuery = encodeURIComponent([vendor.name, vendor.address || vendor.city].filter(Boolean).join(', '));
   const mapsUrl = vendor.googleMapsUrl || vendor.mapsLink || `https://www.google.com/maps/search/?api=1&query=${mapsQuery}`;
   const websiteUrl = vendor.website ? (vendor.website.startsWith('http') ? vendor.website : `https://${vendor.website}`) : null;

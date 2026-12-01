@@ -10,6 +10,14 @@ import { safeStr } from '../v2/utils/safeTypes.js';
 export const INDIAN_MOBILE_RE = /^[6-9]\d{9}$/;
 export const PHONE_LIKE = /\+?\d[\d\s().-]{5,}\d/g;
 
+export function isCoordinateLikePhone(value) {
+  const match = safeStr(value).trim().match(/^([+-]?\d{1,3}\.\d+)[\s,;|/]+([+-]?\d{1,3}\.\d+)(?:[\s,;|/]+([+-]?\d{1,6}(?:\.\d+)?))?$/);
+  if (!match) return false;
+  const lat = Number(match[1]);
+  const lng = Number(match[2]);
+  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+}
+
 export function candidatesFrom(text) {
   const cleaned = safeStr(text)
     .replace(/(?:tel|ph|mob|mobile|call|whatsapp)\s*[:.-]?/gi, ' ')
@@ -78,7 +86,7 @@ export function parseAdaptivePhone(value, defaultCountry = 'IN') {
     ? (value.displayPhone || value.display || value.e164 || value.national || value.phone || value.raw || '')
     : value;
   const text = safeStr(rawValue);
-  if (!text || /requires|obfuscated/i.test(text)) return null;
+  if (!text || /requires|obfuscated/i.test(text) || isCoordinateLikePhone(text)) return null;
 
   for (const candidate of candidatesFrom(text)) {
     let parsed;

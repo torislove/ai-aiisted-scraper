@@ -59,7 +59,7 @@ export function detectExtension(timeoutMs = 500) {
       if (event.data.source === SOURCE && event.data.type === 'SCRAPER_EXT_PONG') {
         finish({
           installed: true,
-          version: String(event.data.version || '2.1.0'),
+          version: String(event.data.version || '3.3.1'),
           paired: Boolean(event.data.paired),
           capabilities: event.data.capabilities || ['fetch'],
           hardware: event.data.hardware || null,
@@ -250,7 +250,7 @@ export function startRelayAgent(options = {}) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-scraper-extension': state.version || '2.1.0',
+        'x-scraper-extension': state.version || '3.3.1',
         'x-scraper-edition': current.edition || 'client',
         'x-scraper-source': 'page',
         ...(current.userId ? { 'x-user-id': current.userId } : {}),
@@ -260,7 +260,7 @@ export function startRelayAgent(options = {}) {
         installed: false,
         source: 'page',
         edition: current.edition || 'client',
-        version: state.version || '2.1.0',
+        version: state.version || '3.3.1',
         capabilities: state.capabilities,
         ramGb: Number(hwPayload.ramGb) || 8,
         freeRamGb: Number(hwPayload.freeRamGb) || 0,

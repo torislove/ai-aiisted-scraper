@@ -1,8 +1,11 @@
 'use strict';
 
 const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const { normalizeLead } = require('../server/src/engines/contract');
-const { parsePhoneDetails } = require('../server/src/engines/phoneUtils');
+const { parsePhoneDetails, isCoordinateLikePhone } = require('../server/src/engines/phoneUtils');
 
 console.log('Testing normalizeLead multi-phone deduplication...');
 
@@ -63,5 +66,42 @@ assert.strictEqual(inLandline.mobile, '');
 // Test 6: Real dummy mobiles are still rejected
 assert.strictEqual(parsePhoneDetails('9999999999', 'IN').primary, '');
 assert.strictEqual(parsePhoneDetails('8180000000', 'IN').primary, '');
+
+// Test 7: Coordinate tuples must never be accepted or stored as phone numbers.
+const coordinateLike = '14.037 14.743 12.4';
+assert.strictEqual(isCoordinateLikePhone(coordinateLike), true);
+assert.strictEqual(parsePhoneDetails(coordinateLike, 'US').primary, '');
+const cleanLead = normalizeLead({
+  name: 'Coordinate Noise Clinic', country: 'US', phone: coordinateLike,
+  landlinePhone: coordinateLike, phones: [coordinateLike]
+}, 'test');
+assert.strictEqual(cleanLead.phone, '');
+assert.strictEqual(cleanLead.landlinePhone, '');
+assert.deepStrictEqual(cleanLead.phones, []);
+assert.strictEqual(cleanLead.isLandline, false);
+for (const coordinateTuple of ['17.4435,78.3772', '17.4435, 78.3772, 500002', '12.9716 77.5946']) {
+  assert.strictEqual(isCoordinateLikePhone(coordinateTuple), true, `coordinate tuple should be recognized: ${coordinateTuple}`);
+  assert.strictEqual(parsePhoneDetails(coordinateTuple, 'IN').primary, '', `coordinate tuple should not parse: ${coordinateTuple}`);
+}
+
+// Test 8: Legacy stored leads discard coordinate fields without losing their real phone.
+const tempStorage = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-contract-'));
+const oldStorageRoot = process.env.STORAGE_ROOT;
+process.env.STORAGE_ROOT = tempStorage;
+const { sanitizeStoredLead } = require('../server/src/store');
+const legacyLead = {
+  country: 'US', phone: '(212) 555-0171', mobilePhone: '',
+  landlinePhone: coordinateLike,
+  phones: ['(212) 555-0171', coordinateLike],
+  isLandline: true, callUrl: `tel:${coordinateLike}`
+};
+assert.strictEqual(sanitizeStoredLead(legacyLead), true);
+assert.strictEqual(legacyLead.phone, '(212) 555-0171');
+assert.strictEqual(legacyLead.landlinePhone, '(212) 555-0171');
+assert.deepStrictEqual(legacyLead.phones, ['(212) 555-0171']);
+assert.strictEqual(legacyLead.callUrl, 'tel:(212)555-0171');
+fs.rmSync(tempStorage, { recursive: true, force: true });
+if (oldStorageRoot === undefined) delete process.env.STORAGE_ROOT;
+else process.env.STORAGE_ROOT = oldStorageRoot;
 
 console.log('✔ All contract phone tests passed!');

@@ -134,7 +134,7 @@ export function ExtensionProvider({ children }) {
         setExt((prev) => ({
           ...prev,
           installed: true,
-          version: String(s?.version || prev.version || '2.1.0'),
+          version: String(s?.version || prev.version || '3.3.1'),
           paired: Boolean(s?.paired ?? prev.paired),
           relayed: s?.relayedCount !== undefined ? Number(s.relayedCount) : prev.relayed,
           capabilities: Array.isArray(s?.capabilities) && s.capabilities.length ? s.capabilities : prev.capabilities,
@@ -154,7 +154,7 @@ export function ExtensionProvider({ children }) {
     window.addEventListener('focus', onFocus);
 
     const onCustomReady = (e) => {
-      const ver = e?.detail?.version || '2.1.0';
+      const ver = e?.detail?.version || '3.3.1';
       setChecking(false);
       setExt((prev) => ({ ...prev, installed: true, version: ver, connected: true }));
     };

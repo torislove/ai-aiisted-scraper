@@ -14,6 +14,12 @@ const {
 } = require('./masterOrchestrator');
 const { MASTER_ADMIN_PACK, getCountryAdminLabels } = require('./adminRegistry');
 const { assertCountryEnabled, getEnabledCountryCodes } = require('../countryRegistry');
+const auth = require('../auth');
+const searchUsage = require('../services/searchUsage');
+const {
+  STARTER_MASTER_MAX_LEADS,
+  STARTER_MASTER_MAX_DISTRICTS
+} = require('../services/planAccess');
 
 function registerMasterRoutes(app, orchestrator) {
   app.get('/api/master/geo/labels', (req, res) => {
@@ -92,8 +98,41 @@ function registerMasterRoutes(app, orchestrator) {
   });
 
   app.post('/api/master/scrape/start', async (req, res) => {
+    let reservation = null;
+    const uid = req.user?.id || req.user?.uid || '';
+    let key = '';
     try {
       const body = req.body || {};
+      const isResume = Boolean(body.resumeFolderId || body.resumeSessionId || body.sessionId);
+      key = String(req.get?.('Idempotency-Key') || body.idempotencyKey || '').trim();
+      if (!key && isResume) key = `master-resume:${body.resumeFolderId || body.resumeSessionId || body.sessionId}`;
+      if (!key && req.user) {
+        return res.status(400).json({ ok: false, error: 'A search idempotency key is required.' });
+      }
+      if (req.user) {
+        reservation = isResume
+          ? searchUsage.reserveResume(req.user, { edition: 'master', idempotencyKey: key, sourceSessionId: body.resumeSessionId || body.sessionId })
+          : searchUsage.reserve(req.user, { edition: 'master', idempotencyKey: key });
+        if (reservation.duplicate) {
+          return res.json({ ...(reservation.result || {}), ok: true, sessionId: reservation.sessionId, runId: reservation.sessionId, duplicate: true, allowance: { edition: 'master', remaining: null, trial: reservation.trial, duplicate: true } });
+        }
+      }
+      const isSample = Boolean(reservation?.trial);
+
+      const maxLeads = isSample
+        ? Math.min(Number(body.maxLeads || 0) || STARTER_MASTER_MAX_LEADS, STARTER_MASTER_MAX_LEADS)
+        : (body.maxLeads || 0);
+      const maxStateDistricts = isSample
+        ? Math.min(Number(body.maxStateDistricts || STARTER_MASTER_MAX_DISTRICTS), STARTER_MASTER_MAX_DISTRICTS)
+        : (body.maxStateDistricts || 20);
+      if (reservation) {
+        const sourceLimits = reservation.limits || {};
+        const limits = isSample ? {
+          maxLeads: Math.min(Number(body.maxLeads || 0) || STARTER_MASTER_MAX_LEADS, STARTER_MASTER_MAX_LEADS),
+          maxStateDistricts: Math.min(Number(body.maxStateDistricts || STARTER_MASTER_MAX_DISTRICTS), STARTER_MASTER_MAX_DISTRICTS)
+        } : (reservation.resume ? sourceLimits : {});
+        searchUsage.setLimits(uid, key, limits);
+      }
       const result = await startMasterSweep({
         query: body.query || body.category,
         location: body.location || body.city,
@@ -102,18 +141,28 @@ function registerMasterRoutes(app, orchestrator) {
         selectedZones: body.selectedZones,
         resumeSessionId: body.resumeSessionId || body.sessionId,
         resumeFolderId: body.resumeFolderId || '',
-        maxLeads: body.maxLeads || 0,
+        maxLeads,
         depth: body.depth || 6,
         extractEmails: body.extractEmails !== false,
         startZoneIndex: body.startZoneIndex || 0,
-        maxStateDistricts: body.maxStateDistricts || 20,
+        maxStateDistricts,
         ownerUserId: req.user?.id || req.user?.uid || 'default'
       });
-      res.json(result);
+      const response = { ...result, sample: isSample };
+      if (reservation) {
+        const accepted = searchUsage.complete(uid, key, response);
+        response.allowance = { edition: 'master', remaining: reservation.remaining, trial: reservation.trial };
+        if (reservation.resume && reservation.sourceSessionId) searchUsage.linkSession(uid, key, reservation.sourceSessionId);
+        if (reservation.resume && accepted) searchUsage.linkSession(uid, key, accepted.sessionId);
+      }
+      res.json(response);
     } catch (err) {
+      if (reservation && !reservation.duplicate) searchUsage.release(uid, key);
       res.status(err.statusCode || 500).json({
         ok: false,
         error: err.message,
+        reason: err.reason,
+        upgradeRequired: Boolean(err.upgradeRequired),
         suggestions: err.suggestions || []
       });
     }
@@ -122,7 +171,8 @@ function registerMasterRoutes(app, orchestrator) {
   app.post('/api/master/scrape/stop', (req, res) => {
     const out = orchestrator.stopSweep(req.body?.sessionId, {
       ownerUserId: req.user?.id || req.user?.uid,
-      isAdmin: req.user?.role === 'admin' || req.user?.role === 'superadmin'
+      isAdmin: req.user?.role === 'admin' || req.user?.role === 'superadmin',
+      isMaster: true
     });
     res.status(out.statusCode || 200).json(out);
   });

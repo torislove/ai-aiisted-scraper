@@ -72,9 +72,9 @@ export default function CockpitSystemSidebar({
             </div>
             <div style={{ fontSize: 10.5, fontWeight: 650, color: installed && connected ? '#6ee7b7' : '#cbd5e1' }}>
               {installed && connected
-                ? `Extension v${extension.version || '2.1.0'} · Paired`
+                ? `Extension v${extension.version || '3.3.1'} · Paired`
                 : installed
-                  ? `Extension v${extension.version || '2.1.0'} · Ready`
+                  ? `Extension v${extension.version || '3.3.1'} · Ready`
                   : 'Browser Direct Engine'}
             </div>
           </div>

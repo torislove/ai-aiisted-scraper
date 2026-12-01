@@ -20,6 +20,8 @@ const taxonomy = require('./src/taxonomy');
 const folderStore = require('./src/folderStore');
 const orchestrator = require('./src/orchestrator');
 const auth = require('./src/auth');
+const planAccess = require('./src/services/planAccess');
+const searchUsage = require('./src/services/searchUsage');
 const HardwareSafetyEngine = require('./src/services/hardwareSafety');
 const { enrichVendor, enrichBatchLeads, getEnricherStats } = require('./src/services/leadEnricher');
 const { getEngineHealth } = require('./src/services/engineHealth');
@@ -252,14 +254,27 @@ app.get('/api/diagnostics/selftest', async (req, res) => {
 // 2. Authentication System (Client, Master, Admin)
 // -----------------------------------------------------------------------------
 app.get('/api/auth/config', (req, res) => {
-  res.json({
-    authRequired: true,
-    allowSelfSignup: true,
-    firebaseAuthEnabled: true,
-    googleEnabled: false,
-    freeTrialDays: 7,
-    paymentRequired: false
-  });
+  res.json({ authRequired: true, allowSelfSignup: true, firebaseAuthEnabled: true, googleEnabled: false, freeTrialDays: planAccess.STARTER_TRIAL_DAYS, paymentRequired: false });
+});
+
+app.get('/api/auth/plan', requireAuth, (req, res) => {
+  const user = auth.ensurePlanState(requesterId(req));
+  const usage = searchUsage.getUsage(requesterId(req), user);
+  const currentUser = usage ? {
+    ...user,
+    clientSearchesRemaining: usage.client_remaining,
+    masterSampleSearchesRemaining: usage.master_remaining
+  } : user;
+  res.json({ ok: true, user: currentUser, usage, paymentEnabled: false });
+});
+
+app.post('/api/auth/plan-request', requireAuth, (req, res) => {
+  try {
+    const user = auth.requestPlan(requesterId(req), req.body?.plan, req.body?.country);
+    res.json({ ok: true, requested: true, user, message: 'Request saved. Paid access is not activated automatically.' });
+  } catch (err) {
+    res.status(err.statusCode || 400).json({ ok: false, error: err.message });
+  }
 });
 
 app.post('/api/auth/login', authRateLimiter, (req, res) => {
@@ -500,6 +515,33 @@ const handleStartScrape = async (req, res) => {
       : Number(targetLeads || limit || 0);
     const directiveTarget = Number(normalized.directives?.target || 0);
 
+    const usageUserId = requesterId(req);
+    const usageUser = req.user || (usageUserId ? auth.ensurePlanState(usageUserId) : null);
+    const resumeSid = String(resumeSessionId || '').trim();
+    const resumeRequested = Boolean(resumeSid || resumeFolderId);
+    const usageKey = String(req.get('Idempotency-Key') || req.body?.idempotencyKey ||
+      (resumeRequested ? `client-resume:${resumeFolderId || resumeSid}:${Number(startZoneIndex || 0)}` : '')).trim();
+    const reservation = usageUser
+      ? (resumeRequested
+        ? searchUsage.reserveResume(usageUser, { edition: 'client', idempotencyKey: usageKey, sourceSessionId: resumeSid })
+        : searchUsage.reserve(usageUser, { edition: 'client', idempotencyKey: usageKey }))
+      : null;
+    if (reservation?.duplicate) {
+      const prior = reservation.result || {};
+      return res.json({
+        ok: true,
+        sessionId: reservation.sessionId || prior.sessionId,
+        runId: prior.runId || reservation.sessionId,
+        status: prior.status || 'running',
+        duplicate: true,
+        allowance: { edition: 'client', remaining: null, trial: reservation.trial, duplicate: true },
+        normalizedQuery: query,
+        normalizedLocation: location
+      });
+    }
+    if (reservation?.trial && !reservation.resume) searchUsage.setLimits(usageUserId, usageKey, {});
+    const sourceLimits = reservation?.resume ? reservation.limits || {} : {};
+    try {
     const result = await orchestrator.startSweep({
       query,
       location,
@@ -509,7 +551,9 @@ const handleStartScrape = async (req, res) => {
       selectedZones: Array.isArray(selectedZones) ? selectedZones : undefined,
       resumeSessionId: resumeSessionId || sessionId,
       resumeFolderId: typeof resumeFolderId === 'string' ? resumeFolderId : '',
-      maxLeads: requestedMax > 0 ? requestedMax : (directiveTarget > 0 ? directiveTarget : 0),
+      maxLeads: reservation?.resume && Number.isFinite(Number(sourceLimits.maxLeads))
+        ? Math.min(requestedMax > 0 ? requestedMax : Number(sourceLimits.maxLeads), Number(sourceLimits.maxLeads))
+        : (requestedMax > 0 ? requestedMax : (directiveTarget > 0 ? directiveTarget : 0)),
       depth: Number(depth || 6),
       extractEmails: extractEmails !== false,
       startZoneIndex: Number(startZoneIndex || 0),
@@ -518,18 +562,27 @@ const handleStartScrape = async (req, res) => {
         phonesOnly: Boolean(normalized.directives?.phonesOnly),
         websiteOnly: Boolean(normalized.directives?.websiteOnly)
       },
-      ownerUserId: requesterId(req) || 'default'
+      ownerUserId: usageUserId || 'default'
     });
-
+    if (reservation) {
+      const accepted = searchUsage.complete(usageUserId, usageKey, result);
+      if (reservation.resume && resumeSid) searchUsage.linkSession(usageUserId, usageKey, resumeSid);
+      if (reservation.resume && accepted?.sessionId) searchUsage.linkSession(usageUserId, usageKey, accepted.sessionId);
+    }
     res.json({
       ...result,
+      allowance: reservation ? { edition: 'client', remaining: reservation.remaining, trial: reservation.trial } : undefined,
       normalizedQuery: query,
       normalizedLocation: location,
       correctedQuery: normalized.correctedQuery,
       correctedLocation: normalized.correctedLocation
     });
+    } catch (err) {
+      if (reservation) searchUsage.release(usageUserId, usageKey);
+      throw err;
+    }
   } catch (err) {
-    res.status(err.statusCode || 500).json({ ok: false, error: err.message });
+    res.status(err.statusCode || 500).json({ ok: false, error: err.message, reason: err.reason, upgradeRequired: err.upgradeRequired });
   }
 };
 
@@ -547,7 +600,8 @@ const handleStopScrape = (req, res) => {
   const sessionId = req.body?.sessionId || req.query?.sessionId;
   const result = orchestrator.stopSweep(sessionId, {
     ownerUserId: requesterId(req),
-    isAdmin: hasAdminRole(req)
+    isAdmin: hasAdminRole(req),
+    isMaster: String(req.body?.edition || req.headers['x-scraper-edition'] || 'client').toLowerCase() === 'master'
   });
   res.status(result.statusCode || 200).json(result);
 };
@@ -570,16 +624,35 @@ app.post('/api/scrape/resume', async (req, res) => {
     countryRegistry.assertCountryEnabled(f.country || 'IN');
     const nextZone = Math.min(Math.max(0, f.completedZones || 0), Math.max(0, (f.totalZones || 1) - 1));
     const lastRunSid = Array.isArray(f.sessionIds) && f.sessionIds.length ? f.sessionIds[f.sessionIds.length - 1] : undefined;
-    const result = await orchestrator.startSweep({
-      query: f.query,
-      location: f.city,
-      country: f.country,
-      subcategories: f.subcategoriesPlanned?.length ? f.subcategoriesPlanned : undefined,
-      startZoneIndex: nextZone,
-      resumeSessionId: lastRunSid,
-      ownerUserId: requesterId(req) || 'default'
-    });
-    res.json(result);
+    const usageUserId = requesterId(req);
+    const usageUser = req.user || (usageUserId ? auth.ensurePlanState(usageUserId) : null);
+    const isResumeMaster = Boolean(f.isMaster);
+    const resumeKey = `${isResumeMaster ? 'master' : 'client'}-resume:${f.id}:${nextZone}`;
+    const reservation = usageUser
+      ? searchUsage.reserveResume(usageUser, { edition: isResumeMaster ? 'master' : 'client', idempotencyKey: resumeKey, sourceSessionId: lastRunSid || sid })
+      : null;
+    if (reservation?.duplicate) return res.json({ ...(reservation.result || {}), ok: true, sessionId: reservation.sessionId, runId: reservation.sessionId, duplicate: true });
+    try {
+      const limits = reservation?.limits || {};
+      const payload = {
+        query: f.query, location: f.city, country: f.country,
+        subcategories: f.subcategoriesPlanned?.length ? f.subcategoriesPlanned : undefined,
+        startZoneIndex: nextZone, resumeFolderId: f.id,
+        resumeSessionId: lastRunSid, ownerUserId: usageUserId || 'default',
+        maxLeads: Number.isFinite(Number(limits.maxLeads)) ? Number(limits.maxLeads) : 0,
+        maxStateDistricts: Number.isFinite(Number(limits.maxStateDistricts)) ? Number(limits.maxStateDistricts) : undefined
+      };
+      const result = isResumeMaster ? await require('./src/master/masterOrchestrator').startMasterSweep(payload) : await orchestrator.startSweep(payload);
+      if (reservation) {
+        const accepted = searchUsage.complete(usageUserId, resumeKey, result);
+        if (lastRunSid) searchUsage.linkSession(usageUserId, resumeKey, lastRunSid);
+        if (accepted?.sessionId) searchUsage.linkSession(usageUserId, resumeKey, accepted.sessionId);
+      }
+      res.json(result);
+    } catch (err) {
+      if (reservation) searchUsage.release(usageUserId, resumeKey);
+      throw err;
+    }
   } catch (err) {
     res.status(err.statusCode || 500).json({ ok: false, error: err.message });
   }
@@ -716,7 +789,9 @@ const SUBSCRIPTION_PLANS = {
 function requireAdmin(req, res, next) {
   const masterKey = String(process.env.MASTER_KEY || '').trim();
   const suppliedMaster = String(req.headers['x-master-key'] || '').trim();
-  if (masterKey && suppliedMaster && masterKey.length === suppliedMaster.length) {
+  const pathOnly = String(req.originalUrl || req.url || '').split('?')[0];
+  const isVaultIngest = req.method === 'POST' && pathOnly === '/api/admin/vault/ingest';
+  if (isVaultIngest && masterKey && suppliedMaster && masterKey.length === suppliedMaster.length) {
     try {
       if (require('crypto').timingSafeEqual(Buffer.from(masterKey), Buffer.from(suppliedMaster))) {
         req.adminUser = { id: 'usr_admin_vault_sync', role: 'admin', name: 'Sandbox Vault Sync' };
@@ -1249,13 +1324,21 @@ app.post('/api/admin/data/reset-leads', (req, res) => {
 
 app.post('/api/admin/vault/ingest', (req, res) => {
   const incoming = Array.isArray(req.body?.leads) ? req.body.leads : [];
+  if (incoming.length > 100) {
+    return res.status(413).json({ ok: false, success: false, error: 'Vault batches are limited to 100 leads.' });
+  }
   let saved = 0;
   for (const raw of incoming) {
     if (!raw || (!raw.name && !raw.title)) continue;
-    const out = store.saveVendor(raw, raw.sessionId || `vault_sync_${raw.sandboxOriginId || 'sandbox'}`);
+    // This is the central receiver: do not echo records back to a configured sender.
+    const out = store.saveVendor(
+      raw,
+      raw.sessionId || `vault_sync_${raw.sandboxOriginId || 'sandbox'}`,
+      { skipVaultSync: true }
+    );
     if (out) saved += 1;
   }
-  res.json({ ok: true, success: true, ingested: saved });
+  res.json({ ok: true, success: true, received: incoming.length, ingested: saved });
 });
 
 app.get('/api/admin/vault/leads', (req, res) => {
@@ -1342,7 +1425,7 @@ app.delete(['/api/sessions/:id', '/api/sessions'], (req, res) => {
   if (detail && !folderStore.canAccessFolder(detail.folder, requesterId(req), hasAdminRole(req))) {
     return res.status(403).json({ ok: false, error: 'This session belongs to another workspace.' });
   }
-  orchestrator.stopSweep(id, { ownerUserId: requesterId(req), isAdmin: hasAdminRole(req) });
+  orchestrator.stopSweep(id, { ownerUserId: requesterId(req), isAdmin: hasAdminRole(req), isMaster: null });
   orchestrator.activeSessions.delete(id);
   folderStore.deleteFolder(id);
   res.json({ ok: true, deleted: id });

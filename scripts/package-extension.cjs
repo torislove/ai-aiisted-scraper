@@ -167,11 +167,12 @@ function main() {
   const ffManifestPath = path.join(firefoxTmp, 'manifest.json');
   const ffSource = path.join(EXT_SRC, 'manifest.firefox.json');
   const ffManifest = JSON.parse(fs.readFileSync(fs.existsSync(ffSource) ? ffSource : ffManifestPath, 'utf8'));
-  ffManifest.version = version;
+  const firefoxVersion = ffManifest.version || version || '3.3.1';
+  ffManifest.version = firefoxVersion;
   ffManifest.browser_specific_settings = ffManifest.browser_specific_settings || {
     gecko: {
       id: 'scraper-ram-turbo@scraper.co.in',
-      strict_min_version: '140.0',
+      strict_min_version: '142.0',
       data_collection_permissions: { required: ['websiteContent'], optional: ['technicalAndInteraction'] }
     }
   };
@@ -188,7 +189,7 @@ function main() {
     if (fs.existsSync(stale)) fs.unlinkSync(stale);
   }
 
-  const firefoxZip = path.join(OUT_DIR, `scraper-ram-turbo-firefox-v${version}.zip`);
+  const firefoxZip = path.join(OUT_DIR, `scraper-ram-turbo-firefox-v${firefoxVersion}.zip`);
   const firefoxLatest = path.join(OUT_DIR, 'scraper-ram-turbo-firefox.zip');
   const firefoxKb = createZip(firefoxTmp, firefoxZip);
   fs.copyFileSync(firefoxZip, firefoxLatest);

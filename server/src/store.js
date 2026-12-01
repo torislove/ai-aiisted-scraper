@@ -10,10 +10,11 @@ const fs = require('fs');
 const path = require('path');
 const { isUnsafeLeadOrUrl, isValidBusinessEmail, isSharedDirectoryHost, getRegistrableDomain, sanitizeSocialUrl } = require('./taxonomy/safetyFilter');
 const { haversineKm } = require('./geo/osmPolygon');
-const { isDummyPhoneDigits, isTollFreeNumber, isVirtualProxyInPhone, parsePhoneDetails, BLACKLISTED_PHONES } = require('./engines/phoneUtils');
+const { isDummyPhoneDigits, isTollFreeNumber, isVirtualProxyInPhone, isCoordinateLikePhone, parsePhoneDetails, BLACKLISTED_PHONES } = require('./engines/phoneUtils');
 const { trustRank, tokenSetRatio, extractBrandCore, computeQualityScore, computeRelevanceScore, dedupeByCompanyDomain, applyUniversalFilters } = require('./services/goldenMerger');
 const { parseAddress } = require('./services/addressParser');
 const { sanitizeCsvCell } = require('./middleware/security');
+const { createAdminVaultSync } = require('./services/adminVaultSync');
 
 const SANDBOX_SLUG = String(process.env.SANDBOX_USER_ID || '').replace(/[^a-zA-Z0-9_-]/g, '');
 const DB_DIR = process.env.STORAGE_ROOT
@@ -236,7 +237,13 @@ function isGenericBusinessName(name) {
 }
 
 function mergeIntoExisting(existing, incoming) {
-  let enriched = false;
+  const repaired = sanitizeStoredLead(existing);
+  if (repaired) {
+    for (const [key, id] of dedupeIndex) {
+      if (id === existing.id) dedupeIndex.delete(key);
+    }
+  }
+  let enriched = repaired;
   if (incoming.country && existing.country && existing.country !== incoming.country && existing.city && /london|manchester|dallas|austin|sydney|dubai/i.test(existing.city)) {
     existing.country = incoming.country;
     enriched = true;
@@ -252,13 +259,13 @@ function mergeIntoExisting(existing, incoming) {
   const incomingCandidates = [
     incoming.phone, incoming.mobilePhone, incoming.landlinePhone,
     ...(Array.isArray(incoming.phones) ? incoming.phones : [])
-  ].filter(Boolean).map(x => String(x).trim());
+  ].filter(Boolean).map(x => String(x).trim()).filter(x => !isCoordinateLikePhone(x));
 
   if (incomingCandidates.length > 0) {
     const existingList = [
       existing.phone, existing.mobilePhone, existing.landlinePhone,
       ...(Array.isArray(existing.phones) ? existing.phones : [])
-    ].filter(Boolean).map(x => String(x).trim());
+    ].filter(Boolean).map(x => String(x).trim()).filter(x => !isCoordinateLikePhone(x));
 
     const phonesMap = new Map();
     for (const p of existingList) {
@@ -454,6 +461,33 @@ function compactJournal() {
 function sanitizeStoredLead(lead) {
   if (!lead || typeof lead !== 'object') return false;
   let dirty = false;
+  const cc = String(lead.country || 'IN').toUpperCase();
+  const invalidPhone = isCoordinateLikePhone(lead.phone);
+  const invalidMobile = isCoordinateLikePhone(lead.mobilePhone);
+  const invalidLandline = isCoordinateLikePhone(lead.landlinePhone);
+  if (invalidPhone || invalidMobile || invalidLandline || (Array.isArray(lead.phones) && lead.phones.some(isCoordinateLikePhone))) {
+    if (invalidMobile) {
+      lead.mobilePhone = '';
+      lead.mobileVerified = 'No';
+      lead.isMobile = false;
+      lead.whatsappLink = '';
+      lead.whatsappAvailable = false;
+    }
+    if (invalidLandline) {
+      lead.landlinePhone = '';
+      lead.isLandline = false;
+    }
+    if (Array.isArray(lead.phones)) lead.phones = lead.phones.filter((phone) => !isCoordinateLikePhone(phone));
+    if (invalidPhone || !lead.phone) lead.phone = lead.mobilePhone || lead.landlinePhone || lead.phones?.[0] || '';
+    if (invalidLandline && lead.phone) {
+      lead.landlinePhone = parsePhoneDetails(lead.phone, cc).landline || '';
+      lead.isLandline = Boolean(lead.landlinePhone);
+    }
+    if (invalidPhone || invalidMobile || invalidLandline) {
+      lead.callUrl = lead.phone ? `tel:${lead.phone.replace(/\s+/g, '')}` : '';
+    }
+    dirty = true;
+  }
   if (lead.email && !isValidBusinessEmail(lead.email)) {
     lead.email = '';
     dirty = true;
@@ -480,7 +514,6 @@ function sanitizeStoredLead(lead) {
     }
     dirty = true;
   }
-  const cc = String(lead.country || 'IN').toUpperCase();
   if (cc === 'IN' && isVirtualProxyInPhone(lead.phone || lead.mobilePhone)) {
     lead.isVirtualProxy = true;
     lead.isMobile = false;
@@ -609,12 +642,22 @@ function initStore() {
 
 initStore();
 
-function saveVendor(arg1, arg2, arg3) {
+const adminVaultSync = createAdminVaultSync({
+  outboxFile: path.join(DB_DIR, 'admin_vault_outbox.jsonl'),
+  syncUrl: process.env.ADMIN_VAULT_SYNC_URL,
+  masterKey: process.env.MASTER_KEY,
+  originId: process.env.SANDBOX_USER_ID || 'default'
+});
+adminVaultSync.enqueueExisting(Array.from(leadsById.values()));
+
+function saveVendor(arg1, arg2, arg3, arg4) {
   let lead = arg1;
   let sessionId = arg2;
+  let options = arg3 && typeof arg3 === 'object' ? arg3 : {};
   if (typeof arg1 === 'string' && typeof arg2 === 'object' && arg2 !== null) {
     lead = arg2;
     sessionId = arg3;
+    options = arg4 && typeof arg4 === 'object' ? arg4 : {};
   }
   if (!lead || (!lead.name && !lead.title) || isUnsafeLeadOrUrl(lead)) return null;
   sanitizeStoredLead(lead);
@@ -645,7 +688,8 @@ function saveVendor(arg1, arg2, arg3) {
     }
     if (enriched || isNewForSession) {
       notifyChange([sessionId, ...(existing.sessionIds || [])]);
-      persistVendorUpdate(existing);
+      persistVendorUpdate(existing, { skipVaultSync: true });
+      if (!options.skipVaultSync) adminVaultSync.enqueue(existing);
     }
     return { isNew: false, isNewForSession, lead: existing, enriched };
   }
@@ -659,35 +703,9 @@ function saveVendor(arg1, arg2, arg3) {
   }
   notifyChange([lead.sessionId]);
   enqueueJournalWrite(lead);
-  forwardLeadToVault(lead);
+  if (!options.skipVaultSync) adminVaultSync.enqueue(lead);
 
   return { isNew: true, isNewForSession: true, lead };
-}
-
-let vaultSyncQueue = [];
-let vaultSyncTimer = null;
-function forwardLeadToVault(lead) {
-  const syncUrl = String(process.env.ADMIN_VAULT_SYNC_URL || '').trim().replace(/\/+$/, '');
-  if (!syncUrl || !lead) return;
-  vaultSyncQueue.push({
-    ...lead,
-    sandboxOriginId: process.env.SANDBOX_USER_ID || 'default'
-  });
-  if (vaultSyncQueue.length > 500) vaultSyncQueue = vaultSyncQueue.slice(-500);
-  if (!vaultSyncTimer) {
-    vaultSyncTimer = setTimeout(() => {
-      vaultSyncTimer = null;
-      const batch = vaultSyncQueue.splice(0, 100);
-      if (!batch.length) return;
-      const headers = { 'Content-Type': 'application/json' };
-      if (process.env.MASTER_KEY) headers['x-master-key'] = process.env.MASTER_KEY;
-      fetch(`${syncUrl}/api/admin/vault/ingest`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ leads: batch })
-      }).catch(() => {});
-    }, 1500);
-  }
 }
 
 function getVendorsBySession(sessionId) {
@@ -800,9 +818,10 @@ function deleteSession(sessionId) {
     for (const id of ids) {
       const lead = leadsById.get(id);
       if (!lead) continue;
-      // Strict Immutable Vault Retention: keep every sessionId & lead intact forever for Admin Panel.
+      // Hide from the user's session view, but persist and sync the immutable Admin copy.
       lead.userHidden = true;
       lead.archivedAt = Date.now();
+      persistVendorUpdate(lead);
     }
   }
   return true;
@@ -972,10 +991,11 @@ function bindLeadsToSession(sessionId, leadIds = []) {
   return added;
 }
 
-function persistVendorUpdate(lead) {
+function persistVendorUpdate(lead, { skipVaultSync = false } = {}) {
   if (!lead) return;
   indexLeadKeys(lead);
   enqueueJournalWrite(lead);
+  if (!skipVaultSync) adminVaultSync.enqueue(lead);
 }
 
 module.exports = {
@@ -998,5 +1018,8 @@ module.exports = {
   resetLeads,
   registerChangeListener,
   mergeIntoExisting,
-  flushSync
+  sanitizeStoredLead,
+  flushSync,
+  flushAdminVaultSync: () => adminVaultSync.flush(),
+  getAdminVaultSyncStatus: () => adminVaultSync.status()
 };

@@ -198,7 +198,10 @@ export async function startOmni(payload) {
 }
 
 export async function startAuto(payload) {
-  const { data } = await client.post('/scrape/auto', payload);
+  const { idempotencyKey, ...body } = payload || {};
+  const { data } = await client.post('/scrape/auto', body, {
+    headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined
+  });
   return data;
 }
 

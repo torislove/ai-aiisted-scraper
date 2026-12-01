@@ -2,12 +2,12 @@
   "manifest_version": 3,
   "name": "Scraper.co.in — Web Accelerator",
   "short_name": "Web Accelerator",
-  "version": "2.1.0",
+  "version": "3.3.1",
   "description": "Cockpit hardware telemetry and server-governed local accelerator for Scraper.co.in (Client & Master).",
   "browser_specific_settings": {
     "gecko": {
       "id": "scraper-ram-turbo@scraper.co.in",
-      "strict_min_version": "140.0",
+      "strict_min_version": "142.0",
       "data_collection_permissions": {
         "required": ["websiteContent"],
         "optional": ["technicalAndInteraction"]

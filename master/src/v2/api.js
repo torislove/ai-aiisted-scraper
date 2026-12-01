@@ -393,6 +393,10 @@ export function setActiveStreamSessionId(sessionId) {
   return activeMasterSessionId;
 }
 
+export function getActiveStreamSessionId() {
+  return activeMasterSessionId;
+}
+
 function masterStreamQuery() {
   const uid = getUserId();
   const parts = ['scope=master', 'isMaster=true', `uid=${encodeURIComponent(uid)}`];

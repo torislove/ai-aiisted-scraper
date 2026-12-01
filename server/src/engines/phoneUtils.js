@@ -65,6 +65,15 @@ function isTollFreeNumber(rawOrDigits) {
          /\b1800\s*\d{3,}/i.test(str);
 }
 
+function isCoordinateLikePhone(raw) {
+  const value = String(raw || '').trim();
+  const match = value.match(/^([+-]?\d{1,3}\.\d+)[\s,;|/]+([+-]?\d{1,3}\.\d+)(?:[\s,;|/]+([+-]?\d{1,6}(?:\.\d+)?))?$/);
+  if (!match) return false;
+  const lat = Number(match[1]);
+  const lng = Number(match[2]);
+  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+}
+
 const JD_VIRTUAL_P4 = new Set([
   '8401', '7383', '8460', '8128', '9035', '8197', '9731', '9606',
   '9054', '7041', '9972', '9724', '7411', '8511', '8105', '8123',
@@ -85,7 +94,7 @@ function parsePhoneDetails(rawPhone, countryCode = 'IN') {
   const empty = { primary: '', mobile: '', landline: '', isMobile: false, isLandline: false, mobileVerified: 'No', whatsappLink: '' };
   if (!rawPhone) return empty;
   const raw = String(rawPhone).trim();
-  if (!raw || /requires|obfuscated/i.test(raw)) return empty;
+  if (!raw || /requires|obfuscated/i.test(raw) || isCoordinateLikePhone(raw)) return empty;
 
   const cc = String(countryCode || 'IN').toUpperCase();
   const rawDigits = raw.replace(/\D/g, '');
@@ -262,6 +271,7 @@ module.exports = {
   JD_VIRTUAL_P4,
   isDummyPhoneDigits,
   isTollFreeNumber,
+  isCoordinateLikePhone,
   isVirtualProxyInPhone,
   parsePhoneDetails,
   extractPhonesFromText

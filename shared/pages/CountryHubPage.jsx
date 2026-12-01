@@ -12,6 +12,7 @@ import {
   MapPin, Phone, Clock, Globe2, ArrowRight, Play, Rocket, CheckCircle2, Shield
 } from 'lucide-react';
 import { COUNTRIES, getCountryByCode } from '../data/countries';
+import { getSeoPage, getSeoPagesForCountry } from '../data/seoPages';
 import FlagChip, { FlagSphere } from '../ui/FlagChip';
 import LiquidButton from '../ui/LiquidButton';
 import { Skeleton } from '../ui/Primitives';
@@ -26,54 +27,68 @@ function humanizeSlug(slug = '') {
 }
 
 export default function CountryHubPage({ apiBase = '/api', suggestFn }) {
-  const { countryCode = 'in', citySlug, subvectorSlug } = useParams();
+  const { countryCode = 'in', stateSlug, citySlug, subvectorSlug } = useParams();
   const navigate = useNavigate();
   const country = getCountryByCode(countryCode);
+  const supportedCountry = COUNTRIES.some((item) => item.code.toLowerCase() === String(countryCode).toLowerCase());
+  const seoPage = stateSlug && citySlug && subvectorSlug
+    ? getSeoPage(country.code, stateSlug, citySlug, subvectorSlug)
+    : null;
+  const unsupportedNestedRoute = !supportedCountry || (Boolean(stateSlug || citySlug || subvectorSlug) && !seoPage);
   const hasNativeLang = Boolean(country.localizedCopy);
 
   const [useNativeLang, setUseNativeLang] = useState(hasNativeLang);
-  const [query, setQuery] = useState(() => humanizeSlug(subvectorSlug) || country.vocabulary[0]?.category || 'Hospitals');
-  const [city, setCity] = useState(() => humanizeSlug(citySlug) || country.defaultCity);
+  const [query, setQuery] = useState(() => seoPage?.category || country.vocabulary[0]?.category || 'Hospitals');
+  const [city, setCity] = useState(() => seoPage?.city || country.defaultCity);
   const [preview, setPreview] = useState({ loading: false, error: '', leads: [] });
 
   useEffect(() => {
     setUseNativeLang(Boolean(country.localizedCopy));
-    setQuery(humanizeSlug(subvectorSlug) || country.vocabulary[0]?.category || 'Hospitals');
-    setCity(humanizeSlug(citySlug) || country.defaultCity);
+    setQuery(seoPage?.category || country.vocabulary[0]?.category || 'Hospitals');
+    setCity(seoPage?.city || country.defaultCity);
     setPreview({ loading: false, error: '', leads: [] });
-  }, [country.code, citySlug, subvectorSlug]);
+  }, [country.code, citySlug, subvectorSlug, seoPage]);
 
-  // Inject per-country document title, meta description, and hreflang links
+  // Route-specific metadata stays aligned with the generated static SEO pages.
   useEffect(() => {
-    const prevTitle = document.title;
-    document.title = `${country.name} Business Contact Discovery (${country.code}) — Scraper.co.in`;
+    const canonicalUrl = `https://scraper.co.in${seoPage?.path || `/leads/${country.code.toLowerCase()}`}`;
+    const title = seoPage?.title || `${country.name} Business Search Markets — Scraper.co.in`;
+    const description = seoPage?.description || `Explore supported business-search locations, local industry terminology and search workflows for ${country.name}. Results depend on available public sources and are not guaranteed to be complete or independently verified.`;
+    const previousTitle = document.title;
+    document.title = title;
 
-    const metaDesc = document.querySelector('meta[name="description"]');
-    const prevDesc = metaDesc?.getAttribute('content') || '';
-    if (metaDesc) {
-      metaDesc.setAttribute(
-        'content',
-        `Search publicly listed businesses, clinics, and trades across ${country.name} (${country.phone}). Separate direct mobiles and landlines, filter by category, and export CSV or vCard.`
-      );
-    }
-
+    const setMeta = (selector, attribute, value) => {
+      const element = document.querySelector(selector);
+      const previous = element?.getAttribute(attribute) || '';
+      element?.setAttribute(attribute, value);
+      return () => element?.setAttribute(attribute, previous);
+    };
+    const restoreDescription = setMeta('meta[name="description"]', 'content', description);
+    const restoreRobots = setMeta('meta[name="robots"]', 'content', unsupportedNestedRoute ? 'noindex,follow' : 'index,follow');
+    const restoreCanonical = setMeta('link[rel="canonical"]', 'href', canonicalUrl);
+    const restoreOgTitle = setMeta('meta[property="og:title"]', 'content', title);
+    const restoreOgDescription = setMeta('meta[property="og:description"]', 'content', description);
+    const restoreOgUrl = setMeta('meta[property="og:url"]', 'content', canonicalUrl);
+    const restoreTwitterTitle = setMeta('meta[name="twitter:title"]', 'content', title);
+    const restoreTwitterDescription = setMeta('meta[name="twitter:description"]', 'content', description);
     const injected = [];
     for (const c of COUNTRIES) {
       const link = document.createElement('link');
       link.rel = 'alternate';
-      link.hreflang = c.localizedCopy?.langCode ? `${c.localizedCopy.langCode}-${c.code}` : `en-${c.code}`;
-      link.href = `${window.location.origin}/leads/${c.code.toLowerCase()}`;
+      link.hreflang = `en-${c.code}`;
+      link.href = `https://scraper.co.in/leads/${c.code.toLowerCase()}`;
       link.dataset.lpHreflang = '1';
       document.head.appendChild(link);
       injected.push(link);
     }
 
     return () => {
-      document.title = prevTitle;
-      if (metaDesc && prevDesc) metaDesc.setAttribute('content', prevDesc);
+      document.title = previousTitle;
+      restoreDescription(); restoreRobots(); restoreCanonical(); restoreOgTitle(); restoreOgDescription();
+      restoreOgUrl(); restoreTwitterTitle(); restoreTwitterDescription();
       injected.forEach((el) => el.remove());
     };
-  }, [country]);
+  }, [country, seoPage, unsupportedNestedRoute]);
 
   const runPreview = useCallback(
     async (qInput, cInput) => {
@@ -134,13 +149,15 @@ export default function CountryHubPage({ apiBase = '/api', suggestFn }) {
           </div>
 
           <h1 style={{ margin: '0 0 10px', fontSize: 'clamp(1.75rem, 3.4vw, 2.5rem)', fontWeight: 800, color: 'var(--lp-ink)', letterSpacing: '-0.025em' }}>
-            {copy ? copy.headline : `Public Business Contact Discovery in ${country.name}`}
+            {seoPage ? `${seoPage.category} in ${seoPage.city}, ${seoPage.state}` : copy ? copy.headline : `Business Search in ${country.name}`}
           </h1>
 
           <p style={{ margin: '0 0 20px', maxWidth: 660, fontSize: 14, color: 'var(--lp-ink-3)', lineHeight: 1.6 }}>
-            {copy
-              ? copy.subheadline
-              : `Search publicly listed establishments across ${country.name} (${country.adminHierarchy}), separating mobile numbers from fixed lines with category-level filtering.`}
+            {seoPage
+              ? `Use the Client workflow to prepare a local search for ${seoPage.category.toLowerCase()} in ${seoPage.city}. The selected area is in ${seoPage.state}, ${country.name}. Results depend on source availability and may be incomplete; contact details are not guaranteed to be independently verified.`
+              : copy
+                ? copy.subheadline
+                : `Explore the supported ${country.adminHierarchy.toLowerCase()} search flow for publicly listed businesses in ${country.name}. Results depend on available sources and may be incomplete.`}
           </p>
 
           <div style={{ width: '100%', maxWidth: 780, textAlign: 'left' }}>
@@ -157,6 +174,12 @@ export default function CountryHubPage({ apiBase = '/api', suggestFn }) {
               ctaLabel={copy ? copy.ctaPreview : 'Preview 10 Leads'}
             />
           </div>
+
+          {unsupportedNestedRoute && (
+            <p role="status" style={{ margin: '10px 0 0', color: 'var(--lp-ink-3)', fontSize: 13 }}>
+              This category and location combination is not in the published guide. Browse the verified market directory below.
+            </p>
+          )}
 
           {/* Target Cities */}
           <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 6, marginTop: 4, marginBottom: 12 }}>
@@ -266,6 +289,23 @@ export default function CountryHubPage({ apiBase = '/api', suggestFn }) {
                   Preview in {v.sampleCity} →
                 </button>
               </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Curated category and location pages */}
+        <section className="lp-glass-subtle" style={{ padding: 24 }}>
+          <h2 style={{ margin: '0 0 12px', fontSize: 17, fontWeight: 800, color: 'var(--lp-ink)' }}>
+            Browse published {country.name} category and location guides
+          </h2>
+          <p style={{ margin: '0 0 14px', fontSize: 13, color: 'var(--lp-ink-3)', lineHeight: 1.6 }}>
+            These guides are based on the product's curated market vocabulary and supported search locations. They are not generated from individual user searches, and they do not represent live lead counts.
+          </p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
+            {getSeoPagesForCountry(country.code).map((page) => (
+              <Link key={page.path} to={page.path} style={{ padding: '10px 12px', borderRadius: 10, background: '#fff', border: '1px solid rgba(15,23,42,0.08)', color: '#0369a1', fontSize: 12.5, fontWeight: 700, textDecoration: 'none' }}>
+                {page.category} in {page.city}
+              </Link>
             ))}
           </div>
         </section>

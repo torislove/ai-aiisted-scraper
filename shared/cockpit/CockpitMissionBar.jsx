@@ -7,6 +7,7 @@ export default function CockpitMissionBar({
   city = '',
   country = 'IN',
   scanning = false,
+  stopping = false,
   onNewSearch,
   onStopSweep,
   onExportCsv,
@@ -52,9 +53,11 @@ export default function CockpitMissionBar({
             size="sm"
             icon={Square}
             onClick={onStopSweep}
-            style={{ height: 32, padding: '0 11px', fontSize: 11.5, borderRadius: 9 }}
+            disabled={stopping}
+            ariaLabel={stopping ? 'Stopping sweep' : 'Stop sweep'}
+            style={{ height: 32, padding: '0 11px', fontSize: 11.5, borderRadius: 9, opacity: stopping ? 0.72 : 1 }}
           >
-            Stop Sweep
+            {stopping ? 'Stopping…' : 'Stop Sweep'}
           </LiquidButton>
         )}
         <LiquidButton

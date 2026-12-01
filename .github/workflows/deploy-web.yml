@@ -1,16 +1,6 @@
 name: deploy-web
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "client/**"
-      - "master/**"
-      - "admin/**"
-      - "shared/**"
-      - "firebase.json"
-      - ".firebaserc"
-      - ".github/workflows/deploy-web.yml"
   pull_request:
     branches: [main]
     paths:
@@ -20,6 +10,10 @@ on:
       - "shared/**"
       - "firebase.json"
       - ".firebaserc"
+      - "tests/**"
+      - "scripts/check-lines.mjs"
+      - "scripts/check-parity.mjs"
+      - ".github/workflows/verify.yml"
       - ".github/workflows/deploy-web.yml"
   workflow_dispatch:
     inputs:
@@ -33,6 +27,11 @@ on:
           - client
           - master
           - admin
+      confirm_production_release:
+        description: "Explicitly authorize a live Firebase Hosting release (protect the production environment with required reviewers)"
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -47,27 +46,17 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 
 jobs:
-  quality-gate:
-    name: Parity & Line Budget Gate
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Verify line budget & parity rules
-        run: |
-          node scripts/check-lines.mjs
-          node scripts/check-parity.mjs
+  full-verification:
+    name: Full CI Verification
+    uses: ./.github/workflows/verify.yml
 
   deploy-client:
     name: Build & Deploy Client + Landing
-    needs: quality-gate
+    needs: full-verification
     if: github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'client'
     runs-on: ubuntu-latest
+    environment:
+      name: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_production_release && 'production' || 'validation' }}
     timeout-minutes: 20
     env:
       VITE_API_URL: ${{ vars.VITE_API_URL || 'https://api.scraper.co.in/api' }}
@@ -96,20 +85,38 @@ jobs:
       - name: Build Client production bundle
         run: npm run build --prefix client
 
-      - name: Check Firebase credentials
+      - name: Verify production API readiness
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_production_release
+        env:
+          HEALTH_URL: ${{ vars.VITE_BACKEND_URL || 'https://api.scraper.co.in' }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if curl -fsS --max-time 8 "${HEALTH_URL%/}/api/health" >/dev/null; then
+              echo "Production API health check passed."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Production API is not healthy at ${HEALTH_URL}/api/health; refusing to publish the frontend."
+          exit 1
+
+      - name: Check Firebase service-account credentials
         id: creds
         env:
           SA_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          FB_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
         run: |
           if [ -n "$SA_KEY" ]; then
             echo "mode=service_account" >> "$GITHUB_OUTPUT"
-          elif [ -n "$FB_TOKEN" ]; then
-            echo "mode=token" >> "$GITHUB_OUTPUT"
           else
             echo "mode=skip" >> "$GITHUB_OUTPUT"
-            echo "::notice title=Firebase Credentials Not Configured Yet::Client build & lint passed! Add FIREBASE_SERVICE_ACCOUNT or FIREBASE_TOKEN in GitHub Secrets to activate live Firebase Hosting deployment."
+            echo "::notice title=Firebase Credentials Missing::Build passed; configure FIREBASE_SERVICE_ACCOUNT before publishing."
           fi
+
+      - name: Fail production release when Firebase credentials are missing
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_production_release && steps.creds.outputs.mode == 'skip'
+        run: |
+          echo "::error::Production release was confirmed, but FIREBASE_SERVICE_ACCOUNT is missing."
+          exit 1
 
       - name: Deploy PR Preview (Client)
         if: github.event_name == 'pull_request' && steps.creds.outputs.mode == 'service_account'
@@ -122,7 +129,7 @@ jobs:
           expires: 7d
 
       - name: Deploy Live via Service Account (Client -> scraper.co.in)
-        if: github.event_name != 'pull_request' && steps.creds.outputs.mode == 'service_account'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_production_release && steps.creds.outputs.mode == 'service_account'
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
@@ -131,19 +138,13 @@ jobs:
           target: client
           channelId: live
 
-      - name: Deploy Live via Firebase Token (Client -> scraper.co.in)
-        if: github.event_name != 'pull_request' && steps.creds.outputs.mode == 'token'
-        env:
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
-          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID || 'scraper-37c72' }}
-        run: |
-          npx --yes firebase-tools@latest deploy --only hosting:client --project "$FIREBASE_PROJECT_ID" --token "$FIREBASE_TOKEN"
-
   deploy-master:
     name: Build & Deploy Master Fleet
-    needs: quality-gate
+    needs: full-verification
     if: github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'master'
     runs-on: ubuntu-latest
+    environment:
+      name: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_production_release && 'production' || 'validation' }}
     timeout-minutes: 20
     env:
       VITE_API_URL: ${{ vars.VITE_API_URL || 'https://api.scraper.co.in/api' }}
@@ -176,20 +177,38 @@ jobs:
         env:
           VITE_EDITION: master
 
-      - name: Check Firebase credentials
+      - name: Verify production API readiness
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_production_release
+        env:
+          HEALTH_URL: ${{ vars.VITE_BACKEND_URL || 'https://api.scraper.co.in' }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if curl -fsS --max-time 8 "${HEALTH_URL%/}/api/health" >/dev/null; then
+              echo "Production API health check passed."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Production API is not healthy at ${HEALTH_URL}/api/health; refusing to publish the frontend."
+          exit 1
+
+      - name: Check Firebase service-account credentials
         id: creds
         env:
           SA_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          FB_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
         run: |
           if [ -n "$SA_KEY" ]; then
             echo "mode=service_account" >> "$GITHUB_OUTPUT"
-          elif [ -n "$FB_TOKEN" ]; then
-            echo "mode=token" >> "$GITHUB_OUTPUT"
           else
             echo "mode=skip" >> "$GITHUB_OUTPUT"
-            echo "::notice title=Firebase Credentials Not Configured Yet::Master build & lint passed! Add FIREBASE_SERVICE_ACCOUNT or FIREBASE_TOKEN in GitHub Secrets to activate live Firebase Hosting deployment."
+            echo "::notice title=Firebase Credentials Missing::Build passed; configure FIREBASE_SERVICE_ACCOUNT before publishing."
           fi
+
+      - name: Fail production release when Firebase credentials are missing
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_production_release && steps.creds.outputs.mode == 'skip'
+        run: |
+          echo "::error::Production release was confirmed, but FIREBASE_SERVICE_ACCOUNT is missing."
+          exit 1
 
       - name: Deploy PR Preview (Master)
         if: github.event_name == 'pull_request' && steps.creds.outputs.mode == 'service_account'
@@ -202,7 +221,7 @@ jobs:
           expires: 7d
 
       - name: Deploy Live via Service Account (Master -> master.scraper.co.in)
-        if: github.event_name != 'pull_request' && steps.creds.outputs.mode == 'service_account'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_production_release && steps.creds.outputs.mode == 'service_account'
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
@@ -211,19 +230,13 @@ jobs:
           target: master
           channelId: live
 
-      - name: Deploy Live via Firebase Token (Master -> master.scraper.co.in)
-        if: github.event_name != 'pull_request' && steps.creds.outputs.mode == 'token'
-        env:
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
-          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID || 'scraper-37c72' }}
-        run: |
-          npx --yes firebase-tools@latest deploy --only hosting:master --project "$FIREBASE_PROJECT_ID" --token "$FIREBASE_TOKEN"
-
   deploy-admin:
     name: Build & Deploy Admin Panel
-    needs: quality-gate
+    needs: full-verification
     if: github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'admin'
     runs-on: ubuntu-latest
+    environment:
+      name: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_production_release && 'production' || 'validation' }}
     timeout-minutes: 15
     env:
       VITE_API_URL: ${{ vars.VITE_API_URL || 'https://api.scraper.co.in/api' }}
@@ -247,20 +260,38 @@ jobs:
       - name: Build Admin production bundle
         run: npm run build --prefix admin
 
-      - name: Check Firebase credentials
+      - name: Verify production API readiness
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_production_release
+        env:
+          HEALTH_URL: ${{ vars.VITE_BACKEND_URL || 'https://api.scraper.co.in' }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if curl -fsS --max-time 8 "${HEALTH_URL%/}/api/health" >/dev/null; then
+              echo "Production API health check passed."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Production API is not healthy at ${HEALTH_URL}/api/health; refusing to publish the frontend."
+          exit 1
+
+      - name: Check Firebase service-account credentials
         id: creds
         env:
           SA_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          FB_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
         run: |
           if [ -n "$SA_KEY" ]; then
             echo "mode=service_account" >> "$GITHUB_OUTPUT"
-          elif [ -n "$FB_TOKEN" ]; then
-            echo "mode=token" >> "$GITHUB_OUTPUT"
           else
             echo "mode=skip" >> "$GITHUB_OUTPUT"
-            echo "::notice title=Firebase Credentials Not Configured Yet::Admin build passed! Add FIREBASE_SERVICE_ACCOUNT or FIREBASE_TOKEN in GitHub Secrets to activate live Firebase Hosting deployment."
+            echo "::notice title=Firebase Credentials Missing::Build passed; configure FIREBASE_SERVICE_ACCOUNT before publishing."
           fi
+
+      - name: Fail production release when Firebase credentials are missing
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_production_release && steps.creds.outputs.mode == 'skip'
+        run: |
+          echo "::error::Production release was confirmed, but FIREBASE_SERVICE_ACCOUNT is missing."
+          exit 1
 
       - name: Deploy PR Preview (Admin)
         if: github.event_name == 'pull_request' && steps.creds.outputs.mode == 'service_account'
@@ -273,7 +304,7 @@ jobs:
           expires: 7d
 
       - name: Deploy Live via Service Account (Admin -> admin.scraper.co.in)
-        if: github.event_name != 'pull_request' && steps.creds.outputs.mode == 'service_account'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_production_release && steps.creds.outputs.mode == 'service_account'
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
@@ -281,11 +312,3 @@ jobs:
           projectId: ${{ vars.FIREBASE_PROJECT_ID || 'scraper-37c72' }}
           target: admin
           channelId: live
-
-      - name: Deploy Live via Firebase Token (Admin -> admin.scraper.co.in)
-        if: github.event_name != 'pull_request' && steps.creds.outputs.mode == 'token'
-        env:
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
-          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID || 'scraper-37c72' }}
-        run: |
-          npx --yes firebase-tools@latest deploy --only hosting:admin --project "$FIREBASE_PROJECT_ID" --token "$FIREBASE_TOKEN"

@@ -5,34 +5,34 @@
  */
 
 import { safeStr } from '../v2/utils/safeTypes.js';
-import { parseAdaptivePhone, candidatesFrom, isObviousSequence, INDIAN_MOBILE_RE, PHONE_LIKE } from './phoneBase.js';
+import { parseAdaptivePhone, candidatesFrom, isObviousSequence, isCoordinateLikePhone, INDIAN_MOBILE_RE, PHONE_LIKE } from './phoneBase.js';
 import { parseIndianPhone, isIndianMobile, isIndianLandline } from './phoneIndia.js';
 
-export { parseAdaptivePhone, parseIndianPhone, isIndianMobile, isIndianLandline, candidatesFrom, isObviousSequence, INDIAN_MOBILE_RE, PHONE_LIKE };
+export { parseAdaptivePhone, parseIndianPhone, isIndianMobile, isIndianLandline, candidatesFrom, isObviousSequence, isCoordinateLikePhone, INDIAN_MOBILE_RE, PHONE_LIKE };
 
 export function getDisplayPhone(vendor) {
   if (!vendor) return null;
   if (typeof vendor !== 'object') {
     const s = safeStr(vendor);
-    return s && !s.toLowerCase().includes('requires') ? s : null;
+    return s && !s.toLowerCase().includes('requires') && !isCoordinateLikePhone(s) ? s : null;
   }
   const mob = safeStr(vendor.mobilePhone);
-  if (mob && !mob.toLowerCase().includes('requires')) return mob;
+  if (mob && !mob.toLowerCase().includes('requires') && !isCoordinateLikePhone(mob)) return mob;
   const ph = safeStr(vendor.phone);
-  if (ph && !ph.toLowerCase().includes('requires')) return ph;
+  if (ph && !ph.toLowerCase().includes('requires') && !isCoordinateLikePhone(ph)) return ph;
   const land = safeStr(vendor.landlinePhone);
-  if (land && !land.toLowerCase().includes('requires')) return land;
+  if (land && !land.toLowerCase().includes('requires') && !isCoordinateLikePhone(land)) return land;
 
   if (Array.isArray(vendor.phones) && vendor.phones.length > 0) {
     for (const p of vendor.phones) {
       const val = safeStr(typeof p === 'string' ? p : p?.displayPhone || p?.e164 || p?.national || p?.raw);
-      if (val && !val.toLowerCase().includes('requires')) return val;
+      if (val && !val.toLowerCase().includes('requires') && !isCoordinateLikePhone(val)) return val;
     }
   }
   const wa = safeStr(vendor.whatsapp);
-  if (wa && !wa.toLowerCase().includes('requires')) return wa;
+  if (wa && !wa.toLowerCase().includes('requires') && !isCoordinateLikePhone(wa)) return wa;
   const pri = safeStr(vendor.phone_primary);
-  if (pri && !pri.toLowerCase().includes('requires')) return pri;
+  if (pri && !pri.toLowerCase().includes('requires') && !isCoordinateLikePhone(pri)) return pri;
   return null;
 }
 
@@ -123,7 +123,7 @@ export function whatsappNumber(phoneStr, countryHint = 'IN') {
 
 export function classifyPhone(phoneStr, countryHint = null) {
   const safePhoneStr = safeStr(phoneStr);
-  if (!safePhoneStr || safePhoneStr.toLowerCase().includes('requires')) {
+  if (!safePhoneStr || safePhoneStr.toLowerCase().includes('requires') || isCoordinateLikePhone(safePhoneStr)) {
     return { type: 'none', phoneType: 'none', raw: '', digits: '', display: 'No contact', isMobile: false, isLandline: false, hasWhatsapp: false };
   }
   const resolved = formatLeadPhone(phoneStr, countryHint || 'IN');

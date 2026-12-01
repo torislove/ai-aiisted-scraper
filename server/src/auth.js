@@ -15,6 +15,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { starterTrialFields, ensureStarterTrialFields, STARTER_CLIENT_SEARCHES, STARTER_MASTER_SAMPLES } = require('./services/planAccess');
 
 const IS_PROD = process.env.NODE_ENV === 'production';
 if (IS_PROD && !process.env.JWT_SECRET) {
@@ -190,7 +191,7 @@ function verifyToken(token) {
 
 function sanitizeUser(user) {
   if (!user) return null;
-  const { passwordHash, salt, ...safe } = user;
+  const { passwordHash, salt, searchReservations, ...safe } = user;
   return safe;
 }
 
@@ -212,7 +213,10 @@ function initUsers() {
     if (fs.existsSync(USERS_FILE)) {
       const data = JSON.parse(fs.readFileSync(USERS_FILE, 'utf8'));
       for (const u of data) {
-        if (u && u.id) users.set(u.id, u);
+        if (u && u.id) {
+          ensureStarterTrialFields(u);
+          users.set(u.id, u);
+        }
       }
     }
   } catch (_) {}
@@ -312,7 +316,7 @@ function normalizePlanChoice(plan, allowElevated = false) {
   const raw = String(plan || 'starter').toLowerCase().trim();
   const mapped = raw === 'standard' ? 'starter' : raw === 'dedicated' ? 'pro' : raw === 'unlimited' ? 'enterprise' : raw;
   if (!allowElevated) return 'starter';
-  return ['starter', 'pro', 'enterprise'].includes(mapped) ? mapped : 'starter';
+  return ['starter', 'hourly', 'pro', 'enterprise'].includes(mapped) ? mapped : 'starter';
 }
 
 function register({ name, email, password, company = '', plan = 'starter', remember = true }, options = {}) {
@@ -332,6 +336,7 @@ function register({ name, email, password, company = '', plan = 'starter', remem
   const salt = crypto.randomBytes(16).toString('hex');
   const userId = `usr_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
   const newUser = {
+    ...(safePlan === 'starter' ? starterTrialFields() : {}),
     id: userId,
     name: String(name || cleanEmail.split('@')[0]).trim().slice(0, 80),
     email: cleanEmail,
@@ -454,6 +459,7 @@ async function loginWithFirebase({ idToken, name, company = '', plan = 'starter'
     const safePlan = normalizePlanChoice(plan, false);
     const salt = crypto.randomBytes(16).toString('hex');
     user = {
+      ...starterTrialFields(),
       id: `usr_fb_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
       name: displayName,
       email,
@@ -594,6 +600,96 @@ function updateUser(id, updates = {}) {
   }
   if (updates.plan) user.plan = normalizePlanChoice(updates.plan, true);
   if (updates.role && ['user', 'admin'].includes(updates.role)) user.role = updates.role;
+  if (updates.requestedPlan && ['hourly', 'pro', 'enterprise'].includes(String(updates.requestedPlan).toLowerCase())) user.requestedPlan = String(updates.requestedPlan).toLowerCase();
+  if (updates.pricingCountry && ['IN', 'US', 'GB', 'AU', 'AE'].includes(String(updates.pricingCountry).toUpperCase())) user.pricingCountry = String(updates.pricingCountry).toUpperCase();
+  if (updates.lastPlanRequestAt) user.lastPlanRequestAt = String(updates.lastPlanRequestAt);
+  if (updates.trialStartedAt) user.trialStartedAt = String(updates.trialStartedAt);
+  if (updates.trialExpiresAt) user.trialExpiresAt = String(updates.trialExpiresAt);
+  if (updates.clientSearchesRemaining !== undefined && Number.isFinite(Number(updates.clientSearchesRemaining))) {
+    user.clientSearchesRemaining = Math.max(0, Math.floor(Number(updates.clientSearchesRemaining)));
+  }
+  if (updates.masterSampleSearchesRemaining !== undefined && Number.isFinite(Number(updates.masterSampleSearchesRemaining))) {
+    user.masterSampleSearchesRemaining = Math.max(0, Math.floor(Number(updates.masterSampleSearchesRemaining)));
+  }
+  saveUsersToDisk();
+  return sanitizeUser(user);
+}
+
+function ensurePlanState(userId) {
+  const user = users.get(String(userId || ''));
+  if (!user) return null;
+  if (ensureStarterTrialFields(user)) saveUsersToDisk();
+  return sanitizeUser(user);
+}
+
+function reserveSearchAllowance(userId, { edition = 'client', idempotencyKey = '' } = {}) {
+  const user = users.get(String(userId || ''));
+  if (!user) throw Object.assign(new Error('User not found'), { statusCode: 401 });
+  if (ensureStarterTrialFields(user)) saveUsersToDisk();
+  const lane = String(edition || 'client').toLowerCase() === 'master' ? 'master' : 'client';
+  const key = String(idempotencyKey || '').trim().slice(0, 120);
+  if (!key) throw Object.assign(new Error('A search idempotency key is required.'), { statusCode: 400 });
+  user.searchReservations = Array.isArray(user.searchReservations) ? user.searchReservations : [];
+  const existing = user.searchReservations.find((item) => item.key === key);
+  if (existing?.status === 'accepted') return { ...existing, duplicate: true };
+  if (existing?.status === 'pending') throw Object.assign(new Error('This search request is already being accepted.'), { statusCode: 409 });
+  if (existing?.status === 'released') user.searchReservations = user.searchReservations.filter((item) => item.key !== key);
+  const plan = String(user.plan || 'starter').toLowerCase();
+  let remaining = null;
+  const bypass = user.role === 'admin' || user.role === 'superadmin' || (lane === 'master' && plan === 'enterprise') || (lane === 'client' && ['hourly', 'pro', 'enterprise'].includes(plan));
+  if (!bypass) {
+    if (plan !== 'starter') throw Object.assign(new Error(lane === 'master' ? 'Master execution requires an Enterprise plan.' : 'This plan is not active for Client searches.'), { statusCode: 403, reason: 'upgrade_required', upgradeRequired: true });
+    const expires = Date.parse(user.trialExpiresAt || '');
+    if (!Number.isFinite(expires) || expires <= Date.now()) throw Object.assign(new Error('Your 15-day Starter trial has expired. Request a plan to continue.'), { statusCode: 403, reason: 'trial_expired', upgradeRequired: true });
+    const field = lane === 'master' ? 'masterSampleSearchesRemaining' : 'clientSearchesRemaining';
+    remaining = Number.isFinite(Number(user[field])) ? Math.max(0, Number(user[field])) : (lane === 'master' ? STARTER_MASTER_SAMPLES : STARTER_CLIENT_SEARCHES);
+    if (remaining <= 0) throw Object.assign(new Error(lane === 'master' ? 'Your Starter Master sample allowance is exhausted.' : 'Your 5 Starter Client searches are used.'), { statusCode: 403, reason: lane === 'master' ? 'master_samples_exhausted' : 'client_searches_exhausted', upgradeRequired: true });
+    user[field] = remaining - 1;
+  }
+  const reservation = { key, edition: lane, status: 'pending', createdAt: new Date().toISOString(), trial: remaining !== null };
+  user.searchReservations.push(reservation);
+  user.searchReservations = user.searchReservations.slice(-100);
+  saveUsersToDisk();
+  return { ...reservation, remaining: remaining === null ? null : remaining - 1 };
+}
+
+function completeSearchAllowance(userId, idempotencyKey, result = {}) {
+  const user = users.get(String(userId || ''));
+  const item = (user?.searchReservations || []).find((entry) => entry.key === String(idempotencyKey || ''));
+  if (!item) return null;
+  item.status = 'accepted';
+  item.sessionId = String(result.sessionId || result.runId || '').slice(0, 120);
+  item.acceptedAt = new Date().toISOString();
+  item.result = { ok: Boolean(result.ok), sessionId: item.sessionId, isMaster: Boolean(result.isMaster), sample: Boolean(result.sample) };
+  saveUsersToDisk();
+  return { ...item };
+}
+
+function releaseSearchAllowance(userId, idempotencyKey) {
+  const user = users.get(String(userId || ''));
+  const item = (user?.searchReservations || []).find((entry) => entry.key === String(idempotencyKey || ''));
+  if (!item || item.status !== 'pending') return false;
+  if (item.trial) {
+    const field = item.edition === 'master' ? 'masterSampleSearchesRemaining' : 'clientSearchesRemaining';
+    const max = item.edition === 'master' ? STARTER_MASTER_SAMPLES : STARTER_CLIENT_SEARCHES;
+    user[field] = Math.min(max, (Number(user[field]) || 0) + 1);
+  }
+  item.status = 'released';
+  item.releasedAt = new Date().toISOString();
+  saveUsersToDisk();
+  return true;
+}
+
+function requestPlan(userId, plan, country) {
+  const user = users.get(String(userId || ''));
+  const safePlan = String(plan || '').toLowerCase();
+  const safeCountry = String(country || '').toUpperCase();
+  if (!user) throw Object.assign(new Error('User not found'), { statusCode: 401 });
+  if (!['hourly', 'pro', 'enterprise'].includes(safePlan)) throw Object.assign(new Error('Choose Hourly, Pro, or Enterprise.'), { statusCode: 400 });
+  if (!['IN', 'US', 'GB', 'AU', 'AE'].includes(safeCountry)) throw Object.assign(new Error('Pricing is currently available only for IN, US, GB, AU, and AE.'), { statusCode: 400 });
+  user.requestedPlan = safePlan;
+  user.pricingCountry = safeCountry;
+  user.lastPlanRequestAt = new Date().toISOString();
   saveUsersToDisk();
   return sanitizeUser(user);
 }
@@ -643,5 +739,10 @@ module.exports = {
   getAllUsers,
   deleteUser,
   updateUser,
+  ensurePlanState,
+  reserveSearchAllowance,
+  completeSearchAllowance,
+  releaseSearchAllowance,
+  requestPlan,
   sanitizeUser
 };

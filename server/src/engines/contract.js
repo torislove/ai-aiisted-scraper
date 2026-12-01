@@ -6,7 +6,7 @@
  */
 
 const crypto = require('crypto');
-const { parsePhoneDetails, isDummyPhoneDigits, isVirtualProxyInPhone, BLACKLISTED_PHONES } = require('./phoneUtils');
+const { parsePhoneDetails, isDummyPhoneDigits, isVirtualProxyInPhone, isCoordinateLikePhone, BLACKLISTED_PHONES } = require('./phoneUtils');
 const { parseAddress } = require('../services/addressParser');
 const { sanitizeSafeUrl } = require('../middleware/security');
 const { sanitizeSocialUrl, getRegistrableDomain } = require('../taxonomy/safetyFilter');
@@ -59,7 +59,7 @@ function normalizeLead(raw = {}, source = 'unknown') {
     raw.landlinePhone,
     raw.landline,
     ...(Array.isArray(raw.phones) ? raw.phones : [])
-  ].filter(Boolean).map(x => String(x).trim());
+  ].filter(Boolean).map(x => String(x).trim()).filter(x => !isCoordinateLikePhone(x));
 
   const phonesMap = new Map();
   let verifiedMobile = '';
@@ -84,10 +84,11 @@ function normalizeLead(raw = {}, source = 'unknown') {
   }
 
   const initialPhones = Array.from(phonesMap.values());
-  const initialPhone = verifiedMobile || verifiedLandline || initialPhones[0] || String(raw.phone || raw.mobilePhone || raw.landlinePhone || '').trim();
+  const initialPhone = verifiedMobile || verifiedLandline || initialPhones[0] || '';
 
   const rawMob = String(raw.mobilePhone || '').trim();
-  const safeRawMob = (rawMob && !isVirtualProxyInPhone(rawMob)) ? rawMob : '';
+  const safeRawMob = (rawMob && !isCoordinateLikePhone(rawMob) && !isVirtualProxyInPhone(rawMob)) ? rawMob : '';
+  const rawLandline = String(raw.landlinePhone || raw.landline || '').trim();
   const isVirtual = Boolean(raw.isVirtualProxy || isVirtualProxyInPhone(raw.phone || raw.mobilePhone));
 
   const lead = {
@@ -96,10 +97,10 @@ function normalizeLead(raw = {}, source = 'unknown') {
     phone: initialPhone,
     mobilePhone: verifiedMobile || safeRawMob,
     mobileVerified: verifiedMobile ? 'Yes' : (safeRawMob && raw.isMobile ? 'Yes' : (isVirtual ? 'Proxy' : 'No')),
-    landlinePhone: verifiedLandline || String(raw.landlinePhone || raw.landline || '').trim(),
+    landlinePhone: verifiedLandline || (isCoordinateLikePhone(rawLandline) ? '' : rawLandline),
     phones: initialPhones,
     isMobile: Boolean(verifiedMobile || safeRawMob),
-    isLandline: Boolean(verifiedLandline || raw.isLandline || isVirtual),
+    isLandline: Boolean(verifiedLandline || (raw.isLandline && rawCandidatePhones.length > 0) || isVirtual),
     isVirtualProxy: isVirtual,
     whatsappAvailable: Boolean(raw.whatsappAvailable),
     whatsappLink: sanitizeSafeUrl(raw.whatsappLink, { whatsappOnly: true }),

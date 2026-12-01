@@ -97,10 +97,17 @@ export async function startMasterSweepApi(payload = {}) {
     const { data } = await masterHttp.post('/master/scrape/start', payload);
     return data;
   } catch (err) {
+    const data = err?.response?.data || {};
+    if (data.upgradeRequired) {
+      const e = new Error(data.error || 'Master execution requires an Enterprise plan.');
+      e.upgradeRequired = true;
+      e.upgradeReason = data.reason || 'upgrade_required';
+      throw e;
+    }
     if (err?.response?.status === 400) {
-      const msg = err?.response?.data?.error || 'Master Fleet accepts only District or State searches.';
+      const msg = data.error || 'Master Fleet accepts only District or State searches.';
       const e = new Error(msg);
-      e.suggestions = err?.response?.data?.suggestions || [];
+      e.suggestions = data.suggestions || [];
       throw e;
     }
     throw err;
@@ -112,7 +119,7 @@ export async function stopMasterSweepApi(sessionId = '') {
     const { data } = await masterHttp.post('/master/scrape/stop', sessionId ? { sessionId } : {});
     return data;
   } catch (_) {
-    const { data } = await masterHttp.post('/scrape/jobs/stop-all', sessionId ? { sessionId } : {});
+    const { data } = await masterHttp.post('/scrape/jobs/stop-all', { ...(sessionId ? { sessionId } : {}), edition: 'master' });
     return data;
   }
 }

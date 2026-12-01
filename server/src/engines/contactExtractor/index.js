@@ -3,8 +3,8 @@
 /**
  * server/src/engines/contactExtractor/index.js
  * High-Speed Pure HTTP + JSON-LD + Microdata Business Contact & Social Extractor.
- * Zero Chromium instances. Fetches homepage + /contact + /contact-us + /about,
- * parses tel:/mailto:/JSON-LD sameAs + spaced Indian mobiles, and falls back to TLS Sidecar.
+ * Zero Chromium instances. Follows bounded same-origin contact/about links, parses page text,
+ * tel:/mailto:/JSON-LD signals, and falls back to the TLS Sidecar.
  */
 
 const http = require('http');
@@ -78,37 +78,54 @@ async function fetchText(targetUrl, timeoutMs = 3000, hops = 0) {
 }
 
 const CONTACT_PATHS = [
-  '/contact', '/contact-us', '/contactus', '/about', '/about-us', '/team',
-  '/staff', '/doctors', '/appointments', '/locations', '/get-in-touch', '/reach-us'
+  ['/contact', 1], ['/contact-us', 1], ['/about', 1],
+  ['/contactme', 2], ['/contact-me', 2], ['/contact_us', 2], ['/contactus', 2],
+  ['/contactenos', 2], ['/contacto', 2], ['/contacter', 2], ['/contatto', 2],
+  ['/contato', 2], ['/get-in-touch', 2], ['/reach-us', 2], ['/reach-out', 2],
+  ['/nous-contacter', 2], ['/fale-conosco', 2], ['/kontakt', 2],
+  ['/about-us', 3], ['/team', 3], ['/staff', 3], ['/doctors', 3],
+  ['/appointments', 3], ['/locations', 3]
 ];
+const CONTACT_LINK_RE = /contact|reach[\s_-]*(?:us|out)|get[\s_-]*in[\s_-]*touch|talk[\s_-]*to[\s_-]*us|speak[\s_-]*to[\s_-]*us|write[\s_-]*to[\s_-]*us|email[\s_-]*us|call[\s_-]*us|phone[\s_-]*us|message[\s_-]*us|send[\s_-]*(?:us[\s_-]*)?(?:a[\s_-]*)?message|(?:enquir|inquir)y|customer[\s_-]*(?:care|support|service)|support[\s_-]*us|appointment|book[\s_-]*(?:now|a)|request[\s_-]*a[\s_-]*call|find[\s_-]*us|cont[aá]ct|cont[aá]ctenos|contacto|contacter|contatto|contato|fale[\s_-]*conosco|nous[\s_-]*contacter|kontakt/i;
+const RELATED_LINK_RE = /about|team|staff|doctor|appointment|location|branch|clinic|office/i;
+const INTERNAL_PAGE_SKIP_RE = /\.(pdf|jpg|jpeg|png|gif|svg|css|js|zip|woff2?|ttf|ico|mp4|mp3)$/i;
 
 function discoverContactSubpages(homeHtml, baseUrl) {
-  let origin = baseUrl;
-  let deepPath = false;
-  try {
-    const u = new URL(baseUrl);
-    origin = u.origin;
-    deepPath = u.pathname.split('/').filter(Boolean).length > 0;
-  } catch (_) {}
-  // Doctor/provider profile URLs live deep on hospital domains; the contact
-  // email is on the institution root, not on the profile page.
-  const rootFirst = deepPath
-    ? [`${origin}/contact`, `${origin}/contact-us`, `${origin}/about`]
-    : [];
-  const candidates = new Set([...rootFirst, ...CONTACT_PATHS.map((p) => `${baseUrl}${p}`)]);
-  if (!homeHtml) return Array.from(candidates).slice(0, 6);
-  const hrefRe = /href=["']([^"']*(?:contact|reach|about|doctor|team|branch)[^"']*)["']/gi;
-  let m;
-  while ((m = hrefRe.exec(homeHtml)) !== null) {
+  let base;
+  try { base = new URL(baseUrl); } catch (_) { return []; }
+  const root = base.origin;
+  const candidates = new Map();
+  const add = (rawUrl, priority = 1) => {
     try {
-      const abs = new URL(m[1], baseUrl).toString().split('#')[0];
-      if (abs.startsWith(baseUrl) && !/\.(pdf|jpg|png|css|js)$/i.test(abs)) {
-        candidates.add(abs);
-      }
+      const url = new URL(String(rawUrl).replace(/&amp;/gi, '&'), base);
+      if (url.origin !== root || !/^https?:$/.test(url.protocol) || INTERNAL_PAGE_SKIP_RE.test(url.pathname)) return;
+      url.hash = '';
+      const normalized = url.toString().replace(/\/$/, '') || root;
+      candidates.set(normalized, Math.min(priority, candidates.get(normalized) ?? priority));
     } catch (_) { }
-    if (candidates.size >= 10) break;
+  };
+
+  // Contact details for deep profile URLs are commonly published at the root.
+  if (base.pathname.split('/').filter(Boolean).length > 0) {
+    for (const path of ['/contact', '/contact-us', '/about']) add(`${root}${path}`, 0);
   }
-  return Array.from(candidates).slice(0, 6);
+  for (const [path, priority] of CONTACT_PATHS) add(`${root}${path}`, priority);
+
+  const anchorRe = /<a\b([^>]*?)href=["']([^"']+)["']([^>]*)>([\s\S]*?)<\/a>/gi;
+  let match;
+  while (homeHtml && (match = anchorRe.exec(homeHtml)) !== null) {
+    const attributes = `${match[1]} ${match[3]}`;
+    const href = match[2];
+    const label = match[4].replace(/<[^>]+>/g, ' ').replace(/&nbsp;|&#160;/gi, ' ').replace(/\s+/g, ' ');
+    if (CONTACT_LINK_RE.test(`${href} ${attributes} ${label}`)) add(href, 0);
+    else if (RELATED_LINK_RE.test(`${href} ${attributes} ${label}`)) add(href, 3);
+    else add(href, 4);
+  }
+
+  return [...candidates.entries()]
+    .sort((a, b) => a[1] - b[1])
+    .slice(0, 8)
+    .map(([url]) => url);
 }
 
 // Decode Cloudflare's data-cfemail obfuscation.
@@ -382,7 +399,20 @@ async function extractDeepBusinessContacts(lead, countryCode = 'IN', opts = {}) 
     const homeHtml = await fetchText(baseUrl, 4000);
     const subPages = discoverContactSubpages(homeHtml, baseUrl);
     const subHtmls = await Promise.all(subPages.map((u) => fetchText(u, 3000).catch(() => '')));
-    const combinedHtml = [homeHtml, ...subHtmls].filter(Boolean).join('\n');
+    const visited = new Set([baseUrl, ...subPages].map((u) => { try { return new URL(u).toString().replace(/\/$/, ''); } catch (_) { return u; } }));
+    const nestedContactPages = subHtmls.flatMap((html, index) => {
+      if (!html) return [];
+      return discoverContactSubpages(html, subPages[index]).filter((url) => {
+        try {
+          const normalized = new URL(url).toString().replace(/\/$/, '');
+          if (visited.has(normalized)) return false;
+          visited.add(normalized);
+          return true;
+        } catch (_) { return false; }
+      });
+    }).slice(0, 4);
+    const nestedHtmls = await Promise.all(nestedContactPages.map((u) => fetchText(u, 2500).catch(() => '')));
+    const combinedHtml = [homeHtml, ...subHtmls, ...nestedHtmls].filter(Boolean).join('\n');
     if (combinedHtml.trim()) {
       const parsed = parseContactDataFromHtml(combinedHtml, countryCode);
       if (parsed?.emails?.length && domain) {
@@ -424,4 +454,4 @@ async function extractDeepBusinessContacts(lead, countryCode = 'IN', opts = {}) 
   return changed;
 }
 
-module.exports = { extractDeepBusinessContacts, parseContactDataFromHtml, normalizeUrl };
+module.exports = { extractDeepBusinessContacts, parseContactDataFromHtml, discoverContactSubpages, normalizeUrl };

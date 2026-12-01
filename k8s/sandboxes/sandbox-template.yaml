@@ -99,7 +99,7 @@ metadata:
 type: Opaque
 stringData:
   SESSION_SECRET: "__SESSION_SECRET__"
-  MASTER_KEY: "__MASTER_KEY__"
+  MASTER_KEY: __MASTER_KEY__
   JWT_SECRET: "__JWT_SECRET__"
 ---
 apiVersion: apps/v1
@@ -168,7 +168,7 @@ spec:
             - name: NODE_OPTIONS
               value: "--max-old-space-size=640"
             - name: ADMIN_VAULT_SYNC_URL
-              value: "http://scraper-server-service.scraper-prod.svc.cluster.local:5002"
+              value: __ADMIN_VAULT_SYNC_URL__
           envFrom:
             - secretRef: { name: sandbox-secrets }
           ports:

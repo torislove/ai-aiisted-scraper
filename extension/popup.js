@@ -5,9 +5,9 @@
   const isFile = location.protocol === 'file:';
   const manifestVersion = (() => {
     try {
-      return chrome?.runtime?.getManifest?.()?.version || '2.1.0';
+      return chrome?.runtime?.getManifest?.()?.version || '3.3.1';
     } catch (_) {
-      return '2.1.0';
+      return '3.3.1';
     }
   })();
 

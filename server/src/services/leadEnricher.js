@@ -488,9 +488,9 @@ function abortSessionEnrichment(sessionId) {
 function getWorkerLimits() {
   const prof = HardwareSafetyEngine.getProfile();
   return {
-    maxWeb: Math.max(6, Math.min(18, Number(prof.webEnrichWorkers || 14))),
-    maxRescue: Math.max(4, Math.min(10, Number(prof.huntWorkers || 8))),
-    maxSocial: prof.isThrottled ? 2 : 4
+    maxWeb: Math.max(1, Math.min(18, Number(prof.webEnrichWorkers) || 1)),
+    maxRescue: Math.max(1, Math.min(10, Number(prof.huntWorkers) || 1)),
+    maxSocial: prof.isThrottled ? 1 : Math.max(1, Math.min(4, Number(prof.huntWorkers) || 1))
   };
 }
 

@@ -136,7 +136,7 @@ export default function ExtensionGatewayModal() {
             <span className={`cb-led ${ready ? 'is-live' : 'is-warn'}`} />
             <b>
               {ready
-                ? `Cockpit Accelerator · v${version || '2.1.0'} · ${connected ? 'Policy Synced' : 'Bridge Ready'}`
+                ? `Cockpit Accelerator · v${version || '3.3.1'} · ${connected ? 'Policy Synced' : 'Bridge Ready'}`
                 : checking
                   ? 'Detecting Browser Bridge…'
                   : 'Official Browser Companion Available'}

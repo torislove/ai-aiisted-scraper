@@ -56,7 +56,7 @@ function LeadTableRow({
   const badgeBg = isStore ? '#f0f9ff' : isHealth ? '#ecfdf5' : '#fffbeb';
   const badgeColor = isStore ? '#0369a1' : isHealth ? '#047857' : '#92400e';
   const badgeBorder = isStore ? 'rgba(2,132,199,0.22)' : isHealth ? 'rgba(5,150,105,0.25)' : 'rgba(217,119,6,0.25)';
-  const extraPhones = Array.isArray(vendor.phones) ? vendor.phones.filter(Boolean).length : 0;
+  const extraPhones = dual.all.length;
 
   const handleDragStart = (e) => {
     const ids = selected && selectedIds?.size > 0 ? Array.from(selectedIds) : [rowKey];

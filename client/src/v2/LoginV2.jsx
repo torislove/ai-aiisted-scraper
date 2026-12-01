@@ -5,6 +5,7 @@ import {
   KeyRound, Laptop, Loader2, LockKeyhole, Mail, Server, ShieldCheck, Sparkles, User
 } from 'lucide-react';
 import BrandLogo from './components/BrandLogo';
+import { safeReturnPath } from '@shared/auth/safeReturnPath';
 import DevSkipAuth from './components/DevSkipAuth';
 import LoginBrandPane, { LoginTopbar, GoogleMark, passwordStrength, useGoogleGsiSlot } from '@shared/auth/LoginBrandPane';
 import { requestEditionSwitch } from '@shared/utils/editionCompareHelpers';
@@ -50,7 +51,7 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
   const nextPath = useMemo(() => {
     const params = new URLSearchParams(location.search);
     const target = params.get('next') || location.state?.from || '/command';
-    return typeof target === 'string' && target.startsWith('/') ? target : '/command';
+    return safeReturnPath(target, '/command');
   }, [location.search, location.state?.from]);
 
   useEffect(() => {
@@ -65,12 +66,9 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
 
   const finish = useCallback((session) => {
     if (!session) return;
-    if (isMaster && session.user?.role !== 'master' && session.user?.role !== 'admin') {
-      setError('This account does not have Master administrator access.');
-      return;
-    }
+    // Master login succeeds for ordinary accounts; execution is gated server-side.
     navigate(nextPath, { replace: true });
-  }, [navigate, nextPath, isMaster]);
+  }, [navigate, nextPath]);
 
   const googleSlot = useGoogleGsiSlot({ config, mode, isMaster, loginWithGoogle, finish, setBusy, setError });
 

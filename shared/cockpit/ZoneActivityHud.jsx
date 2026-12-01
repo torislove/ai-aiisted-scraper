@@ -45,7 +45,8 @@ export default function ZoneActivityHud({
   }, [scanning, cityEta]);
 
   const liveEta = Math.max(0, etaAnchor.sec - (etaNow - etaAnchor.at) / 1000);
-  const canResume = !scanning && doneUnits > 0 && doneUnits < totalUnits && typeof onResumeSweep === 'function';
+  const stopped = String(sweepProgress?.status || activePoint?.status || '').toLowerCase() === 'stopped';
+  const canResume = !scanning && typeof onResumeSweep === 'function' && (stopped || (doneUnits > 0 && doneUnits < totalUnits));
   const deviceRamGb = typeof navigator !== 'undefined' && Number(navigator.deviceMemory) > 0 ? Number(navigator.deviceMemory) : 8;
   const serverRamMb = Number(telemetry?.serverRamMb || telemetry?.ramMb || 0);
   const ramLabel = serverRamMb > 0 ? `RAM ${serverRamMb} MB · ${deviceRamGb} GB Local` : `${deviceRamGb} GB Local RAM`;

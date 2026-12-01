@@ -2,6 +2,7 @@ import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, MapPin, Phone } from 'lucide-react';
 import { COUNTRIES } from '../data/countries';
+import { getSeoPagesForCountry } from '../data/seoPages';
 import { FlagSphere } from '../ui/FlagChip';
 import LiquidButton from '../ui/LiquidButton';
 import LandingNavbar from '../../client/src/v2/landing/LandingNavbar';
@@ -54,6 +55,13 @@ export default function MarketsDirectoryPage() {
                 <div style={{ fontSize: 11.5, color: 'var(--lp-ink-3)', display: 'flex', alignItems: 'center', gap: 4 }}>
                   <MapPin size={11} color="#0284c7" />
                   <span>{c.cities.slice(0, 5).join(', ')}</span>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }} aria-label={`${c.name} category and location guides`}>
+                  {getSeoPagesForCountry(c.code).map((page) => (
+                    <Link key={page.path} to={page.path} style={{ fontSize: 10.5, fontWeight: 700, color: '#0369a1', textDecoration: 'none' }}>
+                      {page.category} · {page.city}
+                    </Link>
+                  ))}
                 </div>
               </div>
 

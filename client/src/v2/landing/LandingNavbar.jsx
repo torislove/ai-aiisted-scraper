@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { Search, LogIn, Folder, Menu, X } from 'lucide-react';
+import { LogIn, Folder, Menu, X } from 'lucide-react';
 import BrandLogo from '../components/BrandLogo';
 import { isMasterRuntime } from '../utils/editionSwitch';
 import { requestEditionSwitch } from '@shared/utils/editionCompareHelpers';
@@ -12,7 +12,6 @@ import useIsMobileViewport from '@shared/hooks/useIsMobileViewport';
 import './landingNav.css';
 
 const ANCHOR_LINKS = [
-  { href: '/#overview', hash: '#overview', label: 'Search' },
   { href: '/#coverage', hash: '#coverage', label: 'Coverage' },
   { href: '/#why', hash: '#why', label: 'Platform' },
   { href: '/#how-it-works', hash: '#how-it-works', label: 'How it works' },
@@ -38,7 +37,6 @@ export default function LandingNavbar() {
     return () => document.removeEventListener('keydown', onKey);
   }, [mobileMenuOpen]);
 
-  const openPalette = () => window.dispatchEvent(new CustomEvent('open-command-palette'));
 
   // Same account, same session: the pill moves the operator between the City
   // Cockpit (Client) and the Territory Fleet (Master) without a second login.
@@ -102,16 +100,6 @@ export default function LandingNavbar() {
                 <Folder size={15} />
                 <span>Folders</span>
               </button>
-              <button
-                type="button"
-                className="ln-icon ln-icon--kbd"
-                onClick={openPalette}
-                aria-label="Open command palette"
-                title="Command palette (Ctrl+K)"
-              >
-                <Search size={15} />
-                <kbd>⌘K</kbd>
-              </button>
               {session?.token ? (
                 <AccountMenu variant={masterActive ? 'master' : 'client'} />
               ) : (
@@ -155,13 +143,6 @@ export default function LandingNavbar() {
                   onClick={() => { setMobileMenuOpen(false); navigate('/folders'); }}
                 >
                   <Folder size={15} /> Folders
-                </button>
-                <button
-                  type="button"
-                  className="ln-mobile-action"
-                  onClick={() => { setMobileMenuOpen(false); openPalette(); }}
-                >
-                  <Search size={15} /> Quick jump
                 </button>
               </div>
             </div>

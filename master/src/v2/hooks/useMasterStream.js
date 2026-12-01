@@ -6,7 +6,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createLiveStream } from '../liveStream';
-import { streamUrl, fallbackStreamUrl, getHealth, setActiveStreamSessionId } from '../api';
+import { streamUrl, fallbackStreamUrl, getHealth, setActiveStreamSessionId, getActiveStreamSessionId } from '../api';
 import { startMasterSweepApi, stopMasterSweepApi } from '../apiMaster';
 
 export function useMasterStream({ onVendorReceived, onActivePoint, onSweepFinished } = {}) {
@@ -15,12 +15,17 @@ export function useMasterStream({ onVendorReceived, onActivePoint, onSweepFinish
   const [health, setHealth] = useState(null);
   const [telemetry, setTelemetry] = useState(null);
   const [scanning, setScanning] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [currentRun, setCurrentRun] = useState(null);
   const [activePoint, setActivePoint] = useState(null);
   const [sweepProgress, setSweepProgress] = useState({ current: 0, total: 0, speed: '0/min' });
 
   const mountedRef = useRef(true);
   const streamRef = useRef(null);
+  const activeSessionIdRef = useRef(getActiveStreamSessionId());
+  const startRequestRef = useRef(null);
+  const startPendingRef = useRef(false);
+  const stoppingRef = useRef(false);
   const lastDoneKeyRef = useRef('');
   const callbacksRef = useRef({ onVendorReceived, onActivePoint, onSweepFinished });
   callbacksRef.current = { onVendorReceived, onActivePoint, onSweepFinished };
@@ -73,26 +78,34 @@ export function useMasterStream({ onVendorReceived, onActivePoint, onSweepFinish
           if (mountedRef.current && t) setTelemetry(t);
         } catch {}
       });
+      const acceptSessionEvent = (payload) => {
+        const incomingId = String(payload?.sessionId || '').trim();
+        if (!incomingId) return false;
+        const activeId = activeSessionIdRef.current;
+        if (activeId && activeId !== incomingId) return false;
+        if (!activeId && !startPendingRef.current) return false;
+        activeSessionIdRef.current = incomingId;
+        setActiveStreamSessionId(incomingId);
+        return true;
+      };
       es.addEventListener('progress', (e) => {
         try {
           const prog = JSON.parse(e.data);
-          if (mountedRef.current) {
-            setSweepProgress((prev) => ({ ...prev, ...prog }));
-            if (prog.status === 'running') setScanning(true);
-            else finalizeIfTerminal(prog);
-          }
+          if (!mountedRef.current || !acceptSessionEvent(prog)) return;
+          setSweepProgress((prev) => ({ ...prev, ...prog }));
+          if (prog.status === 'running' || prog.status === 'enriching') setScanning(true);
+          else finalizeIfTerminal(prog);
         } catch {}
       });
       es.addEventListener('status', (e) => {
         try {
           const st = JSON.parse(e.data);
-          if (mountedRef.current) {
-            if (st.status === 'running') {
-              lastDoneKeyRef.current = '';
-              setScanning(true);
-            } else {
-              finalizeIfTerminal(st);
-            }
+          if (!mountedRef.current || !acceptSessionEvent(st)) return;
+          if (st.status === 'running' || st.status === 'enriching') {
+            lastDoneKeyRef.current = '';
+            setScanning(true);
+          } else {
+            finalizeIfTerminal(st);
           }
         } catch {}
       });
@@ -123,12 +136,18 @@ export function useMasterStream({ onVendorReceived, onActivePoint, onSweepFinish
   const startSweep = useCallback(async ({ query, location, country = 'IN', selectedZones, subcategories, startZoneIndex = 0, maxStateDistricts = 12, locationMeta, sessionId, resumeSessionId, resumeFolderId }) => {
     try {
       lastDoneKeyRef.current = '';
+      startPendingRef.current = true;
       setScanning(true);
-      if (sessionId) {
-        setActiveStreamSessionId(sessionId);
-        try { streamRef.current?.reconnect(); } catch (_) {}
+      const requestedSessionId = sessionId || resumeSessionId;
+      if (requestedSessionId) {
+        activeSessionIdRef.current = String(requestedSessionId);
+        setActiveStreamSessionId(requestedSessionId);
+      } else {
+        activeSessionIdRef.current = '';
+        setActiveStreamSessionId('');
       }
-      const res = await startMasterSweepApi({
+      try { streamRef.current?.reconnect(); } catch (_) {}
+      const startRequest = startMasterSweepApi({
         query,
         location,
         country,
@@ -141,9 +160,12 @@ export function useMasterStream({ onVendorReceived, onActivePoint, onSweepFinish
         resumeSessionId,
         resumeFolderId
       });
+      startRequestRef.current = startRequest;
+      const res = await startRequest;
       if (res?.runId || res?.sessionId) {
         setCurrentRun(res);
         const sid = res.sessionId || res.runId;
+        activeSessionIdRef.current = String(sid);
         setActiveStreamSessionId(sid);
         if (sid !== sessionId) {
           try { streamRef.current?.reconnect(); } catch (_) {}
@@ -153,19 +175,43 @@ export function useMasterStream({ onVendorReceived, onActivePoint, onSweepFinish
     } catch (err) {
       setScanning(false);
       throw err;
+    } finally {
+      startPendingRef.current = false;
+      startRequestRef.current = null;
     }
   }, []);
 
   const stopSweep = useCallback(async () => {
+    if (stoppingRef.current) return;
+    stoppingRef.current = true;
+    setStopping(true);
     try {
-      await stopMasterSweepApi(currentRun?.sessionId || currentRun?.id);
-    } finally {
+      const pendingStart = startRequestRef.current;
+      if (pendingStart) {
+        const started = await pendingStart;
+        const startedId = started?.sessionId || started?.runId;
+        if (startedId) {
+          activeSessionIdRef.current = String(startedId);
+          setActiveStreamSessionId(startedId);
+        }
+      }
+      const sessionId = activeSessionIdRef.current || currentRun?.sessionId || currentRun?.runId || currentRun?.id;
+      if (sessionId) {
+        activeSessionIdRef.current = String(sessionId);
+        setActiveStreamSessionId(sessionId);
+      }
+      const result = await stopMasterSweepApi(sessionId || '');
+      if (result?.ok === false) throw new Error(result.error || 'The server could not stop this Master sweep.');
       setScanning(false);
+      return result;
+    } finally {
+      stoppingRef.current = false;
+      setStopping(false);
     }
   }, [currentRun]);
 
   return {
-    sseStatus, reconnectAttempts, health, telemetry, scanning, currentRun,
+    sseStatus, reconnectAttempts, health, telemetry, scanning, stopping, currentRun,
     activePoint, sweepProgress, startSweep, stopSweep, refreshHealth: checkServerHealth
   };
 }

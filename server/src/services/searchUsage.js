@@ -1,0 +1,301 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const Database = require('better-sqlite3');
+const { STARTER_CLIENT_SEARCHES, STARTER_MASTER_SAMPLES } = require('./planAccess');
+
+const root = process.env.STORAGE_ROOT
+  ? path.resolve(process.env.STORAGE_ROOT, String(process.env.SANDBOX_USER_ID || 'default'), 'db')
+  : path.resolve(__dirname, '../../db');
+fs.mkdirSync(root, { recursive: true });
+const db = new Database(path.join(root, 'search_usage.sqlite'));
+db.pragma('journal_mode = WAL');
+db.pragma('busy_timeout = 5000');
+db.exec(`
+  CREATE TABLE IF NOT EXISTS search_allowances (
+    user_id TEXT PRIMARY KEY,
+    client_remaining INTEGER NOT NULL,
+    master_remaining INTEGER NOT NULL,
+    trial_started_at TEXT NOT NULL,
+    trial_expires_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS search_reservations (
+    user_id TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL,
+    edition TEXT NOT NULL,
+    status TEXT NOT NULL,
+    trial INTEGER NOT NULL,
+    session_id TEXT NOT NULL DEFAULT '',
+    limits_json TEXT NOT NULL DEFAULT '{}',
+    result_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, idempotency_key)
+  );
+  CREATE TABLE IF NOT EXISTS search_reservation_sessions (
+    user_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, session_id),
+    FOREIGN KEY (user_id, idempotency_key) REFERENCES search_reservations(user_id, idempotency_key)
+  );
+  CREATE TABLE IF NOT EXISTS search_resume_requests (
+    user_id TEXT NOT NULL,
+    source_session_id TEXT NOT NULL,
+    edition TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, source_session_id, edition)
+  );
+`);
+
+function ensureColumn(table, name, declaration) {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!columns.some((column) => column.name === name)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${declaration}`);
+  }
+}
+
+ensureColumn('search_reservations', 'limits_json', "TEXT NOT NULL DEFAULT '{}'");
+ensureColumn('search_reservations', 'result_json', "TEXT NOT NULL DEFAULT '{}'");
+
+function parseJson(value) {
+  try { return JSON.parse(String(value || '{}')); } catch (_) { return {}; }
+}
+
+function mapReservation(row) {
+  if (!row) return null;
+  return {
+    userId: row.user_id,
+    idempotencyKey: row.idempotency_key,
+    edition: row.edition,
+    status: row.status,
+    trial: Boolean(row.trial),
+    sessionId: row.session_id || '',
+    limits: parseJson(row.limits_json),
+    result: parseJson(row.result_json),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+function countFromUser(value, fallback) {
+  const count = Number(value);
+  return Number.isFinite(count) ? Math.min(fallback, Math.max(0, Math.floor(count))) : fallback;
+}
+
+function reserve(user, { edition = 'client', idempotencyKey = '' } = {}) {
+  const userId = String(user?.id || user?.uid || '').trim();
+  const lane = String(edition || 'client').toLowerCase() === 'master' ? 'master' : 'client';
+  const key = String(idempotencyKey || '').trim().slice(0, 120);
+  if (!userId) throw Object.assign(new Error('Authentication required.'), { statusCode: 401 });
+  if (!key) throw Object.assign(new Error('A search idempotency key is required.'), { statusCode: 400 });
+
+  const now = new Date().toISOString();
+  const plan = String(user.plan || 'starter').toLowerCase();
+  const admin = user.role === 'admin' || user.role === 'superadmin';
+  const paid = lane === 'master' ? plan === 'enterprise' : ['hourly', 'pro', 'enterprise'].includes(plan);
+  const trial = !admin && !paid;
+  const allowance = db.prepare('SELECT * FROM search_allowances WHERE user_id=?').get(userId);
+  const start = Date.parse(user.trialStartedAt || allowance?.trial_started_at || now);
+  const expires = Date.parse(user.trialExpiresAt || allowance?.trial_expires_at || (Number.isFinite(start) ? start + 15 * 86400000 : NaN));
+
+  const transaction = db.transaction(() => {
+    const prior = db.prepare('SELECT * FROM search_reservations WHERE user_id=? AND idempotency_key=?').get(userId, key);
+    if (prior?.status === 'accepted') return { ...mapReservation(prior), duplicate: true, remaining: null };
+    if (prior?.status === 'pending') {
+      throw Object.assign(new Error('This search request is already being accepted.'), { statusCode: 409 });
+    }
+    if (prior?.status === 'released' && prior.trial) {
+      const previousField = prior.edition === 'master' ? 'master_remaining' : 'client_remaining';
+      const previousCeiling = prior.edition === 'master' ? STARTER_MASTER_SAMPLES : STARTER_CLIENT_SEARCHES;
+      db.prepare(`UPDATE search_allowances SET ${previousField}=MIN(?, ${previousField}+1), updated_at=? WHERE user_id=?`)
+        .run(previousCeiling, now, userId);
+    }
+
+    if (trial && plan !== 'starter') {
+      throw Object.assign(new Error(lane === 'master' ? 'Master execution requires an Enterprise plan.' : 'This plan is not active for Client searches.'), {
+        statusCode: 403, reason: 'upgrade_required', upgradeRequired: true
+      });
+    }
+    if (trial && (!Number.isFinite(expires) || expires <= Date.now())) {
+      throw Object.assign(new Error('Your 15-day Starter trial has expired. Request a plan to continue.'), {
+        statusCode: 403, reason: 'trial_expired', upgradeRequired: true
+      });
+    }
+
+    let remaining = null;
+    if (trial) {
+      const startedIso = Number.isFinite(start) ? new Date(start).toISOString() : now;
+      const expiresIso = Number.isFinite(expires) ? new Date(expires).toISOString() : now;
+      db.prepare(`INSERT OR IGNORE INTO search_allowances
+        (user_id, client_remaining, master_remaining, trial_started_at, trial_expires_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)`)
+        .run(userId, countFromUser(user.clientSearchesRemaining, STARTER_CLIENT_SEARCHES),
+          countFromUser(user.masterSampleSearchesRemaining, STARTER_MASTER_SAMPLES), startedIso, expiresIso, now);
+
+      const row = db.prepare('SELECT client_remaining, master_remaining FROM search_allowances WHERE user_id=?').get(userId);
+      const field = lane === 'master' ? 'master_remaining' : 'client_remaining';
+      remaining = countFromUser(row?.[field], 0);
+      if (remaining <= 0) {
+        const reason = lane === 'master' ? 'master_samples_exhausted' : 'client_searches_exhausted';
+        throw Object.assign(new Error(lane === 'master' ? 'Your Starter Master sample allowance is exhausted.' : 'Your 5 Starter Client searches are used.'), {
+          statusCode: 403, reason, upgradeRequired: true
+        });
+      }
+      db.prepare(`UPDATE search_allowances SET ${field}=?, updated_at=? WHERE user_id=?`).run(remaining - 1, now, userId);
+    }
+
+    db.prepare(`INSERT INTO search_reservations
+      (user_id, idempotency_key, edition, status, trial, session_id, limits_json, result_json, created_at, updated_at)
+      VALUES (?, ?, ?, 'pending', ?, '', '{}', '{}', ?, ?)
+      ON CONFLICT(user_id, idempotency_key) DO UPDATE SET edition=excluded.edition,
+      status='pending', trial=excluded.trial, session_id='', limits_json='{}', result_json='{}', updated_at=excluded.updated_at`)
+      .run(userId, key, lane, trial ? 1 : 0, now, now);
+
+    return {
+      userId, idempotencyKey: key, edition: lane, status: 'pending', trial,
+      remaining: remaining === null ? null : remaining - 1, duplicate: false
+    };
+  });
+  return transaction.immediate();
+}
+
+function reserveResume(user, { edition = 'client', idempotencyKey = '', sourceSessionId = '' } = {}) {
+  const userId = String(user?.id || user?.uid || '').trim();
+  const lane = String(edition || 'client').toLowerCase() === 'master' ? 'master' : 'client';
+  const key = String(idempotencyKey || '').trim().slice(0, 120);
+  const sourceId = String(sourceSessionId || '').trim().slice(0, 120);
+  if (!userId) throw Object.assign(new Error('Authentication required.'), { statusCode: 401 });
+  if (!key || !sourceId) throw Object.assign(new Error('A source sweep and idempotency key are required to resume.'), { statusCode: 400 });
+  const source = findAcceptedBySession(userId, sourceId, lane);
+  if (!source) throw Object.assign(new Error('Only a previously accepted sweep in this workspace can be resumed.'), { statusCode: 403 });
+  const now = new Date().toISOString();
+  const transaction = db.transaction(() => {
+    const prior = db.prepare('SELECT * FROM search_reservations WHERE user_id=? AND idempotency_key=?').get(userId, key);
+    if (prior?.status === 'accepted') return { ...mapReservation(prior), duplicate: true, remaining: null };
+    if (prior?.status === 'pending') throw Object.assign(new Error('This resume request is already being accepted.'), { statusCode: 409 });
+    db.prepare(`INSERT INTO search_reservations
+      (user_id, idempotency_key, edition, status, trial, session_id, limits_json, result_json, created_at, updated_at)
+      VALUES (?, ?, ?, 'pending', ?, '', ?, '{}', ?, ?)
+      ON CONFLICT(user_id, idempotency_key) DO UPDATE SET edition=excluded.edition,
+      status='pending', trial=0, session_id='', limits_json=excluded.limits_json, result_json='{}', updated_at=excluded.updated_at`)
+      .run(userId, key, lane, source.trial ? 1 : 0, JSON.stringify(source.limits || {}), now, now);
+    db.prepare(`INSERT INTO search_resume_requests(user_id, source_session_id, edition, idempotency_key, created_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(user_id, source_session_id, edition) DO UPDATE SET idempotency_key=excluded.idempotency_key, created_at=excluded.created_at`)
+      .run(userId, sourceId, lane, key, now);
+    return {
+      userId, idempotencyKey: key, edition: lane, status: 'pending', trial: source.trial,
+      remaining: null, duplicate: false, resume: true, limits: source.limits || {}, sourceSessionId: sourceId
+    };
+  });
+  return transaction.immediate();
+}
+
+function setLimits(userId, key, limits = {}) {
+  const safeLimits = {};
+  for (const [name, value] of Object.entries(limits || {})) {
+    const number = Number(value);
+    if (Number.isFinite(number) && number >= 0) safeLimits[name] = Math.floor(number);
+  }
+  const result = db.prepare(`UPDATE search_reservations SET limits_json=?, updated_at=?
+    WHERE user_id=? AND idempotency_key=? AND status='pending'`)
+    .run(JSON.stringify(safeLimits), new Date().toISOString(), String(userId || '').trim(), String(key || '').trim());
+  return result.changes > 0;
+}
+
+function getReservation(userId, key) {
+  return mapReservation(db.prepare('SELECT * FROM search_reservations WHERE user_id=? AND idempotency_key=?')
+    .get(String(userId || '').trim(), String(key || '').trim()));
+}
+
+function complete(userId, key, result = {}) {
+  const cleanId = String(userId || '').trim();
+  const cleanKey = String(key || '').trim();
+  const sessionId = String(result.sessionId || result.runId || '').slice(0, 120);
+  const now = new Date().toISOString();
+  const resultJson = JSON.stringify({
+    ok: Boolean(result.ok),
+    sessionId,
+    runId: String(result.runId || result.sessionId || '').slice(0, 120),
+    isMaster: Boolean(result.isMaster),
+    sample: Boolean(result.sample),
+    status: String(result.status || 'accepted')
+  });
+  const transaction = db.transaction(() => {
+    const update = db.prepare(`UPDATE search_reservations SET status='accepted', session_id=?, result_json=?, updated_at=?
+      WHERE user_id=? AND idempotency_key=? AND status='pending'`)
+      .run(sessionId, resultJson, now, cleanId, cleanKey);
+    const row = db.prepare('SELECT * FROM search_reservations WHERE user_id=? AND idempotency_key=?').get(cleanId, cleanKey);
+    if (update.changes && sessionId) {
+      db.prepare('INSERT OR IGNORE INTO search_reservation_sessions(user_id, session_id, idempotency_key, created_at) VALUES (?, ?, ?, ?)')
+        .run(cleanId, sessionId, cleanKey, now);
+    }
+    return mapReservation(row);
+  });
+  return transaction.immediate();
+}
+
+function release(userId, key) {
+  const cleanId = String(userId || '').trim();
+  const cleanKey = String(key || '').trim();
+  const transaction = db.transaction(() => {
+    const row = db.prepare('SELECT * FROM search_reservations WHERE user_id=? AND idempotency_key=?').get(cleanId, cleanKey);
+    if (!row || row.status !== 'pending') return false;
+    if (row.trial) {
+      const field = row.edition === 'master' ? 'master_remaining' : 'client_remaining';
+      const ceiling = row.edition === 'master' ? STARTER_MASTER_SAMPLES : STARTER_CLIENT_SEARCHES;
+      db.prepare(`UPDATE search_allowances SET ${field}=MIN(?, ${field}+1), updated_at=? WHERE user_id=?`)
+        .run(ceiling, new Date().toISOString(), cleanId);
+    }
+    db.prepare("UPDATE search_reservations SET status='released', updated_at=? WHERE user_id=? AND idempotency_key=?")
+      .run(new Date().toISOString(), cleanId, cleanKey);
+    db.prepare('DELETE FROM search_resume_requests WHERE user_id=? AND idempotency_key=?').run(cleanId, cleanKey);
+    return true;
+  });
+  return transaction.immediate();
+}
+
+function getUsage(userId, user = null) {
+  const uid = String(userId || '').trim();
+  const row = db.prepare('SELECT * FROM search_allowances WHERE user_id=?').get(uid);
+  if (row) return row;
+  if (!user || String(user.plan || 'starter').toLowerCase() !== 'starter') return null;
+  const started = Date.parse(user.trialStartedAt || '');
+  const expires = Date.parse(user.trialExpiresAt || '');
+  if (!Number.isFinite(started) || !Number.isFinite(expires)) return null;
+  return {
+    user_id: uid,
+    client_remaining: countFromUser(user.clientSearchesRemaining, STARTER_CLIENT_SEARCHES),
+    master_remaining: countFromUser(user.masterSampleSearchesRemaining, STARTER_MASTER_SAMPLES),
+    trial_started_at: new Date(started).toISOString(),
+    trial_expires_at: new Date(expires).toISOString()
+  };
+}
+
+function findAcceptedBySession(userId, sessionId, edition = '') {
+  const row = db.prepare(`SELECT r.* FROM search_reservations r
+    LEFT JOIN search_reservation_sessions s ON s.user_id=r.user_id AND s.idempotency_key=r.idempotency_key
+    WHERE r.user_id=? AND (r.session_id=? OR s.session_id=?) AND r.status='accepted'
+      AND (?='' OR r.edition=?) ORDER BY r.updated_at DESC LIMIT 1`)
+    .get(String(userId || '').trim(), String(sessionId || '').trim(), String(sessionId || '').trim(), String(edition || '').trim(), String(edition || '').trim());
+  return mapReservation(row);
+}
+
+function linkSession(userId, key, sessionId) {
+  const cleanId = String(userId || '').trim();
+  const cleanKey = String(key || '').trim();
+  const cleanSession = String(sessionId || '').trim().slice(0, 120);
+  if (!cleanId || !cleanKey || !cleanSession) return false;
+  const result = db.prepare(`INSERT OR IGNORE INTO search_reservation_sessions(user_id, session_id, idempotency_key, created_at)
+    SELECT user_id, ?, idempotency_key, ? FROM search_reservations
+    WHERE user_id=? AND idempotency_key=? AND status='accepted'`)
+    .run(cleanSession, new Date().toISOString(), cleanId, cleanKey);
+  return result.changes > 0 || Boolean(findAcceptedBySession(cleanId, cleanSession));
+}
+
+module.exports = { reserve, reserveResume, getReservation, setLimits, complete, release, getUsage, findAcceptedBySession, linkSession };

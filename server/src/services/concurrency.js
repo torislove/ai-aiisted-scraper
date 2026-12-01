@@ -10,7 +10,7 @@ const http = require('http');
 const https = require('https');
 
 function createSemaphore(maxConcurrent = 4) {
-  const limit = Math.max(1, Number(maxConcurrent) || 1);
+  let limit = Math.max(1, Number(maxConcurrent) || 1);
   let active = 0;
   const queue = [];
 
@@ -29,6 +29,13 @@ function createSemaphore(maxConcurrent = 4) {
   };
 
   return {
+    setLimit(value) {
+      const parsed = Number(value);
+      if (Number.isFinite(parsed) && parsed >= 1) {
+        limit = Math.max(1, Math.floor(parsed));
+        next();
+      }
+    },
     run(fn) {
       return new Promise((resolve, reject) => {
         queue.push({ fn, resolve, reject });
@@ -41,18 +48,28 @@ function createSemaphore(maxConcurrent = 4) {
   };
 }
 
-const gosomSemaphore = createSemaphore(3);
-const gmapRpcSemaphore = createSemaphore(14);
-const rescueRpcSemaphore = createSemaphore(4);
-const justdialSemaphore = createSemaphore(16);
-const serpSemaphore = createSemaphore(12);
-const osmSemaphore = createSemaphore(2);
+const gosomSemaphore = createSemaphore(1);
+const gmapRpcSemaphore = createSemaphore(2);
+const rescueRpcSemaphore = createSemaphore(1);
+const justdialSemaphore = createSemaphore(2);
+const serpSemaphore = createSemaphore(2);
+const osmSemaphore = createSemaphore(1);
+
+function applyResourceProfile(profile = {}) {
+  gosomSemaphore.setLimit(profile.gosomConcurrency || 1);
+  gmapRpcSemaphore.setLimit(profile.gmapDirectConcurrency || 1);
+  rescueRpcSemaphore.setLimit(profile.huntWorkers || 1);
+  justdialSemaphore.setLimit(Math.max(1, Math.min(4, Number(profile.directoryConcurrency) || 1)));
+  serpSemaphore.setLimit(Math.max(1, Math.min(4, Number(profile.directoryConcurrency) || 1)));
+  osmSemaphore.setLimit(Math.max(1, Math.min(2, Number(profile.directoryConcurrency) || 1)));
+}
 
 const localHttpAgent = new http.Agent({ keepAlive: true, maxSockets: 64, maxFreeSockets: 32 });
 const sharedHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 64, maxFreeSockets: 32 });
 
 module.exports = {
   createSemaphore,
+  applyResourceProfile,
   gosomSemaphore,
   gmapRpcSemaphore,
   rescueRpcSemaphore,

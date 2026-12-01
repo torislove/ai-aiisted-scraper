@@ -2,7 +2,7 @@
 
 import { computeLanePlan, normalizeSpeedMode } from './resourceGovernor.js';
 
-const EXTENSION_VERSION = '2.1.0';
+const EXTENSION_VERSION = '3.3.1';
 const HEARTBEAT_ALARM = 'scraper-heartbeat';
 const METRICS_ALARM = 'scraper-metrics-tick';
 const GOVERNOR_ALARM = 'scraper-governor-tick';

@@ -2,7 +2,7 @@
 
 /**
  * server/src/routes/extensionRoutes.js
- * Coordinates Chrome/Edge/Firefox v2.1.0 heartbeats, governed lane plans,
+ * Coordinates Chrome/Edge/Firefox v3.3.1 heartbeats, governed lane plans,
  * offline lead outbox syncing, and signed relay results.
  */
 
@@ -234,7 +234,7 @@ function registerExtensionRoutes(app) {
       active: active.length > 0,
       workers: active.length,
       edition,
-      version: top?.version || '2.1.0',
+      version: top?.version || '3.3.1',
       lanes,
       recommendedLanes: lanes,
       ramGb: top?.ramGb || 0,
@@ -291,7 +291,7 @@ function registerExtensionRoutes(app) {
       identity,
       source,
       edition,
-      version: String(b.version || req.headers['x-scraper-extension'] || '2.1.0'),
+      version: String(b.version || req.headers['x-scraper-extension'] || '3.3.1'),
       ramGb: Number(b.ramGb || 8),
       freeRamGb: Number(b.freeRamGb || 0),
       freeRamEstimated: b.freeRamEstimated !== false,

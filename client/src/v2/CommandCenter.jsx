@@ -226,8 +226,15 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   }, [searchParams, setSearchParams, cityZones, handleStartSweep]);
 
   const handleStopSweep = useCallback(async () => {
-    try { await stream.stopSweep(); scrapedFolders.refreshFolders(); toast('Sweep paused and saved to Folders.'); }
-    catch (_) { toast.error('Failed to halt sweep.'); }
+    try {
+      const result = await stream.stopSweep();
+      if (result?.ok === false) throw new Error(result.error || 'The server did not stop the sweep.');
+      scanningRef.current = false;
+      scrapedFolders.refreshFolders();
+      toast('Sweep paused and saved to Folders.');
+    } catch (err) {
+      toast.error(err?.message || 'Failed to stop the sweep. Check the connection and try again.');
+    }
   }, [stream, scrapedFolders]);
 
   const handleResumeSweep = useCallback(async () => {
@@ -305,6 +312,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
               city={city}
               country={country}
               scanning={stream.scanning}
+              stopping={stream.stopping}
               onNewSearch={handleNewSearch}
               onStopSweep={handleStopSweep}
               onExportCsv={() => vault.exportCsv(`${query || 'leads'}_${city || country}.csv`)}

@@ -1,6 +1,6 @@
 # ==============================================================================
 # Scraper.co.in - Per-User Isolated Docker Sandbox Stack
-# Usage: SANDBOX_ID=alice CLIENT_PORT=8101 MASTER_PORT=8201 docker compose -f docker-compose.sandbox.yaml -p sandbox_alice up -d
+# Usage: set SANDBOX_ID, ADMIN_VAULT_SYNC_URL, and the central MASTER_KEY before starting an isolated sandbox.
 # ==============================================================================
 
 services:
@@ -38,11 +38,11 @@ services:
       - SANDBOX_USER_ID=${SANDBOX_ID:-demo}
       - MEMORY_LIMIT_MB=1024
       - NODE_OPTIONS=--max-old-space-size=768
-      - ADMIN_VAULT_SYNC_URL=${ADMIN_VAULT_SYNC_URL:-}
+      - "ADMIN_VAULT_SYNC_URL=${ADMIN_VAULT_SYNC_URL:?Set the central Admin API URL for protected lead replication}"
       - AUTH_REQUIRED=1
       - JWT_SECRET=${JWT_SECRET:-sandbox-dev-jwt-secret-change-before-prod}
       - SESSION_SECRET=${SESSION_SECRET:-sandbox-secret-change-me}
-      - MASTER_KEY=${MASTER_KEY:-sandbox-master-key-change-me}
+      - "MASTER_KEY=${MASTER_KEY:?Set the shared server-to-server key used by the central Admin API}"
     depends_on:
       tls-sidecar:
         condition: service_healthy

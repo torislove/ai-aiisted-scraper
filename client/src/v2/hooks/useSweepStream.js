@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createLiveStream } from '../liveStream';
-import { streamUrl, fallbackStreamUrl, getHealth, startAuto, stopAllScrapes, setActiveStreamSessionId } from '../api';
+import { streamUrl, fallbackStreamUrl, getHealth, startAuto, stopAllScrapes, setActiveStreamSessionId, getActiveStreamSessionId } from '../api';
 
 /**
  * useSweepStream.js
@@ -15,11 +15,16 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
   const [health, setHealth] = useState(null);
   const [telemetry, setTelemetry] = useState(null);
   const [scanning, setScanning] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [currentRun, setCurrentRun] = useState(null);
   const [activePoint, setActivePoint] = useState(null);
   const [sweepProgress, setSweepProgress] = useState({ current: 0, total: 0, speed: '0/min' });
 
   const streamRef = useRef(null);
+  const activeSessionIdRef = useRef(getActiveStreamSessionId());
+  const startRequestRef = useRef(null);
+  const startPendingRef = useRef(false);
+  const stoppingRef = useRef(false);
   const mountedRef = useRef(true);
   const lastDoneKeyRef = useRef('');
 
@@ -80,27 +85,36 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
         } catch {}
       });
 
+      const acceptSessionEvent = (payload) => {
+        const incomingId = String(payload?.sessionId || '').trim();
+        if (!incomingId) return false;
+        const activeId = activeSessionIdRef.current;
+        if (activeId && activeId !== incomingId) return false;
+        if (!activeId && !startPendingRef.current) return false;
+        activeSessionIdRef.current = incomingId;
+        setActiveStreamSessionId(incomingId);
+        return true;
+      };
+
       es.addEventListener('progress', (e) => {
         try {
           const prog = JSON.parse(e.data);
-          if (mountedRef.current) {
-            setSweepProgress(prev => ({ ...prev, ...prog }));
-            if (prog.status === 'running') setScanning(true);
-            else finalizeIfTerminal(prog);
-          }
+          if (!mountedRef.current || !acceptSessionEvent(prog)) return;
+          setSweepProgress(prev => ({ ...prev, ...prog }));
+          if (prog.status === 'running' || prog.status === 'enriching') setScanning(true);
+          else finalizeIfTerminal(prog);
         } catch {}
       });
 
       es.addEventListener('status', (e) => {
         try {
           const st = JSON.parse(e.data);
-          if (mountedRef.current) {
-            if (st.status === 'running') {
-              lastDoneKeyRef.current = '';
-              setScanning(true);
-            } else {
-              finalizeIfTerminal(st);
-            }
+          if (!mountedRef.current || !acceptSessionEvent(st)) return;
+          if (st.status === 'running' || st.status === 'enriching') {
+            lastDoneKeyRef.current = '';
+            setScanning(true);
+          } else {
+            finalizeIfTerminal(st);
           }
         } catch {}
       });
@@ -134,15 +148,26 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
   }, [checkServerHealth, finalizeIfTerminal]);
 
   // Start new sweep (passes optional subcategories, zoneMode, and custom selectedZones)
-  const startSweep = useCallback(async ({ query, city, country = 'IN', strategy = 'smart', zoneMode = 'smart', selectedZones, subcategories, fastSweep = true, sessionName = '', startZoneIndex = 0, locationMeta, sessionId }) => {
+  const startSweep = useCallback(async ({ query, city, country = 'IN', strategy = 'smart', zoneMode = 'smart', selectedZones, subcategories, fastSweep = true, sessionName = '', startZoneIndex = 0, locationMeta, sessionId, resumeSessionId, resumeFolderId }) => {
     try {
       lastDoneKeyRef.current = '';
+      startPendingRef.current = true;
       setScanning(true);
-      if (sessionId) {
-        setActiveStreamSessionId(sessionId);
-        try { streamRef.current?.reconnect(); } catch (_) {}
+      const requestedSessionId = sessionId || resumeSessionId;
+      if (requestedSessionId) {
+        activeSessionIdRef.current = String(requestedSessionId);
+        setActiveStreamSessionId(requestedSessionId);
+      } else {
+        activeSessionIdRef.current = '';
+        setActiveStreamSessionId('');
       }
-      const res = await startAuto({
+      try { streamRef.current?.reconnect(); } catch (_) {}
+      const generatedRequestId = sessionId || [Date.now(), Math.random().toString(36).slice(2, 10)].join('-');
+      const resumeSourceId = resumeFolderId || resumeSessionId;
+      const idempotencyKey = resumeSourceId
+        ? `client-resume:${resumeSourceId}:${Number(startZoneIndex || 0)}`
+        : `client:${generatedRequestId}`;
+      const startRequest = startAuto({
         query,
         city,
         country,
@@ -154,11 +179,17 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
         startZoneIndex: Number(startZoneIndex || 0),
         name: sessionName || `${query} in ${city}`,
         locationMeta,
-        sessionId
+        sessionId,
+        resumeSessionId,
+        resumeFolderId,
+        idempotencyKey
       });
+      startRequestRef.current = startRequest;
+      const res = await startRequest;
       if (res?.runId || res?.sessionId) {
         setCurrentRun(res);
         const sid = res.sessionId || res.runId;
+        activeSessionIdRef.current = String(sid);
         setActiveStreamSessionId(sid);
         if (sid !== sessionId) {
           try { streamRef.current?.reconnect(); } catch (_) {}
@@ -168,15 +199,39 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
     } catch (err) {
       setScanning(false);
       throw err;
+    } finally {
+      startPendingRef.current = false;
+      startRequestRef.current = null;
     }
   }, []);
 
-  // Stop current sweep
+  // Wait for startup to register the server-side session before requesting stop.
   const stopSweep = useCallback(async () => {
+    if (stoppingRef.current) return;
+    stoppingRef.current = true;
+    setStopping(true);
     try {
-      await stopAllScrapes(currentRun?.sessionId || currentRun?.id);
-    } finally {
+      const pendingStart = startRequestRef.current;
+      if (pendingStart) {
+        const started = await pendingStart;
+        const startedId = started?.sessionId || started?.runId;
+        if (startedId) {
+          activeSessionIdRef.current = String(startedId);
+          setActiveStreamSessionId(startedId);
+        }
+      }
+      const sessionId = activeSessionIdRef.current || currentRun?.sessionId || currentRun?.runId || currentRun?.id;
+      if (sessionId) {
+        activeSessionIdRef.current = String(sessionId);
+        setActiveStreamSessionId(sessionId);
+      }
+      const result = await stopAllScrapes(sessionId || '');
+      if (result?.ok === false) throw new Error(result.error || 'The server could not stop this sweep.');
       setScanning(false);
+      return result;
+    } finally {
+      stoppingRef.current = false;
+      setStopping(false);
     }
   }, [currentRun]);
 
@@ -186,6 +241,7 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
     health,
     telemetry,
     scanning,
+    stopping,
     currentRun,
     activePoint,
     sweepProgress,

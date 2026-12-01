@@ -8,6 +8,7 @@
  */
 
 import { productArt } from './productArt';
+import { getAllDisplayPhones } from './phoneClassify';
 
 export const DEFAULT_PRODUCTS = [
   {
@@ -137,12 +138,15 @@ export async function copyImageToClipboard(imageUrl) {
 export function exportLeadsToVcf(leads, filename = 'leads_contacts.vcf') {
   const DIAL = { IN: '91', US: '1', GB: '44', AU: '61', AE: '971' };
   const CNAME = { IN: 'India', US: 'United States', GB: 'United Kingdom', AU: 'Australia', AE: 'UAE' };
-  const valid = (Array.isArray(leads) ? leads : []).filter(l => Boolean(l.mobilePhone || l.phone || l.landlinePhone || l.whatsapp));
+  const valid = (Array.isArray(leads) ? leads : []).map((lead) => ({
+    lead,
+    phone: getAllDisplayPhones(lead, lead?.country || 'IN').primary
+  })).filter((entry) => Boolean(entry.phone));
   if (!valid.length) return false;
 
   let vcfText = '';
-  valid.forEach(lead => {
-    const rawPh = String(lead.mobilePhone || lead.phone || lead.landlinePhone || lead.whatsapp || '').trim();
+  valid.forEach(({ lead, phone }) => {
+    const rawPh = String(phone.e164 || phone.display || '').trim();
     const digits = rawPh.replace(/\D/g, '');
     if (!digits || digits.length < 7) return;
     const cc = String(lead.country || 'IN').toUpperCase();
@@ -160,7 +164,7 @@ export function exportLeadsToVcf(leads, filename = 'leads_contacts.vcf') {
     vcfText += 'VERSION:3.0\r\n';
     vcfText += `FN:${name}\r\n`;
     vcfText += `ORG:${org}\r\n`;
-    vcfText += `TEL;TYPE=CELL,VOICE:${e164}\r\n`;
+    vcfText += `TEL;TYPE=${phone.isMobile ? 'CELL' : 'WORK,VOICE'}:${e164}\r\n`;
     if (area || city) {
       vcfText += `ADR;TYPE=WORK:;;${area};${city};;;${CNAME[cc] || cc}\r\n`;
     }

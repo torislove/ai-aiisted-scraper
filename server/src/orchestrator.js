@@ -24,6 +24,7 @@ const { queueLeadEnrichment, drainPhoneRescue, drainSessionEnrichment, abortSess
 const { normalizeLead } = require('./engines/contract');
 const { parseAddress } = require('./services/addressParser');
 const HardwareSafetyEngine = require('./services/hardwareSafety');
+const { applyResourceProfile } = require('./services/concurrency');
 const { createSweepEtaTracker } = require('./services/sweepEta');
 const folderStore = require('./folderStore');
 const store = require('./store');
@@ -52,12 +53,29 @@ class PolyglotOrchestrator {
     return this.activeSessions.get(sessionId) || null;
   }
 
-  stopSweep(sessionId, { ownerUserId = null, isAdmin = false } = {}) {
-    if (!sessionId) return { ok: false, statusCode: 400, error: 'sessionId is required' };
-    const session = this.activeSessions.get(sessionId);
+  stopSweep(sessionId, { ownerUserId = null, isAdmin = false, isMaster = null } = {}) {
+    const requestedId = String(sessionId || '').trim();
+    const ownerId = String(ownerUserId || 'default');
+    let session = requestedId ? this.activeSessions.get(requestedId) : null;
+
+    if (!requestedId) {
+      session = Array.from(this.activeSessions.values())
+        .filter((candidate) => candidate.status === 'running')
+        .filter((candidate) => isAdmin || String(candidate.ownerUserId || 'default') === ownerId)
+        .filter((candidate) => isMaster === null || Boolean(candidate.isMaster) === Boolean(isMaster))
+        .sort((a, b) => Number(b.startTime || 0) - Number(a.startTime || 0))[0] || null;
+      if (!session) return { ok: true, status: 'idle', alreadyTerminal: true };
+    }
+
     if (!session) return { ok: false, statusCode: 404, error: 'No active session found' };
-    if (!isAdmin && String(session.ownerUserId || 'default') !== String(ownerUserId || 'default')) {
+    if (!isAdmin && String(session.ownerUserId || 'default') !== ownerId) {
       return { ok: false, statusCode: 403, error: 'This sweep belongs to another workspace.' };
+    }
+    if (isMaster !== null && Boolean(session.isMaster) !== Boolean(isMaster)) {
+      return { ok: false, statusCode: 404, error: 'No active session found in this workspace.' };
+    }
+    if (session.status !== 'running') {
+      return { ok: true, status: session.status || 'complete', sessionId: session.id, alreadyTerminal: true };
     }
 
     session.abortController.abort();
@@ -212,10 +230,11 @@ class PolyglotOrchestrator {
       ].map((s) => String(s || '').trim()).filter(Boolean)
     ));
     const safetyProfile = HardwareSafetyEngine.getProfile();
-    // Scale parallel zone workers dynamically to live RAM & CPU tier (1..12 zones)
-    const zoneConcurrency = Math.min(zones.length || 1, Math.max(1, safetyProfile.zoneConcurrency || 4));
-    const gosomSubConcurrency = Math.max(4, Math.min(12, safetyProfile.gosomConcurrency || 8));
-    const gmapDirectConcurrency = Math.max(2, Math.min(6, safetyProfile.gmapDirectConcurrency || 3));
+    applyResourceProfile(safetyProfile);
+    // Zero floors: emergency/container profiles must not be overridden by a speed minimum.
+    const zoneConcurrency = Math.min(zones.length || 1, Math.max(1, Number(safetyProfile.zoneConcurrency) || 1));
+    const gosomSubConcurrency = Math.max(1, Math.min(8, Number(safetyProfile.gosomConcurrency) || 1));
+    const gmapDirectConcurrency = Math.max(1, Math.min(6, Number(safetyProfile.gmapDirectConcurrency) || 1));
     const initialZIdx = Math.max(0, parseInt(startZoneIndex, 10) || 0);
     const resolvedCity = geoData.cityName || cleanLocation;
     const etaTracker = createSweepEtaTracker({
@@ -565,7 +584,7 @@ class PolyglotOrchestrator {
             countryCode: cc,
             radius: 18000,
             depth: 16,
-            concurrency: Math.max(gosomSubConcurrency, 8),
+            concurrency: gosomSubConcurrency,
             extractEmail: false,
             signal
           }).then(async (cityLeads) => {
@@ -581,7 +600,7 @@ class PolyglotOrchestrator {
             countryCode: cc,
             radius: 18000,
             maxPages: 6,
-            concurrency: Math.max(gmapDirectConcurrency, 6),
+            concurrency: gmapDirectConcurrency,
             signal,
             onLead: (raw) => safeOnLead(raw, raw.locality || wave0City, raw.matchedSubcategory || primarySplit)
           }),
@@ -667,7 +686,7 @@ class PolyglotOrchestrator {
                 countryCode: cc,
                 radius: zoneRadiusM,
                 depth: 6,
-                concurrency: Math.min(6, Math.max(2, gosomSubConcurrency)),
+                concurrency: Math.min(6, gosomSubConcurrency),
                 extractEmail: false,
                 signal
               });
@@ -687,7 +706,7 @@ class PolyglotOrchestrator {
                 radius: Math.max(4000, zoneRadiusM),
                 maxPages: 6,
                 secondaryMaxPages: 3,
-                concurrency: Math.max(gmapDirectConcurrency, 5),
+                concurrency: gmapDirectConcurrency,
                 signal,
                 onLead: (raw) => safeOnLead(raw, zone.name, raw.matchedSubcategory || allZoneQueries[0] || cleanQuery, zone)
               }),

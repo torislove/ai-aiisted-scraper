@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Scraper.co.in — Web Accelerator",
   "short_name": "Web Accelerator",
-  "version": "2.1.0",
+  "version": "3.3.1",
   "description": "Cockpit hardware telemetry and server-governed local accelerator for Scraper.co.in (Client & Master).",
   "minimum_chrome_version": "116",
   "permissions": [

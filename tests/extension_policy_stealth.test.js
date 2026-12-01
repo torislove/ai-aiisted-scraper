@@ -110,7 +110,7 @@ function makeMockRes() {
     try {
       const hbRes = makeMockRes();
       app.routes['POST /api/scrape/extension-heartbeat']({
-        body: { version: '2.1.0', edition: 'client', ramGb: 16, cpuCores: 8, lanes: 12, cpuLoadPct: 35, osLabel: 'Windows', browserName: 'Microsoft Edge' },
+        body: { version: '3.3.1', edition: 'client', ramGb: 16, cpuCores: 8, lanes: 12, cpuLoadPct: 35, osLabel: 'Windows', browserName: 'Microsoft Edge' },
         headers: { 'x-user-id': 'policy_test_worker' },
         ip: '127.0.0.1'
       }, hbRes);
@@ -154,7 +154,7 @@ function makeMockRes() {
     const hbRes = makeMockRes();
     app.routes['POST /api/scrape/extension-heartbeat']({
       body: {
-        version: '2.1.0', edition: 'client', source: 'extension',
+        version: '3.3.1', edition: 'client', source: 'extension',
         ramGb: 16, freeRamGb: 10, freeRamEstimated: false, ramSource: 'measured',
         cpuCores: 8, cpuLoadPct: 20, activityState: 'active', speedMode: 'auto'
       },
@@ -171,7 +171,7 @@ function makeMockRes() {
     });
     const ticketRes = makeMockRes();
     app.routes['POST /api/scrape/extension-heartbeat']({
-      body: { version: '2.1.0', edition: 'client', source: 'extension', ramGb: 16, freeRamGb: 10, cpuLoadPct: 20 },
+      body: { version: '3.3.1', edition: 'client', source: 'extension', ramGb: 16, freeRamGb: 10, cpuLoadPct: 20 },
       headers: { 'x-user-id': 'roundtrip_alice', 'x-scraper-edition': 'client', 'x-scraper-source': 'extension' },
       ip: '127.0.0.1'
     }, ticketRes);
@@ -251,12 +251,13 @@ function makeMockRes() {
     assert.ok(bridge.includes('isCockpitRoute()'), 'contentBridge must enforce Cockpit-only scoping');
   });
 
-  await test('built Chrome, Edge & Firefox v2.1.0 ZIP archives contain zero engine/market leaks', async () => {
+  await test('built Chrome, Edge & Firefox ZIP archives contain current versions and zero engine/market leaks', async () => {
     const zlib = require('zlib');
     const root = path.resolve(__dirname, '..');
     const forbidden = ['justdial', 'indiamart', 'sulekha', 'yellowpages', 'freeindex', '5 sovereign markets', 'all_builtin_engines', '36 sources', 'v2.0.0'];
     for (const browser of ['chrome', 'edge', 'firefox']) {
-      const zipPath = path.join(root, 'dist', 'extensions', `scraper-ram-turbo-${browser}-v2.1.0.zip`);
+      const version = '3.3.1';
+      const zipPath = path.join(root, 'dist', 'extensions', `scraper-ram-turbo-${browser}-v${version}.zip`);
       assert.ok(fs.existsSync(zipPath), `Missing built archive: ${zipPath}`);
       const buf = fs.readFileSync(zipPath);
       let off = 0;
@@ -270,6 +271,20 @@ function makeMockRes() {
         const dataStart = off + 30 + nLen + xLen;
         const raw = comp === 8 ? zlib.inflateRawSync(buf.slice(dataStart, dataStart + cSize)) : buf.slice(dataStart, dataStart + cSize);
         entries.push(name);
+        if (name === 'manifest.json') {
+          const manifest = JSON.parse(raw.toString('utf8'));
+          assert.strictEqual(manifest.version, version, `${browser} manifest version must match its archive`);
+          if (browser === 'firefox') {
+            assert.strictEqual(manifest.browser_specific_settings?.gecko?.id, 'scraper-ram-turbo@scraper.co.in');
+            assert.strictEqual(manifest.browser_specific_settings?.gecko?.strict_min_version, '142.0');
+            assert.ok(manifest.browser_specific_settings?.gecko?.data_collection_permissions);
+            assert.deepStrictEqual(manifest.permissions.includes('offscreen'), false);
+            assert.deepStrictEqual(manifest.permissions.includes('system.memory'), false);
+            assert.deepStrictEqual(manifest.permissions.includes('system.cpu'), false);
+            assert.deepStrictEqual(manifest.background?.scripts, ['background.js']);
+            assert.ok(!manifest.background?.service_worker);
+          }
+        }
         if (/\.(js|json|html|css)$/i.test(name)) {
           const lower = raw.toString('utf8').toLowerCase();
           for (const word of forbidden) {

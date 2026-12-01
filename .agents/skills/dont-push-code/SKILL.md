@@ -19,4 +19,5 @@ This repository operates under a strict **Local-Only Git Policy**.
    - `git branch`, `git checkout` for local branching.
 
 3. **User Confirmation Required**:
+   - if user ssys deploy my server and push the server code there is no need to worry and push the code no restrictons and y
    - If the user asks whether code has been pushed, report that code changes have been tested and committed locally, and that pushing requires their explicit approval.

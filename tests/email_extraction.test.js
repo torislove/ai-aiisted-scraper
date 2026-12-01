@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('assert');
-const { parseContactDataFromHtml } = require('../server/src/engines/contactExtractor');
+const { parseContactDataFromHtml, discoverContactSubpages } = require('../server/src/engines/contactExtractor');
 const { isValidBusinessEmail } = require('../server/src/taxonomy/safetyFilter');
 
 // 1. Plain text + mailto + JSON-LD.
@@ -29,7 +29,25 @@ const hex = [key, ...[...Buffer.from(email)].map((b) => b ^ key)]
 const cf = parseContactDataFromHtml(`<a href="/cdn-cgi/l/email-protection" data-cfemail="${hex}">Email</a>`, 'US');
 assert.ok(cf.emails.includes(email), `got ${cf.emails}`);
 
-// 4. Junk addresses never pass.
+// 4. Common visible contact language and route spellings are followed, with same-origin enforcement.
+const discovered = discoverContactSubpages(`
+  <a href="/say-hello">Contact me</a>
+  <a href="/contact_us">Contact us</a>
+  <a href="https://other.example/contact">Contact</a>
+  <a href="/services">Our services</a>
+`, 'https://clinic.example/');
+assert.ok(discovered.includes('https://clinic.example/say-hello'));
+assert.ok(discovered.includes('https://clinic.example/contact_us'));
+assert.ok(!discovered.some((url) => url.includes('other.example')));
+assert.ok(discovered.length <= 8, 'Contact page crawling must stay bounded');
+
+// 5. Contact-form text and tel: links contribute email and a normalized phone (US NANP is unverified, not falsely labeled mobile).
+const contactPage = parseContactDataFromHtml('<main><p>Contact me: hello@clinic.org</p><a href="tel:+19176891476">(917) 689-1476</a></main>', 'US');
+assert.ok(contactPage.emails.includes('hello@clinic.org'));
+assert.ok(contactPage.landlinePhone, 'Valid US NANP contact should be retained as unverified phone');
+assert.match(contactPage.landlinePhone.replace(/\D/g, ''), /9176891476$/);
+
+// 6. Junk addresses never pass.
 assert.strictEqual(isValidBusinessEmail('sentry@wixpress.com'), false);
 assert.strictEqual(isValidBusinessEmail('noreply@site.com'), false);
 assert.strictEqual(isValidBusinessEmail('doctor@nyclinic.com'), true);

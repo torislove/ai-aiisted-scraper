@@ -51,6 +51,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const [loadingSessions, setLoadingSessions] = useState(false);
   const [isFoldersModalOpen, setIsFoldersModalOpen] = useState(false);
   const [activeSubcategories, setActiveSubcategories] = useState(undefined);
+  const [upgradeMessage, setUpgradeMessage] = useState('');
 
   const hasExecutedRef = useRef(hasExecutedSearch);
   const scanningRef = useRef(false);
@@ -165,6 +166,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
     setActiveSubcategories(subs);
     try {
       hasExecutedRef.current = true;
+      setUpgradeMessage('');
       scanningRef.current = true;
       const clientSid = `sweep_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       activeSessionIdRef.current = clientSid;
@@ -192,15 +194,25 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
     } catch (err) {
       pendingSweepResetRef.current = false;
       scanningRef.current = false;
+      if (err?.upgradeRequired) {
+        setUpgradeMessage(err.message || 'Master execution requires an Enterprise plan.');
+        return;
+      }
       toast.error(err?.message || 'Master Fleet accepts only District or State searches.');
     }
   }, [query, city, country, masterZones, stream, vault, scrapedFolders]);
 
   const handleStopSweep = useCallback(async () => {
-    await stream.stopSweep();
-    scanningRef.current = false;
-    toast('Master sweep paused. Progress saved to Folder.', { icon: '⏹️' });
-  }, [stream]);
+    try {
+      const result = await stream.stopSweep();
+      if (result?.ok === false) throw new Error(result.error || 'The server did not stop the Master sweep.');
+      scanningRef.current = false;
+      scrapedFolders.refreshFolders();
+      toast('Master sweep paused. Progress saved to Folders.', { icon: '⏹️' });
+    } catch (err) {
+      toast.error(err?.message || 'Failed to stop the Master sweep. Check the connection and try again.');
+    }
+  }, [stream, scrapedFolders]);
 
   const handleResumeSweep = useCallback(async () => {
     try {
@@ -280,6 +292,12 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
         onOpenFolders={() => setIsFoldersModalOpen(true)} foldersCount={scrapedFolders.folders.length}
       />
 
+      {upgradeMessage && (
+        <div style={{ margin: '12px 16px', padding: '14px 16px', borderRadius: 12, background: '#fff7ed', border: '1px solid #fed7aa', color: '#9a3412', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <span style={{ fontWeight: 600 }}>{upgradeMessage}</span>
+          <button type="button" onClick={() => setUpgradeMessage('')} style={{ border: 'none', background: 'transparent', color: '#9a3412', fontWeight: 700, cursor: 'pointer' }}>Dismiss</button>
+        </div>
+      )}
       <main className="lp-cockpit-main lp-cockpit-main--master">
         <div className="lp-cockpit-split">
         <div className="lp-cockpit-left">
@@ -289,6 +307,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
               city={city}
               country={country}
               scanning={stream.scanning}
+              stopping={stream.stopping}
               onNewSearch={handleNewSearch}
               onStopSweep={handleStopSweep}
               onExportCsv={() => vault.exportCsv(`${query}_${city}_leads.csv`)}

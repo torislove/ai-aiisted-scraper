@@ -6,14 +6,14 @@
 
 import { parsePhoneNumberFromString } from 'libphonenumber-js/max';
 import { safeStr } from '../v2/utils/safeTypes.js';
-import { candidatesFrom, isObviousSequence, isDummyPhoneDigits, isTollFreeNumber, INDIAN_MOBILE_RE } from './phoneBase.js';
+import { candidatesFrom, isObviousSequence, isDummyPhoneDigits, isTollFreeNumber, isCoordinateLikePhone, INDIAN_MOBILE_RE } from './phoneBase.js';
 
 export function parseIndianPhone(value) {
   const rawValue = (value && typeof value === 'object')
     ? (value.displayPhone || value.display || value.e164 || value.national || value.phone || value.raw || '')
     : value;
   const text = safeStr(rawValue);
-  if (!text || /requires|obfuscated/i.test(text)) return null;
+  if (!text || /requires|obfuscated/i.test(text) || isCoordinateLikePhone(text)) return null;
 
   for (const candidate of candidatesFrom(text)) {
     let parsed;

@@ -69,7 +69,7 @@
   }
 
   function announce(state) {
-    const version = state?.version || lastState?.version || '2.1.0';
+    const version = state?.version || lastState?.version || '3.3.1';
     const paired = Boolean(state?.paired ?? lastState?.paired);
     stampDom(version, paired);
     post({
