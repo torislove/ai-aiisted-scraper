@@ -170,14 +170,19 @@ async function runRoute(handlers, req, res) {
     assert.strictEqual(revRes.body.revoked, true);
   });
 
-  await test('extensionPolicy adopts Admin plan maxLanes & allowMaster automatically', async () => {
+  await test('extensionPolicy adopts Admin plan maxLanes & simultaneous Client+Master automatically', async () => {
     const proPolicy = getExtensionPolicy({ req: { user: { plan: 'pro' } }, edition: 'master', hardware: { ramGb: 32, cpuCores: 16 } });
-    assert.strictEqual(proPolicy.allowMaster, false);
-    assert.strictEqual(proPolicy.maxLanes, 0);
+    assert.strictEqual(proPolicy.allowMaster, true);
+    assert.strictEqual(proPolicy.maxLanes, 10);
 
     const entPolicy = getExtensionPolicy({ req: { user: { plan: 'enterprise' } }, edition: 'master', hardware: { ramGb: 32, cpuCores: 16 } });
     assert.strictEqual(entPolicy.allowMaster, true);
     assert.strictEqual(entPolicy.maxLanes, 16);
+
+    const premPolicy = getExtensionPolicy({ req: { user: { plan: 'premium_server' } }, edition: 'master', hardware: { ramGb: 32, cpuCores: 16 } });
+    assert.strictEqual(premPolicy.allowMaster, true);
+    assert.strictEqual(premPolicy.bypassExtensionGate, true);
+    assert.strictEqual(premPolicy.priorityServerRam, true);
   });
 
   console.log(`\nSummary: ${passed} passed, ${failed} failed\n`);

@@ -171,34 +171,85 @@ export const PLAN_PRICE_TABLE = {
   AE: { currency: 'AED', symbol: 'AED ', locale: 'en-AE', hourly: 33, proMonthly: 249, enterpriseMonthly: 649, premiumServerMonthly: 1299 }
 };
 
+export const TIME_PASSES = [
+  {
+    id: 'pass_1h',
+    name: '1-Hour Power Pass',
+    windowLabel: 'Valid for 1 hour',
+    scrapes: 5,
+    badge: 'INSTANT SPRINT',
+    blurb: '5 full city/district scrapes — unlimited leads inside each',
+    points: ['5 full scrapes (never charged per lead)', 'Client + Master unlocked simultaneously', 'Phone + Email + WhatsApp + CSV exports'],
+    prices: { IN: 399, US: 12, GB: 9, AU: 18, AE: 45 }
+  },
+  {
+    id: 'pass_5h',
+    name: '5-Hour Sprint Pass',
+    windowLabel: 'Valid for 5 hours',
+    scrapes: 20,
+    badge: 'MOST POPULAR',
+    popular: true,
+    blurb: '20 full scrapes in a 5-hour power window — zero per-lead cap',
+    points: ['20 full city/district scrapes (unlimited leads)', 'Client + Master unlocked simultaneously', 'Up to 16 User-RAM lanes + instant exports'],
+    prices: { IN: 999, US: 29, GB: 23, AU: 44, AE: 109 }
+  },
+  {
+    id: 'pass_1w',
+    name: '1-Week Growth Pass',
+    windowLabel: 'Valid for 7 days',
+    scrapes: 80,
+    badge: 'FULL WEEK',
+    blurb: '80 full scrapes across 7 days for campaigns & agencies',
+    points: ['80 full city/state scrapes (unlimited leads)', 'Client + Master unlocked simultaneously', 'Priority enrichment + full territory exports'],
+    prices: { IN: 2499, US: 59, GB: 47, AU: 89, AE: 219 }
+  }
+];
+
 export const PAY_PER_SCRAPE_PACKS = [
   {
-    id: 'pack_1k',
-    name: '1,000 Enriched Leads',
-    leads: 1000,
-    badge: 'PAY AS YOU GO',
-    blurb: 'Instant pay-per-scrape — 30% below Outscraper all-in',
-    points: ['1,000 verified business leads', 'Phones + Emails + Websites included', 'Credits never expire'],
-    prices: { IN: 799, US: 15, GB: 12, AU: 23, AE: 55 }
+    id: 'pack_5_scrapes',
+    name: '5 Scrapes Pack',
+    scrapes: 5,
+    badge: 'NEVER EXPIRES',
+    blurb: 'Pay per scrape, never per lead — Client + Master together',
+    points: ['5 full city/territory scrapes (unlimited leads each)', 'Client + Master unlocked simultaneously', 'Phone + Email + WhatsApp included · Never expires'],
+    prices: { IN: 1199, US: 29, GB: 23, AU: 44, AE: 109 }
   },
   {
-    id: 'pack_5k',
-    name: '5,000 Enriched Leads',
-    leads: 5000,
+    id: 'pack_20_scrapes',
+    name: '20 Scrapes Pack',
+    scrapes: 20,
     badge: 'BEST VALUE',
     popular: true,
-    blurb: 'Most popular for agencies & outbound sales teams',
-    points: ['5,000 verified business leads', 'Client + Master sweeps unlocked', 'Priority enrichment + CSV/JSON export'],
-    prices: { IN: 2999, US: 59, GB: 49, AU: 89, AE: 219 }
+    blurb: '20 full scrapes — save 90%+ vs per-lead competitors',
+    points: ['20 full city/district scrapes (unlimited leads each)', 'Client + Master unlocked simultaneously', 'Priority enrichment + CSV/JSON exports · Never expires'],
+    prices: { IN: 3499, US: 89, GB: 71, AU: 135, AE: 329 }
   },
   {
-    id: 'pack_25k',
-    name: '25,000 Agency Bulk Pack',
-    leads: 25000,
+    id: 'pack_100_scrapes',
+    name: '100 Agency Scrapes Pack',
+    scrapes: 100,
     badge: 'AGENCY BULK',
-    blurb: 'Lowest cost per enriched lead — beats Outscraper & Apollo by 30–40%',
-    points: ['25,000 verified business leads', 'Priority server compute lane', 'Developer API v1 + bulk exports'],
-    prices: { IN: 11999, US: 249, GB: 199, AU: 379, AE: 899 }
+    blurb: 'Lowest cost per scrape for outbound teams & agencies',
+    points: ['100 full city/state scrapes (unlimited leads each)', 'Client + Master simultaneously + Developer API v1', 'Priority server compute lane · Never expires'],
+    prices: { IN: 11999, US: 299, GB: 239, AU: 449, AE: 1099 }
+  }
+];
+
+export const CITY_SCRAPE_PROOFS = [
+  {
+    city: 'New York, US',
+    query: 'Doctors & Clinics',
+    estimatedCount: '22,400+',
+    ourCost: { US: '$5.80', IN: '₹240', GB: '£4.60', AU: 'A$8.80', AE: 'AED 22' },
+    competitorCost: { US: '$420+', IN: '₹35,000+', GB: '£330+', AU: 'A$640+', AE: 'AED 1,540+' }
+  },
+  {
+    city: 'Hyderabad, IN',
+    query: 'Doctors & Clinics',
+    estimatedCount: '11,800+',
+    ourCost: { US: '$5.80', IN: '₹240', GB: '£4.60', AU: 'A$8.80', AE: 'AED 22' },
+    competitorCost: { US: '$215+', IN: '₹18,000+', GB: '£170+', AU: 'A$330+', AE: 'AED 790+' }
   }
 ];
 

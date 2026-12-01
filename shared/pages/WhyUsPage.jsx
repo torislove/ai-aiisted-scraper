@@ -26,9 +26,9 @@ const SOLVED_PAINS = [
   {
     icon: DollarSign,
     color: '#d97706',
-    title: '30% Cheaper — Zero Hidden Enrichment Fees',
-    problem: 'Outscraper & Apollo charge extra for every email, phone, and validation credit on top of base scraping.',
-    solution: 'Phones, emails, websites, WhatsApp checks, and dual-track entity splitting come included — at ~70% of competitor prices.'
+    title: 'We Charge Per Scrape — NEVER Per Lead',
+    problem: 'Outscraper & Apollo charge per lead + extra for emails. Scraping Doctors in New York (~22,400+) costs $420+, and Hyderabad (~11,800+) costs ₹18,000+.',
+    solution: '1 Scrape = 1 full city sweep with ALL leads, phones, emails & WhatsApp included (~$5.80 / ₹240 per scrape), plus 1h/5h/1-Week passes with Client + Master together.'
   },
   {
     icon: Server,
@@ -52,11 +52,11 @@ const COMPARISON_ROWS = [
     brand: 'scraper',
     highlight: true,
     price: '$69 / $179 / $349 mo',
-    per1k: '$15 / 1k all-in',
+    per1k: 'Per Scrape (~$2.99–$5.80) · 1h/5h/1w Passes',
     ram: '~80 MB (Zero Chromium)',
     freshness: 'Live Multi-Engine SSE',
     enrichment: 'Phone + Email + WhatsApp Included',
-    ease: '1-Click Natural Search',
+    ease: '1-Click Natural Search (Client + Master)',
     noExtOption: 'Yes (Premium Server RAM)'
   },
   {

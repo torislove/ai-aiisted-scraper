@@ -56,45 +56,37 @@ function buildDefaultConfig() {
       plans: [
         {
           id: 'starter',
-          name: 'Starter',
-          cadence: '15 days free',
-          blurb: 'Try both Client and Master workflows',
+          name: 'Starter (15-Day Trial)',
+          cadence: '15 days free only',
+          blurb: 'Strictly 15-day test drive — auto-expires after 15 days',
           active: true,
           popular: false,
-          points: ['5 Client searches', '2 bounded Master samples', 'Up to 4 User-RAM lanes'],
+          scrapesLabel: '5 Client + 2 Master scrapes',
+          points: ['5 Client + 2 Master scrapes (15 days only)', 'Client + Master unlocked together', 'Up to 4 User-RAM lanes · Auto-expires Day 15'],
           extensionPolicy: { maxLanes: 4, allowClient: true, allowMaster: true },
           prices: { IN: 0, US: 0, GB: 0, AU: 0, AE: 0 }
-        },
-        {
-          id: 'hourly',
-          name: 'Hourly',
-          cadence: 'one-hour pass',
-          blurb: 'Occasional local research',
-          active: true,
-          popular: false,
-          points: ['One-hour Client pass', 'Search and result caps apply', 'Up to 6 User-RAM lanes'],
-          extensionPolicy: { maxLanes: 6, allowClient: true, allowMaster: false },
-          prices: { IN: 299, US: 9, GB: 7, AU: 14, AE: 33 }
         },
         {
           id: 'pro',
           name: 'Pro Growth',
           cadence: '/ month',
-          blurb: '30% less than Apollo Pro — live multi-engine leads',
+          blurb: '40 Full Scrapes / mo — unlimited leads inside each scrape',
           active: true,
           popular: true,
-          points: ['Client workspace · Unlimited city sweeps', 'Email + Phone + WhatsApp enrichment included', 'Up to 10 User-RAM lanes'],
-          extensionPolicy: { maxLanes: 10, allowClient: true, allowMaster: false },
+          scrapesLabel: '40 Full Scrapes / mo',
+          points: ['40 full city/territory scrapes (never per lead)', 'Client + Master unlocked simultaneously', 'Email + Phone + WhatsApp + 10 User-RAM lanes'],
+          extensionPolicy: { maxLanes: 10, allowClient: true, allowMaster: true },
           prices: { IN: 3999, US: 69, GB: 55, AU: 105, AE: 249 }
         },
         {
           id: 'enterprise',
           name: 'Enterprise Master',
           cadence: '/ month',
-          blurb: '30% less than Apify Scale & Apollo Team',
+          blurb: '150 Full Scrapes / mo — state-wide scale with zero per-lead tax',
           active: true,
           popular: false,
-          points: ['Client + Master workspaces (5 Sovereign Countries)', 'State-wide parallel territory sweeps + API v1', 'Up to 16 User-RAM lanes'],
+          scrapesLabel: '150 Full Scrapes / mo',
+          points: ['150 full city/state scrapes (unlimited leads)', 'Client + Master simultaneously (5 Sovereign Countries)', 'Developer API v1 + up to 16 User-RAM lanes'],
           extensionPolicy: { maxLanes: 16, allowClient: true, allowMaster: true },
           prices: { IN: 9999, US: 179, GB: 139, AU: 269, AE: 649 }
         },
@@ -102,48 +94,82 @@ function buildDefaultConfig() {
           id: 'premium_server',
           name: 'Premium Server Access',
           cadence: '/ month',
-          blurb: 'Priority access — no browser extension needed, 100% server RAM speed',
+          blurb: '500 Full Scrapes / mo — zero extension needed, Dedicated Server RAM',
           active: true,
           popular: false,
           noExtensionRequired: true,
+          scrapesLabel: '500 Full Scrapes / mo',
           points: [
-            'Zero browser extension required (works on any device or browser)',
-            'Dedicated high-speed Server RAM & zero-queue priority compute',
-            'Maximum Gosom + TLS + Multi-Engine parallel throughput + 120 req/min API v1'
+            '500 full scrapes/mo — zero browser extension required',
+            'Client + Master simultaneously on Dedicated Server RAM',
+            'Zero-queue Gosom + TLS speed + 120 req/min API v1'
           ],
           extensionPolicy: { maxLanes: 24, allowClient: true, allowMaster: true, bypassExtensionGate: true },
           prices: { IN: 19999, US: 349, GB: 279, AU: 529, AE: 1299 }
         }
       ],
-      pricingVersion: 2,
+      pricingVersion: 4,
+      timePasses: [
+        {
+          id: 'pass_1h',
+          name: '1-Hour Power Pass',
+          windowLabel: 'Valid for 1 hour',
+          scrapes: 5,
+          badge: 'INSTANT SPRINT',
+          blurb: '5 full city/district scrapes — unlimited leads inside each',
+          points: ['5 full scrapes (never charged per lead)', 'Client + Master unlocked simultaneously', 'All Phone + Email + WhatsApp + CSV exports'],
+          prices: { IN: 399, US: 12, GB: 9, AU: 18, AE: 45 }
+        },
+        {
+          id: 'pass_5h',
+          name: '5-Hour Sprint Pass',
+          windowLabel: 'Valid for 5 hours',
+          scrapes: 20,
+          badge: 'MOST POPULAR',
+          popular: true,
+          blurb: '20 full scrapes in a 5-hour power window — zero per-lead cap',
+          points: ['20 full city/district scrapes (unlimited leads)', 'Client + Master unlocked simultaneously', 'Up to 16 User-RAM lanes + instant exports'],
+          prices: { IN: 999, US: 29, GB: 23, AU: 44, AE: 109 }
+        },
+        {
+          id: 'pass_1w',
+          name: '1-Week Growth Pass',
+          windowLabel: 'Valid for 7 days',
+          scrapes: 80,
+          badge: 'FULL WEEK',
+          blurb: '80 full scrapes across 7 days for campaigns & agencies',
+          points: ['80 full city/state scrapes (unlimited leads)', 'Client + Master unlocked simultaneously', 'Priority enrichment + full territory exports'],
+          prices: { IN: 2499, US: 59, GB: 47, AU: 89, AE: 219 }
+        }
+      ],
       payPerScrapePacks: [
         {
-          id: 'pack_1k',
-          name: '1,000 Enriched Leads',
-          leads: 1000,
-          blurb: 'Instant pay-per-scrape — 30% below Outscraper all-in',
-          badge: 'PAY AS YOU GO',
-          points: ['1,000 verified business leads', 'Phones + Emails + Websites included', 'Credits never expire'],
-          prices: { IN: 799, US: 15, GB: 12, AU: 23, AE: 55 }
+          id: 'pack_5_scrapes',
+          name: '5 Scrapes Pack',
+          scrapes: 5,
+          badge: 'NEVER EXPIRES',
+          blurb: 'Pay per scrape, never per lead — Client + Master together',
+          points: ['5 full city/territory scrapes (unlimited leads each)', 'Client + Master unlocked simultaneously', 'Phone + Email + WhatsApp included · Never expires'],
+          prices: { IN: 1199, US: 29, GB: 23, AU: 44, AE: 109 }
         },
         {
-          id: 'pack_5k',
-          name: '5,000 Enriched Leads',
-          leads: 5000,
-          blurb: 'Most popular for agencies & outbound sales teams',
+          id: 'pack_20_scrapes',
+          name: '20 Scrapes Pack',
+          scrapes: 20,
           badge: 'BEST VALUE',
           popular: true,
-          points: ['5,000 verified business leads', 'Client + Master sweeps unlocked', 'Priority enrichment + CSV/JSON export'],
-          prices: { IN: 2999, US: 59, GB: 49, AU: 89, AE: 219 }
+          blurb: '20 full scrapes — save 90%+ vs per-lead competitors',
+          points: ['20 full city/district scrapes (unlimited leads each)', 'Client + Master unlocked simultaneously', 'Priority enrichment + CSV/JSON exports · Never expires'],
+          prices: { IN: 3499, US: 89, GB: 71, AU: 135, AE: 329 }
         },
         {
-          id: 'pack_25k',
-          name: '25,000 Agency Bulk Pack',
-          leads: 25000,
-          blurb: 'Lowest cost per enriched lead for high-volume pipelines',
+          id: 'pack_100_scrapes',
+          name: '100 Agency Scrapes Pack',
+          scrapes: 100,
           badge: 'AGENCY BULK',
-          points: ['25,000 verified business leads', 'Dedicated fast-lane server priority', 'API v1 access + bulk zone exports'],
-          prices: { IN: 11999, US: 249, GB: 199, AU: 379, AE: 899 }
+          blurb: 'Lowest cost per scrape for outbound teams & agencies',
+          points: ['100 full city/state scrapes (unlimited leads each)', 'Client + Master simultaneously + Developer API v1', 'Priority server compute lane · Never expires'],
+          prices: { IN: 11999, US: 299, GB: 239, AU: 449, AE: 1099 }
         }
       ]
     },
@@ -175,15 +201,18 @@ const keyRateWindows = new Map(); // keyId -> { count, resetAt }
 function mergeWithDefaults(parsed) {
   const def = buildDefaultConfig();
   if (!parsed || typeof parsed !== 'object') return def;
-  const isV3 = Number(parsed.pricing?.pricingVersion || 0) >= 3;
-  let plans = isV3 && Array.isArray(parsed.pricing?.plans) && parsed.pricing.plans.length
+  const isV4 = Number(parsed.pricing?.pricingVersion || 0) >= 4;
+  let plans = isV4 && Array.isArray(parsed.pricing?.plans) && parsed.pricing.plans.length
     ? [...parsed.pricing.plans]
     : [...def.pricing.plans];
   const defaultPremium = def.pricing.plans.find((p) => p.id === 'premium_server');
   if (defaultPremium && !plans.some((p) => p.id === 'premium_server')) {
     plans.push(defaultPremium);
   }
-  const payPerScrapePacks = isV3 && Array.isArray(parsed.pricing?.payPerScrapePacks) && parsed.pricing.payPerScrapePacks.length
+  const timePasses = isV4 && Array.isArray(parsed.pricing?.timePasses) && parsed.pricing.timePasses.length
+    ? parsed.pricing.timePasses
+    : def.pricing.timePasses;
+  const payPerScrapePacks = isV4 && Array.isArray(parsed.pricing?.payPerScrapePacks) && parsed.pricing.payPerScrapePacks.length
     ? parsed.pricing.payPerScrapePacks
     : def.pricing.payPerScrapePacks;
   const savedPopups = Array.isArray(parsed.popups) ? parsed.popups : [];
@@ -191,9 +220,10 @@ function mergeWithDefaults(parsed) {
   return {
     popups,
     pricing: {
-      pricingVersion: 3,
+      pricingVersion: 4,
       offerBanner: { ...def.pricing.offerBanner, ...(parsed.pricing?.offerBanner || {}) },
       plans,
+      timePasses,
       payPerScrapePacks
     },
     extensions: { ...def.extensions, ...(parsed.extensions || {}) },

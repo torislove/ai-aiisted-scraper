@@ -12,7 +12,14 @@ const STARTER_MASTER_MAX_LEADS = 25;
 const STARTER_MASTER_MAX_DISTRICTS = 3;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
-const MASTER_ENTITLEMENT_PLANS = new Set(['enterprise']);
+const MASTER_ENTITLEMENT_PLANS = new Set([
+  'hourly',
+  'sprint_5h',
+  'weekly',
+  'pro',
+  'enterprise',
+  'premium_server'
+]);
 
 function normalizePlan(user) {
   return String(user?.plan || 'starter').toLowerCase().trim();
