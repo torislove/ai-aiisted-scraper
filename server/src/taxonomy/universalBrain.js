@@ -558,6 +558,7 @@ let _sqliteDb = null;
 function _getSqliteDb() {
   if (_sqliteDb) return _sqliteDb;
   try {
+    fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
     const db = new Database(DB_PATH);
     // FTS5 trigram tokenizer — handles partial matches and typos natively
     db.exec(`
