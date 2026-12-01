@@ -1,30 +1,14 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Code2, Copy, Check, KeyRound, Send, Activity, Terminal } from 'lucide-react';
+import { Code2, Copy, Check, KeyRound, Send, Activity, Terminal, ChevronDown, ShieldCheck, AlertTriangle } from 'lucide-react';
 import { API_URL, BACKEND_URL } from '../utils/apiConfig';
 import SeoHead from '../seo/SeoHead';
-
-const ENDPOINTS = [
-  { method: 'GET', path: '/api/v1/health', desc: 'Verify API key status, rate limit, and live usage count.' },
-  { method: 'GET', path: '/api/v1/zones?city=Hyderabad&country=IN', desc: 'Retrieve genuine municipal zones for any supported market.' },
-  { method: 'POST', path: '/api/v1/search', desc: 'Start a sandboxed extraction job. Body: { query, city, country, maxLeads }.' },
-  { method: 'GET', path: '/api/v1/jobs/:jobId', desc: 'Poll normalized JSON leads & progress for an active or completed job.' },
-  { method: 'GET', path: '/api/v1/stream/:jobId', desc: 'Subscribe to real-time SSE lead events as records arrive.' }
-];
-
-function buildSnippet(lang, base) {
-  if (lang === 'python') {
-    return `import requests\n\nresp = requests.post(\n    "${base}/api/v1/search",\n    headers={"x-api-key": "sk_live_YOUR_KEY"},\n    json={"query": "Hospitals", "city": "Hyderabad", "country": "IN", "maxLeads": 100}\n)\nprint(resp.json())`;
-  }
-  if (lang === 'javascript') {
-    return `const res = await fetch("${base}/api/v1/search", {\n  method: "POST",\n  headers: { "Content-Type": "application/json", "x-api-key": "sk_live_YOUR_KEY" },\n  body: JSON.stringify({ query: "Hospitals", city: "Hyderabad", country: "IN", maxLeads: 100 })\n});\nconst job = await res.json();\nconsole.log(job);`;
-  }
-  return `curl -X POST "${base}/api/v1/search" \\\n  -H "Content-Type: application/json" \\\n  -H "x-api-key: sk_live_YOUR_KEY" \\\n  -d '{"query":"Hospitals","city":"Hyderabad","country":"IN","maxLeads":100}'`;
-}
+import { API_ENDPOINTS, API_PRICING_TIERS, API_ERRORS, buildApiSnippet } from './apiDocsData';
 
 export default function ApiDocsPage() {
   const [lang, setLang] = useState('curl');
   const [copied, setCopied] = useState(false);
+  const [openEndpoint, setOpenEndpoint] = useState('search');
   const [pingResult, setPingResult] = useState('');
   const [form, setForm] = useState({ name: '', email: '', company: '', expectedVolume: '10k - 50k leads/mo', useCase: '' });
   const [submitting, setSubmitting] = useState(false);
@@ -32,7 +16,7 @@ export default function ApiDocsPage() {
   const [errorMsg, setErrorMsg] = useState('');
 
   const apiOrigin = String(BACKEND_URL || 'https://api.scraper.co.in').replace(/\/+$/, '');
-  const snippet = buildSnippet(lang, apiOrigin);
+  const snippet = buildApiSnippet(lang, apiOrigin);
 
   const copyCode = async () => {
     try {
@@ -121,24 +105,44 @@ export default function ApiDocsPage() {
                 </motion.button>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {ENDPOINTS.map((ep, idx) => (
-                  <motion.div
-                    key={ep.path}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.12 + idx * 0.05 }}
-                    whileHover={{ x: 4 }}
-                    style={{ padding: '10px 12px', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0' }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <span style={{ padding: '2px 7px', borderRadius: 6, background: ep.method === 'POST' ? '#fef3c7' : '#ecfdf5', color: ep.method === 'POST' ? '#92400e' : '#047857', fontSize: 10.5, fontWeight: 850 }}>
-                        {ep.method}
-                      </span>
-                      <code style={{ fontSize: 12.5, fontWeight: 700, color: '#0f172a' }}>{ep.path}</code>
-                    </div>
-                    <div style={{ fontSize: 12, color: '#475569', marginTop: 4 }}>{ep.desc}</div>
-                  </motion.div>
-                ))}
+                {API_ENDPOINTS.map((ep, idx) => {
+                  const expanded = openEndpoint === ep.id;
+                  return (
+                    <motion.div
+                      key={ep.path}
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.1 + idx * 0.04 }}
+                      style={{ padding: '11px 13px', borderRadius: 12, background: '#f8fafc', border: expanded ? '1px solid #10b981' : '1px solid #e2e8f0' }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setOpenEndpoint(expanded ? '' : ep.id)}
+                        style={{ width: '100%', background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <span style={{ padding: '2px 7px', borderRadius: 6, background: ep.method === 'POST' ? '#fef3c7' : '#ecfdf5', color: ep.method === 'POST' ? '#92400e' : '#047857', fontSize: 10.5, fontWeight: 850 }}>
+                            {ep.method}
+                          </span>
+                          <code style={{ fontSize: 12.2, fontWeight: 700, color: '#0f172a' }}>{ep.path}</code>
+                        </div>
+                        <ChevronDown size={15} color="#64748b" style={{ transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s', flexShrink: 0 }} />
+                      </button>
+                      <div style={{ fontSize: 12, color: '#475569', marginTop: 5 }}>{ep.desc}</div>
+                      {expanded && (
+                        <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed #cbd5e1', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          <div style={{ fontSize: 11.5, color: '#334155', fontWeight: 700 }}>{ep.params}</div>
+                          <pre style={{ margin: 0, padding: '10px 12px', borderRadius: 10, background: '#0f172a', color: '#e2e8f0', fontSize: 11.2, lineHeight: 1.5, overflowX: 'auto' }}>
+                            {ep.response}
+                          </pre>
+                        </div>
+                      )}
+                    </motion.div>
+                  );
+                })}
+              </div>
+              <div style={{ marginTop: 14, padding: '10px 12px', borderRadius: 12, background: '#ecfdf5', border: '1px solid #a7f3d0', fontSize: 11.8, color: '#065f46', lineHeight: 1.5 }}>
+                <strong>Auth &amp; Markets:</strong> Pass <code>x-api-key: sk_live_...</code> or <code>Authorization: Bearer sk_live_...</code>. Active markets: <b>IN, US, GB, AU, AE</b> (Admin-toggleable: CA, DE, FR, IE, NZ, SG).
               </div>
             </div>
 
@@ -251,6 +255,43 @@ export default function ApiDocsPage() {
               <span>{submitting ? 'Submitting...' : 'Request Developer API Key'}</span>
             </motion.button>
           </motion.form>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 22, marginTop: 22 }}>
+          <div style={{ background: '#ffffff', borderRadius: 22, border: '1px solid #e2e8f0', padding: 22, boxShadow: '0 14px 34px -18px rgba(15,23,42,0.16)' }}>
+            <h2 style={{ margin: '0 0 12px', fontSize: 16.5, fontWeight: 850, color: '#0f172a', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+              <ShieldCheck size={17} color="#059669" /> API Access Pricing (Per-Scrape, Unlimited Leads)
+            </h2>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {API_PRICING_TIERS.map((tier) => (
+                <div key={tier.name} style={{ padding: '10px 12px', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <strong style={{ fontSize: 13.5, color: '#0f172a' }}>{tier.name}</strong>
+                    <span style={{ fontSize: 11.5, fontWeight: 800, color: '#047857' }}>{tier.scrapes}</span>
+                  </div>
+                  <div style={{ fontSize: 12, color: '#475569', marginTop: 3 }}>{tier.apiSpec}</div>
+                  <div style={{ fontSize: 12, fontWeight: 750, color: '#0f172a', marginTop: 4 }}>{tier.prices}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ background: '#ffffff', borderRadius: 22, border: '1px solid #e2e8f0', padding: 22, boxShadow: '0 14px 34px -18px rgba(15,23,42,0.16)' }}>
+            <h2 style={{ margin: '0 0 12px', fontSize: 16.5, fontWeight: 850, color: '#0f172a', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+              <AlertTriangle size={17} color="#d97706" /> Standard HTTP Error Codes
+            </h2>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {API_ERRORS.map((err) => (
+                <div key={err.code} style={{ padding: '10px 12px', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0', display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+                  <span style={{ padding: '2px 8px', borderRadius: 7, background: '#fff1f2', color: '#be123c', fontSize: 11.5, fontWeight: 850 }}>{err.code}</span>
+                  <div>
+                    <div style={{ fontSize: 12.5, fontWeight: 800, color: '#0f172a' }}>{err.title}</div>
+                    <div style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>{err.detail}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
     </div>
