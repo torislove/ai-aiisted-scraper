@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import LiquidButton from '../ui/LiquidButton';
 import FounderEquitySection from './FounderEquitySection';
+import BrowserExtensionStatus from './BrowserExtensionStatus';
 
 const STATS = [
   { value: '5', suffix: ' markets', label: 'Sovereign coverage' },
@@ -189,6 +190,8 @@ export default function LandingValueSections({
             <CheckCircle2 size={13} /> Same credentials everywhere · switch editions from the landing bar, the cockpit header, or your account menu.
           </p>
         </section>
+
+        <BrowserExtensionStatus />
 
         <FounderEquitySection />
 

@@ -25,6 +25,7 @@ const FoldersVaultPage = lazyRetry(() => import('@shared/pages/FoldersVaultPage'
 const LoginV2 = lazyRetry(() => import('./v2/LoginV2'));
 const SeoLandingPage = lazyRetry(() => import('./pages/SeoLandingPage'));
 const DirectoryPage = lazyRetry(() => import('./pages/DirectoryPage'));
+const PricingPage = lazyRetry(() => import('@shared/pages/PricingPage'));
 
 function PageLoader() {
   return (
@@ -247,6 +248,7 @@ export default function App() {
 
             <Route path="/terms" element={<Terms />} />
             <Route path="/privacy" element={<Privacy />} />
+            <Route path="/pricing" element={<PricingPage />} />
             <Route path="/directory" element={<DirectoryPage />} />
             <Route path="/categories" element={<DirectoryPage />} />
 

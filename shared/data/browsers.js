@@ -61,3 +61,82 @@ export function detectBrowser() {
   if (/Chrome\/|Chromium\//i.test(ua)) return BROWSERS.chrome;
   return null;
 }
+
+export function detectUserBrowser() {
+  if (typeof navigator === 'undefined') {
+    return {
+      name: 'Google Chrome',
+      slug: 'chrome',
+      storeName: 'Chrome Web Store',
+      storeUrl: '',
+      hasDirectStore: false,
+      isFreeStore: false,
+      instructionsUrl: 'chrome://extensions',
+      badge: 'Chrome'
+    };
+  }
+  const ua = navigator.userAgent;
+  if (/Edg\//i.test(ua)) {
+    const browser = BROWSERS.edge;
+    return {
+      name: browser.name,
+      slug: browser.id,
+      storeName: browser.storeName,
+      storeUrl: browser.storeUrl,
+      hasDirectStore: Boolean(browser.storeUrl),
+      isFreeStore: true,
+      instructionsUrl: 'edge://extensions',
+      badge: browser.short
+    };
+  }
+  if (/Firefox\//i.test(ua)) {
+    const browser = BROWSERS.firefox;
+    return {
+      name: browser.name,
+      slug: browser.id,
+      storeName: browser.storeName,
+      storeUrl: browser.storeUrl,
+      hasDirectStore: Boolean(browser.storeUrl),
+      isFreeStore: true,
+      instructionsUrl: 'about:addons',
+      badge: browser.short
+    };
+  }
+  if (/OPR\/|Opera\//i.test(ua)) {
+    const browser = BROWSERS.chrome;
+    return {
+      name: 'Opera',
+      slug: 'opera',
+      storeName: 'Chrome Web Store',
+      storeUrl: browser.storeUrl,
+      hasDirectStore: Boolean(browser.storeUrl),
+      isFreeStore: true,
+      instructionsUrl: 'opera://extensions',
+      badge: 'Opera'
+    };
+  }
+  if (/Brave/i.test(ua) || (typeof navigator.brave !== 'undefined' && typeof navigator.brave.isBrave === 'function')) {
+    const browser = BROWSERS.chrome;
+    return {
+      name: 'Brave',
+      slug: 'brave',
+      storeName: 'Chrome Web Store',
+      storeUrl: browser.storeUrl,
+      hasDirectStore: Boolean(browser.storeUrl),
+      isFreeStore: true,
+      instructionsUrl: 'brave://extensions',
+      badge: 'Brave'
+    };
+  }
+  const browser = BROWSERS.chrome;
+  return {
+    name: browser.name,
+    slug: browser.id,
+    storeName: browser.storeName,
+    storeUrl: browser.storeUrl,
+    hasDirectStore: Boolean(browser.storeUrl),
+    isFreeStore: false,
+    instructionsUrl: 'chrome://extensions',
+    badge: browser.short
+  };
+}

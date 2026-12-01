@@ -160,3 +160,24 @@ export function formatPriceDisplay(amount, countryCode = 'IN') {
   const p = getCountryPricing(countryCode);
   return `${p.symbol}${Number(amount).toLocaleString()}`;
 }
+
+export const SUPPORTED_PRICING_MARKETS = ['IN', 'US', 'GB', 'AU', 'AE'];
+
+export const PLAN_PRICE_TABLE = {
+  IN: { currency: 'INR', symbol: '₹', hourly: 199, proMonthly: 1999, enterpriseMonthly: 4999 },
+  US: { currency: 'USD', symbol: '$', hourly: 5, proMonthly: 29, enterpriseMonthly: 79 },
+  GB: { currency: 'GBP', symbol: '£', hourly: 4, proMonthly: 24, enterpriseMonthly: 65 },
+  AU: { currency: 'AUD', symbol: 'A$', hourly: 8, proMonthly: 44, enterpriseMonthly: 119 },
+  AE: { currency: 'AED', symbol: 'AED ', hourly: 19, proMonthly: 109, enterpriseMonthly: 299 }
+};
+
+export function getPlanPricing(countryCode = 'IN') {
+  const cc = String(countryCode || 'IN').toUpperCase();
+  if (PLAN_PRICE_TABLE[cc]) return { country: cc, ...PLAN_PRICE_TABLE[cc] };
+  return { country: 'IN', ...PLAN_PRICE_TABLE.IN };
+}
+
+export function formatPlanPrice(amount, countryCode = 'IN') {
+  const pricing = getPlanPricing(countryCode);
+  return `${pricing.symbol}${Number(amount).toLocaleString()}`;
+}

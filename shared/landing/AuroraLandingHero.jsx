@@ -5,6 +5,8 @@ import AuroraMarketRail from './AuroraMarketRail';
 import QueryBubbles3D from './QueryBubbles3D';
 import './auroraLanding.css';
 
+const LandingGlobe = React.lazy(() => import('../three/LandingGlobe'));
+
 export default function AuroraLandingHero({
   edition = 'client',
   country = 'IN',
@@ -59,6 +61,11 @@ export default function AuroraLandingHero({
       onPointerLeave={onPointerLeave}
     >
       <div className="aurora__bg" aria-hidden="true">
+        <div style={{ position: 'absolute', inset: 0, opacity: 0.75, pointerEvents: 'none' }}>
+          <React.Suspense fallback={null}>
+            <LandingGlobe country={country} />
+          </React.Suspense>
+        </div>
         <span className="aurora__spotlight" />
         <span className="aurora__blob aurora__blob--a" />
         <span className="aurora__blob aurora__blob--b" />

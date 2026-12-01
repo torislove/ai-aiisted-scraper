@@ -3,6 +3,8 @@ import { Outlet, useLocation } from 'react-router-dom';
 import LandingNavbar from './LandingNavbar';
 import CommandPalette from '../components/CommandPalette';
 import GoldenParticleCanvas from '@shared/ui/GoldenParticleCanvas';
+import OfferPopup from '@shared/landing/OfferPopup';
+import WorkInProgressPopup from '@shared/landing/WorkInProgressPopup';
 
 export default function LandingLayout({ children }) {
   const location = useLocation();
@@ -27,6 +29,8 @@ export default function LandingLayout({ children }) {
         {children || <Outlet />}
       </main>
       <CommandPalette />
+      <WorkInProgressPopup />
+      <OfferPopup />
     </div>
   );
 }
