@@ -232,13 +232,19 @@ function initUsers() {
   };
 
   const adminEmail = process.env.ADMIN_EMAIL || 'admin@scraper.co.in';
-  const adminPass = process.env.ADMIN_PASSWORD || (IS_PROD ? '' : 'admin123');
-  if (IS_PROD && !process.env.ADMIN_PASSWORD && !Array.from(users.values()).some(u => u.role === 'admin')) {
-    const generated = crypto.randomBytes(18).toString('base64url');
-    console.warn(`[Auth] Bootstrapping production admin (${adminEmail}) with one-time generated password: ${generated}`);
-    seed('usr_admin_001', adminEmail, 'admin', 'System Administrator', 'admin', 'enterprise', 999999, generated, 'Scraper.co.in');
-  } else if (adminPass) {
-    seed('usr_admin_001', adminEmail, 'admin', 'System Administrator', 'admin', 'enterprise', 999999, adminPass, 'Scraper.co.in');
+  const hasAdmin = Array.from(users.values()).some((u) => u.role === 'admin');
+
+  if (IS_PROD && !hasAdmin) {
+    const bootstrapPass = String(process.env.ADMIN_PASSWORD || '');
+    if (bootstrapPass.length < 12) {
+      throw new Error(
+        '[Auth] Production bootstrap refused: set ADMIN_EMAIL and ADMIN_PASSWORD (12+ characters) before first start. ' +
+        'No default admin password is ever generated or printed.'
+      );
+    }
+    seed('usr_admin_001', adminEmail, 'admin', 'System Administrator', 'admin', 'enterprise', 999999, bootstrapPass, 'Scraper.co.in');
+  } else if (!IS_PROD) {
+    seed('usr_admin_001', adminEmail, 'admin', 'System Administrator', 'admin', 'enterprise', 999999, process.env.ADMIN_PASSWORD || 'admin123', 'Scraper.co.in');
   }
 
   if (!IS_PROD) {

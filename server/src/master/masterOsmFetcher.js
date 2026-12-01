@@ -6,20 +6,19 @@
  */
 
 const { haversineKm } = require('../geo/osmPolygon');
-
-const USER_AGENT = 'LeadHarvestMasterGeo/2.0 (local-workspace)';
-const QLEVER_URL = 'https://qlever.cs.uni-freiburg.de/api/osm-planet';
+const { nominatimSearch, qleverQuery } = require('../geo/geoFetch');
 
 async function fetchNominatimAdmin(query, cc, featuretype = '') {
   try {
-    const ft = featuretype ? `&featuretype=${encodeURIComponent(featuretype)}` : '';
-    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&extratags=1&limit=5&countrycodes=${cc.toLowerCase()}${ft}&q=${encodeURIComponent(query)}`;
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 4500);
-    const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: ctrl.signal });
-    clearTimeout(t);
-    if (!res.ok) return [];
-    const data = await res.json();
+    const data = await nominatimSearch({
+      format: 'jsonv2',
+      addressdetails: 1,
+      extratags: 1,
+      limit: 5,
+      countrycodes: String(cc || '').toLowerCase(),
+      featuretype: featuretype || undefined,
+      q: query
+    }, { timeoutMs: 4500, tag: 'nominatim-admin' });
     return Array.isArray(data) ? data : [];
   } catch (_) {
     return [];
@@ -34,21 +33,13 @@ PREFIX geo: <http://www.opengis.net/ont/geosparql#>
 PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
 SELECT DISTINCT ?name ?place ?geom WHERE {
   ?osm osmkey:place ?place .
-  VALUES ?place { "city" "town" "village" "municipality" }
+  VALUES ?place { "city" "town" "village" "hamlet" "municipality" "suburb" "neighbourhood" "quarter" }
   ?osm osmkey:name ?name .
   ?osm geo:hasGeometry/geo:asWKT ?geom .
   FILTER(geof:sfIntersects(?geom, "POLYGON((${w} ${s}, ${e} ${s}, ${e} ${n}, ${w} ${n}, ${w} ${s}))"^^geo:wktLiteral))
 } LIMIT 300`;
   try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-    const res = await fetch(`${QLEVER_URL}?query=${encodeURIComponent(sparql)}`, {
-      headers: { Accept: 'application/sparql-results+json', 'User-Agent': USER_AGENT },
-      signal: ctrl.signal
-    });
-    clearTimeout(timer);
-    if (!res.ok) return { towns: [], mandals: [] };
-    const data = await res.json();
+    const data = await qleverQuery(sparql, { timeoutMs, tag: 'qlever-master' });
     const towns = [];
     const mandals = [];
     for (const row of data?.results?.bindings || []) {
@@ -65,36 +56,25 @@ SELECT DISTINCT ?name ?place ?geom WHERE {
       towns.sort(byDist);
       mandals.sort(byDist);
     }
-    return { towns: towns.slice(0, 28), mandals: mandals.slice(0, 36) };
+    return { towns: towns.slice(0, 40), mandals: mandals.slice(0, 80) };
   } catch (_) {
     return { towns: [], mandals: [] };
   }
 }
 
-async function resolveCoordsForPlaces(names, contextLabel, cc, fallbackCenter) {
-  const results = [];
-  const remaining = names.filter(Boolean);
-  if (fallbackCenter && fallbackCenter.lat && fallbackCenter.lng) {
-    for (let i = 0; i < remaining.length; i++) {
-      const angle = ((i + 1) * 137.5 * Math.PI) / 180;
-      const distDeg = 0.06 + (i % 5) * 0.025;
-      results.push({
-        name: remaining[i],
-        lat: Number((fallbackCenter.lat + Math.cos(angle) * distDeg).toFixed(5)),
-        lng: Number((fallbackCenter.lng + Math.sin(angle) * distDeg).toFixed(5))
-      });
-    }
-    return results;
-  }
-  const batchLimit = Math.min(remaining.length, 4);
-  await Promise.all(remaining.slice(0, batchLimit).map(async (name, i) => {
+async function resolveCoordsForPlaces(names, contextLabel, cc) {
+  // Never invent golden-angle coordinates for an unresolved place. A fabricated
+  // pin silently harvests the wrong neighbourhood and poisons local-zone dedupe.
+  // Callers must drop an unresolved unit instead of pretending it was covered.
+  const remaining = Array.from(new Set((names || []).map((n) => String(n || '').trim()).filter(Boolean)));
+  if (remaining.length === 0) return [];
+  const batchLimit = Math.min(remaining.length, 6);
+  const settled = await Promise.all(remaining.slice(0, batchLimit).map(async (name) => {
     const hits = await fetchNominatimAdmin(`${name}, ${contextLabel}`, cc);
-    const hit = hits[0];
-    if (hit && hit.lat && hit.lon) {
-      results[i] = { name, lat: Number(hit.lat), lng: Number(hit.lon) };
-    }
+    const hit = hits.find((h) => h && h.lat && h.lon);
+    return hit ? { name, lat: Number(hit.lat), lng: Number(hit.lon) } : null;
   }));
-  return results.filter(Boolean);
+  return settled.filter(Boolean);
 }
 
 module.exports = {

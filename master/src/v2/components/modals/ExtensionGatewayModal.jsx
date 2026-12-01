@@ -1,15 +1,11 @@
 import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import {
   Activity,
   ArrowRight,
-  Check,
   CheckCircle2,
-  Copy,
   Cpu,
   ExternalLink,
-  Folder,
-  Layers,
   Lock,
   RefreshCw,
   ShieldCheck,
@@ -17,33 +13,23 @@ import {
   X,
   Zap
 } from 'lucide-react';
+import { API_URL } from '../../../apiConfig';
 import { useExtension } from '../../context/extensionState';
-import {
-  ALL_BUILTIN_ENGINES,
-  DEVICE_REQUIREMENTS
-} from '../../utils/deviceRamEngine';
+import { HARDWARE_TIERS } from '../../utils/deviceRamEngine';
 import { isMobileDevice } from '@shared/utils/deviceDetect';
 import MobilePwaModeCard from '@shared/ui/MobilePwaModeCard';
 
-/**
- * ExtensionGatewayModal.jsx (Master Workspace)
- * ==============================================================================
- * High-Retention Store Onboarding & Auto Browser Detection Gateway
- * ==============================================================================
- */
-
 export default function ExtensionGatewayModal() {
   const ctx = useExtension();
-  const [copiedPath, setCopiedPath] = useState(false);
   const [ramMode, setRamMode] = useState('auto');
   const [serverStats, setServerStats] = useState(null);
 
   React.useEffect(() => {
-    if (!ctx?.gatewayOpen) return;
+    if (!ctx?.gatewayOpen) return undefined;
     let active = true;
-    fetch('/api/scrape/hardware')
-      .then(r => (r.ok ? r.json() : null))
-      .then(d => {
+    fetch(`${API_URL}/scrape/hardware`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
         if (!active || !d?.ok) return;
         if (d.ramMode) setRamMode(d.ramMode);
         setServerStats(d);
@@ -55,14 +41,14 @@ export default function ExtensionGatewayModal() {
   const applyRamMode = async (mode) => {
     setRamMode(mode);
     try {
-      const res = await fetch('/api/scrape/hardware', {
+      const res = await fetch(`${API_URL}/scrape/hardware`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mode })
       });
       const d = await res.json();
       if (d?.ok) setServerStats(d);
-    } catch {}
+    } catch (_) {}
   };
 
   if (!ctx || !ctx.gatewayOpen) return null;
@@ -75,6 +61,7 @@ export default function ExtensionGatewayModal() {
     relayed,
     lastError,
     hardware,
+    policy,
     isMaster,
     gatewayMode,
     closeGateway,
@@ -91,24 +78,10 @@ export default function ExtensionGatewayModal() {
     badge: 'Edge'
   };
 
-  const localExtPath = 'C:\\Users\\manoj\\Desktop\\scraper\\extension';
-
-  const copyLocalPath = () => {
-    try {
-      navigator.clipboard.writeText(localExtPath);
-      setCopiedPath(true);
-      setTimeout(() => setCopiedPath(false), 2500);
-    } catch (e) {}
-  };
-
   const showTelemetry = gatewayMode === 'telemetry' && ready;
-
   const handleContinueOnWeb = () => {
-    if (ctx.skipAndRunLocal) {
-      ctx.skipAndRunLocal();
-    } else {
-      completeProceed();
-    }
+    if (ctx.skipAndRunLocal) ctx.skipAndRunLocal();
+    else completeProceed();
   };
 
   return (
@@ -116,7 +89,7 @@ export default function ExtensionGatewayModal() {
       className="lx-ext-gateway-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Browser Extension Gateway"
+      aria-label="Master Cockpit Accelerator Gateway"
       onClick={(e) => {
         if (e.target === e.currentTarget) closeGateway();
       }}
@@ -128,22 +101,21 @@ export default function ExtensionGatewayModal() {
         exit={{ opacity: 0, scale: 0.96, y: 10 }}
         transition={{ duration: 0.18, ease: 'easeOut' }}
       >
-        {/* Top Header */}
         <header className="lx-ext-gateway-header">
           <div className="lx-ext-gateway-brand">
             <span className={`lx-ext-bezel-tag ${isMaster ? 'is-master' : ''}`}>
-              🛡️ {browserInfo.name.toUpperCase()} CERTIFIED COMPANION
+              {browserInfo.name.toUpperCase()} MASTER COCKPIT COMPANION
             </span>
             <div className="lx-ext-head-row">
               <div className="lx-ext-icon-orb">
                 <Cpu size={22} color="#059669" />
               </div>
               <div>
-                <h2>{showTelemetry ? 'RAM Turbo Telemetry & Engines' : 'Accelerate Your Search with RAM Turbo'}</h2>
+                <h2>{showTelemetry ? 'Local PC & Server Policy Monitor' : 'Accelerate Master Cockpit with Local PC RAM'}</h2>
                 <p>
                   {showTelemetry
-                    ? 'Connected and persistent — every search routes cleanly through your local hardware.'
-                    : `Official extension for ${browserInfo.name}. Run unlimited searches across 11 sovereign countries with zero cloud waiting queues.`}
+                    ? 'Connected strictly to your Master Cockpit under real-time server policy.'
+                    : `Optional ${browserInfo.name} companion for faster local resource execution inside the Master Cockpit.`}
                 </p>
               </div>
             </div>
@@ -152,67 +124,65 @@ export default function ExtensionGatewayModal() {
             type="button"
             className="lx-ext-close-btn"
             onClick={closeGateway}
-            aria-label="Close extension modal"
+            aria-label="Close gateway modal"
             title="Close"
           >
             <X size={18} />
           </button>
         </header>
 
-        {/* Live Status Bar */}
         <div className={`lx-ext-status-bar ${ready ? 'is-connected' : 'is-pending'}`}>
           <div className="lx-ext-status-info">
             <span className={`cb-led ${ready ? 'is-live' : 'is-warn'}`} />
             <b>
               {ready
-                ? `RAM Turbo Active · v${version || '1.3.0'} · ${connected ? 'Heartbeat Live' : 'Bridge Ready'}`
+                ? `Cockpit Accelerator · v${version || '2.1.0'} · ${connected ? 'Policy Synced' : 'Bridge Ready'}`
                 : checking
-                  ? 'Detecting Extension Bridge…'
-                  : 'Official Store Companion Available'}
+                  ? 'Detecting Browser Bridge…'
+                  : 'Official Browser Companion Available'}
             </b>
           </div>
           {ready ? (
             <span className="lx-ext-badge-green">
-              <CheckCircle2 size={13} /> Always On · {relayed || 0} relayed
+              <CheckCircle2 size={13} /> Active · {relayed || 0} synced
             </span>
           ) : (
-            <span className="lx-ext-badge-green">100% Free · One-Click Install</span>
+            <span className="lx-ext-badge-green">100% Free · Cockpit Only</span>
           )}
         </div>
 
-        {/* Case 1: Telemetry View */}
         {showTelemetry ? (
           <div className="lx-ext-telemetry-view">
             <div className="lx-ext-hw-grid">
               <div className="lx-ext-hw-tile is-best">
                 <span>DETECTED RAM</span>
                 <b>{hardware.ramGb} GB RAM</b>
-                <small>{hardware.tierLabel}</small>
+                <small>{hardware.osLabel || 'Desktop PC'}</small>
               </div>
               <div className="lx-ext-hw-tile">
-                <span>CPU LANES</span>
+                <span>CPU &amp; LANES</span>
                 <b>{hardware.cpuCores} Cores</b>
-                <small>{hardware.parallelZones}x Parallel Zones</small>
+                <small>{hardware.parallelZones}x Server-Governed Lanes</small>
               </div>
               <div className="lx-ext-hw-tile">
-                <span>PAGES RELAYED</span>
-                <b>{relayed || 0}</b>
-                <small>20+ Engines Auto-Dispatched</small>
+                <span>POLICY STATUS</span>
+                <b>{policy?.enabled === false ? 'Paused' : 'Active'}</b>
+                <small>{policy?.pausedReason || `Max ${policy?.maxLanes ?? hardware.parallelZones} lanes`}</small>
               </div>
             </div>
 
             <div className="lx-ext-tiers-row">
-              {DEVICE_REQUIREMENTS.map((req) => (
+              {HARDWARE_TIERS.map((req) => (
                 <div key={req.tier} className={`lx-ext-tier-pill ${req.tier === hardware.tier ? 'is-current' : ''}`}>
                   <b>{req.badge} ({req.ram})</b>
-                  <span>{req.parallelZones} Zones · {req.speed}</span>
+                  <span>{req.parallelZones} Lanes · {req.speed}</span>
                 </div>
               ))}
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, margin: '8px 0 4px', padding: '8px 10px', borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0', fontSize: 11 }}>
               <span style={{ fontWeight: 700, color: '#0f172a' }}>
-                RAM Mode{serverStats?.swap?.coldRows ? ` · Zstd ${serverStats.swap.compressionRatio || 1}x` : ''}:
+                RAM Mode{serverStats?.swap?.compressedRows || serverStats?.swap?.coldRows ? ` · Zstd ${serverStats.swap.compressionRatio || 1}x` : ''}:
               </span>
               <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                 {[
@@ -241,23 +211,8 @@ export default function ExtensionGatewayModal() {
               </div>
             </div>
 
-            <div className="lx-ext-engines-box">
-              <div className="lx-ext-engines-head">
-                <Layers size={13} color="#059669" />
-                <b>{ALL_BUILTIN_ENGINES.length} Built-In Lead Engines (Auto-Orchestrated)</b>
-              </div>
-              <div className="lx-ext-engines-scroll">
-                {ALL_BUILTIN_ENGINES.map((eng) => (
-                  <div key={eng.id} className="lx-ext-engine-item">
-                    <b>{eng.number} · {eng.name}</b>
-                    <span>AUTO ON</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
             {lastError && (
-              <div className="lx-ext-note is-error">Last status note: {lastError}</div>
+              <div className="lx-ext-note is-error">Status note: {lastError}</div>
             )}
 
             <button
@@ -266,19 +221,17 @@ export default function ExtensionGatewayModal() {
               onClick={closeGateway}
             >
               <Activity size={15} />
-              <span>Done · Keep Sweeping</span>
+              <span>Done · Back to Master Cockpit</span>
             </button>
           </div>
         ) : ready ? (
-          /* Case 2: Already connected */
           <div className="lx-ext-connected-view">
             <div className="lx-ext-success-banner">
               <Sparkles size={28} color="#059669" />
               <div>
-                <h3>Extension Connected! Launching Sweep…</h3>
+                <h3>Master Cockpit Accelerator Connected</h3>
                 <p>
-                  Your browser extension is active ({hardware.ramGb} GB RAM · {hardware.parallelZones} Parallel Lanes).
-                  Your sweep will run with residential IP bypass and zero server queues.
+                  Active on your local device ({hardware.ramGb} GB RAM · {hardware.parallelZones} Lanes).
                 </p>
               </div>
             </div>
@@ -287,99 +240,77 @@ export default function ExtensionGatewayModal() {
               className="lx-btn lx-btn-primary lx-ext-proceed-btn"
               onClick={completeProceed}
             >
-              <span className="lx-gbc-keycap is-a">A</span>
-              <span>Proceed Now</span>
+              <span>Proceed to Master Cockpit</span>
               <ArrowRight size={16} />
             </button>
           </div>
         ) : isMobileDevice() ? (
-          /* Case 3M (Mobile-Only PWA + Bounded RAM Mode — Desktop stays 100% Extension-first) */
           <MobilePwaModeCard hardware={hardware} onContinueMobile={handleContinueOnWeb} />
         ) : (
-          /* Case 3: High-Retention Store Onboarding View */
           <div className="lx-ext-setup-flow">
-            {/* 3 High-Impact Value Cards */}
             <div className="lx-ext-benefit-grid">
               <div className="lx-ext-benefit-card">
                 <div className="lx-ext-benefit-icon">
                   <Zap size={18} color="#059669" />
                 </div>
-                <b>Zero Server Queues</b>
-                <p>Runs on your local PC RAM across {hardware.parallelZones}x parallel lanes for instant execution.</p>
+                <b>User-RAM Execution</b>
+                <p>Scales automatically to {hardware.parallelZones} local hardware lanes bounded by live server policy.</p>
               </div>
 
               <div className="lx-ext-benefit-card">
                 <div className="lx-ext-benefit-icon">
                   <ShieldCheck size={18} color="#059669" />
                 </div>
-                <b>Residential IP Bypass</b>
-                <p>Discovers direct WhatsApp numbers and owner profiles with zero Cloudflare or rate-limit blocks.</p>
+                <b>Cockpit Only</b>
+                <p>Runs strictly inside Client &amp; Master Command Center Cockpits with zero background UI clutter.</p>
               </div>
 
               <div className="lx-ext-benefit-card">
                 <div className="lx-ext-benefit-icon">
                   <Lock size={18} color="#0284c7" />
                 </div>
-                <b>100% Zero-Knowledge</b>
-                <p>Strictly private. No passwords, no browsing history, and zero personal data stored.</p>
+                <b>Zero-Footprint Bridge</b>
+                <p>No browsing history stored and automatic compliance with server-side controls.</p>
               </div>
             </div>
 
-            {/* Dual Action Cluster for Maximum Retention */}
             <div className="lx-ext-actions-cluster">
-              {/* Primary 1-Click Store Action */}
-              <a
-                href={browserInfo.storeUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="lx-ext-store-primary-btn"
-              >
-                <div className="lx-ext-btn-inner">
-                  <ExternalLink size={18} />
-                  <span>Add to {browserInfo.name}</span>
-                </div>
-                <small>Free · Official {browserInfo.storeName}</small>
-              </a>
+              {browserInfo.storeUrl && (
+                <a
+                  href={browserInfo.storeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="lx-ext-store-primary-btn"
+                >
+                  <div className="lx-ext-btn-inner">
+                    <ExternalLink size={18} />
+                    <span>Add to {browserInfo.name}</span>
+                  </div>
+                  <small>Free · Official {browserInfo.storeName}</small>
+                </a>
+              )}
 
-              {/* Secondary Instant Web Bypass Action (Customer Retention Protection) */}
               <button
                 type="button"
                 className="lx-ext-web-fallback-btn"
                 onClick={handleContinueOnWeb}
-                title="Run search directly on the web server without installing the extension"
               >
                 <Zap size={15} color="#047857" />
-                <span>⚡ Continue on Web Server Engine (Instant Preview · No Install)</span>
+                <span>Continue Directly in Cockpit (No Install Needed)</span>
                 <ArrowRight size={14} />
               </button>
             </div>
 
-            {/* Auto-Detection Live Radar Indicator */}
             <div className="lx-ext-auto-detect-footer">
               <div className="lx-ext-radar-orb">
                 <span className="lx-ext-radar-ping" />
                 <RefreshCw size={13} className="lx-ext-spin" color="#059669" />
               </div>
               <div className="lx-ext-radar-text">
-                <span>Listening for {browserInfo.name} extension in real-time…</span>
-                <small>As soon as you add it, this window automatically connects and starts your search.</small>
+                <span>Listening inside Master Cockpit for {browserInfo.name} extension…</span>
+                <small>Links automatically once added.</small>
               </div>
             </div>
-
-            {/* Collapsible Local Developer Accordion */}
-            <details className="lx-ext-dev-accordion">
-              <summary>🛠️ Local Developer? Click to view unpacked folder path</summary>
-              <div className="lx-ext-dev-body">
-                <p>For local developer testing, you can load unpacked directly from:</p>
-                <div className="lx-ext-path-box">
-                  <code>{localExtPath}</code>
-                  <button type="button" className="lx-ext-copy-btn" onClick={copyLocalPath}>
-                    {copiedPath ? <Check size={12} color="#059669" /> : <Copy size={12} />}
-                    <span>{copiedPath ? 'Copied!' : 'Copy Path'}</span>
-                  </button>
-                </div>
-              </div>
-            </details>
           </div>
         )}
       </motion.div>

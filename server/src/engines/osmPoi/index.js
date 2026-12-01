@@ -11,12 +11,7 @@ const { normalizeLead } = require('../contract');
 const { parsePhoneDetails } = require('../phoneUtils');
 const { osmSemaphore } = require('../../services/concurrency');
 
-const QLEVER_URL = 'https://qlever.cs.uni-freiburg.de/api/osm-planet';
-const OVERPASS_MIRRORS = [
-  'https://overpass-api.de/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter'
-];
-const USER_AGENT = 'LeadHarvestPoiEngine/2.2 (local-workspace)';
+const { geoConfig, geoUserAgent } = require('../../geo/geoFetch');
 
 const OSM_CACHE = new Map();
 const IN_FLIGHT_OSM = new Map();
@@ -142,9 +137,11 @@ SELECT DISTINCT ?name ?tagVal ?phone ?cphone ?cmobile ?website ?cwebsite ?email 
   FILTER(geof:sfIntersects(?geom, "POLYGON((${w} ${s}, ${e} ${s}, ${e} ${n}, ${w} ${n}, ${w} ${s}))"^^geo:wktLiteral))
 } LIMIT 800`;
 
+  const qleverUrl = geoConfig().qlever;
+  if (!qleverUrl) throw new Error('QLever disabled (QLEVER_URL=off)');
   const timeoutSig = AbortSignal.timeout(15000);
-  const res = await fetch(`${QLEVER_URL}?query=${encodeURIComponent(sparql)}`, {
-    headers: { Accept: 'application/sparql-results+json', 'User-Agent': USER_AGENT },
+  const res = await fetch(qleverUrl + '?query=' + encodeURIComponent(sparql), {
+    headers: { Accept: 'application/sparql-results+json', 'User-Agent': geoUserAgent() },
     signal: signal ? AbortSignal.any([signal, timeoutSig]) : timeoutSig
   });
   if (!res.ok) throw new Error(`QLever HTTP ${res.status}`);
@@ -178,20 +175,21 @@ async function fetchOverpassRows(clauses, box, signal) {
     parts.push(`nwr["${c.key}"~"^(${cleanTags})$"]["name"](${s},${w},${n},${e});`);
   }
   const ql = `[out:json][timeout:14];(${parts.join('')});out center 600;`;
-  for (let i = 0; i < OVERPASS_MIRRORS.length; i++) {
+  const mirrors = geoConfig().overpass;
+  for (let i = 0; i < mirrors.length; i++) {
     if (signal?.aborted) return [];
-    const mirrorUrl = OVERPASS_MIRRORS[(_overpassMirrorIdx + i) % OVERPASS_MIRRORS.length];
+    const mirrorUrl = mirrors[(_overpassMirrorIdx + i) % mirrors.length];
     try {
       const timeoutSig = AbortSignal.timeout(14000);
       const res = await fetch(mirrorUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', 'User-Agent': USER_AGENT },
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', 'User-Agent': geoUserAgent() },
         body: `data=${encodeURIComponent(ql)}`,
         signal: signal ? AbortSignal.any([signal, timeoutSig]) : timeoutSig
       });
       if (!res.ok) continue;
       const json = await res.json();
-      _overpassMirrorIdx = (_overpassMirrorIdx + i + 1) % OVERPASS_MIRRORS.length;
+      _overpassMirrorIdx = (_overpassMirrorIdx + i + 1) % mirrors.length;
       return (json?.elements || []).map((el) => {
         const tags = el.tags || {};
         const lat = Number(el.lat ?? el.center?.lat);

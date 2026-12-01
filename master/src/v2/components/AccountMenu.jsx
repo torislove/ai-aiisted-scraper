@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
-  KeyRound, LogIn, LogOut, ShieldCheck, Sparkles, X
+  KeyRound, LogIn, LogOut, ShieldCheck, Sparkles, UserCheck, X
 } from 'lucide-react';
 import {
   changePassword, fetchMe, logout, logoutAll, useAuthSession
@@ -110,7 +110,7 @@ export default function AccountMenu({ variant = 'master' }) {
         <span className="lx-account-avatar">{initials}</span>
         <span className="lx-account-meta">
           <b>{user.name || 'Admin'}</b>
-          <small>SOVEREIGN</small>
+          <small>MASTER</small>
         </span>
       </button>
 
@@ -129,7 +129,7 @@ export default function AccountMenu({ variant = 'master' }) {
               <ShieldCheck size={11} /> Master Admin
             </span>
             <span className="lx-acct-tag is-kiwi">
-              <Sparkles size={11} /> SOVEREIGN
+              <Sparkles size={11} /> MASTER
             </span>
           </div>
 
@@ -141,6 +141,16 @@ export default function AccountMenu({ variant = 'master' }) {
           >
             <KeyRound size={14} />
             <span>Change Admin Password</span>
+          </button>
+
+          <button
+            type="button"
+            role="menuitem"
+            className="lx-account-item"
+            onClick={() => { setOpen(false); navigate('/#founder'); }}
+          >
+            <UserCheck size={14} />
+            <span>Founder &amp; 20% Equity</span>
           </button>
 
           <button

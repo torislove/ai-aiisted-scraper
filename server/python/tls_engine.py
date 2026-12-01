@@ -472,25 +472,35 @@ class TLSEngineHandler(BaseHTTPRequestHandler):
             impersonate = payload.get('impersonate', 'chrome')
             impersonate_os = payload.get('os', 'windows')
             timeout = payload.get('timeout', 15)
+            do_unwrap = bool(payload.get('unwrap'))
 
             try:
-                if primp:
-                    client = primp.Client(impersonate=impersonate, impersonate_os=impersonate_os)
-                    resp = client.get(url, timeout=timeout)
-                    self._send_json(200, {
-                        "status_code": resp.status_code,
-                        "text": resp.text,
-                        "headers": dict(resp.headers)
-                    })
-                elif curl_requests:
-                    resp = curl_requests.get(url, impersonate=impersonate, timeout=timeout)
-                    self._send_json(200, {
-                        "status_code": resp.status_code,
-                        "text": resp.text,
-                        "headers": dict(resp.headers)
-                    })
-                else:
+                # curl_cffi first: primp receives DuckDuckGo's HTTP 202 challenge
+                # (15 KB shell) where curl_cffi gets the full 200 result page.
+                resp = None
+                if curl_requests:
+                    try:
+                        sess = getattr(_HTTP_LOCAL, "curl_sess", None)
+                        if sess is None:
+                            sess = curl_requests.Session(impersonate=impersonate)
+                            _HTTP_LOCAL.curl_sess = sess
+                        resp = sess.get(url, timeout=timeout)
+                    except Exception:
+                        resp = None
+                if (resp is None or resp.status_code >= 400 or (resp.status_code == 202 and len(resp.text or "") < 20000)) and primp:
+                    alt = primp.Client(impersonate=impersonate, impersonate_os=impersonate_os)
+                    alt_resp = alt.get(url, timeout=timeout)
+                    if resp is None or alt_resp.status_code == 200 or len(alt_resp.text or "") > len(resp.text or ""):
+                        resp = alt_resp
+                if resp is None:
                     self._send_json(500, {"error": "Neither primp nor curl_cffi is available"})
+                    return
+                text = unwrap_bing_urls(resp.text) if do_unwrap else resp.text
+                self._send_json(200, {
+                    "status_code": resp.status_code,
+                    "text": text,
+                    "headers": dict(resp.headers)
+                })
             except Exception as e:
                 self._send_json(502, {"error": str(e)})
 

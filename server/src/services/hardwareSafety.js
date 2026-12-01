@@ -17,92 +17,77 @@ class HardwareSafetyEngine {
     const freeGb = freeBytes / (1024 ** 3);
     const freeRatio = freeBytes / totalBytes;
     const cpuCores = os.cpus()?.length || 4;
+    const rssMb = Math.round(process.memoryUsage().rss / (1024 * 1024));
+    const memLimitMb = Number(process.env.MEMORY_LIMIT_MB || 0);
+    const containerBoundGb = memLimitMb > 0 ? Math.min(totalGb, memLimitMb / 1024) : totalGb;
+    const effectiveGb = Math.min(totalGb, containerBoundGb);
 
-    if (freeRatio < 0.12 || freeGb < 1.2) {
+    if (freeRatio < 0.12 || freeGb < 1.2 || rssMb > 620) {
       return {
         tier: 'emergency_throttle',
-        totalGb: totalGb.toFixed(1),
+        totalGb: effectiveGb.toFixed(1),
         freeGb: freeGb.toFixed(1),
         zoneConcurrency: 1,
         gosomConcurrency: 2,
-        gmapDirectConcurrency: 1,
+        gmapDirectConcurrency: 2,
         directoryConcurrency: 1,
-        webEnrichWorkers: 8,
+        webEnrichWorkers: 6,
         huntWorkers: 4,
         totalSlots: 3,
         isThrottled: true,
-        message: 'System RAM low: throttled to 1 worker to protect OS'
+        message: `RSS guard (${rssMb} MB): throttled to 1 zone to keep heap lean`
       };
     }
 
-    if (totalGb >= 56 && freeGb >= 24) {
-      const workers = Math.min(12, Math.max(8, Math.floor(cpuCores * 0.65)));
+    if (rssMb > 420) {
       return {
-        tier: '64gb_ultra_parallel',
-        totalGb: totalGb.toFixed(1),
+        tier: 'rss_compacting_guard',
+        totalGb: effectiveGb.toFixed(1),
         freeGb: freeGb.toFixed(1),
-        zoneConcurrency: 12,
-        gosomConcurrency: workers,
-        gmapDirectConcurrency: 6,
-        directoryConcurrency: 8,
-        webEnrichWorkers: 96,
-        huntWorkers: 32,
-        totalSlots: workers + 12,
-        isThrottled: false,
-        message: `Ultra 64GB mode: 12 parallel zones x ${workers} workers active`
+        zoneConcurrency: 2,
+        gosomConcurrency: 4,
+        gmapDirectConcurrency: 3,
+        directoryConcurrency: 2,
+        webEnrichWorkers: 10,
+        huntWorkers: 6,
+        totalSlots: 5,
+        isThrottled: true,
+        message: `Low-RAM steady guard (${rssMb} MB): 2 zones active`
       };
     }
 
-    if (totalGb >= 28 && freeGb >= 5.5) {
-      const workers = Math.min(10, Math.max(8, Math.floor(cpuCores * 0.55)));
+    if (effectiveGb >= 14 && freeGb >= 3.5) {
+      const workers = Math.min(6, Math.max(4, Math.floor(cpuCores * 0.45)));
       return {
-        tier: '32gb_mega_parallel',
-        totalGb: totalGb.toFixed(1),
+        tier: effectiveGb >= 28 ? '32gb_balanced_turbo' : '16gb_turbo_parallel',
+        totalGb: effectiveGb.toFixed(1),
         freeGb: freeGb.toFixed(1),
-        zoneConcurrency: 8,
-        gosomConcurrency: workers,
-        gmapDirectConcurrency: 5,
-        directoryConcurrency: 6,
-        webEnrichWorkers: 64,
-        huntWorkers: 24,
-        totalSlots: workers + 8,
-        isThrottled: false,
-        message: `High-performance 32GB mode: 8 parallel zones x ${workers} workers active`
-      };
-    }
-
-    if (totalGb >= 14 && freeGb >= 3.5) {
-      const workers = Math.min(8, Math.max(6, Math.floor(cpuCores * 0.5)));
-      return {
-        tier: '16gb_turbo_parallel',
-        totalGb: totalGb.toFixed(1),
-        freeGb: freeGb.toFixed(1),
-        zoneConcurrency: 6,
+        zoneConcurrency: 5,
         gosomConcurrency: workers,
         gmapDirectConcurrency: 4,
         directoryConcurrency: 4,
-        webEnrichWorkers: 40,
-        huntWorkers: 16,
+        webEnrichWorkers: 18,
+        huntWorkers: 10,
         totalSlots: workers + 5,
         isThrottled: false,
-        message: `Turbo 16GB mode: 5 parallel zones x ${workers} workers active`
+        message: `Balanced Turbo (${effectiveGb.toFixed(0)}GB): 5 parallel zones x ${workers} workers`
       };
     }
 
-    if (totalGb >= 7.5 && freeGb >= 2.0) {
+    if (effectiveGb >= 7.5 && freeGb >= 2.0) {
       return {
         tier: '8gb_standard',
-        totalGb: totalGb.toFixed(1),
+        totalGb: effectiveGb.toFixed(1),
         freeGb: freeGb.toFixed(1),
         zoneConcurrency: 3,
-        gosomConcurrency: 6,
+        gosomConcurrency: 5,
         gmapDirectConcurrency: 3,
         directoryConcurrency: 3,
-        webEnrichWorkers: 24,
-        huntWorkers: 10,
-        totalSlots: 9,
+        webEnrichWorkers: 14,
+        huntWorkers: 8,
+        totalSlots: 8,
         isThrottled: false,
-        message: 'Standard 8GB mode: 3 parallel zones x 6 workers active'
+        message: 'Standard 8GB mode: 3 parallel zones x 5 workers active'
       };
     }
 
@@ -125,8 +110,12 @@ class HardwareSafetyEngine {
   static async enforceSafetyPause() {
     const freeBytes = os.freemem();
     const totalBytes = os.totalmem();
-    if ((freeBytes / totalBytes) < 0.12 || (freeBytes / (1024 ** 3)) < 1.2) {
-      await new Promise(resolve => setTimeout(resolve, 1200));
+    const rssMb = Math.round(process.memoryUsage().rss / (1024 * 1024));
+    if (global.gc && rssMb > 420) {
+      try { global.gc(); } catch (_) {}
+    }
+    if ((freeBytes / totalBytes) < 0.12 || (freeBytes / (1024 ** 3)) < 1.2 || rssMb > 650) {
+      await new Promise(resolve => setTimeout(resolve, rssMb > 650 ? 600 : 1000));
       return true;
     }
     return false;

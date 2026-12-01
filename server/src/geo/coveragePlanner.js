@@ -83,15 +83,10 @@ function addOuterGapSectors(zones, { cityName, center, bounds, geojson, radiusKm
   return list;
 }
 
-function selectSmartCoverage(allZones, center) {
-  // For cities <= 120 places (e.g. Guntur 65, Vijayawada 87, small towns), keep EVERY single real place!
-  if (allZones.length <= 120) {
-    return allZones.map((z) => ({ ...z, radiusKm: Number((z.radiusKm || 1.8).toFixed(2)) }));
-  }
+const MUNICIPAL_TAGS = new Set(['suburb', 'borough', 'ward', 'quarter']);
 
-  // For massive metros (Mumbai 816, Hyderabad 980, London 758, NYC 290), prioritize higher-tier wards/suburbs
-  // and space zones by 0.8 km so maps cover 100% of the metro cleanly without 100m overlapping stalls
-  const rankOrder = [...allZones].sort((a, b) => {
+function dedupeByRadius(zones, minDistKm, center, maxKeep = 220) {
+  const rankOrder = [...zones].sort((a, b) => {
     const wDiff = (b.weight || 80) - (a.weight || 80);
     if (wDiff !== 0) return wDiff;
     return haversineKm(a.lat, a.lng, center.lat, center.lng) - haversineKm(b.lat, b.lng, center.lat, center.lng);
@@ -99,14 +94,40 @@ function selectSmartCoverage(allZones, center) {
 
   const kept = [];
   for (const cand of rankOrder) {
-    if (kept.every((k) => haversineKm(cand.lat, cand.lng, k.lat, k.lng) >= 0.8)) {
-      kept.push({ ...cand, radiusKm: 1.6 });
+    if (kept.length >= maxKeep) break;
+    if (kept.every((k) => haversineKm(cand.lat, cand.lng, k.lat, k.lng) >= minDistKm)) {
+      kept.push({ ...cand, radiusKm: Number((cand.radiusKm || 2.0).toFixed(2)) });
     }
   }
-
   return kept.sort(
     (a, b) => haversineKm(a.lat, a.lng, center.lat, center.lng) - haversineKm(b.lat, b.lng, center.lat, center.lng)
   );
+}
+
+function selectSmartCoverage(allZones, center) {
+  const majorMunicipal = allZones.filter((z) => z.source === 'curated' || MUNICIPAL_TAGS.has(z.placeTag));
+
+  // Major metros (e.g. Hyderabad ~135 suburbs, Mumbai, Bengaluru, London): keep ALL genuine
+  // municipal suburbs/wards/quarters (deduping sub-450m overlaps) without 900+ residential lanes.
+  if (majorMunicipal.length >= 25) {
+    const kept = dedupeByRadius(majorMunicipal, 0.45, center, 165);
+    for (const z of allZones) {
+      if (kept.length >= 175) break;
+      if (z.source === 'curated' || MUNICIPAL_TAGS.has(z.placeTag)) continue;
+      if (kept.every((k) => haversineKm(z.lat, z.lng, k.lat, k.lng) >= 2.2)) {
+        kept.push({ ...z, radiusKm: Number((z.radiusKm || 2.2).toFixed(2)) });
+      }
+    }
+    return kept.sort(
+      (a, b) => haversineKm(a.lat, a.lng, center.lat, center.lng) - haversineKm(b.lat, b.lng, center.lat, center.lng)
+    );
+  }
+
+  // Smaller cities & towns where OSM relies on neighbourhood/locality pins
+  if (allZones.length <= 75) {
+    return dedupeByRadius(allZones, 0.35, center, 75);
+  }
+  return dedupeByRadius(allZones, 0.85, center, 110);
 }
 
 function buildCityZonePlan({ cityName, center, bounds, geojson, candidates, otherTowns = [] }) {
@@ -133,15 +154,19 @@ function buildCityZonePlan({ cityName, center, bounds, geojson, candidates, othe
   });
 
   let allClean = dedupeZones(inside, cityName);
-  allClean = addOuterGapSectors(allClean, { cityName, center, bounds, geojson, radiusKm: allClean.length > 200 ? 1.8 : 2.0 });
+  allClean = addOuterGapSectors(allClean, { cityName, center, bounds, geojson, radiusKm: allClean.length > 100 ? 2.2 : 2.0 });
 
   allClean.sort(
     (a, b) => haversineKm(a.lat, a.lng, center.lat, center.lng) - haversineKm(b.lat, b.lng, center.lat, center.lng)
   );
 
-  // Strip internal weight helper from serialized output, keep up to 1200 clean zones
-  const allZones = allClean.slice(0, 1200).map(({ weight, ...rest }) => rest);
-  const smartZones = selectSmartCoverage(allClean, center).map(({ weight, ...rest }) => rest);
+  // Strip internal weight helper: smartZones = Genuine Municipal Zones (~130 for Hyderabad),
+  // allZones = Deep Grid spaced coverage (capped safely at 220 so 1,100-colony loops never happen).
+  const smartList = selectSmartCoverage(allClean, center);
+  const deepList = dedupeByRadius(allClean, allClean.length > 250 ? 1.15 : 0.6, center, 220);
+
+  const smartZones = smartList.map(({ weight, ...rest }) => rest);
+  const allZones = deepList.map(({ weight, ...rest }) => rest);
 
   return { allZones, smartZones };
 }

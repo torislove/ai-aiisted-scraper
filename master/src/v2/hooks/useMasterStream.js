@@ -120,7 +120,7 @@ export function useMasterStream({ onVendorReceived, onActivePoint, onSweepFinish
     };
   }, [checkServerHealth, finalizeIfTerminal]);
 
-  const startSweep = useCallback(async ({ query, location, country = 'IN', selectedZones, subcategories, startZoneIndex = 0, maxStateDistricts = 12, locationMeta, sessionId }) => {
+  const startSweep = useCallback(async ({ query, location, country = 'IN', selectedZones, subcategories, startZoneIndex = 0, maxStateDistricts = 12, locationMeta, sessionId, resumeSessionId, resumeFolderId }) => {
     try {
       lastDoneKeyRef.current = '';
       setScanning(true);
@@ -137,7 +137,9 @@ export function useMasterStream({ onVendorReceived, onActivePoint, onSweepFinish
         startZoneIndex: Number(startZoneIndex || 0),
         maxStateDistricts,
         locationMeta,
-        sessionId
+        sessionId,
+        resumeSessionId,
+        resumeFolderId
       });
       if (res?.runId || res?.sessionId) {
         setCurrentRun(res);

@@ -69,7 +69,7 @@ function registerMasterRoutes(app, orchestrator) {
     try {
       const location = String(req.query.location || req.query.city || '').trim();
       const cc = assertCountryEnabled(req.query.country || 'IN');
-      const maxStateDistricts = Math.min(20, Math.max(1, Number(req.query.maxDistricts || 12)));
+      const maxStateDistricts = Math.min(30, Math.max(1, Number(req.query.maxDistricts || 20)));
       const out = await resolveMasterTerritoryAsync(location, cc, { maxStateDistricts });
       res.status(out.ok ? 200 : 400).json(out);
     } catch (err) {
@@ -101,11 +101,13 @@ function registerMasterRoutes(app, orchestrator) {
         subcategories: body.subcategories,
         selectedZones: body.selectedZones,
         resumeSessionId: body.resumeSessionId || body.sessionId,
+        resumeFolderId: body.resumeFolderId || '',
         maxLeads: body.maxLeads || 0,
         depth: body.depth || 6,
         extractEmails: body.extractEmails !== false,
         startZoneIndex: body.startZoneIndex || 0,
-        maxStateDistricts: body.maxStateDistricts || 12
+        maxStateDistricts: body.maxStateDistricts || 20,
+        ownerUserId: req.user?.id || req.user?.uid || 'default'
       });
       res.json(result);
     } catch (err) {
@@ -118,8 +120,11 @@ function registerMasterRoutes(app, orchestrator) {
   });
 
   app.post('/api/master/scrape/stop', (req, res) => {
-    const out = orchestrator.stopSweep(req.body?.sessionId);
-    res.json(out);
+    const out = orchestrator.stopSweep(req.body?.sessionId, {
+      ownerUserId: req.user?.id || req.user?.uid,
+      isAdmin: req.user?.role === 'admin' || req.user?.role === 'superadmin'
+    });
+    res.status(out.statusCode || 200).json(out);
   });
 }
 

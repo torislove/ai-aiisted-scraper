@@ -66,7 +66,7 @@ function parseJsonLdDoctors(html, { city, category }) {
         const phoneInfo = rawPhone ? parsePhoneDetails(rawPhone, 'IN') : {};
         results.push({
           name,
-          category: 'Doctors & Medical Practitioners',
+          category: `${String(item.medicalSpecialty || category).trim()} · Doctors & Medical Practitioners`,
           matchedSubcategory: String(item.medicalSpecialty || category).trim(),
           address: [addrObj.streetAddress, locality, city].filter(Boolean).join(', ') || city,
           locality,
@@ -177,7 +177,7 @@ async function scrapePractoDoctors({
 
         const rawLead = {
           name,
-          category: 'Doctors & Medical Practitioners',
+          category: `${specialization} · Doctors & Medical Practitioners`,
           matchedSubcategory: specialization,
           address: fullAddress,
           locality,

@@ -13,6 +13,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { photonSearch, nominatimSearch } = require('./geoFetch');
 
 const DB_DIR = path.resolve(__dirname, '../../db');
 const GEONAMES_IN_FILE = path.join(DB_DIR, 'geonames_IN.json');
@@ -139,47 +140,89 @@ function loadVillageIndex() {
   return inMemoryVillageMap;
 }
 
+async function photonHits(cleanLocation, countryCode) {
+  const data = await photonSearch(cleanLocation, { limit: 6, timeoutMs: 1800, tag: 'photon-disambiguate' });
+  const hits = [];
+  if (!Array.isArray(data?.features)) return hits;
+  for (const f of data.features) {
+    const props = f.properties || {};
+    const coords = f.geometry?.coordinates || [];
+    const lng = Number(coords[0]);
+    const lat = Number(coords[1]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    const name = props.name || cleanLocation;
+    const district = props.district || props.county || '';
+    const state = props.state || '';
+    const country = (props.countrycode || countryCode).toUpperCase();
+    hits.push({
+      name,
+      district: district ? `${district} District` : '',
+      state,
+      country,
+      lat,
+      lng,
+      badge: district ? `${district} · ${state}` : state
+    });
+  }
+  return hits;
+}
+
+async function nominatimLocalityHits(cleanLocation, countryCode) {
+  const rows = await nominatimSearch({
+    format: 'jsonv2',
+    addressdetails: 1,
+    limit: 6,
+    countrycodes: String(countryCode || '').toLowerCase(),
+    q: cleanLocation
+  }, { timeoutMs: 2500, tag: 'nominatim-locality' });
+  const hits = [];
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const addr = row.address || {};
+    const lat = Number(row.lat);
+    const lng = Number(row.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    const name = row.name || addr.suburb || addr.town || addr.village || addr.city || cleanLocation;
+    const districtRaw = addr.state_district || addr.county || addr.city_district || '';
+    const district = districtRaw ? String(districtRaw).replace(/\s+District$/i, '') + ' District' : '';
+    const state = addr.state || addr.region || '';
+    const country = String(addr.country_code || countryCode || '').toUpperCase();
+    hits.push({
+      name,
+      district,
+      state,
+      country,
+      lat,
+      lng,
+      badge: district ? district.replace(/\s+District$/, '') + ' · ' + state : state
+    });
+  }
+  return hits;
+}
+
 async function queryOsmPhoton(cleanLocation, countryCode = 'IN') {
   const cacheKey = `${countryCode}:${cleanLocation.toLowerCase()}`;
   if (osmCache.has(cacheKey)) return osmCache.get(cacheKey);
 
+  let hits = [];
   try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 1800);
-    const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(cleanLocation)}&limit=6`;
-    const res = await fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': 'LeadHarvestDisambiguator/2.0' } });
-    clearTimeout(timer);
-    if (!res.ok) return [];
-    const data = await res.json();
-    const hits = [];
-    if (Array.isArray(data?.features)) {
-      for (const f of data.features) {
-        const props = f.properties || {};
-        const coords = f.geometry?.coordinates || [];
-        const lng = Number(coords[0]);
-        const lat = Number(coords[1]);
-        if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
-        const name = props.name || cleanLocation;
-        const district = props.district || props.county || '';
-        const state = props.state || '';
-        const country = (props.countrycode || countryCode).toUpperCase();
-        hits.push({
-          name,
-          district: district ? `${district} District` : '',
-          state,
-          country,
-          lat,
-          lng,
-          badge: district ? `${district} · ${state}` : state
-        });
-      }
+    hits = await photonHits(cleanLocation, countryCode);
+  } catch (_) {
+    hits = [];
+  }
+  // A self-hosted stack normally runs Nominatim only. Fall back to it so
+  // disambiguation never depends on the public Photon service being reachable.
+  if (hits.length === 0) {
+    try {
+      hits = await nominatimLocalityHits(cleanLocation, countryCode);
+    } catch (_) {
+      hits = [];
     }
+  }
+  if (hits.length > 0) {
     if (osmCache.size >= MAX_CACHE) osmCache.clear();
     osmCache.set(cacheKey, hits);
-    return hits;
-  } catch (_) {
-    return [];
   }
+  return hits;
 }
 
 /**

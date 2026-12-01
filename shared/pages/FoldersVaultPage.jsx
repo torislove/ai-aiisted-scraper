@@ -64,9 +64,10 @@ export default function FoldersVaultPage() {
   };
 
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--lp-bg, #f8fafc)', color: '#0f172a', display: 'flex', flexDirection: 'column' }}>
+    <div className="lp-folders-page" style={{ minHeight: '100vh', background: 'var(--lp-bg, #f8fafc)', color: '#0f172a', display: 'flex', flexDirection: 'column' }}>
       {/* Top Navbar */}
       <header
+        className="lp-folders-head"
         style={{
           position: 'sticky',
           top: 0,
@@ -95,12 +96,13 @@ export default function FoldersVaultPage() {
             Cockpit
           </LiquidButton>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <BrandLogo size={28} variant="compact" />
+            <BrandLogo size={28} variant="compact" theme="dark" />
             <h1 style={{ fontSize: 15.5, fontWeight: 800, margin: 0, letterSpacing: '-0.02em', color: '#0f172a' }}>
               Saved Folders Vault
             </h1>
           </div>
           <span
+            className="lp-folders-count"
             style={{
               padding: '2px 8px',
               borderRadius: 8,
@@ -148,7 +150,14 @@ export default function FoldersVaultPage() {
       </header>
 
       {/* Main Container */}
-      <main style={{ flex: 1, padding: '24px', maxWidth: 1280, margin: '0 auto', width: '100%' }}>
+      <main className="lp-folders-main" style={{ flex: 1, padding: '24px', maxWidth: 1280, margin: '0 auto', width: '100%' }}>
+        <div className="lp-folders-intro">
+          <div>
+            <h2>Saved folders</h2>
+            <p>Every sweep lands here, enriched and ready to export. Open one to continue in the cockpit.</p>
+          </div>
+          <span>{totalLeads.toLocaleString()} leads ready</span>
+        </div>
         {loading && folders.length === 0 ? (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: 300, gap: 12 }}>
             <div style={{ width: 36, height: 36, borderRadius: '50%', border: '3px solid #cbd5e1', borderTopColor: '#059669', animation: 'v2-spin 0.8s linear infinite' }} />
@@ -197,6 +206,7 @@ export default function FoldersVaultPage() {
               return (
                 <div
                   key={f.id}
+                  className="lp-folder-card"
                   style={{
                     background: '#ffffff',
                     borderRadius: 14,
@@ -349,6 +359,7 @@ export default function FoldersVaultPage() {
           onClick={() => setPreviewFolder(null)}
         >
           <div
+            className="lp-folders-drawer"
             style={{
               width: '100%',
               maxWidth: 720,
@@ -363,6 +374,7 @@ export default function FoldersVaultPage() {
           >
             {/* Drawer Header */}
             <div
+              className="lp-folders-drawer-head"
               style={{
                 padding: '16px 20px',
                 borderBottom: '1px solid #e2e8f0',
@@ -426,6 +438,7 @@ export default function FoldersVaultPage() {
                   {previewLeads.map((lead, idx) => (
                     <div
                       key={lead.id || idx}
+                      className="lp-folder-preview-card"
                       style={{
                         padding: '12px 14px',
                         background: '#ffffff',

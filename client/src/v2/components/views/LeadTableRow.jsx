@@ -5,7 +5,6 @@ import {
 import { cx } from '../../uiFormatters';
 import { VendorAvatar } from '../cards/MetricCard';
 import { qualityOf, calculateHaversineKm, countSocialProfiles } from '../../utils/leadHelpers';
-import { leadSourceMeta } from '../../utils/leadSource';
 import { getAllDisplayPhones, resolveLeadCountry } from '../../../utils/phoneClassify';
 import { safeStr, safeLeadId } from '../../utils/safeTypes';
 import { Social3DIcon, VendorSocialPills } from '../icons/Social3DIcons';
@@ -47,8 +46,16 @@ function LeadTableRow({
   const dual = getAllDisplayPhones(vendor, effectiveCc);
   const hasAnyPhone = Boolean(dual.mobile || dual.landline);
   const socialCount = vendor?._socialCount ?? countSocialProfiles(vendor);
-  const srcMeta = leadSourceMeta(vendor);
   const isStore = String(vendor.intentType || vendor.businessModel || '').toLowerCase().includes('store');
+  const isHealth = String(vendor.intentType || vendor.businessModel || '').toLowerCase().includes('health');
+  const rawCategory = safeStr(vendor.category);
+  const cleanCategory = rawCategory.split('·')[0].trim() || 'Business';
+  const modelText = /venues\s*&\s*institutions/i.test(String(vendor.businessModel || ''))
+    ? (vendor.umbrellaLabel || (isHealth ? 'Healthcare & Medical' : 'Hospitality & Edu'))
+    : (vendor.businessModel || (isStore ? 'Store' : isHealth ? 'Healthcare' : 'Service'));
+  const badgeBg = isStore ? '#f0f9ff' : isHealth ? '#ecfdf5' : '#fffbeb';
+  const badgeColor = isStore ? '#0369a1' : isHealth ? '#047857' : '#92400e';
+  const badgeBorder = isStore ? 'rgba(2,132,199,0.22)' : isHealth ? 'rgba(5,150,105,0.25)' : 'rgba(217,119,6,0.25)';
   const extraPhones = Array.isArray(vendor.phones) ? vendor.phones.filter(Boolean).length : 0;
 
   const handleDragStart = (e) => {
@@ -81,12 +88,9 @@ function LeadTableRow({
             <div className="lx-biz-name-row" style={{ gap: 6 }}>
               <b style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 280 }}>{cleanTitle}</b>
               {vendor.verified !== false && <CheckCircle2 size={13} color="#059669" style={{ flexShrink: 0 }} />}
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10, fontWeight: 800, padding: '1px 7px', borderRadius: 99, background: isStore ? '#f0f9ff' : '#fffbeb', color: isStore ? '#0369a1' : '#92400e', border: `1px solid ${isStore ? 'rgba(2,132,199,0.22)' : 'rgba(217,119,6,0.25)'}`, flexShrink: 0 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10, fontWeight: 800, padding: '1px 7px', borderRadius: 99, background: badgeBg, color: badgeColor, border: `1px solid ${badgeBorder}`, flexShrink: 0 }}>
                 {isStore ? <ShoppingBag size={9} /> : <Briefcase size={9} />}
-                {vendor.businessModel || (isStore ? 'Store' : 'Service')}
-              </span>
-              <span style={{ fontSize: 10, fontWeight: 750, padding: '1px 6px', borderRadius: 6, background: '#f1f5f9', color: '#475569', flexShrink: 0 }}>
-                {srcMeta.short}
+                {modelText}
               </span>
             </div>
 
@@ -98,8 +102,8 @@ function LeadTableRow({
               {distKm != null && distKm <= 500 && <em>{distKm} km</em>}
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 11, fontWeight: 650, color: '#64748b' }}>
-              <span>{safeStr(vendor.category) || 'Business'}</span>
+            <div className="lx-biz-meta" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 11, fontWeight: 650, color: '#64748b' }}>
+              <span>{cleanCategory}</span>
               {vendor.pincode && <span style={{ color: '#475569', fontFamily: 'var(--lp-font-mono)' }}>· {vendor.pincode}</span>}
               {quality != null && (
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: quality >= 70 ? '#047857' : '#b45309', fontWeight: 750 }}>
@@ -181,7 +185,7 @@ function LeadTableRow({
                 </div>
               )}
               {extraPhones > 2 && (
-                <span style={{ fontSize: 10.5, fontWeight: 800, padding: '2px 7px', borderRadius: 99, background: '#fffbeb', color: '#92400e', border: '1px solid rgba(217,119,6,0.28)' }}>
+                <span className="lx-extra-pill" style={{ fontSize: 10.5, fontWeight: 800, padding: '2px 7px', borderRadius: 99, background: '#fffbeb', color: '#92400e', border: '1px solid rgba(217,119,6,0.28)' }}>
                   +{extraPhones - 1} more
                 </span>
               )}
@@ -236,12 +240,12 @@ function LeadTableRow({
         <div className="lp-tabular" style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: 5 }}>
           {Number(vendor.rating || vendor.totalScore || 0) > 0 ? (
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 12.5, fontWeight: 800, color: '#92400e' }}>
+              <span className="lx-rating-value" style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 12.5, fontWeight: 800, color: '#92400e' }}>
                 <Star size={11} fill="#f59e0b" color="#f59e0b" />
                 {Number(vendor.rating || vendor.totalScore).toFixed(1)}
               </span>
               {Number(vendor.reviewsCount || vendor.reviews || 0) > 0 && (
-                <span style={{ fontSize: 10.5, color: '#64748b' }}>
+                <span className="lx-reviews" style={{ fontSize: 10.5, color: '#64748b' }}>
                   ({Number(vendor.reviewsCount || vendor.reviews).toLocaleString()})
                 </span>
               )}
@@ -252,6 +256,7 @@ function LeadTableRow({
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); onClick?.(); }}
+            className="lx-inspect-btn"
             style={{
               display: 'inline-flex', alignItems: 'center', gap: 3,
               padding: '3px 9px', borderRadius: 99,

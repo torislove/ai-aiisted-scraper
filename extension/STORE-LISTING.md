@@ -18,10 +18,7 @@ Developer mode" flow, which is not a distribution channel.
 
 ## 1. Single purpose statement
 
-> **RAM Turbo lets Scraper.co.in read public business-directory and map pages
-> through the user's own browser instead of a shared datacenter.** It fetches
-> the exact page the server asks for, returns the raw HTML, and does nothing
-> else.
+> **Scraper.co.in Web Accelerator connects exclusively to your Client and Master Command Center Cockpits to report local PC hardware telemetry and accelerate server-authorized tasks using your browser's own resources.**
 
 This must be one sentence. The store rejects listings whose purpose spans
 several unrelated features.
@@ -32,27 +29,13 @@ several unrelated features.
 
 | Permission | Why it is needed | What it does **not** do |
 |---|---|---|
-| `storage` | Remembers the server address, the user id, the relay counter and the last error, so the extension stays paired after a browser restart. | Does not store page content, history, or personal data. |
-| `alarms` | Keeps a 30-second heartbeat alive so the server knows the extension is connected even when no Scraper tab is open. MV3 service workers are evicted after ~30 s idle, so a timer would not survive. | Does not wake the browser for advertising or analytics. |
-| `scripting` | Reads `document.documentElement.outerHTML` from the **single background tab the extension itself created** for a render ticket. | Cannot touch a tab the user is looking at. Cannot inject into existing tabs. |
-| `host_permissions` (search, maps, directories, geo) | These are the exact sites the server's engines read. The extension must be allowed to request them so the fetch happens from the user's IP. | No access to banking, email, social feeds, or any site outside the list. |
+| `storage` | Remembers workspace pairing state, relay counter, and current server-adopted policy envelope across browser restarts. | Does not store page content, history, or personal data. |
+| `alarms` | Keeps a 30-second heartbeat alive so the server policy & Cockpit status stay synced while MV3 workers sleep. | Does not wake the browser for advertising or analytics. |
+| `scripting` | Reads DOM output from the isolated offscreen document or background tab explicitly requested for a server-signed Cockpit task. | Cannot touch active user tabs or external websites outside Cockpit workflows. |
+| `system.memory` / `system.cpu` | Detects RAM capacity, available RAM, CPU cores, and live CPU load % to drive the Cockpit Right-Side Live Task Manager and lane scaler. | Does not read user files or background processes. |
+| `host_permissions` | Restricted strictly to first-party Scraper.co.in Client/Master origins and API hosts. Zero third-party domains are hardcoded in the manifest. | Cannot access arbitrary third-party websites unless user opts in via `optional_host_permissions`. |
 
-### Host permission list (as shipped)
-
-Search: `bing.com`, `duckduckgo.com`, `search.brave.com`
-Maps: `google.com`, `google.co.in`, `google.co.uk`, `google.ca`,
-`google.com.au`, `google.ae`, `google.com.sg`, `google.co.nz`,
-`google.co.za`, `google.ie`, `google.de`
-Directories: `justdial.com`, `indiamart.com`, `yelp.com`, `yelp.ca`,
-`yelp.com.au`, `yellowpages.*` (US/CA/AU/ZA/AE/SG), `yellow.co.nz`, `yell.com`,
-`cylex.*`, `freeindex.co.uk`, `goldenpages.ie`, `trustpilot.com`,
-`weddingwire.com`, `weddingwire.in`, `weddingbazaar.com`, `mandap.com`
-Geo: `openstreetmap.org`, `overpass-api.de`, `wikidata.org`
-Own origin: `scraper.co.in`
-
-`optional_host_permissions: https://*/*` exists only for the opt-in
-"also read business websites it finds" switch in the popup. It is never
-requested automatically.
+`optional_host_permissions: https://*/*` exists solely when a user grants opt-in acceleration inside the Cockpit (`chrome.permissions.request`). It is never requested automatically.
 
 ---
 

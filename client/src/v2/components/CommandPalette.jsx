@@ -9,6 +9,7 @@ import {
   isMasterRuntime, openClientWorkspace, openMasterWorkspace, openPortalLogin
 } from '../utils/editionSwitch';
 import { useExtension } from '../context/extensionState';
+import { requestEditionSwitch } from '@shared/utils/editionCompareHelpers';
 
 const MARKETS = [
   { code: 'IN', label: 'India — 633 Districts & Tech Corridors', icon: '🇮🇳' },
@@ -100,7 +101,10 @@ export default function CommandPalette({ workspaceActions = null }) {
         label: `Run Client Workspace${!masterActive ? ' (Current)' : ''}`,
         hint: 'scraper.co.in',
         icon: Laptop,
-        run: () => openClientWorkspace(navigate, '/command?country=IN', ensureConnected)
+        run: () => {
+          if (masterActive) requestEditionSwitch('client', { country: 'IN' });
+          else openClientWorkspace(navigate, '/command?country=IN', ensureConnected);
+        }
       },
       {
         id: 'ed-master',
@@ -108,7 +112,10 @@ export default function CommandPalette({ workspaceActions = null }) {
         label: `Run Master Fleet Command${masterActive ? ' (Current)' : ''}`,
         hint: 'master.scraper.co.in',
         icon: Server,
-        run: () => openMasterWorkspace(navigate, '/command?country=IN')
+        run: () => {
+          if (!masterActive) requestEditionSwitch('master', { country: 'IN' });
+          else openMasterWorkspace(navigate, '/command?country=IN');
+        }
       },
       {
         id: 'ed-login-client',

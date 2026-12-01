@@ -20,6 +20,7 @@ function AutoFolderPill({ folder, active, onOpenFolder }) {
     <button
       type="button"
       onClick={() => onOpenFolder?.(folder.id)}
+      className={active ? 'lp-folder-pill is-active' : 'lp-folder-pill'}
       style={{
         display: 'inline-flex',
         alignItems: 'center',
@@ -182,12 +183,13 @@ export default function LeadsTableView({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, gap: 8 }}>
       {/* Auto-Saved Scraped Folders Strip */}
-      <div className="no-scrollbar" style={{ display: 'flex', alignItems: 'center', gap: 6, overflowX: 'auto', paddingBottom: 2, flexShrink: 0 }}>
+      <div className="no-scrollbar lp-folder-rail" style={{ display: 'flex', alignItems: 'center', gap: 6, overflowX: 'auto', paddingBottom: 2, flexShrink: 0 }}>
         <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--lp-ink-4)', display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
           <Folder size={12} color="#d97706" /> Scraped Folders:
         </span>
         {activeSelection && (
           <span
+            className="lp-folder-scope"
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -230,6 +232,7 @@ export default function LeadsTableView({
         <button
           type="button"
           onClick={onOpenFoldersModal}
+          className="lp-folder-all"
           style={{
             display: 'inline-flex',
             alignItems: 'center',
@@ -252,6 +255,7 @@ export default function LeadsTableView({
           <button
             type="button"
             onClick={() => onDeepEnrichPage(pageRows)}
+            className="lp-deep-enrich"
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -286,7 +290,7 @@ export default function LeadsTableView({
       <div
         ref={scrollWrapRef}
         onScroll={onScroll}
-        style={{ flex: 1, minHeight: 0, overflowY: 'auto', borderRadius: 12, border: '1px solid rgba(15, 23, 42, 0.08)', background: '#ffffff' }}
+        style={{ flex: 1, minHeight: 0, overflowY: 'auto', borderRadius: 12, border: '1px solid rgba(15, 23, 42, 0.08)', background: 'var(--cockpit-sheet, #ffffff)' }}
       >
         {pageRows.length === 0 ? (
           <EmptyState
@@ -354,7 +358,7 @@ export default function LeadsTableView({
             </table>
 
             {/* Mobile & Tablet Touch Card Feed (< 1024px) */}
-            <div className="flex flex-col gap-2.5 p-2.5 lg:hidden bg-slate-50/70">
+            <div className="lp-lead-feed flex flex-col gap-2.5 p-2.5 lg:hidden bg-slate-50/70">
               {pageRows.slice(0, 120).map((v) => {
                 const id = safeLeadId(v);
                 return (

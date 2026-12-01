@@ -11,7 +11,12 @@ import re
 import urllib.parse
 
 try:
-    from selectolax.parser import HTMLParser
+    # selectolax >= 1.0 removed the old Modest backend and raises ImportError
+    # from selectolax.parser; lexbor is the supported engine and the API matches.
+    try:
+        from selectolax.lexbor import LexborHTMLParser as HTMLParser
+    except ImportError:
+        from selectolax.parser import HTMLParser
 except ImportError:
     HTMLParser = None
 
@@ -106,7 +111,12 @@ def scrape_yp_ae(category, location, max_pages=2):
             break
         tree = HTMLParser(html)
         for card in tree.css(".box, .listing, .search-item, article"):
-            name = _text(card.css_first("h2 a, .title a, h3 a"))
+            # The 2026 UAE layout no longer uses h2/h3 for the business name; it is
+            # the leading text before the "Established/Location/More Info" block.
+            name = _text(card.css_first("h2 a, .title a, h3 a, .company-name, .card-title"))
+            if not name or len(name) < 2:
+                raw = _text(card)
+                name = re.split(r"Established\s*:|Location\s*:|More Info|Products\s*&", raw, maxsplit=1)[0].strip()
             if not name or len(name) < 2:
                 continue
             tel_el = card.css_first('a[href^="tel:"]')

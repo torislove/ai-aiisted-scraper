@@ -12,12 +12,12 @@ const { KNOWN_CITIES } = require('../geo');
 const WORD_TYPOS = {
   hosptial: 'hospitals', hosptials: 'hospitals', hospitl: 'hospitals', hospitls: 'hospitals',
   hsopital: 'hospitals', hospiotal: 'hospitals', hospiotals: 'hospitals', hispitals: 'hospitals',
-  hostpitals: 'hospitals', hosptls: 'hospitals', hospitol: 'hospitals', hospital: 'hospitals',
+  hostpitals: 'hospitals', hosptls: 'hospitals', hospitol: 'hospitals',
   clink: 'clinics', clinc: 'clinics', clincs: 'clinics', clinik: 'clinics',
   ental: 'dental', entist: 'dentists', entists: 'dentists', dntist: 'dentists', dntists: 'dentists',
   dentl: 'dental', dantal: 'dental', denatl: 'dental', denist: 'dentists', dentits: 'dentists', dentst: 'dentists',
   octor: 'doctors', octer: 'doctors', docter: 'doctors', docotr: 'doctors', doctrs: 'doctors',
-  implnts: 'dental implants', implant: 'dental implants', implants: 'dental implants',
+  implnts: 'implants', 'dental implnts': 'dental implants',
   optican: 'opticians', opthalmologist: 'ophthalmologists', opthalmology: 'ophthalmology',
   cardiologst: 'cardiologist', gynecolgist: 'gynecologist', orthopediccs: 'orthopedic',
   pharmcy: 'pharmacies', pharmacys: 'pharmacies', farmacy: 'pharmacies', chemst: 'chemists',
@@ -235,10 +235,14 @@ function normalizeCategory(raw = '') {
   const low = clean.toLowerCase();
   if (WORD_TYPOS[low]) return { value: WORD_TYPOS[low], changed: WORD_TYPOS[low] !== low };
   const words = clean.split(/\s+/).filter(Boolean);
+  if (words.length === 1 && (low === 'implant' || low === 'implants')) {
+    return { value: 'dental implants', changed: true };
+  }
   let changed = false;
   const out = words.map((w) => {
     const k = w.toLowerCase().replace(/[^a-z]/g, '');
-    if (WORD_TYPOS[k]) { changed = true; return WORD_TYPOS[k]; }
+    const fixed = WORD_TYPOS[k];
+    if (fixed && !(words.length > 1 && fixed.includes(' '))) { changed = true; return fixed; }
     const f = fuzzyMatchWord(k, CANONICAL_CATEGORIES);
     if (f) { changed = true; return f; }
     return w;

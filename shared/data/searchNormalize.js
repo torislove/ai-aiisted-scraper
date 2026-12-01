@@ -16,7 +16,7 @@ export const STATIC_WORD_TYPOS = {
   ental: 'dental', entist: 'dentists', entists: 'dentists', dntist: 'dentists', dntists: 'dentists',
   dentl: 'dental', dantal: 'dental', denatl: 'dental', denist: 'dentists', dentits: 'dentists', dentst: 'dentists',
   octor: 'doctors', octer: 'doctors', docter: 'doctors', docotr: 'doctors', doctrs: 'doctors',
-  implnts: 'dental implants', implant: 'dental implants', implants: 'dental implants',
+  implnts: 'implants', 'dental implnts': 'dental implants',
   optican: 'opticians', opthalmologist: 'ophthalmologists', opthalmology: 'ophthalmology',
   cardiologst: 'cardiologist', gynecolgist: 'gynecologist', orthopediccs: 'orthopedic',
   pediatrc: 'pediatric', pharmcy: 'pharmacies', pharmacys: 'pharmacies', farmacy: 'pharmacies', chemst: 'chemists',
@@ -250,13 +250,17 @@ export function normalizeCategoryText(rawCat = '') {
   if (STATIC_WORD_TYPOS[wholeLower]) return { value: STATIC_WORD_TYPOS[wholeLower], changed: true };
 
   const words = cleanStr.split(/\s+/).filter(Boolean);
+  if (words.length === 1 && (wholeLower === 'implant' || wholeLower === 'implants')) {
+    return { value: 'dental implants', changed: true };
+  }
   let changed = false;
   const fixedWords = words.map((w) => {
     const low = w.toLowerCase().replace(/[^a-z]/g, '');
     if (!low) return w;
-    if (STATIC_WORD_TYPOS[low]) {
+    const mapped = STATIC_WORD_TYPOS[low];
+    if (mapped && !(words.length > 1 && mapped.includes(' '))) {
       changed = true;
-      return STATIC_WORD_TYPOS[low];
+      return mapped;
     }
     const fuzzy = fuzzyMatchWord(low, CANONICAL_CATEGORIES);
     if (fuzzy && fuzzy !== low) {

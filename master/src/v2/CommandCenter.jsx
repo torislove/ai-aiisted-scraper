@@ -1,6 +1,6 @@
 /**
  * master/src/v2/CommandCenter.jsx
- * Standalone Master Fleet Command Center (Strictly District & State Scale across 11 Countries).
+ * Standalone Master Fleet Command Center (Strictly District & State Scale across the 5 Sovereign Markets).
  * Completely separated from client/src/v2/CommandCenter.jsx.
  * Execution Order: District HQ Urban Wards -> Towns -> Mandals / Sub-Divisions.
  */
@@ -19,17 +19,20 @@ import ScrapedFoldersModal from '@shared/folders/ScrapedFoldersModal';
 import StatTile from '@shared/ui/StatTile';
 import { safeLeadId } from './utils/safeTypes';
 import CommandCenterHeader from './components/CommandCenterHeader';
-import MasterTerritoryExplorer from './components/MasterTerritoryExplorer';
 import CockpitMissionBar from '@shared/cockpit/CockpitMissionBar';
-import ZoneActivityHud from './components/ZoneActivityHud';
+import ZoneActivityHud from '@shared/cockpit/ZoneActivityHud';
+import CockpitSystemSidebar from '@shared/cockpit/CockpitSystemSidebar';
 import LeadsTableView from './components/views/LeadsTableView';
+import { useExtension } from './context/extensionState';
 import CockpitDossierDrawer from './components/dossier/CockpitDossierDrawer';
 import MissionCompleteDrawer from './components/popups/MissionCompleteDrawer';
 import { deepEnrichBatch } from './apiMaster';
 import { exportLeadsToVcf } from '../utils/whatsappCatalog';
+import { useUiTheme } from '@shared/ui/uiTheme';
 import { getSessions, deleteSession, deepEnrichVendor } from './api';
 
 export default function CommandCenter({ edition = EDITION_CONFIG }) {
+  const { isAurora } = useUiTheme();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialCountry = (searchParams.get('country') || 'IN').toUpperCase();
@@ -47,7 +50,6 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const [sessions, setSessions] = useState([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
   const [isFoldersModalOpen, setIsFoldersModalOpen] = useState(false);
-  const [isZonesModalOpen, setIsZonesModalOpen] = useState(false);
   const [activeSubcategories, setActiveSubcategories] = useState(undefined);
 
   const hasExecutedRef = useRef(hasExecutedSearch);
@@ -57,6 +59,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const autoStartRef = useRef(false);
   hasExecutedRef.current = hasExecutedSearch;
 
+  const extension = useExtension();
   const vault = useLeadsVault({ country });
   const scrapedFolders = useScrapedFolders();
   const masterZones = useMasterZones(city, country);
@@ -115,7 +118,12 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
     onVendorReceived: useCallback((vendor, incomingSessionId) => {
       const targetSid = incomingSessionId || vendor?.sessionId || '';
       if (activeSessionIdRef.current && targetSid && targetSid !== activeSessionIdRef.current) return;
-      if (!activeSessionIdRef.current && targetSid) activeSessionIdRef.current = targetSid;
+      // Never adopt a background search's session before this sandbox starts.
+      if (!activeSessionIdRef.current) {
+        if (!targetSid) return;
+        if (!scanningRef.current && !hasExecutedRef.current) return;
+        activeSessionIdRef.current = targetSid;
+      }
       if (hasExecutedRef.current || scanningRef.current) vault.ingestLead(vendor);
     }, [vault]),
     onSweepFinished: useCallback((payload) => {
@@ -180,7 +188,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       });
       if (started?.sessionId) activeSessionIdRef.current = started.sessionId;
       scrapedFolders.refreshFolders();
-      toast.success(`Master sweep: ${qRun} in ${started?.cityName || locRun} (HQ Wards → Towns → ${masterZones.labels.level3})`);
+      toast.success(`Master sweep started: ${qRun} across ${started?.cityName || locRun}.`);
     } catch (err) {
       pendingSweepResetRef.current = false;
       scanningRef.current = false;
@@ -197,16 +205,15 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const handleResumeSweep = useCallback(async () => {
     try {
       const nextZoneIdx = stream.sweepProgress?.overallCompletedMandals || 0;
-      const resumed = await stream.startSweep({
-        query,
-        location: city,
-        country,
+            const resumed = await stream.startSweep({
+        query, location: city, country,
         selectedZones: masterZones.selectedZoneNames || undefined,
         subcategories: activeSubcategories,
-        startZoneIndex: nextZoneIdx
+        startZoneIndex: nextZoneIdx,
+        resumeSessionId: activeSessionIdRef.current || undefined
       });
       if (resumed?.sessionId) activeSessionIdRef.current = resumed.sessionId;
-      toast.success(`Resuming Master sweep from zone ${nextZoneIdx + 1}…`);
+      toast.success('Resuming Master sweep…');
     } catch (err) {
       toast.error(err?.message || 'Failed to resume Master sweep.');
     }
@@ -263,7 +270,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const isHeroMode = false;
 
   return (
-    <div className="lp-canvas-bg lp-cockpit-shell lp-cockpit--aurora">
+    <div className={`lp-canvas-bg lp-cockpit-shell ${isAurora ? 'lp-cockpit--pearl' : 'lp-cockpit--aurora'}`}>
       <CommandCenterHeader
         navigate={navigate} activeTab={activeTab} setActiveTab={setActiveTab}
         effectiveRuns={scrapedFolders.folders.length ? scrapedFolders.folders : sessions}
@@ -274,18 +281,16 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       />
 
       <main className="lp-cockpit-main lp-cockpit-main--master">
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-          <div className="lp-cockpit-deck-aurora">
+        <div className="lp-cockpit-split">
+        <div className="lp-cockpit-left">
+          <div className={isAurora ? 'lp-cockpit-deck-pearl' : 'lp-cockpit-deck-aurora'}>
             <CockpitMissionBar
               query={query}
               city={city}
               country={country}
-              zoneCount={masterZones.effectiveZones?.length || 0}
-              zoneLabel={masterZones.territory?.counts ? 'Territories' : 'Zones'}
               scanning={stream.scanning}
               onNewSearch={handleNewSearch}
               onStopSweep={handleStopSweep}
-              onInspectZones={() => setIsZonesModalOpen(true)}
               onExportCsv={() => vault.exportCsv(`${query}_${city}_leads.csv`)}
               isMaster
             />
@@ -294,13 +299,12 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
               activePoint={stream.activePoint}
               sweepProgress={stream.sweepProgress}
               scanning={stream.scanning}
-              totalLeads={Math.max(vault.metrics.total, stream.scanning ? Number(stream.sweepProgress?.vendorsFound || 0) : 0)}
-              totalPhones={Math.max(vault.metrics.withPhone, stream.scanning ? Number(stream.sweepProgress?.phonesFound || 0) : 0)}
-              telemetry={stream.telemetry || stream.health}
+              totalLeads={vault.metrics.total}
+              totalPhones={vault.metrics.withPhone}
+              telemetry={stream.telemetry}
               onResumeSweep={handleResumeSweep}
-              onInspectZones={() => setIsZonesModalOpen(true)}
-              onExportCsv={() => vault.exportCsv(`${query}_${city}_leads.csv`)}
-              zonesCount={masterZones.effectiveZones?.length || 0}
+              zonesCount={Number(stream.sweepProgress?.totalMandalsAcrossAll || stream.currentRun?.totalZones || 0)}
+              isMaster
             />
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(148px, 1fr))', gap: 10 }}>
@@ -393,21 +397,13 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
               </div>
             )}
         </div>
+        <CockpitSystemSidebar
+          extension={extension}
+          scanning={stream.scanning}
+          isMaster
+        />
+        </div>
       </main>
-
-      <MasterTerritoryExplorer
-        isOpen={isZonesModalOpen}
-        onClose={() => setIsZonesModalOpen(false)}
-        territory={masterZones.territory}
-        loading={masterZones.loading}
-        labels={masterZones.labels}
-        effectiveZones={masterZones.effectiveZones}
-        selectedZoneNames={masterZones.selectedZoneNames}
-        onToggleZone={masterZones.toggleZoneName}
-        onSelectAllZones={masterZones.selectAllZones}
-        onSweepSelected={(subset) => handleStartSweep(activeSubcategories, subset)}
-        scanning={stream.scanning}
-      />
 
       <ScrapedFoldersModal
         isOpen={isFoldersModalOpen} onClose={() => setIsFoldersModalOpen(false)}
@@ -422,7 +418,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
           if (res?.sessionId) activeSessionIdRef.current = res.sessionId;
           setHasExecutedSearch(true);
           setActiveTab('leads');
-          toast.success('Resumed remaining zones into folder.');
+          toast.success('Resumed sweep into folder.');
         }}
         onDeleteFolder={async (id) => {
           const r = await scrapedFolders.deleteFolder(id, { activeSessionId: activeSessionIdRef.current, query, city });

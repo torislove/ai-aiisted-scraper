@@ -1,0 +1,321 @@
+'use strict';
+
+/**
+ * server/src/geo/geoFetch.js
+ * Single control point for every geocoding / administrative-zone endpoint.
+ *
+ * The app must run just as well against a self-hosted Nominatim / Photon /
+ * Overpass as it does against the public services, so every URL is an env
+ * override and the public rate policy is enforced here instead of being
+ * assumed at each call site.
+ *
+ * Env:
+ *   NOMINATIM_URL         default https://nominatim.openstreetmap.org
+ *   PHOTON_URL            default https://photon.komoot.io
+ *   OVERPASS_URLS         comma separated mirrors, default the public ones
+ *   QLEVER_URL            'off' disables the public QLever SPARQL fallback
+ *   GEO_COUNTRIES         default IN,US,GB,AU,AE (data scope, not a gate)
+ *   GEO_CONTACT_EMAIL     appended to the User-Agent (Nominatim policy)
+ *   GEO_MAX_CONCURRENCY   parallel requests against a self-hosted endpoint
+ *   NOMINATIM_PUBLIC_GAP_MS  default 1100 (public policy is 1 request/second)
+ */
+
+const DEFAULT_NOMINATIM = 'https://nominatim.openstreetmap.org';
+const DEFAULT_PHOTON = 'https://photon.komoot.io';
+const DEFAULT_QLEVER = 'https://qlever.cs.uni-freiburg.de/api/osm-planet';
+const DEFAULT_OVERPASS = [
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://overpass-api.de/api/interpreter'
+];
+const DEFAULT_COUNTRIES = ['IN', 'US', 'GB', 'AU', 'AE'];
+
+const PUBLIC_HOSTS = new Set([
+  'nominatim.openstreetmap.org',
+  'photon.komoot.io',
+  'overpass-api.de',
+  'overpass.kumi.systems',
+  'maps.mail.ru',
+  'qlever.cs.uni-freiburg.de'
+]);
+
+function trimUrl(value) {
+  return String(value || '').trim().replace(/\/+$/, '');
+}
+
+function parseCountries(value) {
+  const list = String(value || '')
+    .split(',')
+    .map((c) => c.trim().toUpperCase())
+    .filter(Boolean);
+  return list.length > 0 ? list : DEFAULT_COUNTRIES.slice();
+}
+
+function overpassList() {
+  const raw = String(process.env.OVERPASS_URLS || '').trim();
+  if (!raw) return DEFAULT_OVERPASS.slice();
+  const list = raw.split(',').map(trimUrl).filter(Boolean);
+  return list.length > 0 ? list : DEFAULT_OVERPASS.slice();
+}
+
+function isSelfHostedUrl(raw) {
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch (_) {
+    return false;
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (PUBLIC_HOSTS.has(host)) return false;
+  if (host === 'localhost' || host === '::1') return true;
+  if (/^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host)) return true;
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(host)) return true;
+  // Docker service names such as 'nominatim' have no dot and never resolve publicly.
+  if (!host.includes('.')) return true;
+  return false;
+}
+
+function geoConfig() {
+  const nominatim = trimUrl(process.env.NOMINATIM_URL) || DEFAULT_NOMINATIM;
+  const photonRaw = String(process.env.PHOTON_URL || '').trim();
+  const photonOff = /^(off|none|disabled|false|0)$/i.test(photonRaw);
+  const photon = photonOff ? '' : (trimUrl(photonRaw) || DEFAULT_PHOTON);
+  const qleverRaw = String(process.env.QLEVER_URL || '').trim();
+  const qleverOff = /^(off|none|disabled|false|0)$/i.test(qleverRaw);
+  const qlever = qleverOff ? '' : (trimUrl(qleverRaw) || DEFAULT_QLEVER);
+  const selfHostedNominatim = isSelfHostedUrl(nominatim);
+  const selfHostedPhoton = isSelfHostedUrl(photon);
+  return {
+    nominatim,
+    photon,
+    photonOff,
+    qlever,
+    qleverOff,
+    overpass: overpassList(),
+    countries: parseCountries(process.env.GEO_COUNTRIES),
+    contact: String(process.env.GEO_CONTACT_EMAIL || '').trim(),
+    selfHostedNominatim,
+    selfHostedPhoton,
+    mode: selfHostedNominatim ? 'self-hosted' : 'public'
+  };
+}
+
+const gate = { active: 0, waiting: [], next: { nominatim: 0, photon: 0 } };
+const warnSeen = new Map();
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function warn(tag, message) {
+  const key = tag + '|' + message;
+  const now = Date.now();
+  const last = warnSeen.get(key) || 0;
+  if (now - last < 30000) return;
+  warnSeen.set(key, now);
+  if (warnSeen.size > 200) warnSeen.clear();
+  console.warn('[geo:' + tag + '] ' + message);
+}
+
+function hostOf(url) {
+  try {
+    return new URL(url).host;
+  } catch (_) {
+    return String(url || 'unknown');
+  }
+}
+
+function concurrencyLimit(cfg) {
+  const raw = Number(process.env.GEO_MAX_CONCURRENCY || 0);
+  if (Number.isFinite(raw) && raw > 0) return Math.min(64, Math.floor(raw));
+  return cfg.mode === 'self-hosted' ? 8 : 2;
+}
+
+function reservePublicSlot(kind, gapMs) {
+  const now = Date.now();
+  const at = Math.max(now, gate.next[kind] || 0);
+  gate.next[kind] = at + gapMs;
+  return at - now;
+}
+
+async function withPermit(limit, fn) {
+  if (gate.active >= limit) {
+    await new Promise((resolve) => gate.waiting.push(resolve));
+  }
+  gate.active += 1;
+  try {
+    return await fn();
+  } finally {
+    gate.active -= 1;
+    const next = gate.waiting.shift();
+    if (next) next();
+  }
+}
+
+async function geoFetch(url, options = {}) {
+  const cfg = geoConfig();
+  const kind = options.kind || 'generic';
+  let gapMs = 0;
+  if (kind === 'nominatim' && !cfg.selfHostedNominatim) {
+    gapMs = Math.max(1000, Number(process.env.NOMINATIM_PUBLIC_GAP_MS || 1100));
+  } else if (kind === 'photon' && !cfg.selfHostedPhoton) {
+    gapMs = 250;
+  }
+  if (gapMs > 0) {
+    const wait = reservePublicSlot(kind, gapMs);
+    if (wait > 0) await sleep(wait);
+  }
+
+  return withPermit(concurrencyLimit(cfg), async () => {
+    const timeoutMs = Number(options.timeoutMs || 6000);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const external = options.signal;
+    const onAbort = () => controller.abort();
+    if (external) {
+      if (external.aborted) controller.abort();
+      else external.addEventListener('abort', onAbort, { once: true });
+    }
+    const tag = options.tag || kind;
+    try {
+      const response = await fetch(url, {
+        method: options.method || 'GET',
+        body: options.body,
+        headers: Object.assign({ 'User-Agent': geoUserAgent(cfg), Accept: 'application/json' }, options.headers || {}),
+        signal: controller.signal
+      });
+      if (!response.ok) {
+        warn(tag, 'HTTP ' + response.status + ' from ' + hostOf(url));
+        const err = new Error('HTTP ' + response.status + ' from ' + hostOf(url));
+        err.status = response.status;
+        throw err;
+      }
+      return response;
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        warn(tag, 'timeout after ' + timeoutMs + 'ms (' + hostOf(url) + ')');
+      } else if (!err || !err.status) {
+        warn(tag, ((err && err.message) || 'network failure') + ' (' + hostOf(url) + ')');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      if (external) external.removeEventListener('abort', onAbort);
+    }
+  });
+}
+
+async function geoFetchJson(url, options = {}) {
+  const response = await geoFetch(url, options);
+  return response.json();
+}
+
+function geoUserAgent(cfg) {
+  const base = 'LeadHarvestGeoEngine/3.0';
+  const config = cfg || geoConfig();
+  return config.contact ? base + ' (' + config.contact + ')' : base;
+}
+
+function nominatimSearchUrl(params) {
+  const cfg = geoConfig();
+  const url = new URL(cfg.nominatim + '/search');
+  for (const [key, value] of Object.entries(params || {})) {
+    if (value === undefined || value === null || value === '') continue;
+    url.searchParams.set(key, String(value));
+  }
+  return url.toString();
+}
+
+async function nominatimSearch(params, options = {}) {
+  const cfg = geoConfig();
+  if (!cfg.nominatim) throw new Error('Nominatim endpoint disabled');
+  const response = await geoFetch(nominatimSearchUrl(params), {
+    timeoutMs: options.timeoutMs || 5000,
+    kind: 'nominatim',
+    tag: options.tag || 'nominatim',
+    signal: options.signal
+  });
+  return response.json();
+}
+
+function photonSearchUrl(query, limit = 6) {
+  const cfg = geoConfig();
+  const url = new URL(cfg.photon + '/api/');
+  url.searchParams.set('q', String(query || ''));
+  url.searchParams.set('limit', String(limit));
+  return url.toString();
+}
+
+async function photonSearch(query, options = {}) {
+  const cfg = geoConfig();
+  if (!cfg.photon) throw new Error('Photon endpoint disabled');
+  return geoFetchJson(photonSearchUrl(query, options.limit || 6), {
+    timeoutMs: options.timeoutMs || 2500,
+    kind: 'photon',
+    tag: options.tag || 'photon',
+    signal: options.signal
+  });
+}
+
+async function qleverQuery(sparql, options = {}) {
+  const cfg = geoConfig();
+  if (!cfg.qlever) throw new Error('QLever disabled (QLEVER_URL=off)');
+  return geoFetchJson(cfg.qlever + '?query=' + encodeURIComponent(sparql), {
+    timeoutMs: options.timeoutMs || 9000,
+    kind: 'qlever',
+    tag: options.tag || 'qlever',
+    headers: { Accept: 'application/sparql-results+json' },
+    signal: options.signal
+  });
+}
+
+async function overpassQuery(ql, options = {}) {
+  const cfg = geoConfig();
+  let lastError = null;
+  for (const base of cfg.overpass) {
+    const url = base.includes('/api/interpreter') ? base : base + '/api/interpreter';
+    try {
+      const response = await geoFetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+        body: 'data=' + encodeURIComponent(ql),
+        timeoutMs: options.timeoutMs || 14000,
+        kind: 'overpass',
+        tag: options.tag || 'overpass',
+        signal: options.signal
+      });
+      return await response.json();
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError || new Error('No Overpass endpoint configured');
+}
+
+function geoStatus() {
+  const cfg = geoConfig();
+  return {
+    mode: cfg.mode,
+    countries: cfg.countries,
+    nominatim: { url: cfg.nominatim, selfHosted: cfg.selfHostedNominatim },
+    photon: { url: cfg.photon || 'disabled', selfHosted: cfg.selfHostedPhoton, disabled: cfg.photonOff },
+    qlever: { url: cfg.qlever || 'disabled', disabled: cfg.qleverOff },
+    overpass: cfg.overpass,
+    concurrency: concurrencyLimit(cfg)
+  };
+}
+
+module.exports = {
+  geoConfig,
+  geoStatus,
+  geoUserAgent,
+  geoFetch,
+  geoFetchJson,
+  nominatimSearchUrl,
+  nominatimSearch,
+  photonSearchUrl,
+  photonSearch,
+  qleverQuery,
+  overpassQuery,
+  isSelfHostedUrl,
+  parseCountries
+};

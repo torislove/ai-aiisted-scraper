@@ -35,6 +35,7 @@ export default function MasterOmniSearchBar({
   return (
     <OmniSearchBar
       {...props}
+      edition="master"
       suggestFn={suggestFn}
       ctaLabel={ctaLabel}
       variant={variant}

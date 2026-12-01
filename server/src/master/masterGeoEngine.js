@@ -14,9 +14,12 @@ const fs = require('fs');
 const path = require('path');
 const { MASTER_ADMIN_PACK, getCountryAdminLabels } = require('./adminRegistry');
 const { resolveDynamicCity } = require('../geo/dynamicZones');
+const { COUNTRY_CENTROIDS } = require('../geo/worldCountries');
 const { fetchNominatimAdmin, fetchQleverSubdivisions, resolveCoordsForPlaces } = require('./masterOsmFetcher');
 
-const CACHE_FILE = path.resolve(__dirname, '../../db/master_geo_cache.json');
+const CACHE_FILE = process.env.STORAGE_ROOT
+  ? path.resolve(process.env.STORAGE_ROOT, 'db/master_geo_cache.json')
+  : path.resolve(__dirname, '../../db/master_geo_cache.json');
 const COUNTRY_NAMES = {
   IN: 'India', US: 'United States', GB: 'United Kingdom', AU: 'Australia',
   CA: 'Canada', DE: 'Germany', FR: 'France', AE: 'United Arab Emirates',
@@ -29,13 +32,13 @@ function loadCache() {
   try {
     if (fs.existsSync(CACHE_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'));
-      if (parsed && parsed.version === 2 && parsed.entries) {
+      if (parsed && parsed.version === 3 && parsed.entries) {
         diskCache = parsed;
         return diskCache;
       }
     }
   } catch (_) {}
-  diskCache = { version: 2, entries: {} };
+  diskCache = { version: 3, entries: {} };
   return diskCache;
 }
 
@@ -241,10 +244,13 @@ async function buildDistrictPlan(districtMeta, cc, labels) {
     ? { lat: Number(districtMeta.nominatimHit.lat), lng: Number(districtMeta.nominatimHit.lon) }
     : null);
 
-  // Stage 1: District Headquarters Urban Wards (uses Client geo engine in read-only mode)
+  // Stage 1: District Headquarters Urban Wards (uses Client geo engine in genuine municipal mode)
   let hqPlan = null;
   try {
-    hqPlan = await resolveDynamicCity(hqCity, cc);
+    hqPlan = await resolveDynamicCity(hqCity, cc, {
+      zoneMode: 'smart',
+      fallbackCentroid: center || COUNTRY_CENTROIDS[cc] || { lat: 0, lng: 0 }
+    });
   } catch (_) {}
   const resolvedCenter = hqPlan?.center || center || { lat: 20.5937, lng: 78.9629 };
   const districtBbox = {
@@ -272,9 +278,9 @@ async function buildDistrictPlan(districtMeta, cc, labels) {
   }));
 
   // Stage 2 & Stage 3: Towns + Mandals/Sub-Divisions from static pack + live QLever OSM
-  const osmSubdivs = (staticDist?.towns?.length && staticDist?.mandals?.length)
-    ? { towns: [], mandals: [] }
-    : await fetchQleverSubdivisions(districtBbox, resolvedCenter, 1500);
+  // Static seeds are a floor, never a ceiling. Always ask OSM as well so a
+  // district with a small seed file still resolves every live suburb/village.
+  const osmSubdivs = await fetchQleverSubdivisions(districtBbox, resolvedCenter, 7000);
   const hqNorm = normKey(hqCity);
   const seenTowns = new Set([hqNorm]);
   const townNames = [];
@@ -291,8 +297,9 @@ async function buildDistrictPlan(districtMeta, cc, labels) {
     : [];
   const missingTownMap = new Map(resolvedMissingTowns.map((t) => [normKey(t.name), t]));
 
-  const townZones = townNames.slice(0, 24).map((name) => {
-    const pt = osmTownMap.get(normKey(name)) || missingTownMap.get(normKey(name)) || resolvedCenter;
+  const townZones = townNames.slice(0, 40).map((name) => {
+    const pt = osmTownMap.get(normKey(name)) || missingTownMap.get(normKey(name));
+    if (!pt) return null;
     return {
       name: `${name} (Town)`,
       rawUnitName: name,
@@ -306,7 +313,7 @@ async function buildDistrictPlan(districtMeta, cc, labels) {
       searchLocation: `${name}, ${distName}`,
       priority: 2
     };
-  });
+  }).filter(Boolean);
 
   const seenMandals = new Set([...seenTowns]);
   const mandalNames = [];
@@ -323,11 +330,9 @@ async function buildDistrictPlan(districtMeta, cc, labels) {
     : [];
   const missingMandalMap = new Map(resolvedMissingMandals.map((m) => [normKey(m.name), m]));
 
-  const mandalZones = mandalNames.slice(0, 36).map((name, idx) => {
-    const pt = osmMandalMap.get(normKey(name)) || missingMandalMap.get(normKey(name)) || {
-      lat: Number((resolvedCenter.lat + Math.cos(idx) * 0.25).toFixed(5)),
-      lng: Number((resolvedCenter.lng + Math.sin(idx) * 0.25).toFixed(5))
-    };
+  const mandalZones = mandalNames.slice(0, 80).map((name) => {
+    const pt = osmMandalMap.get(normKey(name)) || missingMandalMap.get(normKey(name));
+    if (!pt) return null;
     return {
       name: `${name} (${labels.level3.split('/')[0].trim()})`,
       rawUnitName: name,
@@ -341,9 +346,21 @@ async function buildDistrictPlan(districtMeta, cc, labels) {
       searchLocation: `${name}, ${distName}`,
       priority: 3
     };
-  });
+  }).filter(Boolean);
 
-  const zones = [...hqZones, ...townZones, ...mandalZones];
+  const zones = [...hqZones];
+  const nearExisting = (pt, minKm = 1.4) => zones.some((z) => {
+    const dLat = (pt.lat - z.lat) * 111;
+    const dLng = (pt.lng - z.lng) * 111 * Math.cos((z.lat * Math.PI) / 180);
+    return Math.hypot(dLat, dLng) < minKm;
+  });
+  for (const tz of townZones) {
+    if (!nearExisting(tz, 1.4)) zones.push(tz);
+  }
+  for (const mz of mandalZones) {
+    if (!nearExisting(mz, 1.4)) zones.push(mz);
+  }
+
   return {
     scope: 'district',
     districtName: distName,
@@ -351,12 +368,19 @@ async function buildDistrictPlan(districtMeta, cc, labels) {
     hqCity,
     center: resolvedCenter,
     bounds: districtBbox,
-    counts: { hqWards: hqZones.length, towns: townZones.length, mandals: mandalZones.length, total: zones.length },
+    counts: {
+      hqWards: hqZones.length,
+      towns: zones.filter((z) => z.stage === 'towns').length,
+      mandals: zones.filter((z) => z.stage === 'mandals').length,
+      unresolvedTowns: townNames.filter((name) => !osmTownMap.has(normKey(name)) && !missingTownMap.has(normKey(name))).length,
+      unresolvedMandals: mandalNames.filter((name) => !osmMandalMap.has(normKey(name)) && !missingMandalMap.has(normKey(name))).length,
+      total: zones.length
+    },
     zones
   };
 }
 
-async function resolveMasterTerritoryAsync(rawLocation, countryCode = 'IN', { maxStateDistricts = 12 } = {}) {
+async function resolveMasterTerritoryAsync(rawLocation, countryCode = 'IN', { maxStateDistricts = 20 } = {}) {
   const cc = String(countryCode || 'IN').toUpperCase();
   const labels = getCountryAdminLabels(cc);
   const validation = await validateMasterLocationAsync(rawLocation, cc);
@@ -365,7 +389,9 @@ async function resolveMasterTerritoryAsync(rawLocation, countryCode = 'IN', { ma
   }
 
   const cache = loadCache();
-  const cacheKey = `${cc}:${validation.scope}:${slugLower(validation.canonicalName)}`;
+  // Bump when the subdivision algorithm changes so a 7-day disk cache can never
+  // keep serving fake pins or truncated territories after a deploy.
+  const cacheKey = `v6:${cc}:${validation.scope}:${slugLower(validation.canonicalName)}`;
   const cached = cache.entries[cacheKey];
   if (cached && cached.ts && Date.now() - cached.ts < 7 * 86400 * 1000 && cached.data?.zones?.length > 0) {
     return { ok: true, ...cached.data, cached: true };
@@ -405,6 +431,25 @@ async function resolveMasterTerritoryAsync(rawLocation, countryCode = 'IN', { ma
     });
     const settled = await Promise.allSettled(planPromises);
     const districtPlans = settled.filter((s) => s.status === 'fulfilled' && s.value).map((s) => s.value);
+    // Capital/metro districts overlap satellite districts (e.g. Greater Sydney and
+    // Parramatta both emit the same ward). Dedupe across the whole state, not only
+    // inside one district, or the sweep pays to query and enrich the same pin twice.
+    const seenStateZones = new Set();
+    for (const plan of districtPlans) {
+      plan.zones = plan.zones.filter((z) => {
+        const key = `${normKey(z.name)}|${Number(z.lat).toFixed(4)}|${Number(z.lng).toFixed(4)}`;
+        if (seenStateZones.has(key)) return false;
+        seenStateZones.add(key);
+        return true;
+      });
+      plan.counts = {
+        ...plan.counts,
+        hqWards: plan.zones.filter((z) => z.stage === 'hq_wards').length,
+        towns: plan.zones.filter((z) => z.stage === 'towns').length,
+        mandals: plan.zones.filter((z) => z.stage === 'mandals').length,
+        total: plan.zones.length
+      };
+    }
     const allZones = districtPlans.flatMap((d) => d.zones);
     const primary = districtPlans[0]?.center || { lat: 20.5937, lng: 78.9629 };
     payload = {
@@ -426,6 +471,8 @@ async function resolveMasterTerritoryAsync(rawLocation, countryCode = 'IN', { ma
         hqWards: districtPlans.reduce((s, d) => s + d.counts.hqWards, 0),
         towns: districtPlans.reduce((s, d) => s + d.counts.towns, 0),
         mandals: districtPlans.reduce((s, d) => s + d.counts.mandals, 0),
+        unresolvedTowns: districtPlans.reduce((s, d) => s + (d.counts.unresolvedTowns || 0), 0),
+        unresolvedMandals: districtPlans.reduce((s, d) => s + (d.counts.unresolvedMandals || 0), 0),
         total: allZones.length
       },
       districts: districtPlans.map((d) => ({

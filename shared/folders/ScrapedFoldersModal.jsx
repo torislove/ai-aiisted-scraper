@@ -2,13 +2,13 @@
  * shared/folders/ScrapedFoldersModal.jsx
  * Automatic Hierarchical Scraped Folders Explorer (Zero Manual Folder Creation):
  *  - Every scrape is auto-saved as a Root Folder (query · city · country)
- *  - Inside every Root Folder: automatic Sub-Categories & Sub-Locations (Wards) sub-folders
- *  - Supports 1-click Cockpit filter, scoped CSV/vCard export, and Resume Remaining Zones
+ *  - Inside every Root Folder: segments and run history only (no taxonomy/zone labels)
+ *  - Supports 1-click Cockpit filter, scoped CSV/vCard export, and resume
  */
 
 import React, { useState, useMemo, useEffect } from 'react';
 import {
-  Folder, FolderOpen, Layers, MapPin, Download, Play, Trash2, Search, X,
+  Folder, FolderOpen, Download, Play, Trash2, Search, X,
   RefreshCw, Users, Smartphone, MessageCircle, ChevronRight, Contact, Target, History
 } from 'lucide-react';
 import { FlagSphere } from '../ui/FlagChip';
@@ -49,11 +49,9 @@ export default function ScrapedFoldersModal({
   onDeleteFolder
 }) {
   const [selectedId, setSelectedId] = useState(null);
-  const [subTab, setSubTab] = useState('subcategories'); // subcategories | sublocations | segments | runs
+  const [subTab, setSubTab] = useState('runs'); // segments | runs
   const [folderQuery, setFolderQuery] = useState('');
   const [subQuery, setSubQuery] = useState('');
-  const [pickedSubcat, setPickedSubcat] = useState('');
-  const [pickedSubloc, setPickedSubloc] = useState('');
   const [pickedSegment, setPickedSegment] = useState('');
 
   useEffect(() => {
@@ -81,22 +79,16 @@ export default function ScrapedFoldersModal({
 
   const activeSubList = useMemo(() => {
     if (!activeFolder) return [];
-    const list = subTab === 'subcategories'
-      ? activeFolder.subcategories || []
-      : subTab === 'sublocations'
-        ? activeFolder.sublocations || []
-        : subTab === 'segments'
-          ? activeFolder.segments || []
-          : activeFolder.runs || [];
+    const list = subTab === 'segments' ? activeFolder.segments || [] : activeFolder.runs || [];
     const q = subQuery.trim().toLowerCase();
     return q ? list.filter((x) => x.name.toLowerCase().includes(q)) : list;
   }, [activeFolder, subTab, subQuery]);
 
   if (!isOpen) return null;
 
-  const triggerLoad = async (subcat = pickedSubcat, subloc = pickedSubloc, seg = pickedSegment, runSid = '') => {
+  const triggerLoad = async (seg = pickedSegment, runSid = '') => {
     if (!activeFolder) return;
-    await onLoadScope?.(activeFolder.id, { subcategory: subcat, sublocation: subloc, segment: seg, runSessionId: runSid });
+    await onLoadScope?.(activeFolder.id, { segment: seg, runSessionId: runSid });
     onClose?.();
   };
 
@@ -140,7 +132,7 @@ export default function ScrapedFoldersModal({
                 Scraped Lead Folders ({folders.length})
               </h2>
               <p style={{ margin: 0, fontSize: 12, color: 'var(--lp-ink-3)' }}>
-                Every sweep is auto-saved with Sub-Category and Sub-Location (Ward) sub-folders
+                Every sweep is auto-saved. Open a folder to filter by segment or run.
               </p>
             </div>
           </div>
@@ -234,11 +226,11 @@ export default function ScrapedFoldersModal({
             </div>
           </div>
 
-          {/* Right Pane: Hierarchical Sub-Categories & Sub-Locations Tree */}
+          {/* Right Pane: Segments and run history only */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minHeight: 0 }}>
             {!activeFolder ? (
               <div style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--lp-ink-4)', fontSize: 13 }}>
-                Select a scraped folder on the left to inspect its sub-categories and ward sub-folders.
+                Select a scraped folder on the left to view its segments and run history.
               </div>
             ) : (
               <>
@@ -253,7 +245,7 @@ export default function ScrapedFoldersModal({
                           <span><Users size={11} style={{ verticalAlign: 'middle' }} /> <b>{(activeFolder.totalLeads || 0).toLocaleString()}</b> leads</span>
                           <span><Smartphone size={11} style={{ verticalAlign: 'middle', color: '#059669' }} /> <b>{(activeFolder.mobileCount || 0).toLocaleString()}</b> mobiles</span>
                           <span><MessageCircle size={11} style={{ verticalAlign: 'middle', color: '#0284c7' }} /> <b>{(activeFolder.whatsappCount || 0).toLocaleString()}</b> WhatsApp</span>
-                          <span><b>{activeFolder.subcategoriesCount || 0}</b> Sub-Categories · <b>{activeFolder.sublocationsCount || 0}</b> Sub-Locations</span>
+
                         </div>
                       </div>
                     </div>
@@ -277,7 +269,7 @@ export default function ScrapedFoldersModal({
                           icon={Play}
                           onClick={async () => { await onResumeFolder?.(activeFolder.id); onClose?.(); }}
                         >
-                          Resume Ward {(activeFolder.completedZones || 0) + 1}
+                          Resume Sweep
                         </LiquidButton>
                       )}
                       <button
@@ -294,37 +286,12 @@ export default function ScrapedFoldersModal({
                     </div>
                   </div>
 
-                  {/* Active Cross-Filter Pill */}
-                  {(pickedSubcat || pickedSubloc || pickedSegment) && (
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '7px 10px', borderRadius: 10, background: '#f0f9ff', border: '1px solid rgba(2,132,199,0.22)', flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: 11.5, fontWeight: 700, color: '#0369a1' }}>
-                        Selected Sub-Folder: {[pickedSubcat, pickedSubloc, pickedSegment].filter(Boolean).join(' · ')}
-                      </span>
-                      <div style={{ display: 'flex', gap: 6 }}>
-                        <LiquidButton variant="sapphire" size="sm" onClick={() => triggerLoad(pickedSubcat, pickedSubloc, pickedSegment)}>
-                          Open in Cockpit
-                        </LiquidButton>
-                        <LiquidButton variant="glass-gold" size="sm" icon={Download} onClick={() => onExportCsv?.(activeFolder.id, { subcategory: pickedSubcat, sublocation: pickedSubloc, segment: pickedSegment })}>
-                          Export Sub-Folder CSV
-                        </LiquidButton>
-                        <button
-                          type="button"
-                          onClick={() => { setPickedSubcat(''); setPickedSubloc(''); setPickedSegment(''); }}
-                          style={{ border: 'none', background: 'transparent', fontSize: 11, fontWeight: 700, color: '#64748b', cursor: 'pointer' }}
-                        >
-                          Reset
-                        </button>
-                      </div>
-                    </div>
-                  )}
                 </div>
 
                 {/* Sub-Folder Tabs + Search */}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                   <div style={{ display: 'inline-flex', padding: 3, borderRadius: 10, background: '#ffffff', border: '1px solid rgba(15, 23, 42, 0.1)', flexWrap: 'wrap', gap: 2 }}>
                     {[
-                      { id: 'subcategories', label: `Sub-Categories (${activeFolder.subcategoriesCount || 0})`, icon: Layers, bg: '#fffbeb', fg: '#92400e' },
-                      { id: 'sublocations', label: `Wards (${activeFolder.sublocationsCount || 0})`, icon: MapPin, bg: '#f0f9ff', fg: '#0369a1' },
                       { id: 'segments', label: `Segments (${(activeFolder.segments || []).length})`, icon: Target, bg: '#ecfdf5', fg: '#047857' },
                       { id: 'runs', label: `Runs (${activeFolder.runsCount || 1})`, icon: History, bg: '#f8fafc', fg: '#334155' }
                     ].map((t) => {
@@ -343,7 +310,7 @@ export default function ScrapedFoldersModal({
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px', borderRadius: 10, background: '#ffffff', border: '1px solid rgba(15, 23, 42, 0.1)', minWidth: 180 }}>
                     <Search size={13} color="#64748b" />
-                    <input type="text" value={subQuery} onChange={(e) => setSubQuery(e.target.value)} placeholder="Filter sub-folders…" style={{ flex: 1, border: 'none', outline: 'none', fontSize: 12, background: 'transparent' }} />
+                    <input type="text" value={subQuery} onChange={(e) => setSubQuery(e.target.value)} placeholder="Filter scopes…" style={{ flex: 1, border: 'none', outline: 'none', fontSize: 12, background: 'transparent' }} />
                   </div>
                 </div>
 
@@ -351,16 +318,14 @@ export default function ScrapedFoldersModal({
                 <div className="no-scrollbar" style={{ flex: 1, overflowY: 'auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(225px, 1fr))', gap: 10 }}>
                   {activeSubList.length === 0 ? (
                     <div style={{ gridColumn: '1 / -1', padding: 28, textAlign: 'center', fontSize: 12.5, color: 'var(--lp-ink-4)' }}>
-                      No matching sub-folders.
+                      No matching scopes.
                     </div>
                   ) : (
                     activeSubList.map((sub) => {
                       const isSeg = subTab === 'segments';
                       const isRun = subTab === 'runs';
-                      const isPicked = isSeg ? pickedSegment === sub.key : (subTab === 'subcategories' ? pickedSubcat === sub.name : subTab === 'sublocations' ? pickedSubloc === sub.name : false);
+                      const isPicked = isSeg && pickedSegment === sub.key;
                       const scopePayload = {
-                        subcategory: subTab === 'subcategories' ? sub.name : pickedSubcat,
-                        sublocation: subTab === 'sublocations' ? sub.name : pickedSubloc,
                         segment: isSeg ? sub.key : pickedSegment,
                         runSessionId: isRun ? sub.sessionId : ''
                       };
@@ -368,7 +333,7 @@ export default function ScrapedFoldersModal({
                         <div key={sub.key} style={{ padding: 12, borderRadius: 12, background: isPicked ? '#fffbeb' : '#ffffff', border: `1.5px solid ${isPicked ? '#d97706' : 'rgba(15, 23, 42, 0.09)'}`, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 8 }}>
                           <div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 4 }}>
-                              {subTab === 'subcategories' ? <Layers size={14} color="#d97706" /> : subTab === 'sublocations' ? <MapPin size={14} color="#0284c7" /> : isSeg ? <Target size={14} color="#059669" /> : <History size={14} color="#475569" />}
+                              {isSeg ? <Target size={14} color="#059669" /> : <History size={14} color="#475569" />}
                               <span style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--lp-ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sub.name}</span>
                             </div>
                             <div className="lp-tabular" style={{ fontSize: 11, color: 'var(--lp-ink-3)' }}>
@@ -376,13 +341,13 @@ export default function ScrapedFoldersModal({
                             </div>
                           </div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                            <button type="button" onClick={() => triggerLoad(scopePayload.subcategory, scopePayload.sublocation, scopePayload.segment, scopePayload.runSessionId)} style={{ flex: 1, padding: '5px 8px', borderRadius: 8, border: 'none', background: '#f1f5f9', color: '#334155', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>
+                            <button type="button" onClick={() => triggerLoad(scopePayload.segment, scopePayload.runSessionId)} style={{ flex: 1, padding: '5px 8px', borderRadius: 8, border: 'none', background: '#f1f5f9', color: '#334155', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>
                               View Leads
                             </button>
                             {!isRun && (
                               <button
                                 type="button"
-                                onClick={() => isSeg ? setPickedSegment(isPicked ? '' : sub.key) : (subTab === 'subcategories' ? setPickedSubcat(isPicked ? '' : sub.name) : setPickedSubloc(isPicked ? '' : sub.name))}
+                                onClick={() => setPickedSegment(isPicked ? '' : sub.key)}
                                 style={{ padding: '5px 8px', borderRadius: 8, border: '1px solid rgba(2,132,199,0.22)', background: isPicked ? '#0284c7' : '#f0f9ff', color: isPicked ? '#ffffff' : '#0369a1', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}
                               >
                                 {isPicked ? 'Picked' : '+Combine'}

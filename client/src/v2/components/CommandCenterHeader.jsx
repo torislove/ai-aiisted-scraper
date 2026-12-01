@@ -9,6 +9,7 @@ import EditionCompareModal from '@shared/ui/EditionCompareModal';
 import { shouldSkipEditionModal, buildEditionSwitchUrl } from '@shared/utils/editionCompareHelpers';
 import useIsMobileViewport from '@shared/hooks/useIsMobileViewport';
 import { navigateUnifiedUrl } from '../utils/editionSwitch';
+import { useUiTheme } from '@shared/ui/uiTheme';
 
 export default function CommandCenterHeader({
   navigate,
@@ -24,14 +25,19 @@ export default function CommandCenterHeader({
   onOpenFolders,
   foldersCount = 0
 }) {
+  const { isAurora } = useUiTheme();
   const isMobile = useIsMobileViewport(767);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [switchTarget, setSwitchTarget] = useState(null);
 
   const handleRequestSwitch = (target) => {
     const current = isMaster ? 'master' : 'client';
-    if (target !== current && shouldSkipEditionModal()) {
-      void navigateUnifiedUrl(buildEditionSwitchUrl(target, { country: searchCountry }));
+    if (shouldSkipEditionModal()) {
+      if (target === current) {
+        window.dispatchEvent(new Event('scraper:focus-search'));
+      } else {
+        void navigateUnifiedUrl(buildEditionSwitchUrl(target, { country: searchCountry }));
+      }
       return;
     }
     setSwitchTarget(target);
@@ -49,7 +55,7 @@ export default function CommandCenterHeader({
   return (
     <>
       {isMobile ? (
-        <header className="v2-cmd-top lp-cockpit-header-aurora">
+        <header className={`v2-cmd-top ${isAurora ? 'lp-cockpit-header-pearl' : 'lp-cockpit-header-aurora'}`}>
           <div style={{ display: 'flex', width: '100%', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <button
               type="button"
@@ -109,12 +115,12 @@ export default function CommandCenterHeader({
                 alignItems: 'center',
                 gap: 5,
                 borderRadius: 8,
-                border: '1px solid rgba(251,191,36,0.42)',
-                background: 'rgba(251,191,36,0.16)',
+                border: '1px solid rgba(255,255,255,0.72)',
+                background: 'linear-gradient(180deg, #ffffff 0%, #f1f5f9 92%)',
                 padding: '0 10px',
                 fontSize: 12,
                 fontWeight: 650,
-                color: '#fef3c7',
+                color: '#0b1220',
                 cursor: 'pointer'
               }}
             >
@@ -130,8 +136,8 @@ export default function CommandCenterHeader({
                 alignItems: 'center',
                 gap: 5,
                 borderRadius: 8,
-                border: `1px solid ${isCockpitActive ? 'rgba(52,211,153,0.45)' : 'rgba(255,255,255,0.14)'}`,
-                background: isCockpitActive ? 'rgba(16,185,129,0.16)' : 'rgba(255,255,255,0.06)',
+                border: `1px solid ${isCockpitActive ? 'rgba(255,255,255,0.18)' : 'transparent'}`,
+                background: isCockpitActive ? 'rgba(255,255,255,0.1)' : 'transparent',
                 padding: '0 10px',
                 fontSize: 12,
                 fontWeight: 600,
@@ -154,8 +160,8 @@ export default function CommandCenterHeader({
                 alignItems: 'center',
                 gap: 5,
                 borderRadius: 10,
-                border: `1px solid ${isFoldersActive ? 'rgba(251,191,36,0.45)' : 'rgba(255,255,255,0.14)'}`,
-                background: isFoldersActive ? 'rgba(245,158,11,0.16)' : 'rgba(255,255,255,0.06)',
+                border: `1px solid ${isFoldersActive ? 'rgba(255,255,255,0.18)' : 'transparent'}`,
+                background: isFoldersActive ? 'rgba(255,255,255,0.1)' : 'transparent',
                 padding: '0 10px',
                 fontSize: 12,
                 fontWeight: 600,
@@ -197,7 +203,7 @@ export default function CommandCenterHeader({
           )}
         </header>
       ) : (
-        <header className="v2-cmd-top lp-cockpit-header-aurora">
+        <header className={`v2-cmd-top ${isAurora ? 'lp-cockpit-header-pearl' : 'lp-cockpit-header-aurora'}`}>
           {/* Same 1328px content rail as .lp-cockpit-main, so the centre nav,
               brand and status line up seamlessly with the Aurora top deck. */}
           <div
@@ -206,7 +212,7 @@ export default function CommandCenterHeader({
               maxWidth: 1328,
               margin: '0 auto',
               display: 'grid',
-              gridTemplateColumns: 'minmax(min-content, 1fr) auto minmax(min-content, 1fr)',
+              gridTemplateColumns: 'minmax(min-content, 1fr) auto minmax(min-content, auto)',
               alignItems: 'center',
               gap: 16
             }}
@@ -220,7 +226,6 @@ export default function CommandCenterHeader({
             >
               <Logo compact theme="dark" />
             </button>
-            <EditionSwitchPill theme="dark" isMaster={isMaster} onRequestSwitch={handleRequestSwitch} />
           </div>
 
           <nav
@@ -241,16 +246,16 @@ export default function CommandCenterHeader({
               justifySelf: 'center'
             }}
           >
-            <LiquidButton
-              size="sm"
-              variant="ghost"
-              icon={Search}
+            <button
+              type="button"
+              className="lp-cockpit-search-pill"
               onClick={goLandingSearch}
-              className="is-nav-link"
-              style={{ height: 36, padding: '0 14px', fontSize: 12, borderRadius: 9, flexShrink: 0 }}
+              title="New search — open the landing searchbar"
             >
-              New Search
-            </LiquidButton>
+              <Search size={13} />
+              <span>Search a category or city…</span>
+              <kbd>⌘K</kbd>
+            </button>
             <LiquidButton
               size="sm"
               variant="ghost"
@@ -282,6 +287,7 @@ export default function CommandCenterHeader({
               {isEngineReady ? <Wifi size={11} /> : <WifiOff size={11} />}
               {isEngineReady ? 'LIVE' : sseStatus === 'connecting' ? 'CONNECTING' : 'RECONNECTING'}
             </StatusPill>
+            <EditionSwitchPill theme="dark" isMaster={isMaster} onRequestSwitch={handleRequestSwitch} />
             <AccountMenu variant={isMaster ? 'master' : 'client'} />
           </div>
           </div>

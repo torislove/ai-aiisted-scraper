@@ -24,6 +24,7 @@ const { queueLeadEnrichment, drainPhoneRescue, drainSessionEnrichment, abortSess
 const { normalizeLead } = require('./engines/contract');
 const { parseAddress } = require('./services/addressParser');
 const HardwareSafetyEngine = require('./services/hardwareSafety');
+const { createSweepEtaTracker } = require('./services/sweepEta');
 const folderStore = require('./folderStore');
 const store = require('./store');
 const sse = require('./sse');
@@ -51,9 +52,13 @@ class PolyglotOrchestrator {
     return this.activeSessions.get(sessionId) || null;
   }
 
-  stopSweep(sessionId) {
-    const session = this.getActiveSession(sessionId);
-    if (!session) return { ok: false, error: 'No active session found' };
+  stopSweep(sessionId, { ownerUserId = null, isAdmin = false } = {}) {
+    if (!sessionId) return { ok: false, statusCode: 400, error: 'sessionId is required' };
+    const session = this.activeSessions.get(sessionId);
+    if (!session) return { ok: false, statusCode: 404, error: 'No active session found' };
+    if (!isAdmin && String(session.ownerUserId || 'default') !== String(ownerUserId || 'default')) {
+      return { ok: false, statusCode: 403, error: 'This sweep belongs to another workspace.' };
+    }
 
     session.abortController.abort();
     session.status = 'stopped';
@@ -88,15 +93,18 @@ class PolyglotOrchestrator {
     location,
     country = 'IN',
     subcategories,
-    zoneMode = 'all',
+    zoneMode = 'smart',
     selectedZones,
     resumeSessionId,
+    resumeFolderId = '',
     maxLeads = 0,
     depth = 6,
     extractEmails = true,
     startZoneIndex = 0,
     geoOverride = null,
-    locationMeta = null
+    locationMeta = null,
+    leadFilters = {},
+    ownerUserId = 'default'
   }) {
     const rawQuery = String(query || '').trim();
     const rawLocation = String(location || '').trim();
@@ -108,13 +116,14 @@ class PolyglotOrchestrator {
     const cleanQuery = normalizedIntent.query || rawQuery;
     const cleanLocation = normalizedIntent.location || rawLocation;
     const isIncomingMaster = Boolean(geoOverride?.isMaster);
+    const cleanOwnerId = String(ownerUserId || 'default').replace(/[^a-zA-Z0-9_@.-]/g, '') || 'default';
 
     // Prune completed sessions older than 60 minutes to keep activeSessions bounded
     const nowTs = Date.now();
     for (const [sid, sess] of this.activeSessions.entries()) {
       if (sess.status !== 'running' && (nowTs - (sess.startTime || 0)) > 3600000 && this.activeSessions.size > 20) {
         this.activeSessions.delete(sid);
-      } else if (sess.status === 'running' && Boolean(sess.isMaster) === isIncomingMaster) {
+      } else if (sess.status === 'running' && Boolean(sess.isMaster) === isIncomingMaster && String(sess.ownerUserId || 'default') === cleanOwnerId) {
         sess.abortController.abort();
         sess.status = 'stopped';
         abortSessionEnrichment(sess.id);
@@ -135,6 +144,7 @@ class PolyglotOrchestrator {
 
     const safeResumeSid = resumeSessionId && !String(resumeSessionId).startsWith('fld_') ? resumeSessionId : '';
     const sessionId = safeResumeSid || `sweep_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const searchSandboxId = `sbx_${sessionId}`;
     const abortController = new AbortController();
     const { signal } = abortController;
 
@@ -208,9 +218,16 @@ class PolyglotOrchestrator {
     const gmapDirectConcurrency = Math.max(2, Math.min(6, safetyProfile.gmapDirectConcurrency || 3));
     const initialZIdx = Math.max(0, parseInt(startZoneIndex, 10) || 0);
     const resolvedCity = geoData.cityName || cleanLocation;
+    const etaTracker = createSweepEtaTracker({
+      totalZones: zones.length,
+      zoneConcurrency,
+      completedZones: initialZIdx
+    });
 
     const session = {
       id: sessionId,
+      searchSandboxId,
+      ownerUserId: cleanOwnerId,
       isMaster: Boolean(geoData?.isMaster),
       query: cleanQuery,
       location: resolvedCity,
@@ -232,12 +249,15 @@ class PolyglotOrchestrator {
     this.activeSessions.set(sessionId, session);
 
     const isMasterSweep = Boolean(geoData?.isMaster);
-    const sseAudience = { isMaster: isMasterSweep };
+    const sseAudience = { isMaster: isMasterSweep, ownerUserId: cleanOwnerId };
 
+    // Resume appends to the same folder; every fresh search gets its own folder.
+    const reuseFolderId = String(resumeFolderId || '') || folderStore.getFolderIdForSession(resumeSessionId || '');
     folderStore.startFolder({
       sessionId, query: cleanQuery, city: resolvedCity, country: cc,
       totalZones: zones.length, completedZones: initialZIdx, subcategoriesPlanned: queriesToRun,
-      isMaster: isMasterSweep, scope: geoData?.scope || (isMasterSweep ? 'district' : 'city')
+      isMaster: isMasterSweep, scope: geoData?.scope || (isMasterSweep ? 'district' : 'city'),
+      ownerUserId: cleanOwnerId, searchSandboxId, folderId: reuseFolderId
     });
 
     // Dual-Harvest Multi-Folder Auto-Segregation:
@@ -265,7 +285,9 @@ class PolyglotOrchestrator {
       folderStore.startFolder({
         sessionId: companionSessionId, query: companionQuery, city: resolvedCity, country: cc,
         totalZones: zones.length, completedZones: initialZIdx, subcategoriesPlanned: [companionQuery],
-        isMaster: isMasterSweep, scope: geoData?.scope || (isMasterSweep ? 'district' : 'city')
+        isMaster: isMasterSweep, scope: geoData?.scope || (isMasterSweep ? 'district' : 'city'),
+        ownerUserId: cleanOwnerId, searchSandboxId,
+        folderId: reuseFolderId ? `${reuseFolderId}__companion` : ''
       });
       session.companionSessionId = companionSessionId;
       session.companionQuery = companionQuery;
@@ -278,6 +300,7 @@ class PolyglotOrchestrator {
       vendorsFound: session.leadsHarvested, subcatTotal: queriesToRun.length, zoneConcurrency,
       companionSessionId: session.companionSessionId || null,
       hardwareTier: safetyProfile.tier, zones,
+      ...etaTracker.snapshot(),
       message: `Parallel sweep (${zoneConcurrency} zones live): ${queriesToRun.length} sub-categories across ${zones.length} zones in ${resolvedCity}`
     };
     sse.broadcastStatus(startPayload, sessionId, sseAudience);
@@ -331,7 +354,7 @@ class PolyglotOrchestrator {
     const HEALTHCARE_FAMILIES = new Set(['hospital', 'hospital_specific', 'clinics', 'dental', 'eye', 'ortho', 'maternity', 'pediatric', 'cardiac', 'oncology', 'ent']);
 
     // Observable drop accounting: every rejected lead is counted by reason so nothing is lost silently.
-    const dropCounts = { invalid: 0, closed: 0, outOfBounds: 0, purity: 0, domainMismatch: 0, relevance: 0, error: 0, duplicate: 0 };
+    const dropCounts = { invalid: 0, closed: 0, outOfBounds: 0, purity: 0, domainMismatch: 0, relevance: 0, error: 0, duplicate: 0, filtered: 0 };
 
     const resolveCanonicalSubcategory = (targetLead, spec, qClean, mSub) => {
       let current = String(mSub || targetLead.matchedSubcategory || targetLead.subcategory || '').trim();
@@ -417,7 +440,12 @@ class PolyglotOrchestrator {
       } else if (/^dr\.?\s+/i.test(lead.name) && !/\b(?:hospital|hospitals|institute|centre|center|nursing\s*home)\b/i.test(lead.name)) {
         lead.entityType = 'doctor';
       } else {
-        lead.entityType = 'institution';
+        const entityProbe = `${lead.name || ''} ${lead.category || ''}`;
+        if (/\b(hospital|nursing\s*home|medicity|medical\s*cent(?:er|re))\b/i.test(entityProbe)) lead.entityType = 'hospital';
+        else if (/\b(clinic|polyclinic|dental\s*care|eye\s*care)\b/i.test(entityProbe)) lead.entityType = 'clinic';
+        else if (/\b(diagnostic|pathology|scan\s*cent|imaging|lab)\b/i.test(entityProbe)) lead.entityType = 'diagnostic_center';
+        else if (/\b(school|college|university|academy)\b/i.test(entityProbe)) lead.entityType = 'school_college';
+        else lead.entityType = 'establishment';
       }
 
       lead.query = cleanQuery;
@@ -448,6 +476,17 @@ class PolyglotOrchestrator {
       if (zoneMeta?.stage) lead.adminStage = zoneMeta.stage;
       if (geoData?.isMaster) lead.isMaster = true;
       lead.country = cc;
+      lead.ownerUserId = cleanOwnerId;
+      lead.searchSandboxId = searchSandboxId;
+
+      if (leadFilters?.phonesOnly && !(lead.phone || lead.mobilePhone || lead.landlinePhone)) {
+        dropCounts.filtered += 1;
+        return false;
+      }
+      if (leadFilters?.websiteOnly && !lead.website) {
+        dropCounts.filtered += 1;
+        return false;
+      }
 
       const saveResult = store.saveVendor(lead, sessionId);
       if (session.companionSessionId) {
@@ -548,6 +587,7 @@ class PolyglotOrchestrator {
           }),
           scrapeSovereignDirectory({
             country: cc,
+            ownerUserId: cleanOwnerId,
             category: primarySplit,
             subcategories: queriesToRun,
             city: wave0City,
@@ -582,11 +622,9 @@ class PolyglotOrchestrator {
           })
         ]);
 
-        // Parallel Zone Worker Pool: 3-4 concurrent zones running all engines simultaneously
+        // Parallel Zone Worker Pool: bounded concurrent zones running all engines simultaneously
         let nextZoneCursor = initialZIdx;
         let completedZonesCount = initialZIdx;
-        let durationSumSec = 0;
-        let finishedThisRun = 0;
 
         const runSingleZoneWorker = async (workerId) => {
           while (!signal.aborted && !(maxLeads > 0 && session.verifiedLeadsHarvested >= maxLeads)) {
@@ -597,11 +635,9 @@ class PolyglotOrchestrator {
             const zone = zones[zIdx];
             const zoneBaseLoc = zone.searchLocation || resolvedCity;
             const zoneStart = Date.now();
+            etaTracker.begin(`zone_${zIdx}`);
             await HardwareSafetyEngine.enforceSafetyPause();
-
-            const avgSec = finishedThisRun > 0 ? Math.max(1, Math.round(durationSumSec / finishedThisRun)) : 5;
-            const remainingBatches = Math.max(0, Math.ceil((zones.length - completedZonesCount) / zoneConcurrency));
-            const cityEtaSec = remainingBatches * avgSec;
+            const etaAtStart = etaTracker.snapshot();
 
             const emitPoint = (ptData) => {
               if (ptData?.name) session.currentZone = ptData.name;
@@ -614,7 +650,7 @@ class PolyglotOrchestrator {
               zoneIndex: zIdx + 1, totalZones: zones.length, subcatIndex: 1, subcatTotal: queriesToRun.length,
               activeSubcategory: queriesToRun[0],
               stage: `Zone ${zIdx + 1}/${zones.length}: ${zone.name} (${queriesToRun.length} sub-cats · Worker ${workerId + 1})`,
-              zoneEtaSec: avgSec, cityEtaSec, activeSubvectors: queriesToRun
+              ...etaAtStart, zoneEtaSec: etaAtStart.zoneAvgSec, cityEtaSec: etaAtStart.etaSec, activeSubvectors: queriesToRun
             });
 
             // Deep Zone Harvest across all subcategories (Commit 153e38a Parity):
@@ -657,6 +693,7 @@ class PolyglotOrchestrator {
               }),
               scrapeSovereignSingleZone({
                 country: cc,
+                ownerUserId: cleanOwnerId,
                 category: allZoneQueries[0] || cleanQuery,
                 city: zoneBaseLoc,
                 zoneName: zone.name,
@@ -680,22 +717,20 @@ class PolyglotOrchestrator {
             delete session.activeWorkers[workerId];
             if (signal.aborted) break;
 
-            // Proactive memory compaction every 4 zones to guarantee flat 250-450 MB RAM
+            // Proactive memory compaction every 4 zones to guarantee flat 220-400 MB RAM
             if (completedZonesCount % 4 === 0) {
               store.compactJournal();
-              if (global.gc && (process.memoryUsage().rss > 650 * 1024 * 1024)) {
+              if (global.gc && (process.memoryUsage().rss > 400 * 1024 * 1024)) {
                 try { global.gc(); } catch (_) {}
               }
             }
 
             const zoneDurSec = Math.max(1, Math.round((Date.now() - zoneStart) / 1000));
-            durationSumSec += zoneDurSec;
-            finishedThisRun += 1;
+            etaTracker.finish(`zone_${zIdx}`, zoneDurSec);
             completedZonesCount += 1;
             session.completedSteps = completedZonesCount;
 
-            const updatedAvg = Math.max(1, Math.round(durationSumSec / finishedThisRun));
-            const remBatches = Math.max(0, Math.ceil((zones.length - completedZonesCount) / zoneConcurrency));
+            const eta = etaTracker.snapshot();
 
             folderStore.updateFolderProgress(sessionId, { completedZones: completedZonesCount, status: signal.aborted ? 'stopped' : 'running', totalZones: zones.length });
             if (session.companionSessionId) {
@@ -705,8 +740,12 @@ class PolyglotOrchestrator {
               sse.broadcastProgress({
                 sessionId, status: 'running', currentZone: zone.name,
                 overallCompletedMandals: completedZonesCount, totalMandalsAcrossAll: zones.length,
-                vendorsFound: session.leadsHarvested, zoneEtaSec: updatedAvg,
-                cityEtaSec: remBatches * updatedAvg, lastZoneDurationSec: zoneDurSec
+                vendorsFound: session.leadsHarvested,
+                zoneEtaSec: eta.zoneAvgSec, cityEtaSec: eta.etaSec,
+                etaLowSec: eta.etaLowSec, etaHighSec: eta.etaHighSec,
+                etaConfidence: eta.etaConfidence, etaBasis: eta.etaBasis,
+                etaUpdatedAt: eta.etaUpdatedAt, activeZones: eta.activeZones,
+                lastZoneDurationSec: zoneDurSec
               }, sessionId, sseAudience);
             }
           }
@@ -725,7 +764,8 @@ class PolyglotOrchestrator {
           sse.broadcastProgress({
             sessionId, status: 'enriching',
             overallCompletedMandals: session.completedSteps, totalMandalsAcrossAll: zones.length,
-            vendorsFound: session.leadsHarvested,
+            vendorsFound: session.leadsHarvested, cityEtaSec: 0, etaSec: 0,
+            etaConfidence: 'done', etaBasis: 'enrichment',
             message: 'Harvest complete. Draining deep contact & social dossier enrichment...'
           }, sessionId, sseAudience);
           await drainSessionEnrichment(sessionId, 25000);
@@ -741,6 +781,7 @@ class PolyglotOrchestrator {
           sessionId, status: session.status, serverConfirmed: true,
           overallCompletedMandals: session.completedSteps, totalMandalsAcrossAll: zones.length,
           vendorsFound: session.leadsHarvested, engineCounts: session.engineCounts,
+          cityEtaSec: 0, etaSec: 0, etaConfidence: 'done', etaBasis: 'complete',
           message: `Sweep ${session.status === 'stopped' ? 'paused' : 'completed'}: ${session.leadsHarvested} leads across ${session.completedSteps}/${zones.length} zones.`
         }, sessionId, sseAudience);
       } catch (fatalErr) {

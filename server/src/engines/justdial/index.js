@@ -282,8 +282,40 @@ async function lookupBusinessInJustdial(name, area = '', city = '') {
   return null;
 }
 
-function fetchJustdialDesktopSsrRows({ category, city, zoneName = '', ncatid }) {
-  if (!ncatid || !city) return Promise.resolve([]);
+function parseJustdialSsrHtml(html) {
+  try {
+    const m = String(html || '').match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+    if (!m) return [];
+    const nd = JSON.parse(m[1]);
+    return nd?.props?.pageProps?.listData?.results?.data || [];
+  } catch (_) {
+    return [];
+  }
+}
+
+async function fetchJustdialSsrViaExtension({ url, ownerUserId, zoneName = '' }) {
+  const pilot = String(process.env.SCRAPER_EXT_RELAY_PILOT || '').toLowerCase();
+  if (['0', 'false', 'off'].includes(pilot)) return [];
+  if (!url || !ownerUserId) return [];
+  try {
+    const { dispatchBlindTicket } = require('../../routes/extensionRoutes');
+    const result = await dispatchBlindTicket({
+      targetUrl: url,
+      mode: 'fetch',
+      userId: ownerUserId,
+      businessName: `JustDial ${zoneName || 'SSR'}`.slice(0, 80),
+      timeoutMs: 6000,
+      edition: 'client'
+    });
+    if (!result?.ok) return [];
+    return parseJustdialSsrHtml(String(result.rawBody || ''));
+  } catch (_) {
+    return [];
+  }
+}
+
+async function fetchJustdialDesktopSsrRows({ category, city, zoneName = '', ncatid, ownerUserId = '' }) {
+  if (!ncatid || !city) return [];
   const toSlug = (s) => String(s || '').trim().replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   const citySlug = toSlug(city);
   const catSlug = toSlug(category || 'Services');
@@ -292,7 +324,7 @@ function fetchJustdialDesktopSsrRows({ category, city, zoneName = '', ncatid }) 
     ? `https://www.justdial.com/${citySlug}/${catSlug}-in-${areaSlug}/nct-${ncatid}`
     : `https://www.justdial.com/${citySlug}/${catSlug}/nct-${ncatid}`;
 
-  return justdialSemaphore.run(() => new Promise((resolve) => {
+  const rows = await justdialSemaphore.run(() => new Promise((resolve) => {
     try {
       const payload = JSON.stringify({ url: urlPath, timeout: 6 });
       const req = http.request({
@@ -309,11 +341,7 @@ function fetchJustdialDesktopSsrRows({ category, city, zoneName = '', ncatid }) 
         res.on('end', () => {
           try {
             const parsed = JSON.parse(body);
-            const html = parsed?.text || parsed?.html || '';
-            const m = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
-            if (!m) return resolve([]);
-            const nd = JSON.parse(m[1]);
-            resolve(nd?.props?.pageProps?.listData?.results?.data || []);
+            resolve(parseJustdialSsrHtml(parsed?.text || parsed?.html || ''));
           } catch (_) {
             resolve([]);
           }
@@ -327,9 +355,12 @@ function fetchJustdialDesktopSsrRows({ category, city, zoneName = '', ncatid }) 
       resolve([]);
     }
   }));
+
+  if (rows.length > 0) return rows;
+  return fetchJustdialSsrViaExtension({ url: urlPath, ownerUserId, zoneName });
 }
 
-async function scrapeJustdialTurbo({ category, city, zones = [], onLead, signal }) {
+async function scrapeJustdialTurbo({ category, city, zones = [], onLead, signal, ownerUserId = '' }) {
   if (signal?.aborted) return { success: false, leads: [] };
 
   const ncatid = await lookupNcatId(category, city);
@@ -374,14 +405,14 @@ async function scrapeJustdialTurbo({ category, city, zones = [], onLead, signal 
 
   // Wave 1b: Desktop SSR city page booster
   if (!signal?.aborted) {
-    const ssrRows = await fetchJustdialDesktopSsrRows({ category, city, ncatid });
+    const ssrRows = await fetchJustdialDesktopSsrRows({ category, city, ncatid, ownerUserId });
     ingestRows(ssrRows);
   }
 
   return { success: true, count: leads.length, leads };
 }
 
-async function scrapeJustdialSingleZone({ category, city = '', zoneName = '', zone = null, zoneIndex = 0, subcategories = [], onLead, signal }) {
+async function scrapeJustdialSingleZone({ category, city = '', zoneName = '', zone = null, zoneIndex = 0, subcategories = [], onLead, signal, ownerUserId = '' }) {
   if (signal?.aborted) return [];
   const queries = Array.from(new Set([category, ...(subcategories || [])].map((s) => String(s || '').trim()).filter(Boolean)));
   await prewarmNcatIds(queries, city);
@@ -423,7 +454,7 @@ async function scrapeJustdialSingleZone({ category, city = '', zoneName = '', zo
 
         // Desktop SSR area booster for top 24 commercial hubs on primary category
         if (i === 0 && bIdx === 0 && zoneIndex < 24 && ncatid && zoneName) {
-          const ssrRows = await fetchJustdialDesktopSsrRows({ category: cat, city, zoneName, ncatid });
+          const ssrRows = await fetchJustdialDesktopSsrRows({ category: cat, city, zoneName, ncatid, ownerUserId });
           for (const row of ssrRows) emitRow(row, cat);
         }
 
@@ -464,5 +495,6 @@ module.exports = {
   lookupNcatId,
   prewarmNcatIds,
   lookupBusinessInJustdial,
-  parseJustdialRow
+  parseJustdialRow,
+  fetchJustdialDesktopSsrRows
 };

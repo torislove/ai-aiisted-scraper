@@ -15,9 +15,13 @@ const { resolveCityBoundary, classifyCityTierLabel } = require('./osmPolygon');
 const { queryNearbyPlaces } = require('./geonamesIndex');
 const { fetchQleverOsmZones, fetchOverpassWards, fetchWikipediaPlaces } = require('./externalHarvesters');
 const { buildCityZonePlan } = require('./coveragePlanner');
+const { COUNTRY_CENTROIDS } = require('./worldCountries');
 
-const DB_DIR = path.resolve(__dirname, '../../db');
+const DB_DIR = process.env.STORAGE_ROOT
+  ? require('path').resolve(process.env.STORAGE_ROOT, 'db')
+  : path.resolve(__dirname, '../../db');
 const CACHE_FILE = path.join(DB_DIR, 'geo_cache.json');
+const GEO_CACHE_VERSION = 3;
 
 const memoryCache = new Map();
 const inFlight = new Map();
@@ -28,7 +32,9 @@ function loadDiskCache() {
     const raw = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'));
     if (raw && typeof raw === 'object') {
       for (const [k, v] of Object.entries(raw)) {
-        if (v && Array.isArray(v.allZones) && v.allZones.length > 0) memoryCache.set(k, v);
+        if (v && v.cacheVersion === GEO_CACHE_VERSION && Array.isArray(v.smartZones) && v.smartZones.length > 0) {
+          memoryCache.set(k, v);
+        }
       }
     }
   } catch (_) {}
@@ -77,8 +83,8 @@ function mergeCuratedIntoEntry(entry, curatedCity) {
   return entry;
 }
 
-function formatModeResult(entry, zoneMode = 'all', cached = false) {
-  const mode = zoneMode === 'smart' ? 'smart' : 'all';
+function formatModeResult(entry, zoneMode = 'smart', cached = false) {
+  const mode = zoneMode === 'all' ? 'all' : 'smart';
   const zones = mode === 'all' ? entry.allZones : entry.smartZones;
   return {
     cityName: entry.cityName,
@@ -101,22 +107,25 @@ function formatModeResult(entry, zoneMode = 'all', cached = false) {
 async function resolveDynamicCity(
   location,
   countryCode = 'IN',
-  { zoneMode = 'all', curatedCity = null, fallbackCentroid = { lat: 20.5937, lng: 78.9629 } } = {}
+  { zoneMode = 'smart', curatedCity = null, fallbackCentroid = null } = {}
 ) {
   const cleanCity = String(location || curatedCity?.city || '').trim();
   const cc = String(countryCode || curatedCity?.country || 'IN').toUpperCase();
+  // Never inherit India's centroid for another country. A Nominatim timeout must
+  // degrade to the requested country, not silently sweep coordinates 3,000 km away.
+  const safeFallback = fallbackCentroid || COUNTRY_CENTROIDS[cc] || { lat: 0, lng: 0 };
 
   if (!cleanCity) {
     return {
       cityName: 'Global',
       country: cc,
-      center: fallbackCentroid,
+      center: safeFallback,
       bounds: null,
       tier: { id: 'tier4', label: 'Tier 4 · Compact Town' },
       mode: 'smart',
       totalAllPlaces: 1,
       smartCount: 1,
-      zones: [{ name: 'Central Zone', lat: fallbackCentroid.lat, lng: fallbackCentroid.lng, radiusKm: 3.0 }],
+      zones: [{ name: 'Central Zone', lat: safeFallback.lat, lng: safeFallback.lng, radiusKm: 3.0 }],
       resolutionMeta: { cached: false, source: 'centroid' }
     };
   }
@@ -134,7 +143,7 @@ async function resolveDynamicCity(
 
   const task = (async () => {
     const boundary = await resolveCityBoundary(cleanCity, cc);
-    const center = boundary?.center || curatedCity?.center || fallbackCentroid;
+    const center = boundary?.center || curatedCity?.center || safeFallback;
     const curatedBounds = curatedCity?.bounds
       ? {
           ...curatedCity.bounds,
@@ -201,6 +210,7 @@ async function resolveDynamicCity(
     });
 
     const entry = {
+      cacheVersion: GEO_CACHE_VERSION,
       cityName: boundary?.displayName || curatedCity?.city || cleanCity,
       country: cc,
       center,

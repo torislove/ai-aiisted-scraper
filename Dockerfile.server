@@ -1,7 +1,10 @@
 # ==============================================================================
 # Scraper.co.in - Zero-Chromium Polyglot Backend Server (:5002)
-# Multi-tenant Sandbox Isolation + Native Go & Python Sidecar Integration
+# Multi-tenant Sandbox Isolation + Native Linux Go Gosom + Python Sidecar
 # ==============================================================================
+
+FROM golang:1.23-bookworm AS gosom-builder
+RUN CGO_ENABLED=0 GOOS=linux go install github.com/gosom/google-maps-scraper@latest || true
 
 FROM node:20-bookworm-slim AS base
 
@@ -20,7 +23,12 @@ WORKDIR /app/server
 RUN npm ci --omit=dev && npm cache clean --force
 
 COPY server/ ./
-RUN mkdir -p /app/server/data /app/server/db /storage && chmod -R 775 /storage /app/server/data /app/server/db
+COPY --from=gosom-builder /go/bin/ /tmp/gobin/
+RUN if [ -f /tmp/gobin/google-maps-scraper ]; then cp /tmp/gobin/google-maps-scraper /app/server/bin/google_maps_scraper; fi \
+    && rm -rf /tmp/gobin /app/server/bin/google_maps_scraper.exe \
+    && mkdir -p /app/server/data /app/server/db /app/server/bin /storage \
+    && chmod -R 775 /storage /app/server/data /app/server/db \
+    && chmod +x /app/server/bin/* 2>/dev/null || true
 
 ENV PORT=5002
 ENV SCRAPER_HOST=0.0.0.0
@@ -31,7 +39,8 @@ ENV TLS_SIDECAR_URL=http://127.0.0.1:5003
 ENV STORAGE_ROOT=/storage
 ENV SANDBOX_USER_ID=default
 ENV FREE_TRIAL_DAYS=7
-ENV NODE_OPTIONS="--max-old-space-size=1024"
+ENV MEMORY_LIMIT_MB=1024
+ENV NODE_OPTIONS="--max-old-space-size=768"
 
 EXPOSE 5002
 
@@ -39,4 +48,4 @@ HEALTHCHECK --interval=20s --timeout=4s --start-period=10s --retries=3 \
   CMD sh -c 'curl -f http://127.0.0.1:${PORT:-5002}/api/health || exit 1'
 
 ENTRYPOINT ["/usr/bin/dumb-init", "--"]
-CMD ["node", "index.js"]
+CMD ["node", "--expose-gc", "index.js"]

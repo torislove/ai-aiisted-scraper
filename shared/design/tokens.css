@@ -684,6 +684,1121 @@ select:focus-visible,
   color: #f8fafc !important;
 }
 
+/* Cockpit Split Layout + Right-Side PC Config & Live Task Manager */
+.lp-cockpit-split {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  gap: 12px;
+  overflow: hidden;
+}
+.lp-cockpit-left {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.lp-cockpit-right {
+  width: 312px;
+  flex-shrink: 0;
+  border-radius: 18px;
+  padding: 13px;
+  background:
+    radial-gradient(420px 200px at 80% 0%, rgba(16, 185, 129, 0.16), transparent 65%),
+    radial-gradient(420px 200px at 10% 100%, rgba(2, 132, 199, 0.14), transparent 65%),
+    rgba(9, 13, 24, 0.94) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 20px 48px -18px rgba(4, 6, 11, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.1) !important;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  overflow-y: auto;
+}
+.lp-cockpit-right--collapsed {
+  width: 58px;
+  padding: 0;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  overflow: visible;
+}
+
+@keyframes lp-3d-browser-float {
+  0%, 100% {
+    transform: perspective(520px) rotateY(-14deg) rotateX(8deg) translateY(0px);
+  }
+  50% {
+    transform: perspective(520px) rotateY(14deg) rotateX(-6deg) translateY(-3px);
+  }
+}
+
+.lp-3d-browser-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  perspective: 520px;
+}
+.lp-3d-browser-halo {
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.lp-3d-browser-orb {
+  display: grid;
+  place-items: center;
+  transform-style: preserve-3d;
+  animation: lp-3d-browser-float 4.8s ease-in-out infinite;
+  filter: drop-shadow(0 8px 14px rgba(2, 6, 23, 0.55));
+  will-change: transform;
+}
+
+@media (max-width: 1140px) {
+  .lp-cockpit-split {
+    flex-direction: column;
+    overflow: visible;
+  }
+  .lp-cockpit-right {
+    width: 100%;
+    overflow: visible;
+  }
+}
+
+/* ==========================================================================
+   Cockpit Aurora Dossier — the landing's night stage, the leads as paper
+   ========================================================================== */
+.lp-cockpit-shell.lp-cockpit--aurora {
+  background:
+    radial-gradient(920px 540px at 8% -4%, rgba(180, 83, 9, 0.24), transparent 68%),
+    radial-gradient(820px 520px at 98% 6%, rgba(5, 150, 105, 0.20), transparent 68%),
+    radial-gradient(680px 420px at 52% 108%, rgba(2, 132, 199, 0.12), transparent 72%),
+    linear-gradient(180deg, #05070d 0%, #070d17 48%, #09121d 100%) !important;
+}
+
+.lp-cockpit-shell.lp-cockpit--aurora::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.028) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.028) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: radial-gradient(ellipse at 50% 0%, #000 0%, transparent 72%);
+  -webkit-mask-image: radial-gradient(ellipse at 50% 0%, #000 0%, transparent 72%);
+  opacity: 0.72;
+}
+
+.lp-cockpit--aurora .lp-cockpit-main {
+  z-index: 1;
+}
+
+/* The lead deck is a warm dossier sheet lit against the dark aurora. */
+.lp-cockpit--aurora .lp-glass-subtle {
+  --cockpit-sheet: #fdfbf5;
+  position: relative;
+  background: linear-gradient(180deg, #fdfcf8 0%, #f4f0e5 100%) !important;
+  border: 1px solid rgba(251, 191, 36, 0.24) !important;
+  box-shadow:
+    0 34px 80px -26px rgba(0, 0, 0, 0.78),
+    0 2px 0 rgba(255, 255, 255, 0.65) inset !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 22px;
+  right: 22px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(217, 119, 6, 0.7), rgba(5, 150, 105, 0.55), transparent);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.lp-cockpit--aurora .data-table thead th {
+  background: rgba(15, 23, 42, 0.045) !important;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.10) !important;
+}
+
+.lp-cockpit--aurora .data-table tbody tr:hover td {
+  background: #fffdf7 !important;
+}
+
+/* Header search reads as the landing searchbar, not another nav button. */
+.lp-cockpit-search-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  flex: 1 1 260px;
+  min-width: 190px;
+  max-width: 360px;
+  padding: 0 9px 0 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.05);
+  color: #94a3b8;
+  font-family: var(--lp-font-sans);
+  font-size: 12px;
+  font-weight: 550;
+  cursor: text;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.lp-cockpit-search-pill:hover {
+  border-color: rgba(251, 191, 36, 0.42);
+  background: rgba(255, 255, 255, 0.075);
+  color: #e2e8f0;
+}
+
+.lp-cockpit-search-pill span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+
+.lp-cockpit-search-pill kbd {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #cbd5e1;
+  font-family: var(--lp-font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+@media (max-width: 1180px) {
+  .lp-cockpit-header-aurora > div { gap: 8px !important; }
+  .lp-cockpit-header-aurora .is-nav-link { padding: 0 9px !important; }
+  .lp-cockpit-header-aurora .v2-cmd-brand div[role="group"] button span { display: none; }
+  .lp-cockpit-header-aurora .v2-cmd-brand div[role="group"] button { padding-left: 7px !important; padding-right: 7px !important; }
+}
+
+@media (max-width: 1100px) {
+  .lp-cockpit-search-pill {
+    flex: 0 0 36px;
+    min-width: 36px;
+    max-width: 36px;
+    padding: 0;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .lp-cockpit-search-pill span,
+  .lp-cockpit-search-pill kbd {
+    display: none;
+  }
+}
+
+/* Cockpit header now uses the landing navbar's exact night-glass grammar. */
+.lp-cockpit-header-aurora {
+  min-height: 60px !important;
+  background: rgba(5, 8, 14, 0.72) !important;
+  backdrop-filter: blur(22px) saturate(150%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(150%) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+}
+
+.lp-cockpit-header-aurora nav {
+  height: auto !important;
+  padding: 0 !important;
+  gap: 2px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+
+.lp-cockpit-header-aurora .is-nav-link {
+  height: 34px !important;
+  padding: 0 10px !important;
+  border: 0 !important;
+  border-radius: 7px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #cbd5e1 !important;
+  font-size: 12.5px !important;
+  font-weight: 550 !important;
+  backdrop-filter: none !important;
+}
+
+.lp-cockpit-header-aurora .is-nav-link:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: #ffffff !important;
+}
+
+.lp-cockpit-header-aurora .is-nav-link.is-active {
+  background: rgba(255, 255, 255, 0.10) !important;
+  border: 0 !important;
+  color: #ffffff !important;
+}
+
+.lp-cockpit-header-aurora .v2-cmd-top-status {
+  gap: 6px !important;
+}
+
+.lp-cockpit-search-pill {
+  height: 34px !important;
+  max-width: 340px;
+  border-radius: 7px !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  background: rgba(255, 255, 255, 0.04) !important;
+  font-size: 12.5px !important;
+}
+
+/* Saved Folders vault — same dark stage, warm dossier cards. */
+.lp-folders-page {
+  background:
+    radial-gradient(900px 520px at 8% -4%, rgba(180, 83, 9, 0.24), transparent 68%),
+    radial-gradient(820px 500px at 98% 6%, rgba(5, 150, 105, 0.20), transparent 68%),
+    linear-gradient(180deg, #05070d 0%, #070d17 52%, #09121d 100%) !important;
+  color: #e2e8f0 !important;
+}
+
+.lp-folders-head {
+  min-height: 60px !important;
+  background: rgba(5, 8, 14, 0.72) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+  box-shadow: none !important;
+  backdrop-filter: blur(22px) saturate(150%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(150%) !important;
+}
+
+.lp-folders-head h1 {
+  color: #f8fafc !important;
+}
+
+.lp-folders-head input {
+  background: rgba(255, 255, 255, 0.06) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color: #f8fafc !important;
+}
+
+.lp-folders-head input::placeholder {
+  color: #94a3b8 !important;
+}
+
+.lp-folders-head .lp-btn {
+  background: rgba(255, 255, 255, 0.06) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color: #e2e8f0 !important;
+  box-shadow: none !important;
+}
+
+.lp-folders-head .lp-btn:hover {
+  background: rgba(255, 255, 255, 0.11) !important;
+  border-color: rgba(251, 191, 36, 0.38) !important;
+  color: #ffffff !important;
+}
+
+.lp-folders-count {
+  background: rgba(16, 185, 129, 0.14) !important;
+  border-color: rgba(16, 185, 129, 0.32) !important;
+  color: #6ee7b7 !important;
+}
+
+.lp-folders-intro {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 2px 0 18px;
+}
+
+.lp-folders-intro h2 {
+  margin: 0 0 4px;
+  font-family: var(--lp-font-display, "Outfit", sans-serif);
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  color: #f8fafc;
+}
+
+.lp-folders-intro p {
+  margin: 0;
+  max-width: 560px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #94a3b8;
+}
+
+.lp-folders-intro > span {
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, 0.32);
+  background: rgba(251, 191, 36, 0.10);
+  color: #fcd34d;
+  font-family: var(--lp-font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.lp-folder-card {
+  background: linear-gradient(180deg, #fdfcf8 0%, #f4f0e5 100%) !important;
+  border-color: rgba(251, 191, 36, 0.24) !important;
+  box-shadow:
+    0 24px 60px -26px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+}
+
+.lp-folder-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(251, 191, 36, 0.5) !important;
+  box-shadow:
+    0 30px 70px -26px rgba(0, 0, 0, 0.8),
+    inset 0 1px 0 #ffffff !important;
+}
+
+.lp-folders-page .lp-folders-main > div[style*="dashed"] {
+  background: linear-gradient(180deg, #fdfcf8, #f4f0e5) !important;
+  border-color: rgba(251, 191, 36, 0.34) !important;
+}
+
+@media (max-width: 767px) {
+  .lp-folders-intro {
+    align-items: flex-start;
+    flex-direction: column;
+    margin-top: 8px;
+  }
+  .lp-folders-page .lp-folders-main {
+    padding: 16px !important;
+  }
+}
+
+.lp-folder-card .lp-btn--glass-gold{background:rgba(255,255,255,.92)!important;border-color:rgba(15,23,42,.12)!important;color:#334155!important;box-shadow:0 1px 2px rgba(15,23,42,.06)!important}
+.lp-folder-card .lp-btn--glass-gold:hover{background:#fff!important;border-color:rgba(217,119,6,.38)!important;color:#0f172a!important}
+.lp-folder-card .lp-btn--sapphire{background:rgba(16,185,129,.10)!important;border-color:rgba(5,150,105,.28)!important;color:#047857!important;box-shadow:none!important}
+.lp-folder-card .lp-btn--sapphire:hover{background:rgba(16,185,129,.16)!important;border-color:rgba(5,150,105,.45)!important;color:#065f46!important}
+.lp-folder-card .lp-btn--gold{background:linear-gradient(180deg,#111c2e 0%,#0b1220 100%)!important;border-color:rgba(251,191,36,.34)!important;color:#f8fafc!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 8px 18px -10px rgba(4,6,11,.7)!important}
+.lp-folder-card .lp-btn--gold:hover{background:linear-gradient(180deg,#172338 0%,#0d1728 100%)!important;border-color:rgba(251,191,36,.58)!important;color:#fff!important}
+.lp-folders-drawer{background:linear-gradient(180deg,#fdfcf8 0%,#f4f0e5 100%)!important;border-left:1px solid rgba(251,191,36,.24);box-shadow:-26px 0 70px -30px rgba(0,0,0,.8)!important}
+.lp-folders-drawer-head{background:rgba(5,8,14,.96)!important;border-bottom:1px solid rgba(251,191,36,.22)!important;backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%)}
+.lp-folders-drawer-head h2{color:#f8fafc!important}
+.lp-folders-drawer-head span{color:#94a3b8!important}
+.lp-folders-drawer-head > div > button[style]{background:rgba(255,255,255,.07)!important;border-color:rgba(255,255,255,.16)!important;color:#e2e8f0!important}
+.lp-folder-preview-card{background:#fffdf8!important;border-color:rgba(15,23,42,.08)!important;box-shadow:0 1px 2px rgba(15,23,42,.03)}
+
+@media (max-width:1180px){
+  .lp-cockpit-header-aurora .v2-cmd-top-status div[role="group"] button span{display:none}
+  .lp-cockpit-header-aurora .v2-cmd-top-status div[role="group"] button{padding-left:7px!important;padding-right:7px!important}
+}
+@media (max-width:1140px) and (min-width:768px){
+  .lp-cockpit--aurora .lp-cockpit-left{flex:none}
+  .lp-cockpit--aurora .lp-glass-subtle{min-height:62vh}
+}
+@media (max-width:767px){
+  .lp-cockpit--aurora .lp-glass-subtle{min-height:66vh}
+}
+
+.lp-cockpit-header-aurora .v2-cmd-top-status{flex-wrap:nowrap!important;min-width:0}
+
+/* ── Cockpit black dossier: dark live-lead surface with opposite accents ── */
+.v2-cmd-top.lp-cockpit-header-aurora {
+  background: rgba(3, 6, 12, 0.94) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+  color: #e2e8f0 !important;
+}
+
+.lp-cockpit--aurora .v2-cmd-top-status,
+.lp-cockpit--aurora .v2-cmd-brand { color: #e2e8f0 !important; }
+
+.lp-cockpit--aurora .lp-glass-subtle {
+  background: linear-gradient(180deg, #0a1220 0%, #070d17 100%) !important;
+  border-color: rgba(251, 191, 36, 0.20) !important;
+  box-shadow: 0 30px 74px -40px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
+  --cockpit-sheet: #0a1220;
+  --lp-ink: #f8fafc;
+  --lp-ink-3: #9aa9bd;
+  --lp-ink-4: #7f8ea3;
+  --lx-ink: #f8fafc;
+  --lx-ink-muted: #9aa9bd;
+  --lx-ink-faint: #7f8ea3;
+  --lx-border: rgba(255, 255, 255, 0.08);
+  --lx-border-strong: rgba(255, 255, 255, 0.16);
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .data-table thead th {
+  background: #0c1626 !important;
+  color: #9fb0c6 !important;
+  border-bottom: 1px solid rgba(251, 191, 36, 0.16) !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .data-table td {
+  color: #cbd5e1 !important;
+  border-bottom-color: rgba(255, 255, 255, 0.06) !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .data-table tbody tr:hover td {
+  background: #101d31 !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .data-table tbody tr.is-selected td {
+  background: rgba(16, 185, 129, 0.10) !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .data-table input[type="checkbox"] {
+  accent-color: #f59e0b !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .lx-biz-name-row b { color: #f8fafc !important; }
+.lp-cockpit--aurora .lp-glass-subtle .lx-biz-addr { color: #9aa9bd !important; }
+
+.lp-cockpit--aurora .lp-glass-subtle .lx-biz-addr em {
+  color: #6ee7b7 !important;
+  background: rgba(16, 185, 129, 0.12) !important;
+  border: 1px solid rgba(16, 185, 129, 0.24) !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .lx-biz-meta { color: #94a3b8 !important; }
+.lp-cockpit--aurora .lp-glass-subtle .lx-biz-meta > span { color: #94a3b8 !important; }
+.lp-cockpit--aurora .lp-glass-subtle .lx-biz-meta > span[style*="font-weight: 750"] { color: #6ee7b7 !important; }
+
+.lp-cockpit--aurora .lp-glass-subtle .lx-phone-pill.is-mob {
+  background: rgba(16, 185, 129, 0.14) !important;
+  border-color: rgba(16, 185, 129, 0.42) !important;
+  color: #6ee7b7 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .lx-phone-pill.is-land {
+  background: rgba(6, 182, 212, 0.12) !important;
+  border-color: rgba(6, 182, 212, 0.38) !important;
+  color: #67e8f9 !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .lx-phone-tag.is-mob {
+  background: rgba(16, 185, 129, 0.20) !important;
+  color: #a7f3d0 !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .lx-phone-tag.is-land {
+  background: rgba(6, 182, 212, 0.20) !important;
+  color: #a5f3fc !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .lx-copy-chip {
+  background: rgba(255, 255, 255, 0.05) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color: #cbd5e1 !important;
+  box-shadow: none !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .lx-copy-chip:hover {
+  background: rgba(16, 185, 129, 0.14) !important;
+  border-color: rgba(16, 185, 129, 0.42) !important;
+  color: #6ee7b7 !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .lx-web-pill { color: #7dd3fc !important; }
+.lp-cockpit--aurora .lp-glass-subtle .lx-web-pill[style*="#0369a1"] { color: #7dd3fc !important; }
+.lp-cockpit--aurora .lp-glass-subtle .lx-web-pill[style*="#be123c"] { color: #fda4af !important; }
+.lp-cockpit--aurora .lp-glass-subtle .lx-no-phone { color: #7f8ea3 !important; }
+
+.lp-cockpit--aurora .lp-glass-subtle .lx-rating-value { color: #fbbf24 !important; }
+.lp-cockpit--aurora .lp-glass-subtle .lx-reviews { color: #94a3b8 !important; }
+
+.lp-cockpit--aurora .lp-glass-subtle .lx-inspect-btn {
+  background: rgba(251, 191, 36, 0.10) !important;
+  border-color: rgba(251, 191, 36, 0.36) !important;
+  color: #fcd34d !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .lx-inspect-btn:hover {
+  background: rgba(251, 191, 36, 0.18) !important;
+  border-color: rgba(251, 191, 36, 0.55) !important;
+  color: #fef3c7 !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .lx-extra-pill {
+  background: rgba(251, 191, 36, 0.12) !important;
+  border-color: rgba(251, 191, 36, 0.32) !important;
+  color: #fcd34d !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .lx-biz-info > div[style*="background: rgb(240, 253, 244)"],
+.lp-cockpit--aurora .lp-glass-subtle .lx-biz-info > div[style*="#f0fdf4"] {
+  background: rgba(16, 185, 129, 0.10) !important;
+  border-color: rgba(16, 185, 129, 0.30) !important;
+  color: #6ee7b7 !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .lp-folder-rail > span { color: #94a3b8 !important; }
+
+.lp-cockpit--aurora .lp-glass-subtle .lp-folder-pill {
+  background: rgba(255, 255, 255, 0.045) !important;
+  border-color: rgba(255, 255, 255, 0.11) !important;
+  color: #e2e8f0 !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .lp-folder-pill.is-active {
+  background: rgba(251, 191, 36, 0.14) !important;
+  border-color: rgba(251, 191, 36, 0.42) !important;
+  color: #fcd34d !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .lp-folder-pill > span {
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: #cbd5e1 !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .lp-folder-scope {
+  background: rgba(6, 182, 212, 0.12) !important;
+  border-color: rgba(6, 182, 212, 0.36) !important;
+  color: #67e8f9 !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .lp-folder-scope button { color: #67e8f9 !important; }
+
+.lp-cockpit--aurora .lp-glass-subtle .lp-folder-all {
+  background: rgba(255, 255, 255, 0.045) !important;
+  border-color: rgba(255, 255, 255, 0.11) !important;
+  color: #cbd5e1 !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .lp-deep-enrich {
+  background: rgba(16, 185, 129, 0.12) !important;
+  border-color: rgba(16, 185, 129, 0.36) !important;
+  color: #6ee7b7 !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .v2-filter-bar.is-compact {
+  background: transparent !important;
+  border: 0 !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .v2-filter-toggles button {
+  background: rgba(255, 255, 255, 0.045) !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  color: #cbd5e1 !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .v2-filter-toggles button:hover {
+  background: rgba(255, 255, 255, 0.09) !important;
+  border-color: rgba(255, 255, 255, 0.22) !important;
+  color: #ffffff !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .v2-filter-toggles button.is-active {
+  background: rgba(16, 185, 129, 0.14) !important;
+  border-color: rgba(16, 185, 129, 0.45) !important;
+  color: #6ee7b7 !important;
+  box-shadow: 0 0 18px -10px rgba(16, 185, 129, 0.8) !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .v2-filter-search {
+  background: rgba(255, 255, 255, 0.05) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .v2-filter-search input {
+  background: transparent !important;
+  color: #f8fafc !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .v2-filter-search button { color: #94a3b8 !important; }
+
+.lp-cockpit--aurora .lp-glass-subtle .v2-filter-bar select {
+  background: #0d1728 !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color: #e2e8f0 !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .v2-filter-bar select option {
+  background: #0d1728 !important;
+  color: #e2e8f0 !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .v2-filter-count { color: #94a3b8 !important; }
+.lp-cockpit--aurora .lp-glass-subtle .v2-filter-count i { color: #64748b !important; }
+
+.lp-cockpit--aurora .lp-glass-subtle .lp-table-pagination {
+  border-color: rgba(255, 255, 255, 0.08) !important;
+  color: #94a3b8 !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .lp-table-pagination > div:first-child > div {
+  background: rgba(255, 255, 255, 0.045) !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .lp-table-pagination button {
+  color: #cbd5e1 !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .lp-table-pagination button.bg-white {
+  background: #fbbf24 !important;
+  color: #111827 !important;
+  box-shadow: 0 4px 12px -6px rgba(251, 191, 36, 0.6) !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .lp-table-pagination button[title] {
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .lp-table-pagination button[title]:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .lp-table-pagination strong,
+.lp-cockpit--aurora .lp-glass-subtle .lp-table-pagination .text-slate-800,
+.lp-cockpit--aurora .lp-glass-subtle .lp-table-pagination .text-slate-700 {
+  color: #f8fafc !important;
+}
+
+.lp-cockpit--aurora .lp-glass-subtle .lp-empty-state > div:first-child {
+  background: rgba(255, 255, 255, 0.045) !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  color: #94a3b8 !important;
+}
+
+.lp-cockpit--aurora .lp-lead-feed { background: transparent !important; }
+.lp-cockpit--aurora .lp-lead-card {
+  background: #0d1728 !important;
+  border-color: rgba(255, 255, 255, 0.10) !important;
+  box-shadow: 0 10px 24px -18px rgba(0, 0, 0, 0.9) !important;
+}
+.lp-cockpit--aurora .lp-lead-card .text-slate-900 { color: #f8fafc !important; }
+.lp-cockpit--aurora .lp-lead-card .text-slate-500 { color: #94a3b8 !important; }
+.lp-cockpit--aurora .lp-lead-card .text-slate-400 { color: #64748b !important; }
+.lp-cockpit--aurora .lp-lead-card .text-slate-700 { color: #cbd5e1 !important; }
+.lp-cockpit--aurora .lp-lead-card .text-amber-800 { color: #fcd34d !important; }
+.lp-cockpit--aurora .lp-lead-card .border-slate-100 { border-color: rgba(255, 255, 255, 0.08) !important; }
+.lp-cockpit--aurora .lp-lead-card .border-slate-200 { border-color: rgba(255, 255, 255, 0.12) !important; }
+.lp-cockpit--aurora .lp-lead-card .bg-slate-50 { background: rgba(255, 255, 255, 0.05) !important; }
+.lp-cockpit--aurora .lp-lead-card .bg-slate-100 { background: rgba(255, 255, 255, 0.06) !important; }
+
+.lp-cockpit--aurora .lp-glass-subtle{color-scheme:dark}
+.lp-cockpit--aurora .lp-glass-subtle .v2-filter-bar select{-webkit-text-fill-color:#e2e8f0!important;color-scheme:dark}
+.lp-cockpit--aurora .lp-glass-subtle .v2-filter-bar select option{background:#0d1728!important;color:#e2e8f0!important;-webkit-text-fill-color:#e2e8f0!important}
+.lp-cockpit--aurora .lp-glass-subtle .v2-filter-selects{align-self:flex-start!important;margin-left:auto!important}
+.lp-cockpit--aurora .lp-glass-subtle .v2-filter-toggles button{box-shadow:none!important;-webkit-text-fill-color:#cbd5e1!important}
+.lp-cockpit--aurora .lp-glass-subtle .v2-filter-toggles button.is-active{-webkit-text-fill-color:#6ee7b7!important}
+
+/* Header brand + account: white wordmark, night-glass identity in both editions */
+.v2-cmd-top.lp-cockpit-header-aurora .brand-logo-unified > span > span:first-child {
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+}
+
+.lp-cockpit-header-aurora .lx-account-pill {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.035) 100%) !important;
+  border-color: rgba(255, 255, 255, 0.17) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 12px 26px -20px rgba(0, 0, 0, 0.95) !important;
+  color: #f8fafc !important;
+}
+
+.lp-cockpit-header-aurora .lx-account-pill:hover,
+.lp-cockpit-header-aurora .lx-account-pill.is-open {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.05) 100%) !important;
+  border-color: rgba(251, 191, 36, 0.38) !important;
+}
+
+.lp-cockpit-header-aurora .lx-account-pill .lx-account-avatar {
+  background: linear-gradient(135deg, #34d399 0%, #06b6d4 100%) !important;
+  border-color: rgba(16, 185, 129, 0.45) !important;
+  color: #04231c !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 4px 12px -6px rgba(16, 185, 129, 0.8) !important;
+  font-weight: 800 !important;
+}
+
+.lp-cockpit-header-aurora .lx-account-pill.is-master .lx-account-avatar {
+  background: linear-gradient(135deg, #fbbf24 0%, #d97706 100%) !important;
+  border-color: rgba(251, 191, 36, 0.5) !important;
+  color: #1c1204 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.36), 0 4px 12px -6px rgba(217, 119, 6, 0.8) !important;
+}
+
+.lp-cockpit-header-aurora .lx-account-pill .lx-account-meta b {
+  color: #f8fafc !important;
+  font-weight: 700 !important;
+}
+
+.lp-cockpit-header-aurora .lx-account-pill .lx-account-meta small {
+  color: #6ee7b7 !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.06em !important;
+}
+
+.lp-cockpit-header-aurora .lx-account-pill.is-master .lx-account-meta small {
+  color: #fcd34d !important;
+}
+
+.v2-cmd-top.lp-cockpit-header-aurora .brand-logo-unified span span:first-child,
+.v2-cmd-top.lp-cockpit-header-aurora .brand-logo-unified > span {
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+}
+.lp-cockpit-header-aurora .lx-account-meta b {
+  max-width: 150px !important;
+  font-size: 11.5px !important;
+}
+
+@media (max-width: 860px) {
+  .lp-cockpit-header-aurora .lx-account-meta { display: none !important; }
+  .lp-cockpit-header-aurora .lx-account-pill { padding: 3px !important; gap: 0 !important; }
+}
+
+.lp-cockpit-header-aurora .lx-account-menu {
+  background: linear-gradient(180deg, #0b1424 0%, #070d17 100%) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  box-shadow: 0 26px 64px -24px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+  color: #e2e8f0 !important;
+}
+
+.lp-cockpit-header-aurora .lx-account-head {
+  border-bottom-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+.lp-cockpit-header-aurora .lx-account-head b { color: #f8fafc !important; }
+.lp-cockpit-header-aurora .lx-account-head small { color: #94a3b8 !important; }
+
+.lp-cockpit-header-aurora .lx-account-item {
+  color: #cbd5e1 !important;
+}
+
+.lp-cockpit-header-aurora .lx-account-item:hover {
+  background: rgba(255, 255, 255, 0.07) !important;
+  color: #ffffff !important;
+}
+
+.lp-cockpit-header-aurora .lx-account-item.is-danger {
+  color: #fda4af !important;
+}
+
+.lp-cockpit-header-aurora .lx-account-item.is-danger:hover {
+  background: rgba(225, 29, 72, 0.12) !important;
+  color: #fecdd3 !important;
+}
+
+.lp-cockpit-header-aurora .lx-acct-tag.is-atomic {
+  background: rgba(16, 185, 129, 0.14) !important;
+  border-color: rgba(16, 185, 129, 0.32) !important;
+  color: #6ee7b7 !important;
+}
+
+.lp-cockpit-header-aurora .lx-acct-tag.is-kiwi {
+  background: rgba(251, 191, 36, 0.12) !important;
+  border-color: rgba(251, 191, 36, 0.30) !important;
+  color: #fcd34d !important;
+}
+
+/* Master edition carries its own ceramic overrides; keep the night identity stronger */
+.lp-cockpit-header-aurora .lx-account-pill.is-master {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.035) 100%) !important;
+  border-color: rgba(255, 255, 255, 0.17) !important;
+  color: #f8fafc !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 12px 26px -20px rgba(0, 0, 0, 0.95) !important;
+}
+
+.lp-cockpit-header-aurora .lx-account-pill.is-master:hover,
+.lp-cockpit-header-aurora .lx-account-pill.is-master.is-open {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.05) 100%) !important;
+  border-color: rgba(251, 191, 36, 0.38) !important;
+}
+
+.lp-cockpit-header-aurora .lx-account-pill.is-master .lx-account-avatar {
+  background: linear-gradient(135deg, #fbbf24 0%, #d97706 100%) !important;
+  border-color: rgba(251, 191, 36, 0.5) !important;
+  color: #1c1204 !important;
+}
+
+.lp-cockpit-header-aurora .lx-account-menu.is-master {
+  background: linear-gradient(180deg, #0b1424 0%, #070d17 100%) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color: #e2e8f0 !important;
+  box-shadow: 0 26px 64px -24px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+}
+
+.lp-cockpit-header-aurora .lx-account-menu.is-master .lx-account-head b { color: #f8fafc !important; }
+.lp-cockpit-header-aurora .lx-account-menu.is-master .lx-account-head small { color: #94a3b8 !important; }
+.lp-cockpit-header-aurora .lx-account-menu.is-master .lx-account-item { color: #cbd5e1 !important; }
+.lp-cockpit-header-aurora .lx-account-menu.is-master .lx-account-item:hover { background: rgba(255, 255, 255, 0.07) !important; color: #fff !important; }
+.lp-cockpit-header-aurora .lx-account-menu.is-master .lx-account-item.is-danger { color: #fda4af !important; }
+
+/* One identity across cockpit, master and landing: night glass + emerald */
+.lp-cockpit-header-aurora .lx-account-pill.is-master {
+  border-color: rgba(255, 255, 255, 0.17) !important;
+}
+
+.lp-cockpit-header-aurora .lx-account-pill.is-master:hover,
+.lp-cockpit-header-aurora .lx-account-pill.is-master.is-open {
+  border-color: rgba(16, 185, 129, 0.40) !important;
+}
+
+.lp-cockpit-header-aurora .lx-account-pill.is-master .lx-account-avatar {
+  background: linear-gradient(135deg, #34d399 0%, #06b6d4 100%) !important;
+  border-color: rgba(16, 185, 129, 0.45) !important;
+  color: #04231c !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 4px 12px -6px rgba(16, 185, 129, 0.8) !important;
+}
+
+.lp-cockpit-header-aurora .lx-account-pill.is-master .lx-account-meta small {
+  color: #6ee7b7 !important;
+}
+
+/* Landing dark navbar: same account treatment as the cockpit */
+.ln-nav .lx-account-pill,
+.ln-nav .lx-account-pill.is-master {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.035) 100%) !important;
+  border-color: rgba(255, 255, 255, 0.17) !important;
+  color: #f8fafc !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 12px 26px -20px rgba(0, 0, 0, 0.95) !important;
+}
+
+.ln-nav .lx-account-pill:hover,
+.ln-nav .lx-account-pill.is-open {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.05) 100%) !important;
+  border-color: rgba(16, 185, 129, 0.40) !important;
+}
+
+.ln-nav .lx-account-pill .lx-account-avatar {
+  background: linear-gradient(135deg, #34d399 0%, #06b6d4 100%) !important;
+  border-color: rgba(16, 185, 129, 0.45) !important;
+  color: #04231c !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 4px 12px -6px rgba(16, 185, 129, 0.8) !important;
+  font-weight: 800 !important;
+}
+
+.ln-nav .lx-account-pill .lx-account-meta b { color: #f8fafc !important; }
+.ln-nav .lx-account-pill .lx-account-meta small {
+  color: #6ee7b7 !important;
+  background: rgba(16, 185, 129, 0.14) !important;
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  font-weight: 800 !important;
+  letter-spacing: 0.06em !important;
+}
+
+.ln-nav .lx-account-menu,
+.ln-nav .lx-account-menu.is-master {
+  background: linear-gradient(180deg, #0b1424 0%, #070d17 100%) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color: #e2e8f0 !important;
+  box-shadow: 0 26px 64px -24px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+}
+
+.ln-nav .lx-account-head { border-bottom-color: rgba(255, 255, 255, 0.08) !important; }
+.ln-nav .lx-account-head b { color: #f8fafc !important; }
+.ln-nav .lx-account-head small { color: #94a3b8 !important; }
+.ln-nav .lx-account-head .lx-account-avatar.is-lg {
+  background: linear-gradient(135deg, #34d399 0%, #06b6d4 100%) !important;
+  color: #04231c !important;
+}
+.ln-nav .lx-account-item { color: #cbd5e1 !important; }
+.ln-nav .lx-account-item:hover { background: rgba(255, 255, 255, 0.07) !important; color: #ffffff !important; }
+.ln-nav .lx-account-item.is-danger { color: #fda4af !important; }
+.ln-nav .lx-account-item.is-danger:hover { background: rgba(225, 29, 72, 0.12) !important; color: #fecdd3 !important; }
+
+.ln-nav .lx-acct-tag.is-atomic {
+  background: rgba(16, 185, 129, 0.14) !important;
+  border-color: rgba(16, 185, 129, 0.32) !important;
+  color: #6ee7b7 !important;
+}
+
+.ln-nav .lx-acct-tag.is-kiwi {
+  background: rgba(251, 191, 36, 0.12) !important;
+  border-color: rgba(251, 191, 36, 0.30) !important;
+  color: #fcd34d !important;
+}
+
+/* Profile menu: every line reads white on the night glass */
+.lp-cockpit-header-aurora .lx-account-head b,
+.lp-cockpit-header-aurora .lx-account-head small,
+.lp-cockpit-header-aurora .lx-account-item,
+.lp-cockpit-header-aurora .lx-account-item.is-danger,
+.ln-nav .lx-account-head b,
+.ln-nav .lx-account-head small,
+.ln-nav .lx-account-item,
+.ln-nav .lx-account-item.is-danger {
+  color: #ffffff !important;
+}
+
+.lp-cockpit-header-aurora .lx-acct-tag.is-atomic,
+.lp-cockpit-header-aurora .lx-acct-tag.is-kiwi,
+.ln-nav .lx-acct-tag.is-atomic,
+.ln-nav .lx-acct-tag.is-kiwi {
+  color: #ffffff !important;
+}
+
+.lp-cockpit-header-aurora .lx-account-head small,
+.ln-nav .lx-account-head small {
+  font-size: 10.5px !important;
+  font-weight: 600 !important;
+  line-height: 1.35 !important;
+}
+
+.lp-cockpit-header-aurora .lx-account-item,
+.ln-nav .lx-account-item {
+  font-weight: 600 !important;
+  font-size: 12.5px !important;
+}
+
+.lp-cockpit-header-aurora .lx-account-item.is-danger:hover,
+.ln-nav .lx-account-item.is-danger:hover {
+  color: #fecdd3 !important;
+}
+
+.lp-cockpit-header-aurora .lx-acct-tag,
+.ln-nav .lx-acct-tag {
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  font-weight: 700 !important;
+}
+
+.lp-cockpit-header-aurora .lx-account-menu.is-master .lx-account-head b,
+.lp-cockpit-header-aurora .lx-account-menu.is-master .lx-account-head small,
+.lp-cockpit-header-aurora .lx-account-menu.is-master .lx-account-item,
+.lp-cockpit-header-aurora .lx-account-menu.is-master .lx-account-item.is-danger,
+.ln-nav .lx-account-menu.is-master .lx-account-head b,
+.ln-nav .lx-account-menu.is-master .lx-account-head small,
+.ln-nav .lx-account-menu.is-master .lx-account-item,
+.ln-nav .lx-account-menu.is-master .lx-account-item.is-danger {
+  color: #ffffff !important;
+}
+
+/* Final profile contrast pass: no muted text anywhere in the menu */
+.lp-cockpit-header-aurora .lx-account-menu .lx-account-head b,
+.lp-cockpit-header-aurora .lx-account-menu .lx-account-head small,
+.lp-cockpit-header-aurora .lx-account-menu .lx-account-item,
+.lp-cockpit-header-aurora .lx-account-menu .lx-account-item.is-danger,
+.lp-cockpit-header-aurora .lx-account-menu .lx-acct-tag,
+.ln-nav .lx-account-menu .lx-account-head b,
+.ln-nav .lx-account-menu .lx-account-head small,
+.ln-nav .lx-account-menu .lx-account-item,
+.ln-nav .lx-account-menu .lx-account-item.is-danger,
+.ln-nav .lx-account-menu .lx-acct-tag {
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  opacity: 1 !important;
+}
+
+.lp-cockpit-header-aurora .lx-account-menu .lx-account-head small,
+.ln-nav .lx-account-menu .lx-account-head small {
+  color: #ffffff !important;
+}
+
+
+
+/* Edition comparison modal — night-glass so it belongs to the landing language. */
+.lp-edition-modal {
+  background: linear-gradient(160deg, #0a1422 0%, #07101d 58%, #0b1a20 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  box-shadow: 0 38px 90px -34px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.07) !important;
+}
+
+.lp-edition-modal .lp-edition-eyebrow { color: #fbbf24 !important; }
+.lp-edition-modal .lp-edition-title { color: #ffffff !important; }
+.lp-edition-modal .lp-edition-sub { color: #cbd5e1 !important; }
+.lp-edition-modal .lp-edition-sub b { color: #ffffff !important; }
+
+.lp-edition-modal .lp-edition-close {
+  background: rgba(255, 255, 255, 0.06) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+  color: #e2e8f0 !important;
+}
+
+.lp-edition-modal .lp-edition-card {
+  border-width: 1px !important;
+  background: rgba(255, 255, 255, 0.035) !important;
+  border-color: rgba(255, 255, 255, 0.10) !important;
+}
+
+.lp-edition-modal .lp-edition-card.is-client.is-target {
+  background: linear-gradient(155deg, rgba(16, 185, 129, 0.16), rgba(8, 18, 30, 0.92)) !important;
+  border-color: rgba(16, 185, 129, 0.6) !important;
+  box-shadow: inset 0 1px 0 rgba(110, 231, 183, 0.18);
+}
+
+.lp-edition-modal .lp-edition-card.is-master.is-target {
+  background: linear-gradient(155deg, rgba(245, 158, 11, 0.17), rgba(8, 18, 30, 0.92)) !important;
+  border-color: rgba(245, 158, 11, 0.62) !important;
+  box-shadow: inset 0 1px 0 rgba(253, 230, 138, 0.18);
+}
+
+.lp-edition-modal .lp-edition-card__title { color: #ffffff !important; }
+.lp-edition-modal .lp-edition-card__sub.is-client { color: #6ee7b7 !important; }
+.lp-edition-modal .lp-edition-card__sub.is-master { color: #fcd34d !important; }
+.lp-edition-modal .lp-edition-card__desc { color: #cbd5e1 !important; }
+.lp-edition-modal .lp-edition-card__desc b { color: #ffffff !important; }
+
+.lp-edition-modal .lp-edition-card__list {
+  color: #dbe4ee !important;
+}
+.lp-edition-modal .lp-edition-card__list span { color: #dbe4ee !important; }
+.lp-edition-modal .lp-edition-card__list svg { flex: 0 0 auto; }
+
+.lp-edition-modal .lp-edition-card__footer {
+  border-top: 1px solid rgba(255, 255, 255, 0.10) !important;
+}
+.lp-edition-modal .lp-edition-card__footer span.is-client { color: #6ee7b7 !important; }
+.lp-edition-modal .lp-edition-card__footer span.is-master { color: #fcd34d !important; }
+.lp-edition-modal .lp-edition-card__footer span:last-child { color: #94a3b8 !important; }
+
+.lp-edition-modal .lp-edition-badge.is-client {
+  background: rgba(16, 185, 129, 0.18) !important;
+  color: #a7f3d0 !important;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+.lp-edition-modal .lp-edition-badge.is-master {
+  background: rgba(245, 158, 11, 0.18) !important;
+  color: #fde68a !important;
+  border: 1px solid rgba(245, 158, 11, 0.36);
+}
+
+.lp-edition-modal .lp-edition-footer {
+  border-top: 1px solid rgba(255, 255, 255, 0.10) !important;
+}
+.lp-edition-modal .lp-edition-skip { color: #cbd5e1 !important; }
+.lp-edition-modal .lp-edition-skip span { color: #94a3b8 !important; }
+.lp-edition-modal .lp-edition-skip input { accent-color: #10b981; }
+
+.lp-edition-modal .lp-edition-footer .lp-btn--ghost {
+  color: #e2e8f0 !important;
+  background: rgba(255, 255, 255, 0.055) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+}
+.lp-edition-modal .lp-edition-footer .lp-btn--ghost:hover {
+  background: rgba(255, 255, 255, 0.10) !important;
+  color: #ffffff !important;
+}
+
+/* Absolute profile identity contrast: names, emails, roles and tags are white. */
+body .lp-cockpit-header-aurora .lx-account-pill .lx-account-meta small,
+body .ln-nav .lx-account-pill .lx-account-meta small,
+body .lp-cockpit-header-aurora .lx-account-menu .lx-account-head b,
+body .lp-cockpit-header-aurora .lx-account-menu .lx-account-head small,
+body .ln-nav .lx-account-menu .lx-account-head b,
+body .ln-nav .lx-account-menu .lx-account-head small,
+body .lp-cockpit-header-aurora .lx-account-menu .lx-account-badges .lx-acct-tag,
+body .ln-nav .lx-account-menu .lx-account-badges .lx-acct-tag,
+body .lp-cockpit-header-aurora .lx-account-menu .lx-account-item,
+body .lp-cockpit-header-aurora .lx-account-menu .lx-account-item.is-danger,
+body .ln-nav .lx-account-menu .lx-account-item,
+body .ln-nav .lx-account-menu .lx-account-item.is-danger {
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  opacity: 1 !important;
+  text-shadow: 0 1px 2px rgba(2, 6, 23, 0.35);
+}
+
+body .lp-cockpit-header-aurora .lx-account-menu .lx-account-head small,
+body .ln-nav .lx-account-menu .lx-account-head small {
+  font-size: 10.5px !important;
+  font-weight: 650 !important;
+  letter-spacing: 0.01em;
+}
+
 /* Reduced motion compliance */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

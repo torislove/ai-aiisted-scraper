@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Search, LogIn, Folder, Menu, X } from 'lucide-react';
 import BrandLogo from '../components/BrandLogo';
-import { isMasterRuntime, openClientWorkspace, openMasterWorkspace } from '../utils/editionSwitch';
+import { isMasterRuntime } from '../utils/editionSwitch';
+import { requestEditionSwitch } from '@shared/utils/editionCompareHelpers';
 import EditionSwitchPill from '@shared/ui/EditionSwitchPill';
 import { useAuthSession } from '../auth';
 import AccountMenu from '../components/AccountMenu';
@@ -43,8 +44,7 @@ export default function LandingNavbar() {
   // Cockpit (Client) and the Territory Fleet (Master) without a second login.
   const switchEdition = (target) => {
     setMobileMenuOpen(false);
-    if (target === 'master') openMasterWorkspace(navigate, '/command');
-    else openClientWorkspace(navigate, '/command');
+    requestEditionSwitch(target, { country: 'IN' });
   };
 
   return (

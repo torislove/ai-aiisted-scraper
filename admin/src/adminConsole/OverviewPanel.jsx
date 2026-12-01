@@ -87,7 +87,28 @@ export default function OverviewPanel({
         </article>
 
         <article className="ac-card ac-deck-panel ac-deck-leads">
-          <DeckHead icon={Radio} kicker="Incoming" title="Live leads" action={<button type="button" className="ac-text-btn" onClick={() => onNavigate('leads')}>Open all {formatNumber(leads.length)} <ArrowRight size={12} /></button>} />
+          <DeckHead icon={Radio} kicker="Multi-user live stream (Zones · Engines · Sandboxes)" title={activeSweeps.length ? `Active User Operations (${activeSweeps.length})` : 'Live leads'} action={<button type="button" className="ac-text-btn" onClick={() => onNavigate('leads')}>Open all {formatNumber(leads.length)} <ArrowRight size={12} /></button>} />
+          {activeSweeps.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
+              {activeSweeps.slice(0, 4).map((sw) => (
+                <div key={sw.sessionId} style={{ padding: '9px 12px', borderRadius: 10, border: '1px solid rgba(217,119,6,0.25)', background: 'rgba(255,251,235,0.6)', fontSize: 12 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <strong>{sw.query} · {sw.location} ({sw.country})</strong>
+                    <span style={{ fontSize: 11, fontWeight: 700, color: '#047857' }}>
+                      User: {sw.ownerUserId || 'default'} · Zone {sw.completedZones}/{sw.totalZones} ({sw.progressPct}%) · ETA {sw.etaSec}s
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 11, color: '#475569', marginTop: 4, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    <span>Current Zone: <b>{sw.currentZone}</b></span>
+                    {sw.searchSandboxId && <span>Sandbox: <code>{sw.searchSandboxId}</code></span>}
+                    {sw.engines && Object.keys(sw.engines).length > 0 && (
+                      <span>Engines: {Object.entries(sw.engines).map(([k, v]) => `${k}=${v}`).join(' · ')}</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
           <LeadsTable leads={leads} newIds={newIds} limit={5} emptyCopy="Start a sweep in Client or Master; records land here in seconds." />
         </article>
 

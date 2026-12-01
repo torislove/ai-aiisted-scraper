@@ -31,6 +31,9 @@ server/db/
 !client/src/v2/data/**
 !master/src/v2/data/
 !master/src/v2/data/**
+# Self-hosted OSM extracts and merged Nominatim input (never commit GBs)
+geo-data/
+
 scraped_vendors.json
 out_of_bounds.json
 activity_logs.json

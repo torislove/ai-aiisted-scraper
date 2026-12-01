@@ -92,7 +92,7 @@ export function Skeleton({ width = '100%', height = 18, radius = 8, className = 
 
 export function EmptyState({ icon: Icon, title, description, action }) {
   return (
-    <div style={{ padding: '32px 16px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+    <div className="lp-empty-state" style={{ padding: '32px 16px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
       {Icon && (
         <div
           style={{

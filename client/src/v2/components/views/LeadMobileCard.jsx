@@ -3,7 +3,6 @@ import { CheckCircle2, Copy, ExternalLink, MapPin, MessageSquare, Phone, Smartph
 import { cx } from '../../uiFormatters';
 import { VendorAvatar } from '../cards/MetricCard';
 import { calculateHaversineKm, countSocialProfiles } from '../../utils/leadHelpers';
-import { leadSourceMeta } from '../../utils/leadSource';
 import { getAllDisplayPhones, resolveLeadCountry } from '../../../utils/phoneClassify';
 import { safeStr, safeLeadId } from '../../utils/safeTypes';
 
@@ -31,7 +30,6 @@ function LeadMobileCard({
   const landDisplay = landObj ? safeStr(landObj.display) : safeStr(dual?.landline);
   const primaryPhone = mobDisplay || landDisplay || safeStr(vendor.phone);
   const callHref = mobObj?.callUrl || landObj?.callUrl || (primaryPhone ? `tel:${primaryPhone.replace(/[^\d+]/g, '')}` : '');
-  const srcMeta = leadSourceMeta(vendor);
   const socialCount = vendor?._socialCount ?? countSocialProfiles(vendor);
   const rating = Number(vendor.rating || vendor.stars || 0);
   const waUrl = (vendor.whatsappLink && /^https:\/\/wa\.me\//i.test(safeStr(vendor.whatsappLink)))
@@ -42,7 +40,7 @@ function LeadMobileCard({
     <div
       onClick={onClick}
       className={cx(
-        'rounded-2xl border bg-white p-3.5 shadow-sm transition-all active:scale-[0.995]',
+        'lp-lead-card rounded-2xl border bg-white p-3.5 shadow-sm transition-all active:scale-[0.995]',
         selected ? 'border-amber-500 ring-2 ring-amber-400/25 bg-amber-50/30' : 'border-slate-200/80',
         isFresh && 'lp-row-enter'
       )}
@@ -69,7 +67,6 @@ function LeadMobileCard({
               </div>
               <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-slate-500">
                 {vendor.category && <span className="truncate max-w-[170px] text-amber-800">{vendor.category}</span>}
-                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">{srcMeta.short}</span>
                 {rating > 0 && (
                   <span className="inline-flex items-center gap-0.5 text-amber-600 font-bold">
                     <Star size={10} fill="currentColor" /> {rating.toFixed(1)}

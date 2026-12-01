@@ -99,7 +99,7 @@ const UMBRELLA_REGISTRY = [
   {
     key: 'dental',
     label: 'Dental & Oral Care (All Sub-Categories)',
-    matchRe: /^(?:dental|dentists?(?:\s*(?:&|and|\/)\s*dental\s*(?:hospitals?|clinics?|care))?|dental\s*(?:hospitals?|clinics?|practices?|surger(?:y|ies)|care)|dentistry|zahn(?:arzt|ärzte|medizin|klinik)|dentistes?)$/i,
+    matchRe: /^(?:dental|dentists?(?:\s*(?:&|and|\/)\s*(?:dental\s*(?:hospitals?|clinics?|care)|orthodont\w*))?|dental\s*(?:hospitals?|clinics?|practices?|surger(?:y|ies)|care|(?:clinics?\s*&\s*)?orthodont\w*)|dental\s*clinics?\s*&\s*\w+|orthodont\w*|dentistry|zahn(?:arzt|ärzte|medizin|klinik)|dentistes?)$/i,
     strictFilterRe: /(dental|dentist|orthodont|endodont|teeth|tooth|dental\s*implant|periodont|prosthodont|oral\s*care|oral\s*surgery|dento|zahn|chirurgien\s*dentiste|cabinet\s*dentaire)/i,
     rejectRe: /(eye\s*clinic|eye\s*hospital|optician|lenskart|optical|netralaya|ophthalmolog|maternity|fertility|gynec|orthopedic|ortho\s*care|general\s*hospital|hair\s*implant|breast\s*implant|cochlear|veterinary)/i,
     subcategoriesByCountry: DENTAL_SUBS_BY_COUNTRY
@@ -276,7 +276,7 @@ const UMBRELLA_REGISTRY = [
   {
     key: 'it_software',
     label: 'IT, Software & Digital Agencies',
-    matchRe: /^(?:it\s*compan(?:y|ies)|software\s*compan(?:y|ies)|software|it\s*services?|digital\s*marketing|web\s*design|tech\s*companies)$/i,
+    matchRe: /^(?:it\s*software|it\s*compan(?:y|ies)|software\s*compan(?:y|ies)|software|information\s*technology|it\s*services?|digital\s*marketing|web\s*design|tech\s*companies)$/i,
     strictFilterRe: /(software|it\s*service|technology|digital\s*marketing|seo|web\s*design|app\s*dev|saas|cloud|cybersecurity|systems|infotech|solutions)/i,
     rejectRe: /(mobile\s*repair|computer\s*spare\s*shop|cafe|cyber\s*cafe|xerox)/i,
     subcategoriesByCountry: IT_SOFTWARE_SUBS_BY_COUNTRY

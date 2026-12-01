@@ -351,7 +351,7 @@ export default function IntelligentCommandBar({
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
             <span className="font-semibold text-slate-700">Multi-Engine Sweep Active:</span>
-            <span>{activePoint ? (activePoint.name || activePoint.label) : 'Scanning zones...'}</span>
+            <span>{activePoint ? (activePoint.name || activePoint.label) : 'Scanning area...'}</span>
           </div>
           <div className="flex items-center gap-2 font-mono text-emerald-600 font-bold">
             <Loader2 className="w-3.5 h-3.5 animate-spin" />

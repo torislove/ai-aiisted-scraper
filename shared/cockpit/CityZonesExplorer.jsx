@@ -89,7 +89,7 @@ export default function CityZonesExplorer({
                   disabled={scanning || loading}
                   onClick={() => onChangeMode?.('smart')}
                 >
-                  Smart
+                  Municipal ({smartCount})
                 </button>
                 <button
                   type="button"
@@ -97,7 +97,7 @@ export default function CityZonesExplorer({
                   disabled={scanning || loading}
                   onClick={() => onChangeMode?.('all')}
                 >
-                  All {totalAll}
+                  Deep Grid ({totalAll})
                 </button>
               </div>
             )}

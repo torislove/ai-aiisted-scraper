@@ -4,6 +4,7 @@ import {
   PhoneCall, Search, Server, ShieldCheck, Sparkles, Users
 } from 'lucide-react';
 import LiquidButton from '../ui/LiquidButton';
+import FounderEquitySection from './FounderEquitySection';
 
 const STATS = [
   { value: '5', suffix: ' markets', label: 'Sovereign coverage' },
@@ -188,6 +189,8 @@ export default function LandingValueSections({
             <CheckCircle2 size={13} /> Same credentials everywhere · switch editions from the landing bar, the cockpit header, or your account menu.
           </p>
         </section>
+
+        <FounderEquitySection />
 
         <section className="lv-section" id="enterprise">
           <span className="lv-eyebrow"><ShieldCheck size={12} /> Enterprise</span>

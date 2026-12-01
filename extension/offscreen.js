@@ -12,6 +12,15 @@ const MAX_BODY_BYTES = 750_000;
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (!message || message.target !== 'offscreen') return false;
 
+  if (message.type === 'OFFSCREEN_COMPACT_HTML') {
+    try {
+      sendResponse({ ok: true, html: compactHtml(message.html) });
+    } catch (err) {
+      sendResponse({ ok: false, error: String(err?.message || 'compact_failed') });
+    }
+    return false;
+  }
+
   if (message.type === 'OFFSCREEN_RENDER_URL') {
     handleOffscreenRender(message.ticket)
       .then(sendResponse)
@@ -27,6 +36,24 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   return false;
 });
+
+function compactHtml(html) {
+  const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+  for (const node of Array.from(doc.querySelectorAll('script,style,noscript,template,svg,canvas,iframe'))) {
+    if (String(node.tagName || '').toLowerCase() === 'script') {
+      const type = String(node.getAttribute('type') || '').toLowerCase();
+      if (type.includes('ld+json')) continue;
+    }
+    node.remove();
+  }
+  for (const node of Array.from(doc.querySelectorAll('*'))) {
+    for (const attr of Array.from(node.attributes || [])) {
+      if (/^(on|data-react|data-v-)/i.test(attr.name)) node.removeAttribute(attr.name);
+    }
+  }
+  const out = doc.documentElement ? doc.documentElement.outerHTML : String(html || '');
+  return out.replace(/<!--[\s\S]*?-->/g, '').replace(/\s{2,}/g, ' ').trim();
+}
 
 /**
  * Render a target URL in an isolated hidden iframe inside the offscreen document.

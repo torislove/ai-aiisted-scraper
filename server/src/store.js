@@ -659,8 +659,35 @@ function saveVendor(arg1, arg2, arg3) {
   }
   notifyChange([lead.sessionId]);
   enqueueJournalWrite(lead);
+  forwardLeadToVault(lead);
 
   return { isNew: true, isNewForSession: true, lead };
+}
+
+let vaultSyncQueue = [];
+let vaultSyncTimer = null;
+function forwardLeadToVault(lead) {
+  const syncUrl = String(process.env.ADMIN_VAULT_SYNC_URL || '').trim().replace(/\/+$/, '');
+  if (!syncUrl || !lead) return;
+  vaultSyncQueue.push({
+    ...lead,
+    sandboxOriginId: process.env.SANDBOX_USER_ID || 'default'
+  });
+  if (vaultSyncQueue.length > 500) vaultSyncQueue = vaultSyncQueue.slice(-500);
+  if (!vaultSyncTimer) {
+    vaultSyncTimer = setTimeout(() => {
+      vaultSyncTimer = null;
+      const batch = vaultSyncQueue.splice(0, 100);
+      if (!batch.length) return;
+      const headers = { 'Content-Type': 'application/json' };
+      if (process.env.MASTER_KEY) headers['x-master-key'] = process.env.MASTER_KEY;
+      fetch(`${syncUrl}/api/admin/vault/ingest`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ leads: batch })
+      }).catch(() => {});
+    }, 1500);
+  }
 }
 
 function getVendorsBySession(sessionId) {
@@ -773,16 +800,10 @@ function deleteSession(sessionId) {
     for (const id of ids) {
       const lead = leadsById.get(id);
       if (!lead) continue;
-      if (Array.isArray(lead.sessionIds) && lead.sessionIds.length > 1) {
-        lead.sessionIds = lead.sessionIds.filter((s) => s !== sessionId);
-        if (lead.sessionId === sessionId) lead.sessionId = lead.sessionIds[0] || '';
-      } else {
-        // Sovereign Lead Retention: Never drop harvested leads from the central vault
-        lead.userHidden = true;
-        lead.archivedAt = Date.now();
-      }
+      // Strict Immutable Vault Retention: keep every sessionId & lead intact forever for Admin Panel.
+      lead.userHidden = true;
+      lead.archivedAt = Date.now();
     }
-    // Retain session mapping for admin observability
   }
   return true;
 }
@@ -805,7 +826,10 @@ function rebuildAllIndexes() {
   }
 }
 
-function purgeLeadsByQuery(rawQuery) {
+function purgeLeadsByQuery(rawQuery, { forcePermanentDelete = false } = {}) {
+  if (!forcePermanentDelete && process.env.ALLOW_DESTRUCTIVE_PURGE !== '1') {
+    return { removedCount: 0, affectedSessions: [], skippedImmutable: true };
+  }
   const qTarget = String(rawQuery || '').trim().toLowerCase();
   if (!qTarget) return { removedCount: 0, affectedSessions: [] };
   const affectedSessions = new Set();
@@ -830,7 +854,10 @@ function purgeLeadsByQuery(rawQuery) {
   return { removedCount: toDelete.length, affectedSessions: Array.from(affectedSessions) };
 }
 
-function resetLeads() {
+function resetLeads({ forcePermanentDelete = false } = {}) {
+  if (!forcePermanentDelete && process.env.NODE_ENV === 'production') {
+    return false;
+  }
   leadsById.clear();
   dedupeIndex.clear();
   geoBuckets.clear();
@@ -892,7 +919,7 @@ function findExistingLeadsForSearch({ city, query = '', umbrellaKey = '' }) {
   const results = [];
   for (const id of candidateIds) {
     const lead = leadsById.get(id);
-    if (!lead || lead.userHidden) continue;
+    if (!lead) continue;
     const leadCat = String(lead.category || '').toLowerCase();
     const leadSub = String(lead.matchedSubcategory || lead.subcategory || '').toLowerCase();
     const leadQuery = String(lead.query || '').toLowerCase();

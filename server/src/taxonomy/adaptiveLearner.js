@@ -60,7 +60,10 @@ function toTitleCase(str = '') {
 function deduceIntentType(cleanQuery = '') {
   const low = cleanQuery.toLowerCase();
 
-  if (/\b(repair|service|services|installation|maintenance|cleaning|contractor|contractors|consultant|consultants|clinic|clinics|doctor|doctors|physician|designer|designers|agency|agencies|care|grooming|trainer|training|studio|photography|lawyer|advocate)\b/.test(low)) {
+  if (/\b(hospital|hospitals|clinic|clinics|doctor|doctors|physician|dentist|dentists|diagnostic|diagnostics)\b/.test(low)) {
+    return 'healthcare';
+  }
+  if (/\b(repair|service|services|installation|maintenance|cleaning|contractor|contractors|consultant|consultants|designer|designers|agency|agencies|care|grooming|trainer|training|studio|photography|lawyer|advocate)\b/.test(low)) {
     return 'service';
   }
   if (/\b(wholesale|wholesaler|wholesalers|trader|traders|supplier|suppliers|distributor|distributors|exporter|exporters|importer|importers|mill|mills|factory|factories|manufacturer|manufacturers|producer|producers|bulk|stockist|stockists|tooling|equipment|equipamento\w*|min(?:ing|era\w*)|machin\w*|cnc|industrial|cold\s*chain)\b/.test(low)) {
@@ -72,7 +75,7 @@ function deduceIntentType(cleanQuery = '') {
   if (/\b(hall|halls|resort|resorts|court|courts|ground|grounds|turf|turfs|center|centers|centre|centres|arena|arenas|club|clubs|lounge|lounges|farm|farms)\b/.test(low)) {
     return 'venue';
   }
-  if (/\b(school|schools|college|colleges|university|universities|institute|institutes|academy|academies|hospital|hospitals)\b/.test(low)) {
+  if (/\b(school|schools|college|colleges|university|universities|institute|institutes|academy|academies)\b/.test(low)) {
     return 'institution';
   }
 

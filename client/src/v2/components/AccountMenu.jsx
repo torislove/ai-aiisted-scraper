@@ -129,7 +129,7 @@ export default function AccountMenu({ variant = 'client' }) {
               <ShieldCheck size={11} /> {user.role === 'master' ? 'Sovereign Master' : 'Verified Workspace'}
             </span>
             <span className="lx-acct-tag is-kiwi">
-              <Sparkles size={11} /> ENTERPRISE
+              <Sparkles size={11} /> {isMaster ? 'MASTER' : 'ENTERPRISE'}
             </span>
           </div>
 
@@ -143,17 +143,15 @@ export default function AccountMenu({ variant = 'client' }) {
             <span>Change Password &amp; Security</span>
           </button>
 
-          {!isMaster && (
-            <button
-              type="button"
-              role="menuitem"
-              className="lx-account-item"
-              onClick={() => { setOpen(false); navigate('/story'); }}
-            >
-              <UserCheck size={14} />
-              <span>Founder &amp; 20% Equity Allocation</span>
-            </button>
-          )}
+          <button
+            type="button"
+            role="menuitem"
+            className="lx-account-item"
+            onClick={() => { setOpen(false); navigate('/#founder'); }}
+          >
+            <UserCheck size={14} />
+            <span>Founder &amp; 20% Equity</span>
+          </button>
 
           <button
             type="button"

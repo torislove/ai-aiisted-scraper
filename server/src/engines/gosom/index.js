@@ -72,18 +72,19 @@ async function runGosomBatchInputs({
 
   return gosomSemaphore.run(() => {
     if (signal?.aborted) return [];
+    // Write input file only; output is collected from stdout (avoids Windows
+    // "Access is denied" errors when -results tries to open a temp output file)
     const tmpDir = os.tmpdir();
     const runId = `gosom_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const inputPath = path.join(tmpDir, `${runId}_in.txt`);
-    const outputPath = path.join(tmpDir, `${runId}_out.json`);
 
     fs.writeFileSync(inputPath, inputLines.join('\n'), 'utf8');
 
     const crawlDepth = Math.max(3, Number(depth || 5));
     const workers = Math.max(2, Math.min(10, Number(concurrency || 6)));
+    // Omit -results flag: binary writes JSON to stdout; we collect it directly
     const args = [
       '-input', inputPath,
-      '-results', outputPath,
       '-json',
       '-fast-mode',
       '-c', String(workers),
@@ -102,7 +103,6 @@ async function runGosomBatchInputs({
 
       const cleanup = () => {
         try { fs.unlinkSync(inputPath); } catch (_) {}
-        try { fs.unlinkSync(outputPath); } catch (_) {}
       };
 
       const killTimer = setTimeout(() => {
@@ -119,7 +119,9 @@ async function runGosomBatchInputs({
       };
       if (signal) signal.addEventListener('abort', onAbort, { once: true });
 
+      let stdoutChunks = [];
       let stderrOutput = '';
+      proc.stdout.on('data', (d) => { stdoutChunks.push(d); });
       proc.stderr.on('data', (d) => { stderrOutput += d.toString(); });
 
       proc.on('error', (err) => {
@@ -138,14 +140,11 @@ async function runGosomBatchInputs({
         if (code !== 0 && !stderrOutput.includes('scrapemate exited')) {
           log(`[gosom] Exited with code ${code}: ${stderrOutput}`);
         }
-        if (!fs.existsSync(outputPath)) { cleanup(); return resolve([]); }
-
+        cleanup();
         try {
-          const rawContent = fs.readFileSync(outputPath, 'utf8').trim();
-          cleanup();
+          const rawContent = Buffer.concat(stdoutChunks).toString('utf8').trim();
           resolve(extractJsonArrays(rawContent));
         } catch (_) {
-          cleanup();
           resolve([]);
         }
       });
@@ -266,10 +265,22 @@ function normalizeGosomPlace(p, zone, baseCity, countryCode = 'IN', category = '
   }, 'gosom_google_maps_fast');
 }
 
+function isGosomAvailable() {
+  try {
+    if (!fs.existsSync(BINARY_PATH)) return false;
+    fs.accessSync(BINARY_PATH, fs.constants.X_OK);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 module.exports = {
   runGosomSingleZone,
   runGosomZoneBatch,
   normalizeGosomPlace,
   parsePhoneDetails,
-  extractJsonArrays
+  extractJsonArrays,
+  isGosomAvailable,
+  GOSOM_BINARY_PATH: BINARY_PATH
 };

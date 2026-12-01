@@ -38,11 +38,11 @@ spec:
               drop: ["ALL"]
           resources:
             requests:
-              cpu: "100m"
-              memory: "160Mi"
+              cpu: "150m"
+              memory: "256Mi"
             limits:
               cpu: "1200m"
-              memory: "1024Mi"
+              memory: "1536Mi"
           volumeMounts:
             - name: storage
               mountPath: /storage

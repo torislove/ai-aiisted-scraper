@@ -1,22 +1,16 @@
 {
   "manifest_version": 3,
-  "name": "Scraper.co.in — RAM Turbo",
-  "short_name": "RAM Turbo",
-  "version": "2.0.0",
-  "description": "Zero-Chromium edge accelerator for Scraper.co.in (Client & Master) across 5 sovereign markets (IN, US, GB, AU, AE).",
+  "name": "Scraper.co.in — Web Accelerator",
+  "short_name": "Web Accelerator",
+  "version": "2.1.0",
+  "description": "Cockpit hardware telemetry and server-governed local accelerator for Scraper.co.in (Client & Master).",
   "minimum_chrome_version": "116",
-  "browser_specific_settings": {
-    "gecko": {
-      "id": "scraper-ram-turbo@scraper.co.in",
-      "strict_min_version": "115.0"
-    }
-  },
   "permissions": [
     "storage",
     "alarms",
     "scripting",
     "offscreen",
-    "activeTab",
+    "idle",
     "system.memory",
     "system.cpu"
   ],
@@ -24,34 +18,11 @@
     "https://scraper.co.in/*",
     "https://*.scraper.co.in/*",
     "https://master.scraper.co.in/*",
+    "https://scraper-37c72.web.app/*",
+    "https://scraper-37c72-master.web.app/*",
+    "https://*.up.railway.app/*",
     "http://localhost/*",
-    "http://127.0.0.1/*",
-    "https://*.bing.com/*",
-    "https://*.duckduckgo.com/*",
-    "https://*.search.brave.com/*",
-    "https://*.google.com/*",
-    "https://*.google.co.in/*",
-    "https://*.google.co.uk/*",
-    "https://*.google.com.au/*",
-    "https://*.google.ae/*",
-    "https://*.justdial.com/*",
-    "https://*.indiamart.com/*",
-    "https://*.sulekha.com/*",
-    "https://*.yelp.com/*",
-    "https://*.yelp.com.au/*",
-    "https://*.yellowpages.com/*",
-    "https://*.yellowpages.com.au/*",
-    "https://*.yellowpages.ae/*",
-    "https://*.yell.com/*",
-    "https://*.cylex.us.com/*",
-    "https://*.cylex.co.uk/*",
-    "https://*.cylex.com.au/*",
-    "https://*.cylex.ae/*",
-    "https://*.freeindex.co.uk/*",
-    "https://*.trustpilot.com/*",
-    "https://*.openstreetmap.org/*",
-    "https://*.overpass-api.de/*",
-    "https://*.wikidata.org/*"
+    "http://127.0.0.1/*"
   ],
   "optional_host_permissions": [
     "https://*/*"
@@ -62,7 +33,7 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Scraper.co.in RAM Turbo",
+    "default_title": "Scraper.co.in Cockpit Accelerator",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",
@@ -81,6 +52,8 @@
       "matches": [
         "https://scraper.co.in/*",
         "https://*.scraper.co.in/*",
+        "https://scraper-37c72.web.app/*",
+        "https://scraper-37c72-master.web.app/*",
         "http://localhost/*",
         "http://127.0.0.1/*"
       ],

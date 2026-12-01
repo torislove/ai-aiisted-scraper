@@ -26,7 +26,8 @@ function useAnimatedNumber(target) {
     const step = (now) => {
       const t = Math.min(1, (now - startTime) / duration);
       const eased = 1 - Math.pow(1 - t, 3);
-      setDisplay(Math.round(start + (end - start) * eased));
+      const next = Math.round(start + (end - start) * eased);
+      setDisplay(start >= 0 && end >= 0 ? Math.max(0, next) : next);
       if (t < 1) rafId = requestAnimationFrame(step);
       else prevRef.current = end;
     };

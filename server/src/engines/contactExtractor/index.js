@@ -77,9 +77,26 @@ async function fetchText(targetUrl, timeoutMs = 3000, hops = 0) {
   });
 }
 
+const CONTACT_PATHS = [
+  '/contact', '/contact-us', '/contactus', '/about', '/about-us', '/team',
+  '/staff', '/doctors', '/appointments', '/locations', '/get-in-touch', '/reach-us'
+];
+
 function discoverContactSubpages(homeHtml, baseUrl) {
-  const candidates = new Set([`${baseUrl}/contact`, `${baseUrl}/contact-us`, `${baseUrl}/about`, `${baseUrl}/doctors`]);
-  if (!homeHtml) return Array.from(candidates).slice(0, 4);
+  let origin = baseUrl;
+  let deepPath = false;
+  try {
+    const u = new URL(baseUrl);
+    origin = u.origin;
+    deepPath = u.pathname.split('/').filter(Boolean).length > 0;
+  } catch (_) {}
+  // Doctor/provider profile URLs live deep on hospital domains; the contact
+  // email is on the institution root, not on the profile page.
+  const rootFirst = deepPath
+    ? [`${origin}/contact`, `${origin}/contact-us`, `${origin}/about`]
+    : [];
+  const candidates = new Set([...rootFirst, ...CONTACT_PATHS.map((p) => `${baseUrl}${p}`)]);
+  if (!homeHtml) return Array.from(candidates).slice(0, 6);
   const hrefRe = /href=["']([^"']*(?:contact|reach|about|doctor|team|branch)[^"']*)["']/gi;
   let m;
   while ((m = hrefRe.exec(homeHtml)) !== null) {
@@ -89,9 +106,32 @@ function discoverContactSubpages(homeHtml, baseUrl) {
         candidates.add(abs);
       }
     } catch (_) { }
-    if (candidates.size >= 6) break;
+    if (candidates.size >= 10) break;
   }
-  return Array.from(candidates).slice(0, 4);
+  return Array.from(candidates).slice(0, 6);
+}
+
+// Decode Cloudflare's data-cfemail obfuscation.
+function decodeCfEmail(hex) {
+  try {
+    const key = parseInt(String(hex).slice(0, 2), 16);
+    const bytes = [];
+    for (let i = 2; i < String(hex).length; i += 2) bytes.push(parseInt(String(hex).slice(i, i + 2), 16) ^ key);
+    return Buffer.from(bytes).toString('utf8');
+  } catch (_) { return ''; }
+}
+
+// Decode "name [at] domain [dot] com" style obfuscation.
+function decodeObfuscatedEmails(text) {
+  if (!text) return [];
+  const deob = String(text)
+    .replace(/\s*[\(\[\{]\s*at\s*[\)\]\}]\s*/gi, '@')
+    .replace(/\s*[\(\[\{]\s*dot\s*[\)\]\}]\s*/gi, '.')
+    .replace(/&#64;|&commat;/gi, '@')
+    .replace(/%40/gi, '@')
+    .replace(/\s+@\s+/g, '@')
+    .replace(/\s*\.\s*/g, '.');
+  return (deob.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,15}/g) || []).map((e) => e.toLowerCase());
 }
 
 function extractJsonLdSignals(html, signals) {
@@ -153,7 +193,15 @@ function parseContactDataFromHtml(html, countryCode = 'IN') {
   }
 
   const textEmails = (html.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,15}/g) || []).map(e => e.toLowerCase());
-  const emails = Array.from(new Set([...ldSignals.emails, ...mailtoMatches, ...textEmails]))
+  const cfEmails = [];
+  const cfRe = /data-cfemail=["']([0-9a-f]+)["']/gi;
+  let cfM;
+  while ((cfM = cfRe.exec(html)) !== null) {
+    const decoded = decodeCfEmail(cfM[1]);
+    if (decoded) cfEmails.push(decoded.toLowerCase());
+  }
+  const obfuscatedEmails = decodeObfuscatedEmails(html);
+  const emails = Array.from(new Set([...ldSignals.emails, ...mailtoMatches, ...textEmails, ...cfEmails, ...obfuscatedEmails]))
     .filter((e) => !IGNORE_EMAIL_RE.test(e) && isValidBusinessEmail(e))
     .slice(0, 6);
 
@@ -310,19 +358,38 @@ async function mergeParsedContacts(lead, parsed, countryCode) {
   return changed;
 }
 
-async function extractDeepBusinessContacts(lead, countryCode = 'IN') {
+const DOMAIN_EMAIL_CACHE = new Map();
+const DOMAIN_EMAIL_TTL_MS = 12 * 60 * 60 * 1000;
+
+async function extractDeepBusinessContacts(lead, countryCode = 'IN', opts = {}) {
   if (!lead || !lead.website) return false;
   const baseUrl = normalizeUrl(lead.website).replace(/\/$/, '');
+  const domain = getRegistrableDomain(baseUrl);
+  const cached = domain && DOMAIN_EMAIL_CACHE.get(domain);
   let changed = false;
 
+  // Shared-domain reuse: a hospital site with 40 doctors is crawled once.
+  if (cached && cached.expiresAt > Date.now()) {
+    if (Array.isArray(cached.emails) && cached.emails.length) {
+      if (await mergeParsedContacts(lead, { emails: cached.emails.slice(0, 6) }, countryCode)) changed = true;
+    }
+    // Email-only backfill must not re-crawl a domain that already produced
+    // nothing: 400 doctor profiles on one hospital site are one crawl.
+    if (opts.emailOnly) return changed;
+  }
+
   try {
-    const homeHtml = await fetchText(baseUrl, 2800);
+    const homeHtml = await fetchText(baseUrl, 4000);
     const subPages = discoverContactSubpages(homeHtml, baseUrl);
-    const subHtmls = await Promise.all(subPages.map((u) => fetchText(u, 2200).catch(() => '')));
+    const subHtmls = await Promise.all(subPages.map((u) => fetchText(u, 3000).catch(() => '')));
     const combinedHtml = [homeHtml, ...subHtmls].filter(Boolean).join('\n');
     if (combinedHtml.trim()) {
       const parsed = parseContactDataFromHtml(combinedHtml, countryCode);
+      if (parsed?.emails?.length && domain) {
+        DOMAIN_EMAIL_CACHE.set(domain, { emails: parsed.emails.slice(0, 6), expiresAt: Date.now() + DOMAIN_EMAIL_TTL_MS });
+      }
       if (await mergeParsedContacts(lead, parsed, countryCode)) changed = true;
+      if (opts.emailOnly && lead.email) return changed;
     }
   } catch (_) { }
 
@@ -348,6 +415,12 @@ async function extractDeepBusinessContacts(lead, countryCode = 'IN') {
     } catch (_) { }
   }
 
+  if (domain && !DOMAIN_EMAIL_CACHE.has(domain)) {
+    DOMAIN_EMAIL_CACHE.set(domain, {
+      emails: lead.email && isValidBusinessEmail(lead.email) ? [lead.email] : [],
+      expiresAt: Date.now() + DOMAIN_EMAIL_TTL_MS
+    });
+  }
   return changed;
 }
 

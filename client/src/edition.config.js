@@ -3,7 +3,7 @@ export const EDITION_CONFIG = {
   isMaster: false,
   title: 'Client Workspace',
   shortLabel: 'CLIENT',
-  subtitle: 'City & municipal ward discovery, phone split, lead folders, and CSV / vCard export',
+  subtitle: 'City-wide business discovery, phone split, lead folders, and CSV / vCard export',
   defaultPort: 5173,
   features: {
     fleetControls: false,

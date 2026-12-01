@@ -2,7 +2,6 @@ import React from 'react';
 import { X, ShieldCheck, Star, MapPin, Briefcase, ShoppingBag } from 'lucide-react';
 import { FlagSphere } from '@shared/ui/FlagChip';
 import { qualityOf } from '../../utils/leadHelpers';
-import { leadSourceMeta } from '../../utils/leadSource';
 
 export default function DossierHeaderHUD({ vendor, country = 'IN', onClose }) {
   if (!vendor) return null;
@@ -13,7 +12,6 @@ export default function DossierHeaderHUD({ vendor, country = 'IN', onClose }) {
   const locality = vendor.locality || vendor.area || vendor.city || '';
   const cc = (vendor.country || country || 'IN').toUpperCase();
   const quality = qualityOf(vendor) ?? 50;
-  const srcMeta = leadSourceMeta(vendor);
   const isStore = String(vendor.intentType || vendor.businessModel || '').toLowerCase().includes('store');
   const vendorImg = (vendor.photo || vendor.logo) && typeof (vendor.photo || vendor.logo) === 'string' && (vendor.photo || vendor.logo).startsWith('http') && !/ui-avatars/i.test(vendor.photo || vendor.logo) ? (vendor.photo || vendor.logo) : '';
   const [imgFailed, setImgFailed] = React.useState(false);
@@ -72,7 +70,7 @@ export default function DossierHeaderHUD({ vendor, country = 'IN', onClose }) {
             )}
 
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 7px', borderRadius: 99, fontSize: 10.5, fontWeight: 700, background: '#ffffff', color: '#475569', border: '1px solid rgba(15,23,42,0.1)' }}>
-              <FlagSphere code={cc} size={12} /> {srcMeta.short}
+              <FlagSphere code={cc} size={12} /> {cc}
             </span>
           </div>
 

@@ -57,6 +57,16 @@ spec:
         - protocol: TCP
           port: 53
     - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: scraper-prod
+          podSelector:
+            matchLabels:
+              app: scraper-server
+      ports:
+        - protocol: TCP
+          port: 5002
+    - to:
         - ipBlock:
             cidr: 0.0.0.0/0
             except:
@@ -90,6 +100,7 @@ type: Opaque
 stringData:
   SESSION_SECRET: "__SESSION_SECRET__"
   MASTER_KEY: "__MASTER_KEY__"
+  JWT_SECRET: "__JWT_SECRET__"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -152,6 +163,12 @@ spec:
               value: "/storage"
             - name: SANDBOX_USER_ID
               value: "__SANDBOX_ID__"
+            - name: MEMORY_LIMIT_MB
+              value: "1024"
+            - name: NODE_OPTIONS
+              value: "--max-old-space-size=640"
+            - name: ADMIN_VAULT_SYNC_URL
+              value: "http://scraper-server-service.scraper-prod.svc.cluster.local:5002"
           envFrom:
             - secretRef: { name: sandbox-secrets }
           ports:

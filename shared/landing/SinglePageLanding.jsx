@@ -67,7 +67,7 @@ export default function SinglePageLanding({
     params.set('country', cc);
     params.set('q', qFinal);
     params.set('city', cFinal);
-    params.set('zoneMode', 'all');
+    params.set('zoneMode', 'smart');
     params.set('autoStart', '1');
 
     const path = `/command?${params.toString()}`;
@@ -90,6 +90,7 @@ export default function SinglePageLanding({
   return (
     <div className="lp-landing-dark">
       <AuroraLandingHero
+        edition={isMaster ? 'master' : 'client'}
         country={country}
         setCountry={setCountry}
         query={query}

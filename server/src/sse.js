@@ -15,7 +15,8 @@
  */
 
 const store = require('./store');
-const { isOriginAllowed } = require('./middleware/security');
+const folderStore = require('./folderStore');
+const { isOriginAllowed, isRealLoopback } = require('./middleware/security');
 
 const clients = new Set();
 let telemetryTimer = null;
@@ -83,7 +84,35 @@ function writeToClient(client, payload, now) {
   }
 }
 
-function addClient(req, res) {
+function addClient(req, res, opts = {}) {
+  const user = req.user;
+  const devLoopback = process.env.NODE_ENV !== 'production' && isRealLoopback(req);
+  if (!user?.id && !devLoopback) {
+    res.status(401).json({ ok: false, error: 'Authentication required' });
+    return;
+  }
+
+  const viewerId = user?.id || 'default';
+  const isAdmin = user?.role === 'admin' || user?.role === 'superadmin';
+  const sessionId = String(req.query.sessionId || req.query.session || '').trim() || null;
+
+  // Fail closed: a client may only subscribe to a session it owns. Admins may monitor all.
+  if (sessionId && !isAdmin) {
+    const detail = folderStore.getFolderDetail(sessionId);
+    if (detail?.folder) {
+      if (!folderStore.canAccessFolder(detail.folder, viewerId, false)) {
+        res.status(403).json({ ok: false, error: 'This session belongs to another workspace.' });
+        return;
+      }
+    } else {
+      const leads = store.getVendorsBySession(sessionId);
+      if (leads.length === 0 || leads.some((l) => String(l.ownerUserId || '') !== String(viewerId))) {
+        res.status(403).json({ ok: false, error: 'Unknown or unauthorized session.' });
+        return;
+      }
+    }
+  }
+
   const origin = String(req.headers.origin || '');
   const headers = {
     'Content-Type': 'text/event-stream; charset=utf-8',
@@ -103,12 +132,14 @@ function addClient(req, res) {
   if (res.socket && typeof res.socket.setNoDelay === 'function') res.socket.setNoDelay(true);
   if (res.socket && typeof res.socket.setKeepAlive === 'function') res.socket.setKeepAlive(true, 30000);
 
-  const sessionId = String(req.query.sessionId || req.query.session || '').trim() || null;
   const clientInfo = {
     res,
     sessionId,
-    userId: req.query.uid || req.query.userId || null,
+    userId: viewerId,
+    ownerUserId: viewerId,
+    isAdmin,
     isMaster: req.query.isMaster === 'true' || req.query.master === '1' || req.query.scope === 'master',
+    isAdminMonitor: Boolean(isAdmin || opts?.isAdminMonitor),
     lastWriteAt: Date.now()
   };
 
@@ -132,6 +163,7 @@ function addClient(req, res) {
       const backlog = store.getVendorsBySession(sessionId);
       if (Array.isArray(backlog) && backlog.length > 0) {
         for (const vendor of backlog) {
+          if (!isAdmin && String(vendor.ownerUserId || '') !== String(viewerId)) continue;
           if (!vendor.suppressed) {
             res.write(`event: vendor\ndata: ${JSON.stringify({ sessionId, vendor, status: 'running' })}\n\n`);
           }
@@ -154,7 +186,11 @@ function addClient(req, res) {
 }
 
 function isAudienceMatch(client, audience) {
+  if (client.isAdminMonitor || client.isAdmin) return true;
   if (!audience) return true;
+  if (audience.ownerUserId && String(client.ownerUserId || '') !== String(audience.ownerUserId)) {
+    return false;
+  }
   if (audience.isMaster === true && !client.isMaster) return false;
   if (audience.isMaster === false && client.isMaster) return false;
   if (audience.sessionId && client.sessionId !== audience.sessionId) {
@@ -182,7 +218,7 @@ function broadcastVendor(vendor, sessionId = null, audienceExtra = {}) {
     sessionId,
     vendor,
     status: 'running'
-  }, { sessionId, ...audienceExtra });
+  }, { sessionId, ownerUserId: vendor?.ownerUserId || null, ...audienceExtra });
 }
 
 function broadcastStatus(statusObj = {}, sessionId = null, audienceExtra = {}) {

@@ -1,19 +1,16 @@
 /**
- * relayAgent.js — the client/master half of the zero-knowledge relay.
- *
- * One singleton per tab. It:
- *   1. detects the RAM Turbo extension (DOM dataset, double-ping on wakeup)
- *   2. pairs it with this origin + explicit backend apiBase on first sight
- *   3. heartbeats every 10 s and wakes immediately on tab focus / visibility /
- *      live PONG events so once installed it stays connected silently
- *   4. backs off cleanly on failure instead of hammering
- *
- * Keeping this in one file means client and master cannot drift. Copy this
- * file verbatim between the two apps.
+ * relayAgent.js — Cockpit-Scoped Server-Policy & User-RAM Relay Agent
+ * ============================================================================
+ * Shared verbatim between Client and Master Cockpits:
+ *   1. Detects installed browser extension & collects live PC hardware metrics
+ *   2. Continuously heartbeats with server pricing/quota policy verification
+ *   3. Syncs server policy updates instantly to the extension background worker
+ *   4. Executes opaque tickets clamped by Math.min(hardwareLanes, policy.maxLanes)
+ * ============================================================================
  */
 
 const SOURCE = 'SCRAPER_RAM_EXTENSION';
-const HEARTBEAT_MS = 10_000;
+const HEARTBEAT_MS = 5000;
 const BACKOFF_STEPS = [2000, 4000, 8000, 15_000, 30_000];
 const TICKET_TIMEOUT_MS = 25_000;
 
@@ -62,9 +59,11 @@ export function detectExtension(timeoutMs = 500) {
       if (event.data.source === SOURCE && event.data.type === 'SCRAPER_EXT_PONG') {
         finish({
           installed: true,
-          version: String(event.data.version || '1.1.0'),
+          version: String(event.data.version || '2.1.0'),
           paired: Boolean(event.data.paired),
-          capabilities: event.data.capabilities || ['fetch']
+          capabilities: event.data.capabilities || ['fetch'],
+          hardware: event.data.hardware || null,
+          policy: event.data.policy || null
         });
       }
     };
@@ -84,7 +83,6 @@ export function detectExtension(timeoutMs = 500) {
         : { installed: false, version: '', paired: false });
     }, timeoutMs);
 
-    // Second wakeup ping in case Chrome is mid-waking the content bridge or MV3 worker.
     const secondPingTimer = timeoutMs > 220 ? setTimeout(sendPing, 180) : null;
 
     window.addEventListener('message', onMessage);
@@ -132,7 +130,7 @@ export function executeTicket(ticket, timeoutMs = TICKET_TIMEOUT_MS) {
   });
 }
 
-export function pairExtension({ serverBase, apiBase, userId } = {}) {
+export function pairExtension({ serverBase, apiBase, userId, edition = 'client' } = {}) {
   if (typeof window === 'undefined') return Promise.resolve({ ok: false });
   return new Promise((resolve) => {
     let settled = false;
@@ -157,7 +155,8 @@ export function pairExtension({ serverBase, apiBase, userId } = {}) {
           type: 'SCRAPER_EXT_PAIR',
           serverBase: serverBase || window.location.origin,
           apiBase: resolveAbsoluteApiBase(apiBase),
-          userId
+          userId,
+          edition
         },
         window.location.origin
       );
@@ -167,22 +166,12 @@ export function pairExtension({ serverBase, apiBase, userId } = {}) {
   });
 }
 
-/**
- * Start the relay loop.
- *
- * @param {object} options
- * @param {string} options.apiBase        e.g. '/api'
- * @param {object} [options.headers]      auth / identity headers
- * @param {string} [options.userId]
- * @param {function} [options.onStatus]   ({ installed, connected, relayed, lastError })
- * @param {function} [options.onTicket]   (ticket) => void   observation hook
- * @returns {{stop: function, status: function, poke: function}}
- */
 export function startRelayAgent(options = {}) {
   const {
     apiBase = '/api',
     headers = {},
     userId = '',
+    edition = 'client',
     onStatus = () => {},
     onTicket = () => {},
     intervalMs = HEARTBEAT_MS
@@ -192,9 +181,8 @@ export function startRelayAgent(options = {}) {
     return { stop() {}, status: () => ({ installed: false }), poke() {} };
   }
 
-  // One agent per tab: two views must never execute the same ticket twice.
   if (singleton) {
-    singleton.update({ apiBase, headers, userId, onStatus, onTicket });
+    singleton.update({ apiBase, headers, userId, edition, onStatus, onTicket });
     return singleton;
   }
 
@@ -205,12 +193,14 @@ export function startRelayAgent(options = {}) {
     version: '',
     capabilities: [],
     relayed: 0,
+    policy: null,
+    hardware: null,
     lastError: '',
     lastHeartbeatAt: null,
     running: true
   };
 
-  let current = { apiBase, headers, userId, onStatus, onTicket, intervalMs };
+  let current = { apiBase, headers, userId, edition, onStatus, onTicket, intervalMs };
   let timer = null;
   let backoffIndex = 0;
   let inFlight = false;
@@ -219,9 +209,7 @@ export function startRelayAgent(options = {}) {
   function emit() {
     try {
       current.onStatus({ ...state });
-    } catch (error) {
-      // A broken listener must not stop the relay.
-    }
+    } catch (_) {}
   }
 
   async function heartbeatOnce() {
@@ -231,10 +219,14 @@ export function startRelayAgent(options = {}) {
       state.version = detected.version || state.version;
       state.capabilities = detected.capabilities?.length ? detected.capabilities : state.capabilities;
       state.paired = Boolean(detected.paired);
+      if (detected.hardware) state.hardware = detected.hardware;
+      if (detected.policy) state.policy = detected.policy;
     }
 
-    if (!state.installed) {
-      state.connected = false;
+    if (state.installed) {
+      // The extension owns the server heartbeat and executes its own tickets.
+      // This page agent only acts as a fallback when no extension is installed.
+      state.connected = Boolean(state.paired || state.policy);
       emit();
       return;
     }
@@ -243,25 +235,43 @@ export function startRelayAgent(options = {}) {
       const paired = await pairExtension({
         serverBase: window.location.origin,
         apiBase: current.apiBase,
-        userId: current.userId
+        userId: current.userId,
+        edition: current.edition
       });
       state.paired = Boolean(paired?.ok);
     }
+
+    const hwPayload = state.hardware || {
+      ramGb: Number(navigator.deviceMemory) || 8,
+      cpuCores: Number(navigator.hardwareConcurrency) || 6
+    };
 
     const res = await fetch(`${current.apiBase}/scrape/extension-heartbeat`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-scraper-extension': state.version || '1.1.0',
+        'x-scraper-extension': state.version || '2.1.0',
+        'x-scraper-edition': current.edition || 'client',
+        'x-scraper-source': 'page',
         ...(current.userId ? { 'x-user-id': current.userId } : {}),
         ...current.headers
       },
       body: JSON.stringify({
-        installed: true,
-        version: state.version || '1.1.0',
+        installed: false,
+        source: 'page',
+        edition: current.edition || 'client',
+        version: state.version || '2.1.0',
         capabilities: state.capabilities,
-        ramGb: Number(navigator.deviceMemory) || 8,
-        cpuCores: Number(navigator.hardwareConcurrency) || 6
+        ramGb: Number(hwPayload.ramGb) || 8,
+        freeRamGb: Number(hwPayload.freeRamGb) || 0,
+        freeRamEstimated: hwPayload.freeRamEstimated !== false,
+        activityState: hwPayload.activityState || 'active',
+        speedMode: hwPayload.speedMode || 'auto',
+        cpuCores: Number(hwPayload.cpuCores) || 6,
+        cpuModel: hwPayload.cpuModel || '',
+        cpuLoadPct: Number(hwPayload.cpuLoadPct) || 0,
+        osLabel: hwPayload.osLabel || '',
+        browserName: hwPayload.browserName || ''
       })
     });
 
@@ -271,22 +281,33 @@ export function startRelayAgent(options = {}) {
     state.connected = Boolean(data?.connected);
     state.lastHeartbeatAt = nowIso();
     state.lastError = '';
+    if (data?.policy) {
+      state.policy = data.policy;
+      const nextMs = Number(data.policy.heartbeatIntervalMs);
+      if (Number.isFinite(nextMs) && nextMs >= 1500 && nextMs <= 30000) {
+        current.intervalMs = nextMs;
+      }
+    }
     emit();
 
+    const policy = data?.policy || { enabled: true, maxLanes: 16 };
+    const editionAllowed = current.edition === 'master' ? policy.allowMaster !== false : policy.allowClient !== false;
+    if (policy.enabled === false || !editionAllowed || Number(policy.maxLanes) <= 0) {
+      return;
+    }
+
     const tickets = Array.isArray(data?.tickets) ? data.tickets : [];
-    const devRam = Number(navigator.deviceMemory) || 8;
-    const devCores = Number(navigator.hardwareConcurrency) || 6;
-    const relayConcurrency = devRam <= 4 || devCores <= 2 ? 3 : (devCores >= 12 ? 12 : (devCores >= 8 ? 8 : 5));
+    const devRam = Number(hwPayload.ramGb || navigator.deviceMemory) || 8;
+    const devCores = Number(hwPayload.cpuCores || navigator.hardwareConcurrency) || 6;
+    const hwConcurrency = devRam <= 4 || devCores <= 2 ? 3 : (devCores >= 12 ? 12 : (devCores >= 8 ? 8 : 5));
+    const relayConcurrency = Math.max(1, Math.min(hwConcurrency, Number(policy.maxLanes) || hwConcurrency));
+
     for (let i = 0; i < tickets.length; i += relayConcurrency) {
       if (!state.running) break;
       const chunk = tickets.slice(i, i + relayConcurrency);
       await Promise.allSettled(chunk.map(async (ticket) => {
         if (!state.running) return;
-        try {
-          current.onTicket(ticket);
-        } catch (error) {
-          // observer only
-        }
+        try { current.onTicket(ticket); } catch (_) {}
         const result = await executeTicket(ticket);
         await fetch(`${current.apiBase}/scrape/relay-result`, {
           method: 'POST',
@@ -339,7 +360,6 @@ export function startRelayAgent(options = {}) {
     schedule(pokePending ? 150 : current.intervalMs);
   }
 
-  // Instant wakeup when extension is newly loaded, or tab regains focus.
   const onWindowMessage = (event) => {
     if (event.source !== window || !event.data) return;
     if (event.data.source !== SOURCE) return;
@@ -350,8 +370,33 @@ export function startRelayAgent(options = {}) {
       if (s?.version) state.version = String(s.version);
       if (Array.isArray(s?.capabilities) && s.capabilities.length) state.capabilities = s.capabilities;
       if (s?.paired !== undefined) state.paired = Boolean(s.paired);
+      if (s?.connected !== undefined) state.connected = Boolean(s.connected);
+      if (s?.relayedCount !== undefined) state.relayed = Number(s.relayedCount) || state.relayed;
+      if (s?.policy) state.policy = s.policy;
+      if (s?.ramGb || s?.cpuCores || s?.metrics) {
+        state.hardware = {
+          ramGb: s.ramGb,
+          freeRamGb: s.freeRamGb,
+          freeRamEstimated: s.freeRamEstimated,
+          effectiveFreeRamGb: s.effectiveFreeRamGb,
+          ramSource: s.ramSource,
+          ramOverrideGb: s.ramOverrideGb,
+          cpuCores: s.cpuCores,
+          cpuModel: s.cpuModel,
+          cpuLoadPct: s.cpuLoadPct,
+          activityState: s.activityState,
+          batteryLevel: s.batteryLevel,
+          charging: s.charging,
+          speedMode: s.speedMode,
+          osLabel: s.osLabel,
+          browserName: s.browserName,
+          lanes: s.lanes,
+          plan: s.plan,
+          metrics: s.metrics
+        };
+      }
+      emit();
       if (!wasInstalled || !state.connected) {
-        emit();
         singleton?.poke();
       }
     }
@@ -361,7 +406,7 @@ export function startRelayAgent(options = {}) {
     if (typeof document !== 'undefined' && document.hidden) return;
     try {
       window.postMessage({ type: 'SCRAPER_EXT_PING' }, window.location.origin);
-    } catch (e) {}
+    } catch (_) {}
     singleton?.poke();
   };
 

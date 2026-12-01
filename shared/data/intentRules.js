@@ -5,17 +5,19 @@
  */
 
 export const INTENT_META = {
-  service: { key: 'service', label: 'Services & Trades', badge: 'Service', tone: 'gold', description: 'Contractors, repairs, doctors, clinics, lawyers, agencies & field trades' },
+  healthcare: { key: 'healthcare', label: 'Healthcare & Medical', badge: 'Healthcare', tone: 'emerald', description: 'Hospitals, multi-speciality medical centers, dental clinics, doctors & diagnostic labs' },
+  service: { key: 'service', label: 'Services & Trades', badge: 'Service', tone: 'gold', description: 'Contractors, repairs, lawyers, agencies, salons & field trades' },
   store: { key: 'store', label: 'Product Stores & Malls', badge: 'Store / Retail', tone: 'sapphire', description: 'Retail stores, brand showrooms, supply dealers & shopping malls for specific products' },
-  venue: { key: 'venue', label: 'Venues & Institutions', badge: 'Venue', tone: 'emerald', description: 'Hospitals, schools, colleges, hotels, restaurants, diagnostic labs & gyms' },
+  venue: { key: 'venue', label: 'Hospitality & Education', badge: 'Hospitality / Edu', tone: 'emerald', description: 'Schools, colleges, hotels, restaurants, banquet halls & fitness centers' },
   b2b: { key: 'b2b', label: 'Wholesale & Manufacturing', badge: 'B2B / Factory', tone: 'gold', description: 'Manufacturers, wholesale distributors, stockists & industrial exporters' }
 };
 
 export const SECTOR_INTENT_MAP = {
-  hospitals: 'venue', schools: 'venue', colleges: 'venue', restaurants: 'venue', hotels: 'venue', diagnostics: 'venue', fitness: 'venue', banquet_halls: 'venue',
+  hospitals: 'healthcare', clinics: 'healthcare', dental: 'healthcare', diagnostics: 'healthcare',
+  schools: 'venue', colleges: 'venue', restaurants: 'venue', hotels: 'venue', fitness: 'venue', banquet_halls: 'venue',
   pharmacies: 'store', retail: 'store', kirana: 'store',
   manufacturing: 'b2b', wholesale: 'b2b',
-  clinics: 'service', dental: 'service', contractors: 'service', lawyers: 'service', automotive: 'service',
+  contractors: 'service', lawyers: 'service', automotive: 'service',
   salons: 'service', real_estate: 'service', financial: 'service', it_software: 'service', logistics: 'service', events: 'service', veterinary: 'service',
   photography: 'service', catering: 'service', tent_house: 'service'
 };
@@ -61,16 +63,55 @@ export const PRODUCT_STORE_EXPANSIONS = [
     }
   },
   {
-    key: 'tech_appliance_products',
-    label: 'Electronics, Computer & Mobile Stores',
-    matchRe: /\b(laptops?|desktops?|computers?|smartphones?|mobile\s*phones?|iphones?|tablets?|televisions?|tvs?|refrigerators?|washing\s*machines?|air\s*conditioners?|home\s*appliances?|cctv\s*cameras?|printers?|cameras?)\b/i,
+    key: 'computer_it_products',
+    label: 'Computer, Laptop & IT Hardware Stores',
+    matchRe: /\b(computers?|computer\s*(?:store|stores|shop|shops|showroom|showrooms|hardware|accessories|parts?|peripherals?)|laptops?|desktops?|\bpc\b|pcs\b|gaming\s*pcs?|printers?|scanners?|monitors?|motherboards?|graphics\s*cards?|\bit\s*(?:store|shop|hardware))\b/i,
     byCountry: {
-      IN: ['Electronics & Home Appliance Showrooms', 'Laptop, Computer & Printer Stores', 'Mobile Phone & Smartphone Shops', 'CCTV & Security System Dealers'],
-      US: ['Consumer Electronics & Appliance Stores', 'Computer & Gaming PC Stores', 'Mobile Phone & Carrier Stores', 'Security Camera & Smart Home Stores'],
-      GB: ['Electrical & Appliance Retailers', 'Computer & Laptop Shops', 'Mobile Phone & Tech Stores', 'CCTV & Alarm Supply Shops'],
-      AU: ['Electronics & Whitegoods Stores', 'Computer & IT Retail Shops', 'Mobile Phone & Repair Stores', 'Security & CCTV Dealers'],
-      AE: ['Electronics & Appliance Showrooms', 'Laptop & IT Hardware Stores', 'Smartphone & Gadget Shops', 'CCTV & Surveillance Dealers'],
-      default: ['Electronics & Appliance Showrooms', 'Laptop & Computer Stores', 'Mobile Phone Shops', 'CCTV & Security Dealers']
+      IN: ['Computer & Laptop Stores', 'Computer Hardware & Peripheral Shops', 'Gaming PC & Custom Build Stores', 'IT & Networking Equipment Stores'],
+      US: ['Computer & Laptop Stores', 'Custom PC & Gaming Builders', 'Computer Parts & Peripheral Stores', 'IT Hardware & Networking Suppliers'],
+      GB: ['Computer & Laptop Shops', 'PC Components & Peripheral Stores', 'IT Equipment & Networking Suppliers'],
+      AU: ['Computer & IT Retail Stores', 'PC Parts & Peripheral Shops', 'IT Hardware & Networking Suppliers'],
+      AE: ['Computer & Laptop Showrooms', 'IT Hardware & Peripheral Stores', 'Gaming PC & Accessory Shops'],
+      default: ['Computer & Laptop Stores', 'Computer Hardware & Peripheral Shops', 'IT & Networking Equipment Stores']
+    }
+  },
+  {
+    key: 'mobile_phone_products',
+    label: 'Mobile Phone & Smartphone Stores',
+    matchRe: /\b(smartphones?|mobile\s*phones?|cell\s*phones?|iphones?|tablets?)\b/i,
+    byCountry: {
+      IN: ['Mobile Phone & Smartphone Shops', 'Apple & Samsung Authorized Stores', 'Mobile Accessories & Repair Shops'],
+      US: ['Mobile Phone & Carrier Stores', 'Smartphone & Accessory Retailers', 'Phone Repair & Unlock Shops'],
+      GB: ['Mobile Phone Shops', 'Smartphone & Accessory Stores', 'Phone Repair Centres'],
+      AU: ['Mobile Phone & Carrier Stores', 'Smartphone Accessory Shops', 'Phone Repair Stores'],
+      AE: ['Smartphone & Gadget Shops', 'Mobile Accessory Stores', 'Phone Trading & Repair Shops'],
+      default: ['Mobile Phone & Smartphone Shops', 'Smartphone & Accessory Stores', 'Phone Repair Shops']
+    }
+  },
+  {
+    key: 'tv_appliance_products',
+    label: 'TV, Appliance & Home Electronics Stores',
+    matchRe: /\b(televisions?|tvs?|refrigerators?|washing\s*machines?|air\s*conditioners?|home\s*appliances?|microwaves?|cameras?)\b/i,
+    byCountry: {
+      IN: ['Electronics & Home Appliance Showrooms', 'TV & Home Entertainment Stores', 'Refrigerator & Washing Machine Dealers', 'AC & Kitchen Appliance Showrooms'],
+      US: ['Consumer Electronics & Appliance Stores', 'TV & Home Theater Stores', 'Appliance & Refrigeration Retailers'],
+      GB: ['Electrical & Appliance Retailers', 'TV & Audio Visual Shops', 'Whitegoods & Kitchen Appliance Stores'],
+      AU: ['Electronics & Whitegoods Stores', 'TV & Home Entertainment Retailers', 'Appliance & Refrigeration Stores'],
+      AE: ['Electronics & Appliance Showrooms', 'TV & Home Cinema Stores', 'Kitchen & Home Appliance Trading'],
+      default: ['Electronics & Home Appliance Showrooms', 'TV & Home Entertainment Stores', 'Appliance Showrooms']
+    }
+  },
+  {
+    key: 'security_cctv_products',
+    label: 'CCTV & Security System Dealers',
+    matchRe: /\b(cctv|surveillance\s*(?:camera|system)?|security\s*(?:camera|system|dealer)|biometric|access\s*control|alarm\s*system)\b/i,
+    byCountry: {
+      IN: ['CCTV & Security System Dealers', 'Surveillance Camera Installers', 'Biometric & Access Control Dealers'],
+      US: ['Security Camera & Smart Home Stores', 'CCTV & Alarm System Dealers', 'Access Control Installers'],
+      GB: ['CCTV & Alarm Supply Shops', 'Security System Installers', 'Access Control Specialists'],
+      AU: ['Security & CCTV Dealers', 'Alarm & Surveillance Installers', 'Access Control Suppliers'],
+      AE: ['CCTV & Surveillance Dealers', 'Security Systems Trading', 'Access Control & Biometric Suppliers'],
+      default: ['CCTV & Security System Dealers', 'Surveillance Installers', 'Access Control Dealers']
     }
   },
   {
@@ -140,8 +181,8 @@ export const PRODUCT_STORE_EXPANSIONS = [
   }
 ];
 
-const SERVICE_RE = /\b(services?|plumbers?|plumbing|electricians?|contractors?|repairs?|maintenance|mechanics?|installers?|cleaning|pest\s*control|doctors?|dentists?|lawyers?|advocates?|solicitors?|attorneys?|accountants?|consultants?|agencies|packers|movers|salons?|spas?|borewell|pro\s*services|company\s*formation)\b/i;
-const B2B_RE = /\b(wholesal\w*|distribut\w*|stockist\w*|manufactur\w*|factor(?:y|ies)|exporter\w*|importer\w*|bulk\b)\b/i;
+const SERVICE_RE = /\b(services?|plumbers?|plumbing|electricians?|contractors?|repairs?|maintenance|mechanics?|installers?|cleaning|pest\s*control|doctors?|dentists?|lawyers?|advocates?|solicitors?|attorneys?|accountants?|consultants?|agencies|packers|movers|salons?|spas?|borewell|pro\s*services|company\s*formation|studios?|pilates|yoga|grooming)\b/i;
+const B2B_RE = /\b(wholesal\w*|distribut\w*|stockist\w*|manufactur\w*|factor(?:y|ies)|mills?|exporter\w*|importer\w*|bulk\b)\b/i;
 const STORE_RE = /\b(stores?|shops?|showrooms?|dealers?|retail\w*|merchants?|malls?|supermarkets?|outlets?|boutiques?|mart\b)\b/i;
 
 export function detectClientIntent(rawQuery = '', country = 'IN') {

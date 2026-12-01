@@ -2,9 +2,10 @@
 
 /**
  * server/src/folderStore.js
- * Canonical 1-Folder-Per-Search Hierarchical Index.
- * Strictly 1 Root Folder per unique (query, city, country) search.
- * Inside every 1 Folder: Sub-Categories, Wards/Zones, Contact Segments, and Sweep Runs.
+ * Hierarchical Index with 1 Root Folder per Search Run.
+ * Every new sweep gets its own folder (own sandbox); explicit resume of a run
+ * appends to that same run's folder. Inside every Folder: Sub-Categories,
+ * Wards/Zones, Contact Segments, and Sweep Runs.
  */
 
 const fs = require('fs');
@@ -36,11 +37,20 @@ function slugKey(str) {
   return String(str || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'general';
 }
 
-function makeCanonicalFolderId(query, city, country = 'IN') {
+function makeCanonicalFolderId(query, city, country = 'IN', ownerUserId = '', runKey = '') {
   const qNorm = normalizeCategory(query || 'leads').value || String(query || 'leads');
   const cNorm = normalizeLocation(city || 'city').value || String(city || 'city');
   const cc = String(country || 'IN').toUpperCase();
-  return `fld_${slugKey(qNorm)}__${slugKey(cNorm)}__${cc.toLowerCase()}`;
+  const owner = String(ownerUserId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  const base = `fld_${slugKey(qNorm)}__${slugKey(cNorm)}__${cc.toLowerCase()}`;
+  const ownerPart = owner && owner !== 'default' ? `__${owner.toLowerCase()}` : '';
+  const runPart = runKey ? `__run_${slugKey(runKey).slice(-28)}` : '';
+  return `${base}${ownerPart}${runPart}`;
+}
+
+function getFolderIdForSession(sessionId) {
+  if (!sessionId) return '';
+  return sessionToFolder.get(String(sessionId)) || '';
 }
 
 function makeFolderTitle(query, city, country) {
@@ -80,7 +90,7 @@ function resolveFolder(idOrSession) {
   return mappedId ? foldersMap.get(mappedId) || null : null;
 }
 
-function attachSessionToFolder({ folderId, sessionId, query, city, country, totalZones = 1, completedZones = 0, subcategoriesPlanned = [], status = 'complete', isMaster = false, scope = '', ts = Date.now() }) {
+function attachSessionToFolder({ folderId, sessionId, query, city, country, totalZones = 1, completedZones = 0, subcategoriesPlanned = [], status = 'complete', isMaster = false, scope = '', ownerUserId = 'default', searchSandboxId = '', ts = Date.now() }) {
   const existing = foldersMap.get(folderId);
   const planned = Array.isArray(subcategoriesPlanned) ? subcategoriesPlanned.filter(Boolean) : [];
   if (existing) {
@@ -90,6 +100,8 @@ function attachSessionToFolder({ folderId, sessionId, query, city, country, tota
     existing.completedZones = Math.max(existing.completedZones || 0, Number(completedZones || 0));
     if (isMaster) existing.isMaster = true;
     if (scope && !existing.scope) existing.scope = scope;
+    if (ownerUserId && (!existing.ownerUserId || existing.ownerUserId === 'default')) existing.ownerUserId = ownerUserId;
+    if (searchSandboxId) existing.searchSandboxId = searchSandboxId;
     if (status === 'running') existing.status = 'running';
     existing.updatedAt = Math.max(existing.updatedAt || 0, ts);
   } else {
@@ -101,6 +113,8 @@ function attachSessionToFolder({ folderId, sessionId, query, city, country, tota
       country: String(country || 'IN').toUpperCase(),
       isMaster: Boolean(isMaster),
       scope: scope || (isMaster ? 'district' : 'city'),
+      ownerUserId: ownerUserId || 'default',
+      searchSandboxId: searchSandboxId || (sessionId ? `sbx_${sessionId}` : ''),
       sessionIds: sessionId ? [sessionId] : [],
       runsMeta: {},
       status,
@@ -184,7 +198,11 @@ function initFolderStore() {
       const list = Array.isArray(parsed?.folders) ? parsed.folders : [];
       for (const f of list) {
         if (!f || !f.query) continue;
-        const fid = makeCanonicalFolderId(f.query, f.city, f.country);
+        // Keep run-scoped folder ids stable across restarts; only legacy records
+        // without a usable id are re-keyed to the canonical query/city id.
+        const fid = (f.id && String(f.id).startsWith('fld_'))
+          ? String(f.id)
+          : makeCanonicalFolderId(f.query, f.city, f.country);
         const sids = Array.isArray(f.sessionIds) && f.sessionIds.length ? f.sessionIds : (f.id && !f.id.startsWith('fld_') ? [f.id] : []);
         const status = f.status === 'running' ? 'complete' : (f.status || 'complete');
         if (sids.length === 0) continue;
@@ -226,11 +244,12 @@ function initFolderStore() {
   });
 }
 
-function startFolder({ sessionId, query, city, country, totalZones = 1, completedZones = 0, subcategoriesPlanned = [], isMaster = false, scope = '' }) {
+function startFolder({ sessionId, query, city, country, totalZones = 1, completedZones = 0, subcategoriesPlanned = [], isMaster = false, scope = '', ownerUserId = 'default', searchSandboxId = '', folderId = '' }) {
   if (!sessionId) return null;
-  const fid = makeCanonicalFolderId(query, city, country);
+  // One folder per search run unless the caller explicitly resumes an existing folder.
+  const fid = folderId || makeCanonicalFolderId(query, city, country, ownerUserId, sessionId);
   const folder = attachSessionToFolder({
-    folderId: fid, sessionId, query, city, country, totalZones, completedZones, subcategoriesPlanned, isMaster, scope, status: 'running', ts: Date.now()
+    folderId: fid, sessionId, query, city, country, totalZones, completedZones, subcategoriesPlanned, isMaster, scope, ownerUserId, searchSandboxId, status: 'running', ts: Date.now()
   });
   scheduleSave(true);
   return folder;
@@ -363,10 +382,24 @@ function summarizeFolder(folder) {
   return summary;
 }
 
-function listFolders() {
+function canAccessFolder(folder, viewerUserId = null, isAdmin = false) {
+  if (!folder) return false;
+  if (isAdmin) return true;
+  const uid = String(viewerUserId || '').trim();
+  if (!uid) return false;
+  return String(folder.ownerUserId || 'default') === uid;
+}
+
+function canAccessFolderById(idOrSession, viewerUserId = null, isAdmin = false) {
+  return canAccessFolder(resolveFolder(idOrSession), viewerUserId, isAdmin);
+}
+
+function listFolders(viewerUserId = null, isAdmin = false) {
   backfillFromStore();
+  const uid = String(viewerUserId || '').trim();
   return Array.from(foldersMap.values())
     .filter((f) => !f.userArchived)
+    .filter((f) => canAccessFolder(f, uid, isAdmin))
     .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0))
     .map(summarizeFolder)
     .filter((f) => f && (f.totalLeads > 0 || f.status === 'running'));
@@ -427,7 +460,8 @@ function deleteFolder(idOrSession) {
   return meta;
 }
 
-function purgeFoldersByQuery(rawQuery) {
+function purgeFoldersByQuery(rawQuery, { forcePermanentDelete = false } = {}) {
+  if (!forcePermanentDelete && process.env.ALLOW_DESTRUCTIVE_PURGE !== '1') return 0;
   const qTarget = String(rawQuery || '').trim().toLowerCase();
   if (!qTarget) return 0;
   let removed = 0;
@@ -444,7 +478,8 @@ function purgeFoldersByQuery(rawQuery) {
   return removed;
 }
 
-function resetAllFolders() {
+function resetAllFolders({ forcePermanentDelete = false } = {}) {
+  if (!forcePermanentDelete && process.env.NODE_ENV === 'production') return;
   foldersMap.clear();
   sessionToFolder.clear();
   summaryCache.clear();
@@ -458,10 +493,13 @@ module.exports = {
   updateFolderProgress,
   listFolders,
   listAllFoldersForAdmin,
+  canAccessFolder,
+  canAccessFolderById,
   getFolderDetail,
   deleteFolder,
   purgeFoldersByQuery,
   resetAllFolders,
   makeCanonicalFolderId,
+  getFolderIdForSession,
   slugKey
 };

@@ -9,27 +9,30 @@ import { useLeadsVault } from './hooks/useLeadsVault';
 import { useScrapedFolders } from '@shared/folders/useScrapedFolders';
 import ScrapedFoldersModal from '@shared/folders/ScrapedFoldersModal';
 import { useCityZones } from '@shared/cockpit/useCityZones';
-import CityZonesExplorer from '@shared/cockpit/CityZonesExplorer';
 import CockpitMissionBar from '@shared/cockpit/CockpitMissionBar';
+import ZoneActivityHud from '@shared/cockpit/ZoneActivityHud';
+import CockpitSystemSidebar from '@shared/cockpit/CockpitSystemSidebar';
 import StatTile from '@shared/ui/StatTile';
+import { useExtension } from './context/extensionState';
 import { safeLeadId } from './utils/safeTypes';
 import CommandCenterHeader from './components/CommandCenterHeader';
-import ZoneActivityHud from './components/ZoneActivityHud';
 import LeadsTableView from './components/views/LeadsTableView';
 import CockpitDossierDrawer from './components/dossier/CockpitDossierDrawer';
 import MissionCompleteDrawer from './components/popups/MissionCompleteDrawer';
 import { exportLeadsToVcf } from '../utils/whatsappCatalog';
 import { getSessions, deleteSession, deepEnrichVendor, deepEnrichBatch } from './api';
+import { useUiTheme } from '@shared/ui/uiTheme';
 
 const PENDING_LAUNCH_KEY = 'lp_pending_launch';
 
 export default function CommandCenter({ edition = EDITION_CONFIG }) {
+  const { isAurora } = useUiTheme();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialCountry = (searchParams.get('country') || 'IN').toUpperCase();
   const initialQuery = searchParams.get('q') || searchParams.get('query') || '';
   const initialCity = searchParams.get('city') || '';
-  const initialZoneMode = searchParams.get('zoneMode') === 'smart' ? 'smart' : 'all';
+  const initialZoneMode = searchParams.get('zoneMode') === 'all' ? 'all' : 'smart';
   const [query, setQuery] = useState(initialQuery);
   const [city, setCity] = useState(initialCity);
   const [country, setCountry] = useState(initialCountry);
@@ -42,12 +45,12 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const [sessions, setSessions] = useState([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
   const [isFoldersModalOpen, setIsFoldersModalOpen] = useState(false);
-  const [isZonesModalOpen, setIsZonesModalOpen] = useState(false);
   const autoStartRef = useRef(false);
   const hasExecutedRef = useRef(hasExecutedSearch);
   const scanningRef = useRef(false);
   hasExecutedRef.current = hasExecutedSearch;
 
+  const extension = useExtension();
   const vault = useLeadsVault({ country });
   const scrapedFolders = useScrapedFolders();
   const cityZones = useCityZones({ city, country, initialMode: initialZoneMode });
@@ -103,7 +106,12 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
     onVendorReceived: useCallback((vendor, incomingSessionId) => {
       const targetSid = incomingSessionId || vendor?.sessionId || '';
       if (activeSessionIdRef.current && targetSid && targetSid !== activeSessionIdRef.current) return;
-      if (!activeSessionIdRef.current && targetSid) activeSessionIdRef.current = targetSid;
+      // Never adopt a background search's session before this sandbox starts.
+      if (!activeSessionIdRef.current) {
+        if (!targetSid) return;
+        if (!scanningRef.current && !hasExecutedRef.current) return;
+        activeSessionIdRef.current = targetSid;
+      }
       if (hasExecutedRef.current || scanningRef.current) vault.ingestLead(vendor);
     }, [vault]),
     onActivePoint: useCallback(() => {}, []),
@@ -228,10 +236,11 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       const resumed = await stream.startSweep({
         query, city, country, strategy, zoneMode: cityZones.zoneMode,
         selectedZones: cityZones.selectedZoneNames ? cityZones.effectiveZones : undefined,
-        subcategories: activeSubcategories, startZoneIndex: nextZoneIdx
+        subcategories: activeSubcategories, startZoneIndex: nextZoneIdx,
+        resumeSessionId: activeSessionIdRef.current || undefined
       });
       if (resumed?.sessionId) activeSessionIdRef.current = resumed.sessionId;
-      toast.success(`Resuming from zone ${nextZoneIdx + 1}…`);
+      toast.success('Resuming sweep…');
     } catch (_) { toast.error('Failed to resume sweep.'); }
   }, [query, city, country, strategy, cityZones, activeSubcategories, stream]);
 
@@ -271,7 +280,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const pageCount = vault.pageCount;
 
   return (
-    <div className="lp-canvas-bg lp-cockpit-shell lp-cockpit--aurora">
+    <div className={`lp-canvas-bg lp-cockpit-shell ${isAurora ? 'lp-cockpit--pearl' : 'lp-cockpit--aurora'}`}>
       <CommandCenterHeader
         navigate={navigate}
         activeTab={activeTab}
@@ -288,31 +297,27 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       />
 
       <main className="lp-cockpit-main">
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-          <div className="lp-cockpit-deck-aurora">
+        <div className="lp-cockpit-split">
+        <div className="lp-cockpit-left">
+          <div className={isAurora ? 'lp-cockpit-deck-pearl' : 'lp-cockpit-deck-aurora'}>
             <CockpitMissionBar
               query={query}
               city={city}
               country={country}
-              zoneCount={cityZones.effectiveZones?.length || 0}
-              zoneLabel="Zones"
               scanning={stream.scanning}
               onNewSearch={handleNewSearch}
               onStopSweep={handleStopSweep}
-              onInspectZones={() => setIsZonesModalOpen(true)}
               onExportCsv={() => vault.exportCsv(`${query || 'leads'}_${city || country}.csv`)}
             />
             <ZoneActivityHud
               activePoint={stream.activePoint}
               sweepProgress={stream.sweepProgress}
               scanning={stream.scanning}
-              totalLeads={Math.max(vault.metrics.total, stream.scanning ? Number(stream.sweepProgress?.vendorsFound || 0) : 0)}
-              totalPhones={Math.max(vault.metrics.withPhone, stream.scanning ? Number(stream.sweepProgress?.phonesFound || 0) : 0)}
-              telemetry={stream.telemetry || stream.health}
+              totalLeads={vault.metrics.total}
+              totalPhones={vault.metrics.withPhone}
+              telemetry={stream.telemetry}
               onResumeSweep={handleResumeSweep}
-              onInspectZones={() => setIsZonesModalOpen(true)}
-              onExportCsv={() => vault.exportCsv(`${query || 'leads'}_${city || country}.csv`)}
-              zonesCount={cityZones.effectiveZones?.length || 0}
+              zonesCount={Number(stream.sweepProgress?.totalMandalsAcrossAll || stream.currentRun?.totalZones || 0)}
             />
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(148px, 1fr))', gap: 10 }}>
               <StatTile
@@ -402,26 +407,13 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
               </div>
             )}
         </div>
+        <CockpitSystemSidebar
+          extension={extension}
+          scanning={stream.scanning}
+          isMaster={Boolean(edition.isMaster)}
+        />
+        </div>
       </main>
-
-      <CityZonesExplorer
-        showInlineBar={false}
-        city={city}
-        country={country}
-        zoneData={cityZones.zoneData}
-        loading={cityZones.loading}
-        zoneMode={cityZones.zoneMode}
-        onChangeMode={cityZones.setZoneMode}
-        effectiveZones={cityZones.effectiveZones}
-        selectedZoneNames={cityZones.selectedZoneNames}
-        onToggleZone={cityZones.toggleZoneName}
-        onSelectAllZones={cityZones.selectAllZones}
-        onSetZoneSubset={cityZones.setZoneSubset}
-        onSweepSelected={(zonesSubset) => handleStartSweep(undefined, zonesSubset)}
-        scanning={stream.scanning}
-        externalModalOpen={isZonesModalOpen}
-        onCloseExternalModal={() => setIsZonesModalOpen(false)}
-      />
 
       <ScrapedFoldersModal
         isOpen={isFoldersModalOpen} onClose={() => setIsFoldersModalOpen(false)}
@@ -431,7 +423,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
           const detail = await scrapedFolders.loadFolderScope(folder.id, {});
           if (detail?.leads?.length) exportLeadsToVcf(detail.leads, `${folder.query}_${folder.city}_contacts`);
         }}
-        onResumeFolder={async (id) => { const r = await scrapedFolders.resumeFolder(id); if (r?.sessionId) activeSessionIdRef.current = r.sessionId; setHasExecutedSearch(true); toast.success('Resumed remaining zones into folder.'); }}
+        onResumeFolder={async (id) => { const r = await scrapedFolders.resumeFolder(id); if (r?.sessionId) activeSessionIdRef.current = r.sessionId; setHasExecutedSearch(true); toast.success('Resumed sweep into folder.'); }}
         onDeleteFolder={async (id) => { const r = await scrapedFolders.deleteFolder(id, { activeSessionId: activeSessionIdRef.current, query, city }); if (r?.shouldClearCockpit) { if (stream.scanning) stream.stopSweep?.(); activeSessionIdRef.current = ''; vault.clearVault(); setSelectedVendor(null); } }}
       />
 

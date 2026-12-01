@@ -252,6 +252,13 @@ function applyUniversalFilters(leads = [], filters = {}) {
   let list = Array.isArray(leads) ? leads : [];
   const f = filters || {};
 
+  // Tenant boundary: callers that are not admin must pass their user id here.
+  // Leads without an owner are legacy/vault records and are admin-only.
+  if (f.ownerUserId) {
+    const owner = String(f.ownerUserId);
+    list = list.filter((l) => String(l.ownerUserId || '') === owner);
+  }
+
   if (f.country) {
     const c = String(f.country).toUpperCase();
     list = list.filter((l) => l.country && l.country.toUpperCase() === c);

@@ -3,8 +3,9 @@
  * Browser Extension Detection & Blind Ticket Execution Bridge.
  */
 
+export const OFFICIAL_EDGE_STORE_URL = 'https://microsoftedge.microsoft.com/addons/detail/gcmknikiliglejekhghkdplkjgkjjkdm';
 export const EXTENSION_DOWNLOAD_URL = '/api/scrape/extension-download';
-export const EXTENSION_STORE_URL = String(import.meta.env.VITE_EXTENSION_STORE_URL || '').trim();
+export const EXTENSION_STORE_URL = String(import.meta.env.VITE_EXTENSION_STORE_URL || OFFICIAL_EDGE_STORE_URL).trim();
 
 export function detectRamExtension(timeoutMs = 500) {
   if (typeof window === 'undefined' || typeof document === 'undefined') {

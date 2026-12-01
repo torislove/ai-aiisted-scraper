@@ -161,7 +161,7 @@ function createRateLimiter({ windowMs = 15 * 60 * 1000, max = 100, message = 'To
   let lastPrune = Date.now();
 
   return (req, res, next) => {
-    if (process.env.NODE_ENV !== 'production' || isRealLoopback(req)) {
+    if (process.env.NODE_ENV !== 'production') {
       return next();
     }
     const now = Date.now();

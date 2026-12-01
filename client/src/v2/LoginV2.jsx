@@ -7,7 +7,7 @@ import {
 import BrandLogo from './components/BrandLogo';
 import DevSkipAuth from './components/DevSkipAuth';
 import LoginBrandPane, { LoginTopbar, GoogleMark, passwordStrength, useGoogleGsiSlot } from '@shared/auth/LoginBrandPane';
-import { openPortalLogin } from './utils/editionSwitch';
+import { requestEditionSwitch } from '@shared/utils/editionCompareHelpers';
 import {
   AUTH_REQUIRED, confirmPasswordReset, fetchAuthConfig,
   loginWithFirebaseGoogle, loginWithGoogle, loginWithPassword, registerWithPassword, requestPasswordReset, useAuthSession
@@ -16,6 +16,12 @@ import './login.css';
 
 export default function LoginV2({ variant = 'client', initialMode = 'signin' }) {
   const isMaster = variant === 'master';
+  const switchPortal = (target) => {
+    if ((target === 'master') === isMaster) return;
+    requestEditionSwitch(target, {
+      destination: target === 'client' && mode === 'signup' ? '/signup' : '/login'
+    });
+  };
   const navigate = useNavigate();
   const location = useLocation();
   const activeSession = useAuthSession();
@@ -178,7 +184,7 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
               <button
                 type="button"
                 className={`login-portal-pill ${!isMaster ? 'is-active' : ''}`}
-                onClick={() => openPortalLogin('client', navigate, mode === 'signup' ? 'signup' : 'signin')}
+                onClick={() => switchPortal('client')}
               >
                 <Laptop size={12} />
                 <span>Client Portal</span>
@@ -186,7 +192,7 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
               <button
                 type="button"
                 className={`login-portal-pill ${isMaster ? 'is-active' : ''}`}
-                onClick={() => openPortalLogin('master', navigate)}
+                onClick={() => switchPortal('master')}
               >
                 <Server size={12} />
                 <span>Master Fleet</span>

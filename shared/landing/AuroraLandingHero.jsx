@@ -6,6 +6,7 @@ import QueryBubbles3D from './QueryBubbles3D';
 import './auroraLanding.css';
 
 export default function AuroraLandingHero({
+  edition = 'client',
   country = 'IN',
   setCountry,
   query = '',
@@ -99,6 +100,7 @@ export default function AuroraLandingHero({
         <div className="aurora__search">
           {customSearchBar || (
             <OmniSearchBar
+              edition={edition}
               variant="aurora"
               query={query}
               setQuery={setQuery}
@@ -108,7 +110,7 @@ export default function AuroraLandingHero({
               setCountry={setCountry}
               suggestFn={suggestFn}
               onStart={(subs, payload) => onSearch?.(subs, payload)}
-              ctaLabel="Find leads"
+              ctaLabel={edition === 'master' ? 'Sweep territory' : 'Find leads'}
             />
           )}
         </div>

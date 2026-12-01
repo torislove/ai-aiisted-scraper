@@ -1,0 +1,120 @@
+/* ============================================================================
+   Liquid-glass browser marks (Chrome · Firefox · Edge)
+   Scoped entirely to .bx-glass so it is safe in every app and theme.
+   ========================================================================== */
+
+.bx-glass {
+  --bx-rx: 0deg;
+  --bx-ry: 0deg;
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-radius: 30%;
+  isolation: isolate;
+  transform-style: preserve-3d;
+  perspective: 620px;
+  background:
+    linear-gradient(150deg, rgba(255, 255, 255, 0.94), rgba(226, 244, 247, 0.52));
+  box-shadow:
+    0 18px 34px -20px rgba(6, 78, 82, 0.55),
+    0 2px 6px -2px rgba(8, 23, 38, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  flex: 0 0 auto;
+}
+
+.bx-glass--lg {
+  animation: bx-float 7s ease-in-out infinite alternate;
+}
+
+.bx-glass__glow {
+  position: absolute;
+  inset: -22%;
+  z-index: -1;
+  border-radius: 50%;
+  filter: blur(16px);
+  opacity: 0.55;
+  background: radial-gradient(circle at 50% 50%, var(--bx-tone, rgba(15, 157, 143, 0.55)), transparent 68%);
+}
+
+.bx-glass--tone-live { --bx-tone: rgba(16, 185, 129, 0.55); }
+.bx-glass--tone-standby { --bx-tone: rgba(245, 158, 11, 0.5); }
+.bx-glass--tone-paused { --bx-tone: rgba(225, 29, 72, 0.48); }
+.bx-glass--tone-direct { --bx-tone: rgba(8, 145, 178, 0.5); }
+
+.bx-glass__bezel {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 1),
+    inset 0 -12px 20px -14px rgba(13, 148, 136, 0.5),
+    inset 0 10px 18px -14px rgba(255, 255, 255, 0.95);
+  pointer-events: none;
+}
+
+.bx-glass__mark {
+  position: relative;
+  width: 64%;
+  height: 64%;
+  transform: translateZ(16px) rotateX(var(--bx-rx)) rotateY(var(--bx-ry));
+  transition: transform 90ms linear;
+  filter: drop-shadow(0 7px 10px rgba(8, 23, 38, 0.22));
+  will-change: transform;
+}
+
+.bx-glass--sm .bx-glass__mark {
+  transform: none;
+  filter: drop-shadow(0 3px 5px rgba(8, 23, 38, 0.2));
+}
+
+.bx-glass__spec {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    radial-gradient(58% 38% at 30% 10%, rgba(255, 255, 255, 0.95), transparent 62%),
+    linear-gradient(112deg, transparent 38%, rgba(255, 255, 255, 0.65) 48%, transparent 58%);
+  background-size: 100% 100%, 240% 240%;
+  background-position: 0 0, 145% 0;
+  mix-blend-mode: screen;
+  opacity: 0.9;
+}
+
+.bx-glass--lg .bx-glass__spec {
+  animation: bx-sheen 7.5s ease-in-out infinite;
+}
+
+.bx-glass__ring {
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  border: 1px solid var(--bx-tone, rgba(15, 157, 143, 0.5));
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.bx-glass--tone-live .bx-glass__ring { animation: bx-pulse 2.6s ease-in-out infinite; }
+
+@keyframes bx-float {
+  0% { transform: translateY(-2px) rotate(-0.6deg); }
+  100% { transform: translateY(3px) rotate(0.6deg); }
+}
+
+@keyframes bx-sheen {
+  0%, 68% { background-position: 0 0, 145% 0; }
+  100% { background-position: 0 0, -70% 0; }
+}
+
+@keyframes bx-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.99); }
+  50% { opacity: 0.75; transform: scale(1.02); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bx-glass--lg { animation: none; }
+  .bx-glass__spec { animation: none !important; background-position: 0 0, 60% 0; }
+  .bx-glass__ring { animation: none !important; }
+  .bx-glass__mark { transform: none !important; }
+}

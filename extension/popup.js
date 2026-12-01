@@ -1,16 +1,15 @@
-/**
- * popup.js — Scraper.co.in RAM Turbo Live Hardware & Speed Telemetry
- * ============================================================================
- * Instant-render cockpit:
- *  - Displays native client PC hardware (Cores, Total RAM, Free RAM bar, Dynamic Lanes)
- *  - Real-time speedometer (req/s), latency gauge, verified lead counts
- *  - One-click launch to local/remote Command Center and diagnostic export
- * ============================================================================
- */
+// Toolbar monitor for local hardware, governor plan, and Cockpit status.
 
 (function initPopup() {
   let latestState = null;
   const isFile = location.protocol === 'file:';
+  const manifestVersion = (() => {
+    try {
+      return chrome?.runtime?.getManifest?.()?.version || '2.1.0';
+    } catch (_) {
+      return '2.1.0';
+    }
+  })();
 
   const els = {
     led: document.getElementById('led'),
@@ -19,6 +18,9 @@
     version: document.getElementById('version'),
     hwCpu: document.getElementById('hw-cpu'),
     hwLanes: document.getElementById('hw-lanes'),
+    hwSource: document.getElementById('hw-source'),
+    speedPills: document.getElementById('speed-pills'),
+    ramOverride: document.getElementById('ram-override'),
     ramUsageText: document.getElementById('ram-usage-text'),
     ramPct: document.getElementById('ram-pct'),
     ramBar: document.getElementById('ram-bar'),
@@ -29,14 +31,14 @@
     siteCount: document.getElementById('site-count'),
     open: document.getElementById('open-cmd'),
     openMaster: document.getElementById('open-master'),
-    extractTab: document.getElementById('extract-tab-btn'),
     syncBtn: document.getElementById('sync-btn'),
     offlineCount: document.getElementById('offline-count'),
     pair: document.getElementById('pair-btn'),
-    diag: document.getElementById('diag-btn'),
     wildcard: document.getElementById('wildcard-btn'),
     error: document.getElementById('last-error')
   };
+
+  if (els.version) els.version.textContent = `v${manifestVersion}`;
 
   function setTone(tone) {
     if (els.led) els.led.className = `led is-${tone}`;
@@ -54,53 +56,49 @@
     }
   }
 
-  // Quick initial hardware detection directly inside popup context
   async function renderHardwareNow() {
     let ram = Number(navigator.deviceMemory) || 8;
     let cores = Number(navigator.hardwareConcurrency) || 8;
-    let free = Math.round(ram * 0.5);
+    let free = 0;
+    let measured = false;
 
     try {
-      if (chrome?.system?.memory?.getInfo) {
-        const mem = await chrome.system.memory.getInfo();
-        const gb = (b) => Math.round((Number(b) || 0) / (1024 * 1024 * 1024));
-        ram = gb(mem?.capacity) || ram;
-        free = gb(mem?.availableCapacity) || free;
+      const sysApi = globalThis.chrome?.['system'];
+      if (sysApi?.memory?.getInfo) {
+        const mem = await sysApi.memory.getInfo();
+        const gb = (b) => Number(((Number(b) || 0) / (1024 * 1024 * 1024)).toFixed(1));
+        ram = Math.round(gb(mem?.capacity)) || ram;
+        free = gb(mem?.availableCapacity) || 0;
+        measured = free > 0;
       }
-      if (chrome?.system?.cpu?.getInfo) {
-        const cpu = await chrome.system.cpu.getInfo();
+      if (sysApi?.cpu?.getInfo) {
+        const cpu = await sysApi.cpu.getInfo();
         cores = Number(cpu?.numOfProcessors) || cores;
         if (cpu?.modelName && els.hwCpu) {
-          els.hwCpu.textContent = `${cpu.modelName.slice(0, 22)} (${cores}C)`;
+          els.hwCpu.textContent = `${cpu.modelName.slice(0, 18)} (${cores}C)`;
         }
       }
-    } catch (e) {}
+    } catch (_) {}
 
     if (els.hwCpu && !els.hwCpu.textContent.includes('(')) {
       els.hwCpu.textContent = `${cores} CPU Cores`;
     }
 
-    const freePct = ram > 0 ? Math.min(100, Math.max(10, Math.round((free / ram) * 100))) : 50;
+    const measuredFree = (typeof measured !== 'undefined' && measured) || free > 0;
+    const freePct = measuredFree && ram > 0 ? Math.min(100, Math.max(1, Math.round((free / ram) * 100))) : 0;
+    if (els.hwSource) els.hwSource.textContent = measuredFree ? 'MEASURED' : 'DECLARED';
     if (els.ramUsageText) {
-      els.ramUsageText.textContent = `RAM: ${ram} GB Total · ${free} GB Free`;
+      els.ramUsageText.textContent = measuredFree
+        ? `RAM: ${ram} GB total · ${free} GB free`
+        : `RAM: ${ram} GB total · free memory not exposed`;
     }
-    if (els.ramPct) {
-      els.ramPct.textContent = `${freePct}% Available`;
-    }
-    if (els.ramBar) {
-      els.ramBar.style.width = `${freePct}%`;
-    }
-
-    let lanes = 4;
-    if (ram >= 32) lanes = 16;
-    else if (ram >= 16) lanes = 12;
-    else if (ram >= 8) lanes = 8;
-    if (els.hwLanes) els.hwLanes.textContent = `${lanes} Turbo Lanes`;
+    if (els.ramPct) els.ramPct.textContent = measuredFree ? `${freePct}% Free` : 'Estimated';
+    if (els.ramBar) els.ramBar.style.width = `${freePct}%`;
   }
 
   function send(type, extra = {}) {
     if (isFile || !chrome?.runtime?.sendMessage) {
-      return Promise.resolve({ ok: false, error: 'Must be opened in Chrome toolbar.' });
+      return Promise.resolve({ ok: false, error: 'Open via browser toolbar.' });
     }
     return new Promise((resolve) => {
       let settled = false;
@@ -110,9 +108,7 @@
         clearTimeout(timer);
         resolve(value);
       };
-      const timer = setTimeout(() => {
-        done({ ok: false, error: 'timeout', timedOut: true });
-      }, 1600);
+      const timer = setTimeout(() => done({ ok: false, error: 'timeout', timedOut: true }), 1600);
       try {
         chrome.runtime.sendMessage({ type, ...extra }, (response) => {
           if (chrome.runtime.lastError) {
@@ -131,74 +127,88 @@
     latestState = state || null;
     if (!state || state.ok === false) {
       setTone('off');
-      if (els.status) els.status.textContent = state?.timedOut ? 'WAKING UP…' : 'STANDBY';
-      if (!state?.timedOut && state?.error) {
-        setError(state.error);
-      } else {
-        setError('');
-      }
+      if (els.status) els.status.textContent = state?.timedOut ? 'WAKING WORKER...' : 'COCKPIT STANDBY';
+      setError(!state?.timedOut && state?.error ? state.error : '');
       return;
     }
 
-    if (els.version) els.version.textContent = `v${state.version || '2.0.0'}`;
+    if (els.version) els.version.textContent = `v${state.version || manifestVersion}`;
 
     const ram = Number(state.ramGb) || 8;
-    const free = Number(state.freeRamGb) || Math.round(ram * 0.5);
+    const plan = state.plan || {};
+    const free = Number(state.effectiveFreeRamGb) > 0
+      ? Number(state.effectiveFreeRamGb)
+      : Number(state.freeRamGb) || 0;
+    const measured = state.freeRamEstimated === false && free > 0;
     const cores = Number(state.cpuCores) || 8;
-    const model = state.cpuModel ? state.cpuModel.slice(0, 22) : '';
+    const cpuLoad = Number(state.cpuLoadPct) || 0;
+    const model = state.cpuModel ? state.cpuModel.slice(0, 16) : `${cores}C`;
 
     if (els.hwCpu) {
-      els.hwCpu.textContent = model ? `${model} (${cores}C)` : `${cores} Cores`;
+      els.hwCpu.textContent = cpuLoad > 0 ? `${model} · ${cpuLoad}%` : `${cores} Cores (${state.osLabel || 'PC'})`;
     }
 
-    const freePct = ram > 0 ? Math.min(100, Math.max(10, Math.round((free / ram) * 100))) : 50;
-    if (els.ramUsageText) els.ramUsageText.textContent = `RAM: ${ram} GB Total · ${free} GB Free`;
-    if (els.ramPct) els.ramPct.textContent = `${freePct}% Free`;
+    const measuredFree = (typeof measured !== 'undefined' && measured) || free > 0;
+    const freePct = measuredFree && ram > 0 ? Math.min(100, Math.max(1, Math.round((free / ram) * 100))) : 0;
+    if (els.hwSource) els.hwSource.textContent = measuredFree ? 'MEASURED' : 'DECLARED';
+    if (els.ramUsageText) {
+      els.ramUsageText.textContent = measuredFree
+        ? `RAM: ${ram} GB total · ${free} GB free`
+        : `RAM: ${ram} GB total · free memory not exposed`;
+    }
+    if (els.ramPct) els.ramPct.textContent = measuredFree ? `${freePct}% Free` : 'Estimated';
     if (els.ramBar) els.ramBar.style.width = `${freePct}%`;
 
-    const lanes = state.lanes || (ram >= 16 ? 12 : ram >= 8 ? 8 : 4);
-    if (els.hwLanes) els.hwLanes.textContent = `${lanes} Turbo Lanes`;
+    const policy = state.policy || {};
+    const lanes = Number.isFinite(Number(state.lanes)) ? Number(state.lanes) : 0;
+    if (els.hwLanes) {
+      els.hwLanes.textContent = lanes > 0
+        ? `${lanes} Active Lanes · ${plan.reason || 'governed'}`
+        : '0 Lanes · paused for safety';
+    }
+    Array.from(els.speedPills?.children || []).forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.mode === (state.speedMode || 'auto'));
+    });
+    if (els.ramOverride && document.activeElement !== els.ramOverride) {
+      els.ramOverride.value = String(Number(state.ramOverrideGb) || 0);
+    }
 
-    // Metrics
     const metrics = state.metrics || {};
     if (els.metricSpeed) els.metricSpeed.textContent = (metrics.reqPerSec || 0).toFixed(1);
-    if (els.metricLatency) els.metricLatency.textContent = `~${metrics.avgLatencyMs || 240}ms avg latency`;
+    if (els.metricLatency) els.metricLatency.textContent = `~${metrics.avgLatencyMs || 0}ms avg response`;
     if (els.count) els.count.textContent = String(state.relayedCount || 0);
 
     const kb = Math.round((metrics.totalBytesRelayed || 0) / 1024);
     if (els.bytesRelayed) {
-      els.bytesRelayed.textContent = kb > 1024
-        ? `${(kb / 1024).toFixed(1)} MB total routed`
-        : `${kb} KB total routed`;
+      els.bytesRelayed.textContent = kb > 1024 ? `${(kb / 1024).toFixed(1)} MB synced` : `${kb} KB synced`;
     }
 
-    const sites = state.sites || {};
     if (els.siteCount) {
-      els.siteCount.textContent = sites.ok
-        ? `All 5 sovereign markets & ${sites.requiredCount || 36} sources active (Client + Master).`
-        : `${sites.grantedCount || 0} of ${sites.requiredCount || 36} sources granted.`;
+      if (policy.enabled === false) {
+        els.siteCount.textContent = policy.pausedReason || 'Paused dynamically by server policy.';
+      } else {
+        els.siteCount.textContent = `Client & Master ready · ${lanes} lane(s) now · server cap ${policy.maxLanes ?? 0} · ${plan.freeEstimated ? 'free RAM estimated' : 'free RAM measured'}`;
+      }
     }
 
     const offCount = Number(state.offlineQueuedCount || 0);
     if (els.offlineCount) els.offlineCount.textContent = String(offCount);
 
-    if (state.paused) {
+    if (state.paused || policy.enabled === false) {
       setTone('warn');
-      if (els.status) els.status.textContent = 'PAUSED';
+      if (els.status) els.status.textContent = 'POLICY PAUSED';
     } else if (state.offlineMode || state.lastError === 'standby_offline') {
       setTone('warn');
-      if (els.status) els.status.textContent = offCount > 0 ? `OFFLINE VAULT · ${offCount} CACHED` : 'OFFLINE EDGE READY';
+      if (els.status) els.status.textContent = 'WAITING FOR SERVER';
     } else if (!state.paired) {
       setTone('live');
-      if (els.status) els.status.textContent = offCount > 0 ? `STANDBY · ${offCount} CACHED` : 'READY · OFFLINE & ONLINE';
-    } else if (!sites.ok) {
-      setTone('warn');
-      if (els.status) els.status.textContent = 'PERMISSIONS NEEDED';
+      if (els.status) els.status.textContent = 'READY FOR COCKPIT';
     } else {
       setTone('live');
-      if (els.status) els.status.textContent = 'CONNECTED · ALWAYS ON';
+      if (els.status) els.status.textContent = 'COCKPIT CONNECTED';
     }
 
+    const sites = state.sites || {};
     if (els.wildcard) els.wildcard.hidden = Boolean(sites.wildcard) || !state.paired;
     setError(state.lastError && state.lastError !== 'standby_offline' ? `Notice: ${state.lastError}` : '');
   }
@@ -212,16 +222,13 @@
     const paired = String(latestState?.serverBase || '').replace(/\/+$/, '');
     try {
       if (chrome?.tabs?.query) {
-        const tabs = await chrome.tabs.query({});
+        const tabs = await chrome.tabs.query({ url: ['http://localhost/*', 'http://127.0.0.1/*'] });
         const urls = (tabs || [])
           .map((t) => String(t.url || ''))
           .filter((u) => /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(u));
-        if (urls.length) {
-          const origin = new URL(urls[0]).origin;
-          return origin.replace(/\/+$/, '');
-        }
+        if (urls.length) return new URL(urls[0]).origin.replace(/\/+$/, '');
       }
-    } catch (e) {}
+    } catch (_) {}
     if (paired) return paired;
     return 'https://scraper.co.in';
   }
@@ -239,7 +246,7 @@
     const targetOrigin = new URL(target).origin;
     try {
       if (chrome?.tabs?.query) {
-        const tabs = await chrome.tabs.query({});
+        const tabs = await chrome.tabs.query({ url: `${targetOrigin}/*` });
         const match = (tabs || []).find((t) => String(t.url || '').startsWith(targetOrigin));
         if (match?.id) {
           await chrome.tabs.update(match.id, { active: true });
@@ -255,24 +262,12 @@
         window.close();
         return;
       }
-    } catch (e) {}
+    } catch (_) {}
     if (!isFile) window.open(target, '_blank', 'noopener');
   }
 
   els.open?.addEventListener('click', () => openWorkspace('client'));
   els.openMaster?.addEventListener('click', () => openWorkspace('master'));
-
-  els.extractTab?.addEventListener('click', async () => {
-    if (els.extractTab) els.extractTab.disabled = true;
-    const res = await send('SCRAPER_EXT_EXTRACT_TAB');
-    if (els.extractTab) els.extractTab.disabled = false;
-    if (res?.ok && res.item) {
-      setError(`Saved offline: ${res.item.phones?.length || 0} phone(s), ${res.item.emails?.length || 0} email(s).`);
-    } else {
-      setError(res?.error === 'open_webpage_first' ? 'Open any http/https business page tab first.' : (res?.error || 'Could not extract tab.'));
-    }
-    await refresh();
-  });
 
   els.syncBtn?.addEventListener('click', async () => {
     if (els.syncBtn) els.syncBtn.disabled = true;
@@ -283,36 +278,9 @@
 
   els.pair?.addEventListener('click', async () => {
     if (els.pair) els.pair.disabled = true;
-    const result = await send('SCRAPER_EXT_HEARTBEAT');
-    try {
-      const h = await fetch('http://127.0.0.1:5002/api/health');
-      if (h.ok) setError('');
-      else if (result?.ok === false) setError(result.reason || 'Backend health check returned ' + h.status);
-    } catch (_) {
-      if (result?.ok === false) setError(result.reason || 'Backend :5002 offline — start dev server.');
-    }
+    await send('SCRAPER_EXT_HEARTBEAT');
     if (els.pair) els.pair.disabled = false;
     await refresh();
-  });
-
-  els.diag?.addEventListener('click', async () => {
-    const info = {
-      timestamp: new Date().toISOString(),
-      extensionVersion: '2.0.0',
-      hardware: {
-        ram: els.ramUsageText?.textContent || '',
-        cpu: els.hwCpu?.textContent || '',
-        lanes: els.hwLanes?.textContent || ''
-      },
-      state: latestState
-    };
-    const jsonStr = JSON.stringify(info, null, 2);
-    try {
-      await navigator.clipboard.writeText(jsonStr);
-      alert('Diagnostic telemetry copied to clipboard!\n\n' + jsonStr.slice(0, 300) + '...');
-    } catch (e) {
-      alert('Extension Status:\n' + jsonStr.slice(0, 400));
-    }
   });
 
   els.wildcard?.addEventListener('click', async () => {
@@ -322,12 +290,26 @@
     await refresh();
   });
 
+  els.speedPills?.addEventListener('click', async (event) => {
+    const button = event.target.closest?.('.speed-pill');
+    if (!button) return;
+    const mode = button.dataset.mode || 'auto';
+    await send('SCRAPER_EXT_SET_SPEED_MODE', { mode });
+    await refresh();
+  });
+
+  els.ramOverride?.addEventListener('change', async () => {
+    const ramGb = Number(els.ramOverride.value) || 0;
+    await send('SCRAPER_EXT_SET_RAM_OVERRIDE', { ramGb });
+    await refresh();
+  });
+
   renderHardwareNow();
 
   if (isFile) {
     setTone('warn');
     if (els.status) els.status.textContent = 'TOOLBAR PREVIEW';
-    setError('Click the RAM Turbo extension icon in your browser toolbar.');
+    setError('Click the extension icon in your browser toolbar.');
     return;
   }
 

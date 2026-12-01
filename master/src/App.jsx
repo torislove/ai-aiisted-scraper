@@ -9,6 +9,7 @@ import {
   AUTH_REQUIRED, fetchAuthConfig, getCachedAuthConfig, logout, useAuthSession
 } from './v2/auth';
 import { ExtensionProvider } from './v2/context/ExtensionContext';
+import EditionSwitchHost from '@shared/ui/EditionSwitchHost';
 import './v2/v2.css';
 import './v2/whiteTheme.css';
 import './v2/designSystem.css';
@@ -200,6 +201,7 @@ export default function App() {
       />
 
       <ExtensionProvider>
+        <EditionSwitchHost />
         <Suspense fallback={<PageLoader />}>
           <Routes>
             <Route path="/" element={<LandingLayout />}>

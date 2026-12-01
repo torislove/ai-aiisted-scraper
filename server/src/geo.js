@@ -92,10 +92,10 @@ function resolveCityKey(rawLocation, countryCode = '') {
         country: ccFilter || 'IN',
         center: { lat: gnPlace.lat, lng: gnPlace.lng },
         bounds: {
-          north: gnPlace.lat + degPad,
-          south: gnPlace.lat - degPad,
-          east: gnPlace.lng + degPad * 1.3,
-          west: gnPlace.lng - degPad * 1.3
+          minLat: gnPlace.lat - degPad,
+          maxLat: gnPlace.lat + degPad,
+          minLng: gnPlace.lng - degPad * 1.3,
+          maxLng: gnPlace.lng + degPad * 1.3
         },
         radiusKm,
         isGeoNames: true,
@@ -126,7 +126,7 @@ function prioritizeTargetWard(zones, location) {
 /**
  * Synchronous zone resolver (reads disk/memory OSM cache first, then KNOWN_CITIES fallback).
  */
-function resolveZones(location, countryCode = 'IN', zoneMode = 'all') {
+function resolveZones(location, countryCode = 'IN', zoneMode = 'smart') {
   const normCountry = String(countryCode || 'IN').toUpperCase();
   const key = resolveCityKey(location, normCountry) || resolveCityKey(location);
   const cityData = key ? KNOWN_CITIES[key] : null;
@@ -174,7 +174,7 @@ function resolveZones(location, countryCode = 'IN', zoneMode = 'all') {
  * Full Async Zero-Cost OSM Planet + Nominatim Polygon + Offline GeoNames resolver.
  * Merges authoritative curated landmark seeds with full municipal QLever OSM + GeoNames coverage.
  */
-async function resolveZonesAsync(location, countryCode = 'IN', { zoneMode = 'all', lockCountry = false } = {}) {
+async function resolveZonesAsync(location, countryCode = 'IN', { zoneMode = 'smart', lockCountry = false } = {}) {
   let normCountry = assertCountryEnabled(countryCode || 'IN');
   const hasExplicitSuffix = /,\s*[A-Za-z]{2,}\s*$/.test(String(location || ''));
   const sameCountryKey = resolveCityKey(location, normCountry);

@@ -1,12 +1,12 @@
 /**
  * deviceRamEngine.js
- * Desktop: Extension-first full local RAM relay & telemetry.
+ * Desktop: Cockpit-scoped User-RAM hardware probe, server-policy lane controller & telemetry.
  * Mobile: Bounded Mobile RAM (200 / 300 / 600 lead cap) + IndexedDB cold spill.
  */
 
-import { ALL_BUILTIN_ENGINES, THREE_BUILTIN_ENGINES, DEVICE_REQUIREMENTS } from '@shared/data/builtinEngines';
 import { isMobileDevice, getMobileRamProfile } from '@shared/utils/deviceDetect';
 import { spillLeadsToVault } from '@shared/utils/idbLeadVault';
+import { detectUserBrowser } from './browserDetect';
 import {
   EXTENSION_DOWNLOAD_URL,
   EXTENSION_STORE_URL,
@@ -14,29 +14,85 @@ import {
   executeBlindTicketInExtension
 } from '@shared/utils/extensionBridge';
 
+export const HARDWARE_TIERS = [
+  { tier: 'lite', badge: 'Lite', ram: '2–4 GB', parallelZones: 2, speed: 'Balanced' },
+  { tier: 'eco', badge: 'Eco', ram: '4–6 GB', parallelZones: 3, speed: 'Smooth' },
+  { tier: 'turbo', badge: 'Turbo', ram: '8–12 GB', parallelZones: 8, speed: 'High' },
+  { tier: 'ultra', badge: 'Ultra', ram: '16–32+ GB', parallelZones: 12, speed: 'Maximum' }
+];
+
 export {
-  ALL_BUILTIN_ENGINES,
-  THREE_BUILTIN_ENGINES,
-  DEVICE_REQUIREMENTS,
   EXTENSION_DOWNLOAD_URL,
   EXTENSION_STORE_URL,
   detectRamExtension,
   executeBlindTicketInExtension
 };
 
+let cachedGpuLabel = null;
+
+export function detectPcEnvironment() {
+  if (typeof navigator === 'undefined') {
+    return { osLabel: 'Server', gpuLabel: 'Headless', browserName: 'Chromium' };
+  }
+  const plat = String(navigator.userAgentData?.platform || navigator.platform || '').toLowerCase();
+  const ua = String(navigator.userAgent || '').toLowerCase();
+  let osLabel = 'Desktop PC';
+  if (plat.includes('win') || ua.includes('windows')) osLabel = 'Windows';
+  else if (plat.includes('mac') || ua.includes('macintosh')) osLabel = 'macOS';
+  else if (ua.includes('android')) osLabel = 'Android';
+  else if (/iphone|ipad|ipod/.test(ua)) osLabel = 'iOS';
+  else if (plat.includes('linux') || ua.includes('linux')) osLabel = 'Linux';
+
+  if (cachedGpuLabel === null && typeof document !== 'undefined') {
+    cachedGpuLabel = 'Integrated GPU';
+    try {
+      const canvas = document.createElement('canvas');
+      const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+      if (gl) {
+        const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+        const raw = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+        if (raw) {
+          cachedGpuLabel = String(raw)
+            .replace(/ANGLE\s*\([^,]*,\s*/i, '')
+            .replace(/Direct3D[^)]*\)/gi, '')
+            .replace(/vs_\d+_\d+.*$/i, '')
+            .replace(/\)$/, '')
+            .trim()
+            .slice(0, 40) || 'Hardware GPU';
+        }
+        gl.getExtension('WEBGL_lose_context')?.loseContext?.();
+      }
+    } catch (_) {
+      cachedGpuLabel = 'Standard Graphics';
+    }
+  }
+
+  const browser = detectUserBrowser();
+  return {
+    osLabel,
+    gpuLabel: cachedGpuLabel || 'Hardware GPU',
+    browserName: browser.name,
+    browserSlug: browser.slug
+  };
+}
+
 export function detectDeviceHardware() {
   const mobileDevice = isMobileDevice();
+  const env = detectPcEnvironment();
   if (typeof navigator === 'undefined') {
     return {
       ramGb: 8,
+      freeRamGb: 4,
       cpuCores: 6,
+      cpuModel: '',
+      cpuLoadPct: 0,
       isEstimatedRam: true,
       isMobile: false,
       mobileProfile: getMobileRamProfile({ parallelZones: 5 }),
       tier: 'turbo',
-      tierLabel: 'Turbo Hardware Mode (5 Parallel Zones)',
+      tierLabel: 'Turbo Resource Profile',
       parallelZones: 5,
-      expectedSpeed: '~120–170 leads/min'
+      ...env
     };
   }
 
@@ -47,43 +103,41 @@ export function detectDeviceHardware() {
 
   let tier = 'eco';
   let parallelZones = 3;
-  let tierLabel = 'Eco Hardware Mode (3 Parallel Zones)';
-  let expectedSpeed = '~55–85 leads/min';
+  let tierLabel = 'Eco Resource Profile';
 
   if (saveData || ramGb <= 2 || cpuCores <= 2) {
     tier = 'lite';
     parallelZones = 2;
-    tierLabel = 'Lite Mode (2 Parallel Zones)';
-    expectedSpeed = '~35–55 leads/min';
+    tierLabel = 'Lite Resource Profile';
   } else if (hasDeviceMem && ramGb <= 4) {
     tier = 'eco';
     parallelZones = 3;
-    tierLabel = 'Eco Hardware Mode (3 Parallel Zones)';
-    expectedSpeed = '~60–90 leads/min';
+    tierLabel = 'Eco Resource Profile';
   } else if (!mobileDevice && (ramGb >= 12 || (cpuCores >= 12 && (!hasDeviceMem || ramGb >= 8)))) {
     tier = 'ultra';
-    parallelZones = 8;
-    tierLabel = 'Ultra Hardware Swarm (8 Parallel Zones)';
-    expectedSpeed = '~240–320 leads/min';
+    parallelZones = 12;
+    tierLabel = 'Ultra Resource Profile';
   } else if (ramGb >= 6 || cpuCores >= 4) {
     tier = 'turbo';
-    parallelZones = mobileDevice ? 3 : 5;
-    tierLabel = mobileDevice ? 'Mobile Turbo PWA Mode (3 Parallel Lanes)' : 'Turbo Hardware Mode (5 Parallel Zones)';
-    expectedSpeed = mobileDevice ? '~65–95 leads/min' : '~120–170 leads/min';
+    parallelZones = mobileDevice ? 3 : 8;
+    tierLabel = mobileDevice ? 'Mobile Turbo Profile' : 'Turbo Resource Profile';
   }
 
   const mobileProfile = getMobileRamProfile({ ramGb, cpuCores, parallelZones });
 
   return {
     ramGb,
+    freeRamGb: Number((ramGb * 0.52).toFixed(1)),
     cpuCores,
+    cpuModel: '',
+    cpuLoadPct: 0,
     isEstimatedRam: !hasDeviceMem,
     isMobile: mobileDevice,
     mobileProfile,
     tier,
     tierLabel: mobileDevice ? mobileProfile.tierLabel : tierLabel,
     parallelZones: mobileDevice ? mobileProfile.workerConcurrency : parallelZones,
-    expectedSpeed
+    ...env
   };
 }
 
@@ -107,6 +161,7 @@ export function startLocalDeviceRamEngine({
   category,
   location,
   country = 'IN',
+  edition = 'client',
   apiBase = '',
   headers = {},
   onStats
@@ -128,10 +183,11 @@ export function startLocalDeviceRamEngine({
       const params = new URLSearchParams({
         category: category || 'Businesses',
         location: location || 'Hyderabad',
-        country: country || 'IN'
+        country: country || 'IN',
+        edition
       });
       const planRes = await fetch(`${base}/api/scrape/zone-plan?${params.toString()}`, {
-        headers: { ...headers },
+        headers: { ...headers, 'x-scraper-edition': edition },
         signal: controller.signal
       });
       if (!planRes.ok || stopped) return;
@@ -141,17 +197,17 @@ export function startLocalDeviceRamEngine({
 
       onStats?.({
         hardware,
+        policy: planData?.policy || null,
         completedZones: 0,
         totalZones: zones.length,
         dedupedInRam: 0,
         done: true
       });
-    } catch (e) {
+    } catch (_) {
       cleanup();
     }
   })();
 
-  // Desktop Extension Blind Ticket Relay Loop (skipped on mobile phones)
   let relayTimer = null;
   if (!hardware.isMobile) {
     const runRelayPoll = async () => {
@@ -163,34 +219,59 @@ export function startLocalDeviceRamEngine({
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'x-scraper-extension': extInfo.version || '1.0.0',
+            'x-scraper-extension': extInfo.version || '2.1.0',
+            'x-scraper-edition': edition,
             ...headers
           },
           signal: controller.signal,
           body: JSON.stringify({
             installed: true,
-            version: extInfo.version || '1.0.0',
+            edition,
+            version: extInfo.version || '2.1.0',
             ramGb: hardware.ramGb,
-            cpuCores: hardware.cpuCores
+            freeRamGb: hardware.freeRamGb,
+            cpuCores: hardware.cpuCores,
+            osLabel: hardware.osLabel,
+            browserName: hardware.browserName
           })
         });
         if (!hbRes.ok || stopped) return;
         const hbData = await hbRes.json();
+        const policy = hbData?.policy || { enabled: true, maxLanes: hardware.parallelZones };
+        if (policy.enabled === false) return;
+
+        const editionAllowed = edition === 'master' ? policy.allowMaster !== false : policy.allowClient !== false;
+        if (!editionAllowed) return;
+
         const tickets = Array.isArray(hbData?.tickets) ? hbData.tickets : [];
-        for (const ticket of tickets) {
-          if (stopped) break;
-          const result = await executeBlindTicketInExtension(ticket);
-          await fetch(`${base}/api/scrape/relay-result`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...headers },
-            signal: controller.signal,
-            body: JSON.stringify({
-              ticketId: ticket.ticketId,
-              signature: ticket.signature,
-              ...result
-            })
-          }).catch(() => {});
-        }
+        if (!tickets.length) return;
+        const policyCap = Math.max(1, Number(policy.maxLanes) || hardware.parallelZones);
+        const laneConcurrency = Math.min(tickets.length, policyCap, Math.max(2, hardware.parallelZones || 4));
+        const cursor = { i: 0, completed: 0 };
+        const runLane = async () => {
+          while (!stopped && cursor.i < tickets.length) {
+            const ticket = tickets[cursor.i++];
+            const result = await executeBlindTicketInExtension(ticket);
+            cursor.completed += 1;
+            await fetch(`${base}/api/scrape/relay-result`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', ...headers },
+              signal: controller.signal,
+              body: JSON.stringify({
+                ticketId: ticket.ticketId,
+                signature: ticket.signature,
+                ...result
+              })
+            }).catch(() => {});
+          }
+        };
+        await Promise.all(Array.from({ length: laneConcurrency }, () => runLane()));
+        onStats?.({
+          hardware,
+          policy,
+          relayedTickets: cursor.completed,
+          done: false
+        });
       } catch (_) { /* ignore */ }
     };
     runRelayPoll();

@@ -39,7 +39,7 @@ function registerGeoRoutes(app) {
     try {
       const city = String(req.query.city || req.query.location || '').trim();
       const country = assertCountryEnabled(req.query.country || 'IN');
-      const zoneMode = String(req.query.zoneMode || req.query.mode || 'all').toLowerCase() === 'smart' ? 'smart' : 'all';
+      const zoneMode = String(req.query.zoneMode || req.query.mode || 'smart').toLowerCase() === 'all' ? 'all' : 'smart';
 
       if (!city) {
         return res.status(400).json({ ok: false, error: 'City parameter required' });

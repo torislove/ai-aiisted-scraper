@@ -7,12 +7,7 @@
  *  2. Secondary Fallback (if QLever unavailable): Wikipedia GeoSearch CDN (~600ms) + Wikidata + Overpass
  */
 
-const USER_AGENT = 'LeadHarvestGeoEngine/2.0 (local-workspace)';
-const QLEVER_URL = 'https://qlever.cs.uni-freiburg.de/api/osm-planet';
-const OVERPASS_MIRRORS = [
-  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
-  'https://overpass-api.de/api/interpreter'
-];
+const { qleverQuery, overpassQuery, geoUserAgent } = require('./geoFetch');
 
 const STRICT_NOISE_RE = /\b(constituency|assembly|lok\s*sabha|rajya\s*sabha|mandal|district|tehsil|taluka|fire|loco\s*shed|workshop|railway|airport|academy|stadium|ground|tower|statue|temple|church|mosque|masjid|hospital|college|school|university|bridge|lake|pond|canal|dam|bhavan|highway|bus\s*stand|depot|rly|bpc|oldage\s*home|old\s*age|office|gate|junction|jn|police)\b/i;
 
@@ -68,15 +63,8 @@ SELECT DISTINCT ?name ?place ?geom WHERE {
   FILTER(geof:sfIntersects(?geom, "POLYGON((${w} ${s}, ${e} ${s}, ${e} ${n}, ${w} ${n}, ${w} ${s}))"^^geo:wktLiteral))
 } LIMIT 3000`;
 
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(`${QLEVER_URL}?query=${encodeURIComponent(sparql)}`, {
-      headers: { Accept: 'application/sparql-results+json', 'User-Agent': USER_AGENT },
-      signal: ctrl.signal
-    });
-    if (!res.ok) return [];
-    const data = await res.json();
+    const data = await qleverQuery(sparql, { timeoutMs, tag: 'qlever-zones' });
     const out = [];
     for (const row of data?.results?.bindings || []) {
       const name = cleanPlaceLabel(row.name?.value);
@@ -95,49 +83,33 @@ SELECT DISTINCT ?name ?place ?geom WHERE {
     return out;
   } catch (_) {
     return [];
-  } finally {
-    clearTimeout(timer);
   }
 }
 
 async function fetchOverpassWards({ bounds }, cityName = '', timeoutMs = 3200) {
   if (!bounds) return [];
   const q = `[out:json][timeout:3];node["place"~"^(suburb|quarter|neighbourhood|borough|ward)$"](${bounds.minLat},${bounds.minLng},${bounds.maxLat},${bounds.maxLng});out body;`;
-  const body = 'data=' + encodeURIComponent(q);
-  for (const mirror of OVERPASS_MIRRORS) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-    try {
-      const res = await fetch(mirror, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': USER_AGENT },
-        body,
-        signal: ctrl.signal
-      });
-      clearTimeout(timer);
-      if (!res.ok) continue;
-      const json = await res.json();
-      if (!Array.isArray(json?.elements)) continue;
-      return json.elements
-        .map((el) => {
-          const name = cleanPlaceLabel(el.tags?.['name:en'] || el.tags?.name || '');
-          const place = el.tags?.place || 'neighbourhood';
-          if (!isCleanPlaceName(name, cityName)) return null;
-          return {
-            name,
-            lat: Number(el.lat),
-            lng: Number(el.lon),
-            placeTag: place,
-            source: 'osm_overpass',
-            weight: PLACE_WEIGHTS[place] || 85
-          };
-        })
-        .filter((z) => z && Number.isFinite(z.lat) && Number.isFinite(z.lng));
-    } catch (_) {
-      clearTimeout(timer);
-    }
+  try {
+    const json = await overpassQuery(q, { timeoutMs, tag: 'overpass-wards' });
+    if (!Array.isArray(json?.elements)) return [];
+    return json.elements
+      .map((el) => {
+        const name = cleanPlaceLabel(el.tags?.['name:en'] || el.tags?.name || '');
+        const place = el.tags?.place || 'neighbourhood';
+        if (!isCleanPlaceName(name, cityName)) return null;
+        return {
+          name,
+          lat: Number(el.lat),
+          lng: Number(el.lon),
+          placeTag: place,
+          source: 'osm_overpass',
+          weight: PLACE_WEIGHTS[place] || 85
+        };
+      })
+      .filter((z) => z && Number.isFinite(z.lat) && Number.isFinite(z.lng));
+  } catch (_) {
+    return [];
   }
-  return [];
 }
 
 async function fetchWikipediaPlaces(lat, lng, radiusKm = 12, cityName = '', timeoutMs = 2400) {
@@ -148,7 +120,7 @@ async function fetchWikipediaPlaces(lat, lng, radiusKm = 12, cityName = '', time
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: ctrl.signal });
+    const res = await fetch(url, { headers: { 'User-Agent': geoUserAgent() }, signal: ctrl.signal });
     if (!res.ok) return [];
     const data = await res.json();
     return (data?.query?.geosearch || [])

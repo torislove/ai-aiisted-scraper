@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Scraper.co.in RAM Turbo</title>
+  <title>Scraper.co.in Web Accelerator</title>
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
@@ -14,37 +14,37 @@
         <span class="pulse-ring"></span>
       </div>
       <div class="head-meta">
-        <div class="kicker">5-Market Edge Accelerator</div>
-        <h1>RAM Turbo <span id="version" class="version-badge">v2.0.0</span></h1>
+        <div class="kicker">Cockpit Accelerator</div>
+        <h1>Web Accelerator <span id="version" class="version-badge">v2.1.0</span></h1>
       </div>
     </div>
 
     <!-- Status Pill -->
     <div class="pill" id="status-pill">
-      <span class="pill-label">ENGINE STATUS</span>
-      <span id="ext-status" class="pill-value">CONNECTED · ALWAYS ON</span>
+      <span class="pill-label">COCKPIT LINK</span>
+      <span id="ext-status" class="pill-value">STANDBY</span>
     </div>
 
-    <!-- Client Hardware Allocation Matrix -->
+    <!-- Client Hardware Matrix -->
     <div class="card-section">
       <div class="section-title">
-        <span>CLIENT PC HARDWARE ALLOCATION</span>
-        <span id="hw-source" class="source-pill">NATIVE HARDWARE</span>
+        <span>LOCAL PC RESOURCES</span>
+        <span id="hw-source" class="source-pill">DETECTING</span>
       </div>
       <div class="hw-grid">
         <div class="hw-item">
-          <span class="hw-label">CPU PROCESSOR</span>
+          <span class="hw-label">PROCESSOR &amp; LOAD</span>
           <b id="hw-cpu" class="hw-val">Detecting...</b>
         </div>
         <div class="hw-item">
-          <span class="hw-label">DYNAMIC TURBO LANES</span>
-          <b id="hw-lanes" class="hw-val highlight">8 Lanes</b>
+          <span class="hw-label">POLICY LANES</span>
+          <b id="hw-lanes" class="hw-val highlight">Checking...</b>
         </div>
       </div>
       <div class="ram-bar-container">
         <div class="ram-meta">
-          <span id="ram-usage-text">RAM: 16 GB Total · 8 GB Available</span>
-          <span id="ram-pct" class="ram-pct">50% Free</span>
+          <span id="ram-usage-text">RAM: Detecting...</span>
+          <span id="ram-pct" class="ram-pct">--% Free</span>
         </div>
         <div class="ram-track">
           <div id="ram-bar" class="ram-fill" style="width: 50%;"></div>
@@ -52,60 +52,71 @@
       </div>
     </div>
 
-    <!-- Live Mission Telemetry -->
+    <!-- Dynamic Speed Governor -->
+    <div class="governor-row">
+      <span class="governor-label">SPEED</span>
+      <div class="speed-pills" id="speed-pills">
+        <button type="button" class="speed-pill" data-mode="eco">Eco</button>
+        <button type="button" class="speed-pill is-active" data-mode="auto">Auto</button>
+        <button type="button" class="speed-pill" data-mode="turbo">Turbo</button>
+      </div>
+    </div>
+    <div class="governor-row">
+      <label class="governor-label" for="ram-override">RAM PROFILE</label>
+      <select id="ram-override" class="ram-select">
+        <option value="0">Auto-detect</option>
+        <option value="4">4 GB</option>
+        <option value="8">8 GB</option>
+        <option value="16">16 GB</option>
+        <option value="32">32 GB</option>
+      </select>
+    </div>
+
+    <!-- Live Task Throughput -->
     <div class="stats-grid">
       <div class="stat-card">
-        <span class="stat-sub">SPEEDOMETER</span>
+        <span class="stat-sub">THROUGHPUT</span>
         <div class="stat-main">
           <b id="metric-speed">0.0</b>
-          <span class="stat-unit">req/s</span>
+          <span class="stat-unit">task/s</span>
         </div>
-        <span id="metric-latency" class="stat-foot">~0ms avg latency</span>
+        <span id="metric-latency" class="stat-foot">~0ms avg response</span>
       </div>
       <div class="stat-card">
-        <span class="stat-sub">VERIFIED LEADS</span>
+        <span class="stat-sub">TASKS COMPLETED</span>
         <div class="stat-main">
           <b id="relay-count" class="emerald-txt">0</b>
-          <span class="stat-unit">routed</span>
+          <span class="stat-unit">synced</span>
         </div>
-        <span id="bytes-relayed" class="stat-foot">0 KB total transfer</span>
+        <span id="bytes-relayed" class="stat-foot">0 KB transferred</span>
       </div>
     </div>
 
-    <!-- Directory Coverage -->
+    <!-- Server Policy Monitor -->
     <div class="note">
       <div class="note-header">
         <span class="radar-dot"></span>
-        <strong>5 Sovereign Markets (IN · US · GB · AU · AE):</strong>
+        <strong>Cockpit Governance:</strong>
       </div>
-      <p id="site-count">Maps, regional directories &amp; live contact pages active via Client &amp; Master.</p>
-    </div>
-
-    <!-- Zero Server Resource Notice -->
-    <div class="note quiet">
-      <strong>Zero-Chromium Speed:</strong> Native TLS &amp; edge tab routing runs on your hardware with live gateway sync to Backend :5002.
+      <p id="site-count">Connected exclusively to Client &amp; Master Command Center under live server policy.</p>
     </div>
 
     <!-- Action Buttons -->
     <div class="actions">
       <div class="action-row">
         <button id="open-cmd" class="btn" type="button">
-          <span>Client Radar</span>
+          <span>Client Cockpit</span>
         </button>
         <button id="open-master" class="btn" type="button" style="background:linear-gradient(135deg,#0f172a,#1e293b);color:#fbbf24;">
-          <span>Master Fleet</span>
+          <span>Master Cockpit</span>
         </button>
       </div>
       <div class="action-row">
-        <button id="extract-tab-btn" class="btn ghost" type="button">Extract This Page</button>
-        <button id="sync-btn" class="btn ghost" type="button">Sync Offline (<span id="offline-count">0</span>)</button>
-      </div>
-      <div class="action-row">
-        <button id="pair-btn" class="btn ghost" type="button">Check Backend</button>
-        <button id="diag-btn" class="btn ghost" type="button">Copy Telemetry</button>
+        <button id="sync-btn" class="btn ghost" type="button">Sync Policy (<span id="offline-count">0</span>)</button>
+        <button id="pair-btn" class="btn ghost" type="button">Refresh Status</button>
       </div>
       <button id="wildcard-btn" class="link" type="button" hidden>
-        + Enable Direct Business Domain Access
+        + Enable Direct Browser Acceleration
       </button>
     </div>
 

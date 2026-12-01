@@ -43,7 +43,11 @@ function resolveTaxonomy(category = '') {
   for (const [key, desc] of Object.entries(TAXONOMY_MAP)) {
     if (low.includes(key)) return desc;
   }
-  return 'Allopathic & Osteopathic Physicians';
+
+  // NPPES rejects "Allopathic & Osteopathic Physicians" as a taxonomy
+  // description (error 14), which made every generic "doctors" sweep return
+  // zero results. An empty description lists all individual providers instead.
+  return '';
 }
 
 function resolveState(city = '') {
@@ -66,26 +70,34 @@ async function scrapeUsNppesDoctors({
   const params = new URLSearchParams({
     version: '2.1',
     city: cleanCity,
-    taxonomy_description: taxonomyDesc,
     limit: String(limit)
   });
+  if (taxonomyDesc) params.set('taxonomy_description', taxonomyDesc);
   if (state) params.set('state', state);
   // Default to individual licensed practitioners (MD, DO, DDS, DMD)
   params.set('enumeration_type', 'NPI-1');
 
-  const url = `https://npiregistry.cms.hhs.gov/api/?${params.toString()}`;
-
-  try {
-    const res = await fetch(url, {
+  const fetchPage = async (searchParams) => {
+    const res = await fetch(`https://npiregistry.cms.hhs.gov/api/?${searchParams.toString()}`, {
       headers: {
         Accept: 'application/json',
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/128.0.0.0 Safari/537.36'
       },
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(7000)]) : AbortSignal.timeout(7000)
     });
+    if (!res.ok) return null;
+    return res.json().catch(() => null);
+  };
 
-    if (!res.ok) return collected;
-    const data = await res.json();
+  try {
+    let data = await fetchPage(params);
+    // Some mapped specialties are rejected by the API (error 14). Retry the
+    // city/state query without the description so the market never goes empty.
+    if (taxonomyDesc && !data?.results?.length) {
+      const retryParams = new URLSearchParams(params);
+      retryParams.delete('taxonomy_description');
+      data = await fetchPage(retryParams);
+    }
     if (!data?.results || !Array.isArray(data.results)) return collected;
 
     for (const r of data.results) {

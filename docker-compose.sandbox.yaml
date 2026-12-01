@@ -36,7 +36,11 @@ services:
       - TLS_SIDECAR_URL=http://tls-sidecar:5003
       - STORAGE_ROOT=/storage
       - SANDBOX_USER_ID=${SANDBOX_ID:-demo}
+      - MEMORY_LIMIT_MB=1024
+      - NODE_OPTIONS=--max-old-space-size=768
+      - ADMIN_VAULT_SYNC_URL=${ADMIN_VAULT_SYNC_URL:-}
       - AUTH_REQUIRED=1
+      - JWT_SECRET=${JWT_SECRET:-sandbox-dev-jwt-secret-change-before-prod}
       - SESSION_SECRET=${SESSION_SECRET:-sandbox-secret-change-me}
       - MASTER_KEY=${MASTER_KEY:-sandbox-master-key-change-me}
     depends_on:

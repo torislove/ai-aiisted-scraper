@@ -231,8 +231,28 @@ export default function AdminConsole({ onLogout }) {
   }, []);
 
   const telemetry = bundle.telemetry;
-  const leads = telemetry?.recentLeads || [];
-  const sweeps = telemetry?.activeSweeps || [];
+  const leads = useMemo(() => {
+    const polled = telemetry?.recentLeads || [];
+    const live = stream?.liveLeads || [];
+    if (!live.length) return polled;
+    const seen = new Set();
+    const merged = [];
+    for (const item of [...live, ...polled]) {
+      if (!item?.id || seen.has(item.id)) continue;
+      seen.add(item.id);
+      merged.push(item);
+      if (merged.length >= 40) break;
+    }
+    return merged;
+  }, [telemetry?.recentLeads, stream?.liveLeads]);
+  const sweeps = useMemo(() => {
+    const list = telemetry?.activeSweeps || [];
+    const pts = stream?.livePoints || {};
+    return list.map((s) => {
+      const livePt = pts[s.sessionId] || pts.active;
+      return livePt ? { ...s, currentZone: livePt.zoneName || s.currentZone, completedZones: livePt.completedZones ?? s.completedZones, etaSec: livePt.cityEtaSec ?? s.etaSec } : s;
+    });
+  }, [telemetry?.activeSweeps, stream?.livePoints]);
   const onlineUsers = telemetry?.onlineUsers ?? 0;
   const rows = useMemo(() => marketRows(bundle.countries), [bundle.countries]);
   const enabledMarkets = rows.filter((row) => row.enabled).length;
@@ -252,7 +272,7 @@ export default function AdminConsole({ onLogout }) {
         user={user}
         onLogout={onLogout}
         stream={stream}
-        health={{ ramMb: bundle.overview?.ramMb || bundle.overview?.metrics?.ramMb, uptime: bundle.overview?.uptime || bundle.overview?.metrics?.uptime }}
+        health={{ ramMb: stream?.hardware?.serverRamMb || telemetry?.ramMb || bundle.overview?.ramMb || bundle.overview?.metrics?.ramMb, uptime: bundle.overview?.uptime || bundle.overview?.metrics?.uptime }}
       />
 
       <div className="ac-work">

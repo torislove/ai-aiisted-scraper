@@ -15,12 +15,14 @@ const cors = require('cors');
 const sse = require('./src/sse');
 const store = require('./src/store');
 const geo = require('./src/geo');
+const { geoStatus } = require('./src/geo/geoFetch');
 const taxonomy = require('./src/taxonomy');
 const folderStore = require('./src/folderStore');
 const orchestrator = require('./src/orchestrator');
 const auth = require('./src/auth');
 const HardwareSafetyEngine = require('./src/services/hardwareSafety');
 const { enrichVendor, enrichBatchLeads, getEnricherStats } = require('./src/services/leadEnricher');
+const { getEngineHealth } = require('./src/services/engineHealth');
 const { computeQualityScore } = require('./src/services/goldenMerger');
 const countryRegistry = require('./src/countryRegistry');
 const {
@@ -123,6 +125,42 @@ function requireAuth(req, res, next) {
 }
 
 // -----------------------------------------------------------------------------
+// Tenant boundary helpers. Every non-admin read/write is scoped to req.user.id.
+// Legacy records without an owner belong to the admin vault only.
+// -----------------------------------------------------------------------------
+function requesterId(req) {
+  const id = String(req.user?.id || req.user?.uid || '').trim();
+  if (id) return id;
+  return process.env.NODE_ENV !== 'production' ? 'default' : '';
+}
+
+function hasAdminRole(req) {
+  return req.user?.role === 'admin' || req.user?.role === 'superadmin';
+}
+
+function tenantFilters(req, extra = {}) {
+  const filters = { ...extra };
+  if (!hasAdminRole(req)) filters.ownerUserId = requesterId(req) || '__unowned__';
+  return filters;
+}
+
+function ownsLead(req, lead) {
+  if (!lead) return false;
+  if (hasAdminRole(req)) return true;
+  const uid = requesterId(req);
+  return Boolean(uid) && String(lead.ownerUserId || '') === uid;
+}
+
+function folderForRequest(req, idOrSession) {
+  const detail = folderStore.getFolderDetail(idOrSession);
+  if (!detail?.folder) return { detail: null, status: 404 };
+  if (!folderStore.canAccessFolder(detail.folder, requesterId(req), hasAdminRole(req))) {
+    return { detail: null, status: 403 };
+  }
+  return { detail, status: 200 };
+}
+
+// -----------------------------------------------------------------------------
 // 1. System Health & Diagnostics
 // -----------------------------------------------------------------------------
 const { registerPublicRoutes } = require('./src/routes/publicApi');
@@ -136,7 +174,8 @@ app.use([
   '/api/scrape/start', '/api/sweep/start', '/api/scrape/omni', '/api/scrape/auto',
   '/api/scrape/jobs', '/api/auto', '/api/omni', '/api/start',
   '/api/scrape/stop', '/api/sweep/stop', '/api/stop', '/api/scrape/resume',
-  '/api/scrape/relay-result', '/api/scrape/extension-sync-offline',
+  '/api/scrape/extension-sync-offline',
+  '/api/scrape/zone-plan', '/api/scrape/client-ingest',
   '/api/master/scrape',
   '/api/folders', '/api/vendors', '/api/leads', '/api/export', '/api/sessions',
   '/api/deep-profile/vendor',
@@ -149,26 +188,65 @@ registerGeoRoutes(app);
 registerMasterRoutes(app, orchestrator);
 registerExtensionRoutes(app);
 
-app.get('/api/health', (req, res) => {
+app.get('/api/health', async (req, res) => {
   const telemetry = HardwareSafetyEngine.getLiveTelemetry(getEnricherStats());
+  let engineHealth;
+  try {
+    engineHealth = await getEngineHealth();
+  } catch (err) {
+    engineHealth = { healthy: false, status: 'degraded', engines: {}, labels: {}, error: err.message };
+  }
   res.json({
     ok: true,
-    status: 'online',
+    status: engineHealth.healthy ? 'online' : 'degraded',
+    degraded: !engineHealth.healthy,
     uptime: Math.round(process.uptime()),
     ramMb: telemetry.serverRamMb,
     ...telemetry,
-    engines: {
-      gosom: 'ready (native go binary)',
-      tlsSidecar: 'ready (primp + curl_cffi)',
-      lightpanda: 'ready (zig cdp)'
-    }
+    engines: engineHealth.labels,
+    engineHealth
   });
 });
 app.get('/api/deep-profile/health', (req, res) => {
   const telemetry = HardwareSafetyEngine.getLiveTelemetry(getEnricherStats());
   res.json({ ok: true, status: 'healthy', ramMb: telemetry.serverRamMb, ...telemetry });
 });
-app.get('/api/diagnostics/selftest', (req, res) => res.json({ ok: true, status: 'pass', tests: [] }));
+function geoModeDetail() {
+  const info = geoStatus();
+  const scope = info.countries.join(', ');
+  if (info.mode === 'self-hosted') return 'Self-hosted · ' + scope + ' · no public rate limit';
+  return 'Public Nominatim/Photon · ' + scope + ' · 1 req/s policy enforced';
+}
+
+app.get('/api/diagnostics/selftest', async (req, res) => {
+  let health;
+  try {
+    health = await getEngineHealth();
+  } catch (err) {
+    health = { healthy: false, engines: {}, labels: {}, error: err.message };
+  }
+  const checks = [
+    { id: 'gosom', ok: Boolean(health.engines?.gosom?.ok), label: 'Native Google Maps engine', detail: health.labels?.gosom || 'unknown' },
+    { id: 'tlsSidecar', ok: Boolean(health.engines?.tlsSidecar?.ok), label: 'TLS directory sidecar', detail: health.labels?.tlsSidecar || 'unknown' },
+    { id: 'lightpanda', ok: health.engines?.lightpanda?.ok !== false, label: 'Lightpanda renderer', detail: health.labels?.lightpanda || 'optional' },
+    {
+      id: 'geocoder',
+      ok: true,
+      label: 'Zone & address geocoder',
+      detail: geoModeDetail()
+    },
+    { id: 'store', ok: typeof store.getAllVendors === 'function', label: 'Lead store', detail: 'journal + city index' },
+    { id: 'folders', ok: typeof folderStore.listFolders === 'function', label: 'Folder store', detail: 'persistent' }
+  ];
+  res.json({
+    ok: checks.every((c) => c.ok),
+    status: checks.every((c) => c.ok) ? 'pass' : 'degraded',
+    keyless: true,
+    apiKeysRequired: 0,
+    geo: geoStatus(),
+    checks
+  });
+});
 
 // -----------------------------------------------------------------------------
 // 2. Authentication System (Client, Master, Admin)
@@ -408,6 +486,7 @@ const handleStartScrape = async (req, res) => {
       zoneMode = 'smart',
       selectedZones,
       resumeSessionId,
+      resumeFolderId,
       sessionId,
       locationMeta
     } = req.body || {};
@@ -415,6 +494,11 @@ const handleStartScrape = async (req, res) => {
     if (!query || !location) {
       return res.status(400).json({ ok: false, error: 'Both query and city/location are required' });
     }
+
+    const requestedMax = (targetLeads === 'all' || targetLeads === 0 || targetLeads === '0')
+      ? 0
+      : Number(targetLeads || limit || 0);
+    const directiveTarget = Number(normalized.directives?.target || 0);
 
     const result = await orchestrator.startSweep({
       query,
@@ -424,11 +508,17 @@ const handleStartScrape = async (req, res) => {
       zoneMode,
       selectedZones: Array.isArray(selectedZones) ? selectedZones : undefined,
       resumeSessionId: resumeSessionId || sessionId,
-      maxLeads: (targetLeads === 'all' || targetLeads === 0 || targetLeads === '0') ? 0 : Number(targetLeads || limit || 0),
+      resumeFolderId: typeof resumeFolderId === 'string' ? resumeFolderId : '',
+      maxLeads: requestedMax > 0 ? requestedMax : (directiveTarget > 0 ? directiveTarget : 0),
       depth: Number(depth || 6),
       extractEmails: extractEmails !== false,
       startZoneIndex: Number(startZoneIndex || 0),
-      locationMeta: locationMeta && typeof locationMeta === 'object' ? locationMeta : undefined
+      locationMeta: locationMeta && typeof locationMeta === 'object' ? locationMeta : undefined,
+      leadFilters: {
+        phonesOnly: Boolean(normalized.directives?.phonesOnly),
+        websiteOnly: Boolean(normalized.directives?.websiteOnly)
+      },
+      ownerUserId: requesterId(req) || 'default'
     });
 
     res.json({
@@ -455,8 +545,11 @@ app.post('/api/start', handleStartScrape);
 
 const handleStopScrape = (req, res) => {
   const sessionId = req.body?.sessionId || req.query?.sessionId;
-  const result = orchestrator.stopSweep(sessionId);
-  res.json(result);
+  const result = orchestrator.stopSweep(sessionId, {
+    ownerUserId: requesterId(req),
+    isAdmin: hasAdminRole(req)
+  });
+  res.status(result.statusCode || 200).json(result);
 };
 
 app.post('/api/scrape/jobs/stop-all', handleStopScrape);
@@ -471,6 +564,9 @@ app.post('/api/scrape/resume', async (req, res) => {
     const detail = folderStore.getFolderDetail(sid);
     if (!detail?.folder) return res.status(404).json({ ok: false, error: 'Session or folder not found' });
     const f = detail.folder;
+    if (!folderStore.canAccessFolder(f, requesterId(req), hasAdminRole(req))) {
+      return res.status(403).json({ ok: false, error: 'This sweep belongs to another workspace.' });
+    }
     countryRegistry.assertCountryEnabled(f.country || 'IN');
     const nextZone = Math.min(Math.max(0, f.completedZones || 0), Math.max(0, (f.totalZones || 1) - 1));
     const lastRunSid = Array.isArray(f.sessionIds) && f.sessionIds.length ? f.sessionIds[f.sessionIds.length - 1] : undefined;
@@ -480,7 +576,8 @@ app.post('/api/scrape/resume', async (req, res) => {
       country: f.country,
       subcategories: f.subcategoriesPlanned?.length ? f.subcategoriesPlanned : undefined,
       startZoneIndex: nextZone,
-      resumeSessionId: lastRunSid
+      resumeSessionId: lastRunSid,
+      ownerUserId: requesterId(req) || 'default'
     });
     res.json(result);
   } catch (err) {
@@ -530,7 +627,7 @@ app.get('/api/sweep/stream/:sessionId', handleSseSessionStream);
 // 7. Vendor Leads & CSV Export
 // -----------------------------------------------------------------------------
 app.get(['/api/vendors', '/api/leads'], (req, res) => {
-  const list = store.getAllVendors(req.query);
+  const list = store.getAllVendors(tenantFilters(req, req.query));
   if (req.query?.format === 'object' || req.path === '/api/leads') {
     return res.json({
       ok: true,
@@ -542,8 +639,32 @@ app.get(['/api/vendors', '/api/leads'], (req, res) => {
   res.json(list);
 });
 
+// Backfill emails + all contact details for existing leads (any country/category).
+app.post(['/api/enrich/backfill-emails', '/api/enrich/emails'], async (req, res) => {
+  try {
+    const { backfillEmails } = require('./src/services/emailBackfill');
+    const body = req.body || {};
+    const result = await backfillEmails({
+      country: String(body.country || '').toUpperCase(),
+      query: String(body.query || ''),
+      city: String(body.city || ''),
+      ownerUserId: hasAdminRole(req) ? '' : (requesterId(req) || '__unowned__'),
+      limit: Number(body.limit ?? 500),
+      concurrency: Number(body.concurrency ?? 8),
+      dryRun: Boolean(body.dryRun),
+      emailsOnly: body.emailsOnly !== false
+    });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 app.post(['/api/vendors/:id/deep-enrich', '/api/deep-profile/vendor/:id', '/api/vendors/:id/enrich'], async (req, res) => {
   try {
+    const lead = store.getVendorById(req.params.id);
+    if (!lead) return res.status(404).json({ ok: false, error: 'Lead not found' });
+    if (!ownsLead(req, lead)) return res.status(403).json({ ok: false, error: 'This lead belongs to another workspace.' });
     const result = await enrichVendor(req.params.id, req.body);
     res.json(result);
   } catch (err) {
@@ -553,7 +674,16 @@ app.post(['/api/vendors/:id/deep-enrich', '/api/deep-profile/vendor/:id', '/api/
 
 app.post('/api/leads/deep-enrich-batch', async (req, res) => {
   try {
-    const ids = req.body?.ids || req.body?.vendorIds || [];
+    const requestedIds = req.body?.ids ?? req.body?.vendorIds;
+    if (!Array.isArray(requestedIds)) {
+      return res.status(400).json({ ok: false, error: 'ids must be an array' });
+    }
+    const ids = requestedIds;
+    if (ids.length === 0) return res.json({ ok: true, results: [], enriched: 0, total: 0 });
+    const denied = ids.filter((id) => !ownsLead(req, store.getVendorById(id)));
+    if (denied.length > 0) {
+      return res.status(403).json({ ok: false, error: 'One or more leads belong to another workspace.' });
+    }
     const sessionId = req.body?.sessionId || null;
     const result = await enrichBatchLeads(ids, sessionId);
     res.json(result);
@@ -564,7 +694,7 @@ app.post('/api/leads/deep-enrich-batch', async (req, res) => {
 
 app.get(['/api/export/csv', '/api/sessions/export'], (req, res) => {
   const sessionId = req.query.sessionId || null;
-  const csvData = store.exportCsv(sessionId, req.query || {});
+  const csvData = store.exportCsv(sessionId, tenantFilters(req, req.query || {}));
   const filename = safeContentDispositionFilename(`leads_${sessionId || 'export'}_${Date.now()}.csv`);
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
@@ -574,20 +704,6 @@ app.get(['/api/export/csv', '/api/sessions/export'], (req, res) => {
 // -----------------------------------------------------------------------------
 // 8. Admin Panel Endpoints (:5175)
 // -----------------------------------------------------------------------------
-const SOVEREIGN_NATION_SPECS = [
-  { code: 'IN', name: 'India', flag: '🇮🇳', dialPrefix: '91', currency: 'INR' },
-  { code: 'US', name: 'United States', flag: '🇺🇸', dialPrefix: '1', currency: 'USD' },
-  { code: 'GB', name: 'United Kingdom', flag: '🇬🇧', dialPrefix: '44', currency: 'GBP' },
-  { code: 'AU', name: 'Australia', flag: '🇦🇺', dialPrefix: '61', currency: 'AUD' },
-  { code: 'AE', name: 'United Arab Emirates', flag: '🇦🇪', dialPrefix: '971', currency: 'AED' },
-  { code: 'CA', name: 'Canada', flag: '🇨🇦', dialPrefix: '1', currency: 'CAD' },
-  { code: 'DE', name: 'Germany', flag: '🇩🇪', dialPrefix: '49', currency: 'EUR' },
-  { code: 'FR', name: 'France', flag: '🇫🇷', dialPrefix: '33', currency: 'EUR' },
-  { code: 'IE', name: 'Ireland', flag: '🇮🇪', dialPrefix: '353', currency: 'EUR' },
-  { code: 'NZ', name: 'New Zealand', flag: '🇳🇿', dialPrefix: '64', currency: 'NZD' },
-  { code: 'SG', name: 'Singapore', flag: '🇸🇬', dialPrefix: '65', currency: 'SGD' }
-];
-
 const SUBSCRIPTION_PLANS = {
   starter: { id: 'starter', name: 'Starter Tier', credits: 5000, price: '$0 (Early Access)', maxConcurrent: 2 },
   pro: { id: 'pro', name: 'Professional Tier', credits: 50000, price: '$0 (Early Access)', maxConcurrent: 8 },
@@ -598,13 +714,24 @@ const SUBSCRIPTION_PLANS = {
 // Admin Protection & Authorization Middleware
 // -----------------------------------------------------------------------------
 function requireAdmin(req, res, next) {
+  const masterKey = String(process.env.MASTER_KEY || '').trim();
+  const suppliedMaster = String(req.headers['x-master-key'] || '').trim();
+  if (masterKey && suppliedMaster && masterKey.length === suppliedMaster.length) {
+    try {
+      if (require('crypto').timingSafeEqual(Buffer.from(masterKey), Buffer.from(suppliedMaster))) {
+        req.adminUser = { id: 'usr_admin_vault_sync', role: 'admin', name: 'Sandbox Vault Sync' };
+        return next();
+      }
+    } catch (_) {}
+  }
   const isDev = process.env.NODE_ENV !== 'production';
+  const allowQuery = String(req.originalUrl || req.url || '').includes('/stream');
   // Only allow unauthenticated bypass if explicitly enabled via ALLOW_DEV_AUTO_AUTH=1 on real loopback
-  if (isDev && isRealLoopback(req) && process.env.ALLOW_DEV_AUTO_AUTH === '1' && !getBearerToken(req)) {
+  if (isDev && isRealLoopback(req) && process.env.ALLOW_DEV_AUTO_AUTH === '1' && !getBearerToken(req, { allowQuery })) {
     req.adminUser = auth.getAllUsers().find(u => u.role === 'admin') || auth.getUserById('usr_admin_001');
     return next();
   }
-  const token = getBearerToken(req);
+  const token = getBearerToken(req, { allowQuery });
   if (!token) {
     return res.status(401).json({ ok: false, success: false, message: 'Admin authentication required' });
   }
@@ -840,9 +967,12 @@ app.post('/api/admin/countries/:code/toggle', (req, res) => {
 app.post('/api/admin/data/purge-query', (req, res) => {
   try {
     const q = String(req.body?.query || '').trim();
+    const force = Boolean(req.body?.confirmPermanentPurge === true);
     const clearCaches = req.body?.clearCaches !== false;
-    const purged = q ? store.purgeLeadsByQuery(q) : { removedCount: 0, affectedSessions: [] };
-    const removedFolders = q && folderStore.purgeFoldersByQuery ? folderStore.purgeFoldersByQuery(q) : 0;
+    const purged = (q && force) ? store.purgeLeadsByQuery(q, { forcePermanentDelete: true }) : { removedCount: 0, affectedSessions: [] };
+    const removedFolders = (q && force && folderStore.purgeFoldersByQuery)
+      ? folderStore.purgeFoldersByQuery(q, { forcePermanentDelete: true })
+      : 0;
     if (clearCaches) {
       try { require('./src/engines/osmPoi').clearOsmCache?.(); } catch (_) {}
       try { require('./src/geo/dynamicZones').clearDynamicZoneCache?.(); } catch (_) {}
@@ -874,6 +1004,8 @@ app.get('/api/admin/telemetry/live', (req, res) => {
 
     return {
       sessionId: s.id,
+      ownerUserId: s.ownerUserId || 'default',
+      searchSandboxId: s.searchSandboxId || '',
       query: s.query,
       location: s.location || s.city,
       country: s.country || 'IN',
@@ -890,6 +1022,8 @@ app.get('/api/admin/telemetry/live', (req, res) => {
       engines: s.engineCounts || {}
     };
   });
+
+  const liveHw = HardwareSafetyEngine.getLiveTelemetry(getEnricherStats());
 
   const recentLeads = vault.recentLeads.map(l => ({
     id: l.id,
@@ -913,6 +1047,8 @@ app.get('/api/admin/telemetry/live', (req, res) => {
     success: true,
     onlineUsers: sseStats.total || 0,
     sseStats,
+    ramMb: liveHw.serverRamMb,
+    hardwareTelemetry: liveHw,
     activeSweeps,
     recentLeads,
     vaultMetrics: {
@@ -982,6 +1118,10 @@ app.get('/api/admin/folders/all', (req, res) => {
     total: folders.length,
     folders
   });
+});
+
+app.get('/api/admin/stream', (req, res) => {
+  sse.addClient(req, res, { isAdminMonitor: true });
 });
 
 app.get('/api/admin/customers/activity', (req, res) => {
@@ -1102,9 +1242,37 @@ app.post('/api/admin/data/reset-leads', (req, res) => {
       message: 'Explicit confirmReset: "CONFIRM_RESET" confirmation required to purge the permanent vault.'
     });
   }
-  store.resetLeads();
-  folderStore.resetAllFolders();
+  store.resetLeads({ forcePermanentDelete: true });
+  folderStore.resetAllFolders({ forcePermanentDelete: true });
   res.json({ ok: true, success: true, message: 'Leads database and folders reset successfully' });
+});
+
+app.post('/api/admin/vault/ingest', (req, res) => {
+  const incoming = Array.isArray(req.body?.leads) ? req.body.leads : [];
+  let saved = 0;
+  for (const raw of incoming) {
+    if (!raw || (!raw.name && !raw.title)) continue;
+    const out = store.saveVendor(raw, raw.sessionId || `vault_sync_${raw.sandboxOriginId || 'sandbox'}`);
+    if (out) saved += 1;
+  }
+  res.json({ ok: true, success: true, ingested: saved });
+});
+
+app.get('/api/admin/vault/leads', (req, res) => {
+  const summary = store.getVaultSummary({ recentLimit: 0 });
+  const folders = folderStore.listAllFoldersForAdmin ? folderStore.listAllFoldersForAdmin() : [];
+  const limit = Math.min(Math.max(1, Number(req.query.limit) || 100), 500);
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const all = store.getAllVendors().map(shapeVaultLead);
+  const start = (page - 1) * limit;
+  res.json({
+    ok: true,
+    success: true,
+    summary,
+    foldersCount: folders.length,
+    total: all.length,
+    leads: all.slice(start, start + limit)
+  });
 });
 
 const POPUPS_STORAGE_DIR = process.env.STORAGE_ROOT
@@ -1157,19 +1325,26 @@ app.get('/api/admin/trends/categories', (req, res) => res.json({ ok: true, succe
 app.get('/api/sources', (req, res) => res.json({ sources: ['googleMaps', 'gmapDirect', 'justdial', 'yellowpages', 'osmPoi', 'serp', 'socialDork'] }));
 app.get('/api/popups', (req, res) => res.json([]));
 app.get(['/api/sessions', '/api/sessions/list'], (req, res) => {
-  const sessions = folderStore.listFolders().map(f => ({
+  const uid = requesterId(req);
+  const isAdmin = hasAdminRole(req);
+  const sessions = folderStore.listFolders(uid, isAdmin).map(f => ({
     id: f.id, name: f.title, query: f.query, location: f.city, city: f.city, country: f.country,
     status: f.status, totalSteps: f.totalZones, completedSteps: f.completedZones,
-    leadsHarvested: f.totalLeads, mobileCount: f.mobileCount, startTime: f.createdAt, updatedAt: f.updatedAt
+    leadsHarvested: f.totalLeads, mobileCount: f.mobileCount, startTime: f.createdAt, updatedAt: f.updatedAt,
+    searchSandboxId: f.searchSandboxId || ''
   }));
   res.json({ ok: true, sessions });
 });
 app.delete(['/api/sessions/:id', '/api/sessions'], (req, res) => {
   const id = req.params?.id || req.body?.id;
-  if (id) {
-    orchestrator.activeSessions.delete(id);
-    folderStore.deleteFolder(id);
+  if (!id) return res.status(400).json({ ok: false, error: 'Session id is required' });
+  const detail = folderStore.getFolderDetail(id);
+  if (detail && !folderStore.canAccessFolder(detail.folder, requesterId(req), hasAdminRole(req))) {
+    return res.status(403).json({ ok: false, error: 'This session belongs to another workspace.' });
   }
+  orchestrator.stopSweep(id, { ownerUserId: requesterId(req), isAdmin: hasAdminRole(req) });
+  orchestrator.activeSessions.delete(id);
+  folderStore.deleteFolder(id);
   res.json({ ok: true, deleted: id });
 });
 app.get('/api/deep-profile/fields', (req, res) => res.json({ fields: ['name', 'phone', 'mobilePhone', 'whatsappLink', 'email', 'website', 'rating'] }));

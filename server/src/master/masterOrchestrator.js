@@ -23,11 +23,13 @@ async function startMasterSweep({
   subcategories,
   selectedZones,
   resumeSessionId,
+  resumeFolderId = '',
   maxLeads = 0,
   depth = 6,
   extractEmails = true,
   startZoneIndex = 0,
-  maxStateDistricts = 12
+  maxStateDistricts = 20,
+  ownerUserId = 'default'
 }) {
   const rawQuery = String(query || '').trim();
   const rawLocation = String(location || '').trim();
@@ -74,11 +76,13 @@ async function startMasterSweep({
     zoneMode: `master_${territory.scope}`,
     selectedZones,
     resumeSessionId,
+    resumeFolderId,
     maxLeads,
     depth,
     extractEmails,
     startZoneIndex,
-    geoOverride
+    geoOverride,
+    ownerUserId
   });
 
   return {

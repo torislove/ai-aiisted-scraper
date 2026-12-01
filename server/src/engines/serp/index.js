@@ -34,7 +34,16 @@ function unwrapSerpUrl(rawUrl) {
 
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36';
 
-async function fetchWithRetry(url, timeoutMs = 8000) {
+const SERP_SIDECAR = (process.env.TLS_SIDECAR_URL || 'http://127.0.0.1:5003').replace(/\/+$/, '');
+let _tlsFallbackDownUntil = 0;
+
+// Bing answers a datacenter IP with HTTP 200 and a JS shell that contains no
+// result markup. Without this check the engine silently "succeeds" with 0 leads.
+function hasSerpResults(html) {
+  return Boolean(html && (html.includes('b_algo') || html.includes('compTitle')));
+}
+
+async function directFetchHtml(url, timeoutMs) {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const res = await fetch(url, {
@@ -52,6 +61,34 @@ async function fetchWithRetry(url, timeoutMs = 8000) {
     }
   }
   return '';
+}
+
+async function fetchViaTlsSidecar(url, timeoutMs) {
+  if (Date.now() < _tlsFallbackDownUntil) return '';
+  try {
+    const res = await fetch(`${SERP_SIDECAR}/fetch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url, timeout: Math.max(3, Math.ceil(timeoutMs / 1000)), unwrap: true }),
+      signal: AbortSignal.timeout(timeoutMs + 2500)
+    });
+    if (!res.ok) {
+      if (res.status === 404) _tlsFallbackDownUntil = Date.now() + 300000;
+      return '';
+    }
+    const data = await res.json();
+    return typeof data?.text === 'string' ? data.text : '';
+  } catch (_) {
+    return '';
+  }
+}
+
+async function fetchWithRetry(url, timeoutMs = 8000) {
+  const direct = await directFetchHtml(url, Math.min(5000, timeoutMs));
+  if (hasSerpResults(direct)) return direct;
+  const viaTls = await fetchViaTlsSidecar(url, Math.min(9000, timeoutMs + 2000));
+  if (hasSerpResults(viaTls)) return viaTls;
+  return direct || viaTls;
 }
 
 async function fetchBingPage(query, page = 0) {
@@ -193,6 +230,8 @@ async function scrapeDeepWebSerp({
 }) {
   const cleanCat = String(category || '').replace(/[&\/]+/g, ' ').replace(/\s+/g, ' ').trim();
   const cc = String(country || 'IN').toUpperCase();
+  // Quote city in queries to prevent geo-ambiguous Bing results (e.g. "Pune" not Lucknow)
+  const quotedCity = `"${String(city || '').trim()}"`;
   const dirSites = cc === 'IN'
     ? 'site:indiamart.com OR site:sulekha.com OR site:tradeindia.com'
     : (cc === 'GB') ? 'site:yell.com OR site:checkatrade.com'
@@ -200,8 +239,8 @@ async function scrapeDeepWebSerp({
     : (cc === 'AE') ? 'site:yellowpages-uae.com OR site:hidubai.com'
     : 'site:yelp.com OR site:bbb.org';
   const queries = [
-    `${cleanCat} ${city} phone contact`,
-    `${dirSites} ${cleanCat} ${city}`
+    `${cleanCat} ${quotedCity} phone contact`,
+    `${dirSites} ${cleanCat} ${quotedCity}`
   ];
 
   await Promise.all(

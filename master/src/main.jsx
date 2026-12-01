@@ -7,6 +7,7 @@ import App from './App.jsx'
 import { IS_DESKTOP } from './desktop'
 import { installChunkErrorRecovery } from './v2/lazyRetry'
 import { initMobilePwaIfEligible } from '@shared/utils/mobilePwa'
+import UiThemeRuntime from '@shared/ui/UiThemeRuntime'
 import './firebase'
 
 installChunkErrorRecovery()
@@ -22,6 +23,7 @@ try {
   createRoot(rootEl).render(
     <StrictMode>
       <BrowserRouter>
+        <UiThemeRuntime />
         <App />
       </BrowserRouter>
     </StrictMode>,

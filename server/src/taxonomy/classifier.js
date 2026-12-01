@@ -54,10 +54,39 @@ function passesUniversalPurityGate(leadOrName, specificityOrCategory, ...rest) {
     .replace(/\b(?:opp\.?|opposite|near|beside|behind|next\s+to|adjacent\s+to|in\s+front\s+of)\b[\s\S]*$/i, '')
     .trim() || rawName;
 
+  // Online-store noise ("Watches and goggles order online") is never a local business,
+  // regardless of the searched vertical.
+  if (/\b(?:order|buy|shop|book)\s+online\b/i.test(nameWithoutLandmark)) {
+    return false;
+  }
+
+  // Scraped web-page titles ("magicpinhttps://... SUN COMPUTERS") are not businesses.
+  if (/https?:|www\.|\bmagicpin\b|\bjustdial\b|\bsulekha\b|›|&mdash;/i.test(rawName)) {
+    return false;
+  }
+
   if (shouldRejectByCrossDomain(lead, nameWithoutLandmark, specificity)) return false;
   if (isServiceStoreMismatch(lead, specificity)) return false;
 
   const purityText = `${nameWithoutLandmark} ${rawCat}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  // Generic retail nouns (store/shop/dealer...) must never be the only reason a
+  // cross-sector business passes a category filter: "Department store" and
+  // "Hardware store" are not computer stores.
+  const GENERIC_RETAIL_RE = /\b(?:stores?|shops?|showrooms?|dealers?|marts?|outlets?|retail|cent(?:er|re)s?|suppliers?|merchants?)\b/gi;
+  const coreOf = (text) => String(text || '').replace(GENERIC_RETAIL_RE, ' ').replace(/\s+/g, ' ').trim();
+
+  if (specificity?.isProductQuery) {
+    // Category-first: when a category exists, the name alone cannot overrule it.
+    // "Embroidery shop" with "Computers" in the name is still not a computer store.
+    if (rawCat && specificity.strictFilterRe) {
+      const catCore = coreOf(rawCat) || rawCat;
+      const categoryCompatible = specificity.compatibleCategoryRe?.test(rawCat);
+      if (!categoryCompatible && !specificity.strictFilterRe.test(catCore) && !specificity.strictFilterRe.test(rawCat)) return false;
+    }
+    if (specificity.rejectCategoryRe && rawCat && specificity.rejectCategoryRe.test(rawCat)) return false;
+    if (specificity.rejectCategorySoftRe && rawCat && specificity.rejectCategorySoftRe.test(rawCat) && !/computer|laptop|electronics|it\s*hardware/i.test(rawCat)) return false;
+    if (/\b(?:hospital|nursing\s*home|clinic|dental|eye\s*care|diagnostic|pathology)\b/i.test(nameWithoutLandmark) && !/\b(?:computer|laptop|store|shop)\b/i.test(nameWithoutLandmark)) return false;
+  }
 
   // Strict domain reject rule: if specificity defines rejectRe, block immediately on match
   if (specificity?.rejectRe && specificity.rejectRe.test(purityText)) {
@@ -148,8 +177,8 @@ function passesUniversalPurityGate(leadOrName, specificityOrCategory, ...rest) {
         continue;
       }
       const isRetailOrB2bCategory = u.key === 'retail' || u.key === 'wholesale' || u.key === 'manufacturing';
-      if (u.strictFilterRe && u.strictFilterRe.test(rawCat)) {
-        if ((specificity.intentType === 'service' && isRetailOrB2bCategory) || !specificity.strictFilterRe.test(nameWithoutLandmark)) {
+      if (u.strictFilterRe && u.strictFilterRe.test(coreOf(rawCat) || rawCat)) {
+        if ((specificity.intentType === 'service' && isRetailOrB2bCategory) || !specificity.strictFilterRe.test(coreOf(nameWithoutLandmark) || nameWithoutLandmark)) {
           return false;
         }
       }
@@ -167,7 +196,7 @@ function passesUniversalPurityGate(leadOrName, specificityOrCategory, ...rest) {
   }
 
   // Never include echoed matchedSubcategory here; match strictly against authentic business name + category
-  if (specificity?.strictFilterRe && !specificity.strictFilterRe.test(purityText)) return false;
+  if (specificity?.strictFilterRe && !specificity.strictFilterRe.test(purityText) && !specificity.strictFilterRe.test(coreOf(purityText) || purityText)) return false;
 
   return true;
 }
@@ -607,11 +636,15 @@ function classifyQuery(query, countryCode = 'IN') {
       intentType: 'store',
       businessModelLabel: 'Product Store / Showroom',
       mode: 'product_store_purity',
+      expansionMode: 'expanded',
       label: mp.label,
       categoryFamily: 'retail_store',
       countryCode: code,
       strictFilterRe: mp.strictFilterRe || null,
-      rejectRe: /(repair\s*only|freelance\s*technician|hospital|clinic|lawyer)/i,
+      compatibleCategoryRe: mp.compatibleCategoryRe || null,
+      rejectRe: mp.rejectRe || /(repair\s*only|freelance\s*technician|hospital|clinic|lawyer)/i,
+      rejectCategoryRe: mp.rejectCategoryRe || null,
+      rejectCategorySoftRe: mp.rejectCategorySoftRe || null,
       subvectors: mp.subvectors
     };
   }
@@ -627,6 +660,7 @@ function classifyQuery(query, countryCode = 'IN') {
         intentType: intent.intentType || 'service',
         businessModelLabel: intent.businessModelLabel,
         mode: 'laser_domain_purity',
+        expansionMode: syns && syns.length > 1 ? 'expanded' : 'direct',
         label: niche.label,
         categoryFamily: niche.categoryFamily,
         countryCode: code,
@@ -758,6 +792,7 @@ function classifyQuery(query, countryCode = 'IN') {
     businessModelLabel: intent.businessModelLabel,
     isProductQuery: intent.isProductQuery,
     mode: isChemicalPaintQuery ? 'direct_niche' : 'direct_passthrough',
+    expansionMode: 'direct',
     label: clean,
     categoryFamily: isChemicalPaintQuery ? 'construction_chemicals' : intent.intentType === 'store' ? 'retail_store' : 'custom',
     countryCode: code,

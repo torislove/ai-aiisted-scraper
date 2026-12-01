@@ -2,6 +2,8 @@ import React, { useEffect, useRef } from 'react';
 import { ArrowLeft, Check, ShieldCheck } from 'lucide-react';
 import { COUNTRIES } from '../data/countries';
 import { FlagSphere } from '../ui/FlagChip';
+import AuroraAuthStage from './AuroraAuthStage';
+import { useUiTheme } from '../ui/uiTheme';
 
 export function GoogleMark({ size = 18 }) {
   return (
@@ -87,7 +89,7 @@ const COPY = {
     eyebrow: 'CLIENT WORKSPACE',
     title: 'Public business contacts ',
     titleAccent: 'extracted live.',
-    subtitle: 'Access saved Lead Folders, category-filtered search, interactive territory maps, and CSV / vCard exports across 5 active markets.',
+    subtitle: 'Access saved Lead Folders, category-filtered search, live lead streaming, and CSV / vCard exports across 5 active markets.',
     points: [
       ['15+ industry umbrellas & niches', 'Hospitals, clinics, dental, trades, legal, manufacturing, wholesalers, and local services.'],
       ['Saved Lead Folders', 'Segment harvested leads and export spreadsheets (.csv) or phone contacts (.vcf).'],
@@ -128,9 +130,12 @@ export function LoginTopbar({ BrandLogoComp, onHome }) {
 
 export default function LoginBrandPane({ variant = 'client' }) {
   const copy = COPY[variant] || COPY.client;
+  const { isAurora } = useUiTheme();
 
   return (
     <section className="login-hero">
+      {isAurora && <AuroraAuthStage />}
+
       <span className="login-eyebrow">
         <span className="login-eyebrow-dot" />
         {copy.eyebrow}

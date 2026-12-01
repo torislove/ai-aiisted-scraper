@@ -98,7 +98,7 @@ async function scrapeIntlPractitioners({
 
         const rawLead = {
           name: rawTitle,
-          category: 'Doctors & Medical Practitioners',
+          category: `${String(category || '').trim()} · Doctors & Medical Practitioners`,
           matchedSubcategory: category,
           practitionerTitle: reg.label,
           city: cleanCity,

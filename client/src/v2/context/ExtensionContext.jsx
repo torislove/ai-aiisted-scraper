@@ -1,6 +1,5 @@
-import React, {
-  useCallback, useEffect, useMemo, useRef, useState
-} from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { API_URL } from '../../apiConfig';
 import { getUserId } from '../../utils/sessionManager';
 import { getToken } from '../auth';
@@ -8,25 +7,33 @@ import { detectDeviceHardware } from '../utils/deviceRamEngine';
 import { detectExtension, pairExtension, startRelayAgent } from '../utils/relayAgent';
 import { detectUserBrowser } from '../utils/browserDetect';
 import ExtensionGatewayModal from '../components/modals/ExtensionGatewayModal';
-import { ExtensionContext } from './extensionState';
+import { DEFAULT_POLICY, ExtensionContext } from './extensionState';
 
 const VERIFIED_KEY = 'scraper_ext_verified_v1';
 const SKIP_EXTENSION_KEY = 'scraper_skip_extension';
 const EASY_SCRAPE_MODE = import.meta.env.VITE_EASY_SCRAPE !== '0';
 
 function buildHeaders() {
-  const headers = {};
+  const headers = { 'x-scraper-edition': 'client' };
   try {
     const token = getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
-  } catch (e) {}
+  } catch (_) {}
   return headers;
 }
 
 export function ExtensionProvider({ children }) {
-  const hardware = useMemo(() => detectDeviceHardware(), []);
+  const location = useLocation();
+  const pathLower = String(location?.pathname || '/').toLowerCase();
+  const isCockpitRoute =
+    pathLower.startsWith('/command') ||
+    pathLower.startsWith('/folders') ||
+    pathLower.startsWith('/app') ||
+    pathLower.startsWith('/clients');
+
+  const baseHardware = useMemo(() => detectDeviceHardware(), []);
   const userBrowser = useMemo(() => detectUserBrowser(), []);
-  const initialDomInstalled = typeof document !== 'undefined' && Boolean(
+  const initialDomInstalled = isCockpitRoute && typeof document !== 'undefined' && Boolean(
     document.documentElement?.getAttribute('data-scraper-ext-installed') === 'true' ||
     document.documentElement?.dataset?.scraperExtension
   );
@@ -39,57 +46,70 @@ export function ExtensionProvider({ children }) {
     capabilities: [],
     relayed: 0,
     extensionOnly: false,
-    storeUrl: '',
+    storeUrl: userBrowser?.storeUrl || '',
+    policy: DEFAULT_POLICY,
+    liveHw: null,
+    metrics: { reqPerSec: 0, avgLatencyMs: 0, activeRequests: 0, totalBytesRelayed: 0 },
     lastError: ''
   });
-  const [checking, setChecking] = useState(!initialDomInstalled);
+  const [checking, setChecking] = useState(isCockpitRoute && !initialDomInstalled);
   const [gatewayOpen, setGatewayOpen] = useState(false);
-  const [gatewayMode, setGatewayMode] = useState('setup'); // 'setup' | 'telemetry'
+  const [gatewayMode, setGatewayMode] = useState('setup');
   const [targetMeta, setTargetMeta] = useState({});
 
   const relayRef = useRef(null);
   const pendingActionRef = useRef(null);
   const [skippedExtension, setSkippedExtension] = useState(() => {
-    try { return localStorage.getItem(SKIP_EXTENSION_KEY) === '1'; } catch (e) { return false; }
+    try { return localStorage.getItem(SKIP_EXTENSION_KEY) === '1'; } catch (_) { return false; }
   });
   const ready = Boolean(ext.installed || ext.connected || skippedExtension);
   const readyRef = useRef(ready);
   readyRef.current = ready;
 
   const fetchServerStatus = useCallback(async () => {
+    if (!isCockpitRoute) return null;
     try {
       const userId = getUserId();
       const headers = buildHeaders();
       if (userId) headers['x-user-id'] = userId;
-      const res = await fetch(`${API_URL}/scrape/extension-status`, { headers });
+      const res = await fetch(`${API_URL}/scrape/extension-status?edition=client`, { headers });
       if (!res.ok) return null;
       const data = await res.json();
-      setExt(prev => ({
+      setExt((prev) => ({
         ...prev,
-        connected: Boolean(data?.connected || prev.connected),
+        connected: Boolean(data?.connected),
         extensionOnly: Boolean(data?.extensionOnly),
         storeUrl: data?.storeUrls?.[userBrowser?.slug] || data?.storeUrl || prev.storeUrl,
         capabilities: data?.capabilities?.length ? data.capabilities : prev.capabilities,
         relayed: data?.relayedTotal ?? prev.relayed,
-        version: data?.version || prev.version
+        version: data?.version || prev.version,
+        policy: data?.policy || prev.policy
       }));
       return data;
-    } catch (e) {
+    } catch (_) {
       return null;
     }
-  }, []);
+  }, [isCockpitRoute, userBrowser?.slug]);
 
   useEffect(() => {
+    if (!isCockpitRoute) {
+      relayRef.current?.stop?.();
+      relayRef.current = null;
+      setChecking(false);
+      return undefined;
+    }
+
     const userId = getUserId();
     const headers = buildHeaders();
 
     relayRef.current = startRelayAgent({
       apiBase: API_URL,
       userId,
+      edition: 'client',
       headers,
       onStatus: (status) => {
         setChecking(false);
-        setExt(prev => ({
+        setExt((prev) => ({
           ...prev,
           installed: Boolean(status.installed || prev.installed),
           version: status.version || prev.version,
@@ -97,6 +117,9 @@ export function ExtensionProvider({ children }) {
           paired: Boolean(status.paired),
           relayed: status.relayed ?? prev.relayed,
           capabilities: status.capabilities?.length ? status.capabilities : prev.capabilities,
+          policy: status.policy || prev.policy,
+          liveHw: status.hardware || prev.liveHw,
+          metrics: status.hardware?.metrics || prev.metrics,
           lastError: status.lastError || ''
         }));
       }
@@ -109,14 +132,17 @@ export function ExtensionProvider({ children }) {
       if (ev.data.source === 'SCRAPER_RAM_EXTENSION' && (ev.data.type === 'SCRAPER_EXT_PONG' || ev.data.type === 'SCRAPER_EXT_STATE')) {
         const s = ev.data.state || ev.data;
         setChecking(false);
-        setExt(prev => ({
+        setExt((prev) => ({
           ...prev,
           installed: true,
-          version: String(s?.version || prev.version || '1.1.0'),
+          version: String(s?.version || prev.version || '2.1.0'),
           paired: Boolean(s?.paired ?? prev.paired),
-          capabilities: Array.isArray(s?.capabilities) && s.capabilities.length ? s.capabilities : prev.capabilities
+          relayed: s?.relayedCount !== undefined ? Number(s.relayedCount) : prev.relayed,
+          capabilities: Array.isArray(s?.capabilities) && s.capabilities.length ? s.capabilities : prev.capabilities,
+          policy: s?.policy || prev.policy,
+          liveHw: (s?.ramGb || s?.cpuCores) ? { ...prev.liveHw, ...s } : prev.liveHw,
+          metrics: s?.metrics || prev.metrics
         }));
-        relayRef.current?.poke?.();
       }
     };
 
@@ -129,12 +155,11 @@ export function ExtensionProvider({ children }) {
     window.addEventListener('focus', onFocus);
 
     const onCustomReady = (e) => {
-      const ver = e?.detail?.version || '1.2.0';
+      const ver = e?.detail?.version || '2.1.0';
       setChecking(false);
-      setExt(prev => ({ ...prev, installed: true, version: ver, connected: true }));
+      setExt((prev) => ({ ...prev, installed: true, version: ver, connected: true }));
     };
     window.addEventListener('scraper-extension-ready', onCustomReady);
-
     const stopTimer = setTimeout(() => setChecking(false), 1200);
 
     return () => {
@@ -145,15 +170,14 @@ export function ExtensionProvider({ children }) {
       relayRef.current?.stop?.();
       relayRef.current = null;
     };
-  }, [fetchServerStatus]);
+  }, [isCockpitRoute, fetchServerStatus]);
 
   useEffect(() => {
-    if (ready) {
-      try { localStorage.setItem(VERIFIED_KEY, '1'); } catch (e) {}
+    if (ready && isCockpitRoute) {
+      try { localStorage.setItem(VERIFIED_KEY, '1'); } catch (_) {}
     }
-  }, [ready]);
+  }, [ready, isCockpitRoute]);
 
-  // Auto-proceed immediately when the user loads the extension while Setup Modal is open.
   useEffect(() => {
     if (!gatewayOpen || gatewayMode !== 'setup' || !ready) return undefined;
     const t = setTimeout(() => {
@@ -161,7 +185,7 @@ export function ExtensionProvider({ children }) {
       pendingActionRef.current = null;
       setGatewayOpen(false);
       if (typeof fn === 'function') fn();
-    }, 650);
+    }, 450);
     return () => clearTimeout(t);
   }, [gatewayOpen, gatewayMode, ready]);
 
@@ -190,7 +214,7 @@ export function ExtensionProvider({ children }) {
   }, []);
 
   const skipAndRunLocal = useCallback(() => {
-    try { localStorage.setItem(SKIP_EXTENSION_KEY, '1'); } catch (e) {}
+    try { localStorage.setItem(SKIP_EXTENSION_KEY, '1'); } catch (_) {}
     readyRef.current = true;
     setSkippedExtension(true);
     setGatewayOpen(false);
@@ -200,53 +224,42 @@ export function ExtensionProvider({ children }) {
   }, []);
 
   const resetLocalMode = useCallback(() => {
-    try { localStorage.removeItem(SKIP_EXTENSION_KEY); } catch (e) {}
+    try { localStorage.removeItem(SKIP_EXTENSION_KEY); } catch (_) {}
     setSkippedExtension(false);
   }, []);
 
-  /**
-   * Ensures the extension is installed & active before continuing.
-   * CRITICAL INVARIANT: If the extension is already installed OR connected,
-   * executes `onReady()` immediately with ZERO modal prompt.
-   */
   const ensureConnected = useCallback(async (onReady, meta = {}) => {
+    if (!isCockpitRoute && EASY_SCRAPE_MODE) {
+      if (typeof onReady === 'function') await onReady();
+      return true;
+    }
+
     if (readyRef.current || Boolean(document.documentElement?.dataset?.scraperExtension)) {
-      try { localStorage.setItem(VERIFIED_KEY, '1'); } catch (e) {}
+      try { localStorage.setItem(VERIFIED_KEY, '1'); } catch (_) {}
       relayRef.current?.poke?.();
       if (typeof onReady === 'function') await onReady();
       return true;
     }
 
-    let hadPrevious = false;
-    try { hadPrevious = localStorage.getItem(VERIFIED_KEY) === '1'; } catch (e) {}
-
-    const [detected, srv] = await Promise.all([
-      detectExtension(hadPrevious ? 900 : 450),
-      fetchServerStatus()
-    ]);
-
+    const [detected, srv] = await Promise.all([detectExtension(450), fetchServerStatus()]);
     if (detected?.installed || srv?.connected || Boolean(document.documentElement?.dataset?.scraperExtension)) {
-      try { localStorage.setItem(VERIFIED_KEY, '1'); } catch (e) {}
+      try { localStorage.setItem(VERIFIED_KEY, '1'); } catch (_) {}
       readyRef.current = true;
-      setExt(prev => ({
+      setExt((prev) => ({
         ...prev,
         installed: Boolean(detected?.installed || prev.installed),
         connected: Boolean(srv?.connected || prev.connected),
-        version: detected?.version || srv?.version || prev.version
+        version: detected?.version || srv?.version || prev.version,
+        policy: srv?.policy || prev.policy
       }));
       if (detected?.installed && !detected?.paired) {
-        pairExtension({
-          serverBase: window.location.origin,
-          apiBase: API_URL,
-          userId: getUserId()
-        }).catch(() => {});
+        pairExtension({ serverBase: window.location.origin, apiBase: API_URL, userId: getUserId(), edition: 'client' }).catch(() => {});
       }
       relayRef.current?.poke?.();
       if (typeof onReady === 'function') await onReady();
       return true;
     }
 
-    // 1-click easy scraping mode: run immediately on server engine when extension isn't installed yet
     if (EASY_SCRAPE_MODE && !srv?.extensionOnly) {
       readyRef.current = true;
       setSkippedExtension(true);
@@ -256,14 +269,45 @@ export function ExtensionProvider({ children }) {
 
     openSetup(meta, onReady);
     return false;
-  }, [fetchServerStatus, openSetup]);
+  }, [isCockpitRoute, fetchServerStatus, openSetup]);
+
+  const mergedHardware = useMemo(() => {
+    const hw = ext.liveHw || {};
+    const maxAllowed = Number(ext.policy?.maxLanes);
+    const rawLanes = hw.lanes !== undefined ? Number(hw.lanes) : baseHardware.parallelZones;
+    const boundedLanes = ext.policy?.enabled === false
+      ? 0
+      : (Number.isFinite(maxAllowed) ? Math.min(rawLanes, maxAllowed) : rawLanes);
+    const effectiveFree = Number(hw.effectiveFreeRamGb) > 0
+      ? Number(hw.effectiveFreeRamGb)
+      : (hw.freeRamEstimated ? Number(baseHardware.freeRamGb) : Number(hw.freeRamGb) || 0);
+
+    return {
+      ...baseHardware,
+      ramGb: Number(hw.ramGb) || baseHardware.ramGb,
+      freeRamGb: effectiveFree,
+      freeRamEstimated: hw.freeRamEstimated !== undefined ? Boolean(hw.freeRamEstimated) : true,
+      ramSource: hw.ramSource || 'declared',
+      cpuCores: Number(hw.cpuCores) || baseHardware.cpuCores,
+      cpuModel: hw.cpuModel || baseHardware.cpuModel,
+      cpuLoadPct: Number(hw.cpuLoadPct) || baseHardware.cpuLoadPct || 0,
+      osLabel: hw.osLabel || baseHardware.osLabel,
+      browserName: hw.browserName || baseHardware.browserName,
+      activityState: hw.activityState || 'active',
+      speedMode: hw.speedMode || 'auto',
+      parallelZones: Math.max(0, boundedLanes)
+    };
+  }, [baseHardware, ext.liveHw, ext.policy]);
 
   const value = useMemo(() => ({
     ...ext,
     userBrowser,
     ready,
     checking,
-    hardware,
+    isCockpitRoute,
+    hardware: mergedHardware,
+    metrics: ext.metrics,
+    policy: ext.policy || DEFAULT_POLICY,
     isMaster: false,
     gatewayOpen,
     gatewayMode,
@@ -278,15 +322,15 @@ export function ExtensionProvider({ children }) {
     completeProceed,
     refreshStatus: fetchServerStatus
   }), [
-    ext, userBrowser, ready, checking, hardware, gatewayOpen, gatewayMode, targetMeta,
-    skippedExtension, skipAndRunLocal, resetLocalMode,
-    ensureConnected, openTelemetry, openSetup, closeGateway, completeProceed, fetchServerStatus
+    ext, userBrowser, ready, checking, isCockpitRoute, mergedHardware, gatewayOpen, gatewayMode,
+    targetMeta, skippedExtension, skipAndRunLocal, resetLocalMode, ensureConnected,
+    openTelemetry, openSetup, closeGateway, completeProceed, fetchServerStatus
   ]);
 
   return (
     <ExtensionContext.Provider value={value}>
       {children}
-      <ExtensionGatewayModal />
+      {isCockpitRoute && <ExtensionGatewayModal />}
     </ExtensionContext.Provider>
   );
 }

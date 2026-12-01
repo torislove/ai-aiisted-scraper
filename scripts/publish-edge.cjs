@@ -13,11 +13,16 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 
-const EDGE_API_KEY = process.env.EDGE_API_KEY || 'P6OG18aGmyN0X#wxdNQQ3DnM3xQiY^5x!C*EC$rq';
+const EDGE_API_KEY = String(process.env.EDGE_API_KEY || '').trim();
 const PRODUCT_ID = process.env.EDGE_PRODUCT_ID || process.argv[2] || 'dfab289c-6f96-484c-814f-6c4be2d2ab93';
 const STORE_ID = '0RDCKFNCZHD2';
 const CRX_ID = 'gcmknikiliglejekhghkdplkjgkjjkdm';
 const ZIP_PATH = path.resolve(__dirname, '../dist/extensions/scraper-ram-turbo-edge.zip');
+
+if (!EDGE_API_KEY) {
+  console.error('[Edge Publish] Set EDGE_API_KEY environment variable before uploading to Microsoft Partner Center.');
+  process.exit(1);
+}
 
 const API_BASE = 'api.addons.microsoftedge.microsoft.com';
 

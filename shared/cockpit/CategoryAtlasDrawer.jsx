@@ -17,9 +17,10 @@ import LiquidButton from '../ui/LiquidButton';
 import CategoryTreeBranch from './CategoryTreeBranch';
 
 const INTENT_BRANCHES = [
-  { id: 'service', label: 'Services & Trades', subtitle: 'Contractors, repairs, clinics, doctors, lawyers, agencies & field trades', icon: Wrench, tone: '#92400e', bg: '#fffbeb', border: 'rgba(217,119,6,0.34)' },
+  { id: 'healthcare', label: 'Healthcare & Medical', subtitle: 'Hospitals, multi-speciality centers, dental clinics, doctors & diagnostic labs', icon: Building2, tone: '#047857', bg: '#ecfdf5', border: 'rgba(5,150,105,0.3)' },
+  { id: 'service', label: 'Services & Trades', subtitle: 'Contractors, repairs, lawyers, agencies, salons & field trades', icon: Wrench, tone: '#92400e', bg: '#fffbeb', border: 'rgba(217,119,6,0.34)' },
   { id: 'store', label: 'Product Stores, Showrooms & Malls', subtitle: 'Retail stores, supply dealers, showrooms & shopping malls (auto-resolved from products)', icon: ShoppingBag, tone: '#0369a1', bg: '#f0f9ff', border: 'rgba(2,132,199,0.3)' },
-  { id: 'venue', label: 'Venues & Institutions', subtitle: 'Hospitals, schools, colleges, hotels, restaurants, labs & fitness centers', icon: Building2, tone: '#047857', bg: '#ecfdf5', border: 'rgba(5,150,105,0.3)' },
+  { id: 'venue', label: 'Hospitality & Education', subtitle: 'Schools, colleges, hotels, restaurants, banquet halls & fitness centers', icon: Building2, tone: '#047857', bg: '#ecfdf5', border: 'rgba(5,150,105,0.3)' },
   { id: 'b2b', label: 'Wholesale & Manufacturing (B2B)', subtitle: 'Factories, industrial units, stockists, wholesalers & distributors', icon: Factory, tone: '#9a3412', bg: '#fff7ed', border: 'rgba(234,88,12,0.3)' }
 ];
 
@@ -58,7 +59,7 @@ export default function CategoryAtlasDrawer({ isOpen, onClose, country = 'IN', o
   const [filterText, setFilterText] = useState('');
   const [catalog, setCatalog] = useState(() => buildFallbackCatalog(selectedCountry));
   const [loading, setLoading] = useState(false);
-  const [openBranches, setOpenBranches] = useState(() => new Set(['service', 'store']));
+  const [openBranches, setOpenBranches] = useState(() => new Set(['healthcare', 'service', 'store']));
   const [expandedCats, setExpandedCats] = useState(() => new Set(['plumbing_trades', 'plumbing_sanitary_products', 'hospitals']));
 
   useEffect(() => {
@@ -86,7 +87,7 @@ export default function CategoryAtlasDrawer({ isOpen, onClose, country = 'IN', o
 
   const groupedByIntent = useMemo(() => {
     const q = filterText.trim().toLowerCase();
-    const map = { service: [], store: [], venue: [], b2b: [] };
+    const map = { healthcare: [], service: [], store: [], venue: [], b2b: [] };
     for (const item of catalog) {
       if (intentFilter !== 'all' && item.intentType !== intentFilter) continue;
       if (q) {

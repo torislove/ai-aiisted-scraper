@@ -1,0 +1,63 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scraper-admin
+  namespace: scraper-prod
+  labels:
+    app: scraper-admin
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: scraper-admin
+  template:
+    metadata:
+      labels:
+        app: scraper-admin
+    spec:
+      containers:
+        - name: admin
+          image: ghcr.io/scraper-coin/scraper-admin:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: API_UPSTREAM
+              value: "http://scraper-server-service:5002"
+          ports:
+            - containerPort: 80
+              name: http
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "300m"
+              memory: "256Mi"
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: scraper-admin-service
+  namespace: scraper-prod
+  labels:
+    app: scraper-admin
+spec:
+  type: ClusterIP
+  ports:
+    - port: 80
+      targetPort: 80
+      protocol: TCP
+      name: http
+  selector:
+    app: scraper-admin

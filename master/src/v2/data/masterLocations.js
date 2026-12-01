@@ -113,7 +113,7 @@ export function localSuggestMasterLocations(prefix = '', cc = 'IN', limit = 10) 
         country: code,
         scope: 'district',
         badge: labels.level2,
-        subtitle: `${d.state} · HQ: ${d.hq} · HQ Wards → Towns → ${labels.level3}`
+        subtitle: `${d.state} · HQ: ${d.hq} · District-wide coverage`
       });
     }
   }

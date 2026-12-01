@@ -31,33 +31,60 @@ function unwrapSearchUrl(rawUrl) {
       try { return decodeURIComponent(m[1]); } catch (_) {}
     }
   }
+  if (/duckduckgo\.com\/l\//i.test(s)) {
+    try {
+      const target = new URL(s.startsWith('//') ? `https:${s}` : s).searchParams.get('uddg');
+      if (target) return decodeURIComponent(target);
+    } catch (_) {}
+  }
   return s;
 }
 
-async function searchSocialEngineHtml(query) {
-  const bingUrl = `https://www.bing.com/search?adlt=strict&q=${encodeURIComponent(query)}`;
-  const yahooUrl = `https://search.yahoo.com/search?p=${encodeURIComponent(query)}`;
-
-  return serpSemaphore.run(async () => {
-    const [bingRes, yahooRes] = await Promise.all([
-      fetch(bingUrl, { headers: { 'User-Agent': USER_AGENT, Accept: 'text/html' }, signal: AbortSignal.timeout(4000) }).then((r) => (r.ok ? r.text() : '')).catch(() => ''),
-      fetch(yahooUrl, { headers: { 'User-Agent': USER_AGENT, Accept: 'text/html' }, signal: AbortSignal.timeout(4000) }).then((r) => (r.ok ? r.text() : '')).catch(() => '')
-    ]);
-    if (bingRes && bingRes.includes('b_algo')) return bingRes;
-    if (yahooRes && yahooRes.includes('compTitle')) return yahooRes;
-
-    try {
-      const sidecarBase = (process.env.TLS_SIDECAR_URL || 'http://127.0.0.1:5003').replace(/\/+$/, '');
-      const tlsRes = await fetch(`${sidecarBase}/fetch`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: bingUrl, timeout: 5 }),
-        signal: AbortSignal.timeout(6000)
-      });
-      const data = tlsRes.ok ? await tlsRes.json() : null;
-      if (data?.text && data.text.includes('b_algo')) return data.text;
-    } catch (_) {}
+async function fetchSidecarHtml(url, timeoutSec = 8) {
+  const sidecarBase = (process.env.TLS_SIDECAR_URL || 'http://127.0.0.1:5003').replace(/\/+$/, '');
+  try {
+    const res = await fetch(`${sidecarBase}/fetch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      // unwrap decodes Bing ck/a redirects, otherwise every card URL stays on bing.com
+      body: JSON.stringify({ url, timeout: timeoutSec, unwrap: true }),
+      signal: AbortSignal.timeout(timeoutSec * 1000 + 1000)
+    });
+    if (!res.ok) return '';
+    const data = await res.json();
+    return typeof data?.text === 'string' ? data.text : '';
+  } catch (_) {
     return '';
+  }
+}
+
+// DuckDuckGo rate-limits its HTML endpoint after a few queries. Without this
+// breaker every zone worker waits on the 6 s timeout; with it, social dorks
+// become a fast no-op until the block lifts (10 min).
+let ddgBlockedUntil = 0;
+let ddgProbe = null;
+
+// The three platforms run in parallel, so a single shared probe prevents three
+// simultaneous 4 s DDG timeouts per zone when the endpoint is rate-limited.
+async function ddgSearchHtml(url) {
+  if (Date.now() < ddgBlockedUntil) return '';
+  if (ddgProbe) return ddgProbe;
+  ddgProbe = fetchSidecarHtml(url, 3)
+    .then((html) => {
+      if (!html || !html.includes('result__a')) ddgBlockedUntil = Date.now() + 10 * 60 * 1000;
+      return html;
+    })
+    .finally(() => { ddgProbe = null; });
+  return ddgProbe;
+}
+
+async function searchSocialEngineHtml(query) {
+  return serpSemaphore.run(async () => {
+    // DDG only: Bing answers site: queries from datacenter IPs with unrelated
+    // cards (wallpapers for a site:instagram.com query), so it is not a usable
+    // fallback here — lead enrichment covers profile discovery instead.
+    const ddgUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
+    return ddgSearchHtml(ddgUrl);
   });
 }
 
@@ -78,6 +105,25 @@ function parseSocialCards(html) {
           snippet: snipMatch ? snipMatch[1].replace(/<[^>]+>/g, '').trim() : ''
         });
       }
+    }
+    return results;
+  }
+
+  if (html.includes('result__a')) {
+    const linkRe = /<a[^>]*class=["'][^"']*\bresult__a\b[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+    const snipRe = /<a[^>]*class=["'][^"']*\bresult__snippet\b[^"']*["'][^>]*>([\s\S]*?)<\/a>/gi;
+    const snippets = [];
+    let sm;
+    while ((sm = snipRe.exec(html)) !== null) snippets.push(sm[1].replace(/<[^>]+>/g, '').trim());
+    let m;
+    let idx = 0;
+    while ((m = linkRe.exec(html)) !== null && idx < 40) {
+      results.push({
+        rawUrl: m[1],
+        title: m[2].replace(/<[^>]+>/g, '').trim(),
+        snippet: snippets[idx] || ''
+      });
+      idx += 1;
     }
     return results;
   }

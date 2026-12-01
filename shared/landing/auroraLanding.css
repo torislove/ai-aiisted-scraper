@@ -700,54 +700,50 @@
   .qb3d--rail {
     position: static;
     inset: auto;
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
     width: 100%;
     margin: 14px 0 0;
-    padding: 2px 2px 4px;
-    overflow-x: auto;
+    padding: 2px 0 4px;
+    overflow: visible;
     perspective: 900px;
-    scroll-snap-type: x proximity;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
     pointer-events: auto;
-  }
-
-  .qb3d--rail::-webkit-scrollbar {
-    display: none;
   }
 
   .qb3d--rail .qb3d__slot {
     position: static;
-    flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
     transform: none;
-    scroll-snap-align: start;
     animation: aurora-fade-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 
   .qb3d--rail .qb3d__bubble {
-    max-width: 260px;
+    width: 100%;
+    max-width: none;
     font-size: 11px;
-    padding: 7px 11px 7px 8px;
+    padding: 8px 10px 8px 9px;
     background: rgba(255, 255, 255, 0.07);
   }
 }
 
 @media (max-width: 767px) {
   .qb3d--rail {
+    grid-template-columns: 1fr;
     gap: 7px;
     margin-top: 12px;
   }
 
   .qb3d--rail .qb3d__bubble {
     font-size: 10.5px;
-    max-width: 220px;
+    max-width: none;
     animation-duration: 9s;
     animation-name: qb3d-float-soft;
   }
 
   .qb3d--rail .qb3d__text {
-    max-width: 176px;
+    max-width: none;
   }
 
   .qb3d--rail .qb3d__code {
@@ -1501,4 +1497,260 @@
   .aurora__search {
     transform: none !important;
   }
+}
+
+/* ── Founder + 20% equity invitation ─────────────────────────────────────── */
+.lv-founder {
+  position: relative;
+  width: 100%;
+  max-width: 1180px;
+  margin: 34px auto 8px;
+  padding: 0 20px;
+}
+
+.lv-founder__card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(230px, 0.78fr) minmax(0, 1.22fr);
+  gap: clamp(24px, 4vw, 52px);
+  align-items: center;
+  padding: clamp(24px, 4vw, 46px);
+  overflow: hidden;
+  border-radius: 30px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  background:
+    linear-gradient(145deg, rgba(8, 17, 30, 0.98), rgba(9, 25, 36, 0.97) 56%, rgba(12, 20, 26, 0.99));
+  box-shadow:
+    0 44px 90px -48px rgba(0, 0, 0, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  isolation: isolate;
+}
+
+.lv-founder__aurora {
+  position: absolute;
+  inset: -30%;
+  z-index: -1;
+  background:
+    radial-gradient(38% 46% at 18% 22%, rgba(245, 158, 11, 0.24), transparent 70%),
+    radial-gradient(42% 48% at 86% 74%, rgba(16, 185, 129, 0.2), transparent 72%),
+    radial-gradient(30% 34% at 72% 12%, rgba(6, 182, 212, 0.12), transparent 72%);
+  filter: blur(8px);
+  animation: lvFounderDrift 16s ease-in-out infinite alternate;
+}
+
+.lv-founder__portrait {
+  position: relative;
+  z-index: 1;
+  justify-self: center;
+  width: min(100%, 340px);
+  aspect-ratio: 4 / 5;
+  border-radius: 24px;
+  padding: 7px;
+  background: linear-gradient(155deg, rgba(251, 191, 36, 0.85), rgba(16, 185, 129, 0.65) 55%, rgba(6, 182, 212, 0.6));
+  box-shadow: 0 28px 54px -24px rgba(0, 0, 0, 0.85);
+  animation: lvFounderFloat 7s ease-in-out infinite;
+}
+
+.lv-founder__portrait::after {
+  content: '';
+  position: absolute;
+  inset: 7px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, transparent 52%, rgba(2, 6, 23, 0.55) 100%);
+  pointer-events: none;
+}
+
+.lv-founder__portrait img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  object-position: 50% 20%;
+  border-radius: 18px;
+  filter: saturate(1.04) contrast(1.03);
+}
+
+.lv-founder__orbit {
+  position: absolute;
+  inset: -16px;
+  border-radius: 34px;
+  border: 1px dashed rgba(251, 191, 36, 0.35);
+  animation: lvFounderSpin 26s linear infinite;
+  pointer-events: none;
+}
+
+.lv-founder__role {
+  position: absolute;
+  top: 18px;
+  left: 18px;
+  z-index: 2;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(2, 6, 23, 0.62);
+  backdrop-filter: blur(12px);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.lv-founder__equity {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 2;
+  display: grid;
+  justify-items: center;
+  padding: 9px 13px;
+  border-radius: 16px;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  background: linear-gradient(145deg, rgba(251, 191, 36, 0.96), rgba(217, 119, 6, 0.94));
+  color: #1c1206;
+  box-shadow: 0 12px 26px -10px rgba(245, 158, 11, 0.75);
+  animation: lvFounderPulse 3.4s ease-in-out infinite;
+}
+
+.lv-founder__equity b { font-size: 22px; line-height: 1; font-weight: 900; letter-spacing: -0.02em; }
+.lv-founder__equity small { margin-top: 2px; font-size: 8px; font-weight: 900; letter-spacing: 0.09em; text-transform: uppercase; }
+
+.lv-founder__copy { position: relative; z-index: 1; min-width: 0; }
+
+.lv-founder__title {
+  margin: 10px 0 14px;
+  font-size: clamp(25px, 3.3vw, 42px);
+  line-height: 1.06;
+  letter-spacing: -0.032em;
+  font-weight: 850;
+  color: #ffffff;
+}
+
+.lv-founder__title span {
+  display: block;
+  margin-top: 6px;
+  background: linear-gradient(100deg, #fcd34d 0%, #f59e0b 34%, #34d399 86%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+.lv-founder__lede {
+  margin: 0 0 18px;
+  max-width: 620px;
+  font-size: 14px;
+  line-height: 1.65;
+  color: #cbd5e1;
+}
+
+.lv-founder__lede b { color: #fef3c7; }
+
+.lv-founder__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.lv-founder__stats span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.055);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.lv-founder__stats span:first-child {
+  border-color: rgba(251, 191, 36, 0.4);
+  background: rgba(245, 158, 11, 0.13);
+  color: #fde68a;
+}
+
+.lv-founder__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.lv-founder__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 16px;
+  border-radius: 12px;
+  text-decoration: none;
+  font-size: 12.5px;
+  font-weight: 800;
+  transition: transform 180ms ease, box-shadow 180ms ease, background 180ms ease;
+}
+
+.lv-founder__btn:hover { transform: translateY(-2px); }
+
+.lv-founder__btn--wa {
+  color: #052e22;
+  background: linear-gradient(140deg, #6ee7b7, #10b981);
+  box-shadow: 0 14px 30px -14px rgba(16, 185, 129, 0.8);
+}
+
+.lv-founder__btn--mail {
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(10px);
+}
+
+.lv-founder__note {
+  margin: 14px 0 0;
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: #7c8da3;
+}
+
+@keyframes lvFounderDrift {
+  0% { transform: translate3d(-2%, -1%, 0) scale(1); }
+  100% { transform: translate3d(2%, 2%, 0) scale(1.06); }
+}
+
+@keyframes lvFounderFloat {
+  0%, 100% { transform: translateY(0) rotate(-0.4deg); }
+  50% { transform: translateY(-9px) rotate(0.4deg); }
+}
+
+@keyframes lvFounderPulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 12px 26px -10px rgba(245, 158, 11, 0.65); }
+  50% { transform: scale(1.045); box-shadow: 0 16px 34px -10px rgba(245, 158, 11, 0.9); }
+}
+
+@keyframes lvFounderSpin {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 860px) {
+  .lv-founder__card { grid-template-columns: 1fr; gap: 26px; text-align: center; }
+  .lv-founder__portrait { width: min(100%, 300px); }
+  .lv-founder__copy { display: flex; flex-direction: column; align-items: center; }
+  .lv-founder__lede { font-size: 13px; }
+  .lv-founder__stats, .lv-founder__actions { justify-content: center; }
+}
+
+@media (max-width: 520px) {
+  .lv-founder { padding: 0 14px; }
+  .lv-founder__card { padding: 20px 16px 24px; border-radius: 22px; }
+  .lv-founder__btn { width: 100%; justify-content: center; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lv-founder__aurora,
+  .lv-founder__portrait,
+  .lv-founder__equity,
+  .lv-founder__orbit {
+    animation: none !important;
+  }
+  .lv-founder__btn { transition: none; }
 }

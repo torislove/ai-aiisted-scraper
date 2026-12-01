@@ -226,6 +226,53 @@ h1 {
   transition: width 0.3s ease;
 }
 
+.governor-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
+.governor-label {
+  font-size: 8.5px;
+  font-weight: 850;
+  letter-spacing: 0.06em;
+  color: #64748b;
+}
+
+.speed-pills {
+  display: flex;
+  gap: 4px;
+}
+
+.speed-pill {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 9px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.speed-pill.is-active {
+  border-color: #047857;
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.ram-select {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  border-radius: 6px;
+  padding: 3px 6px;
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
 .stats-grid {
   position: relative;
   display: grid;

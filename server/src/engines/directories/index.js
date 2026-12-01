@@ -25,6 +25,7 @@ async function scrapeSovereignSingleZone({
   subcategories = [],
   onLead,
   signal,
+  ownerUserId = '',
   log = () => {}
 }) {
   const cc = String(country || 'IN').toUpperCase();
@@ -33,7 +34,7 @@ async function scrapeSovereignSingleZone({
 
   if (cc === 'IN') {
     const jdSubcats = Array.from(new Set([category, ...(subcategories || [])].filter(Boolean)));
-    tasks.push(scrapeJustdialSingleZone({ category, city, zoneName, zone, zoneIndex, subcategories: jdSubcats, onLead, signal }).catch(() => null));
+    tasks.push(scrapeJustdialSingleZone({ category, city, zoneName, zone, zoneIndex, subcategories: jdSubcats, onLead, signal, ownerUserId }).catch(() => null));
     tasks.push(scrapeDeepWebSerp({ category, city: fullLoc, country: cc, maxPages: 2, onLead, signal }).catch(() => null));
   } else if (cc === 'US' || cc === 'CA') {
     const queries = Array.from(new Set([category, ...(subcategories || [])].filter(Boolean))).slice(0, 4);
@@ -72,6 +73,7 @@ async function scrapeSovereignDirectory({
   intentType = 'service',
   onLead,
   signal,
+  ownerUserId = '',
   log = () => {}
 }) {
   const cc = String(country || 'IN').toUpperCase();
@@ -91,7 +93,7 @@ async function scrapeSovereignDirectory({
         scrapeSulekha({ category: q, city, maxPages: 5, onLead, signal }).catch(() => null)
       ),
       ...topQueries.slice(0, 10).map((q) =>
-        scrapeJustdialTurbo({ category: q, city, zones: zones.slice(0, 24), onLead, signal }).catch(() => null)
+        scrapeJustdialTurbo({ category: q, city, zones: zones.slice(0, 24), onLead, signal, ownerUserId }).catch(() => null)
       )
     ]);
     return { success: true };

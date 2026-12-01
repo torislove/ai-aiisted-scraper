@@ -9,6 +9,8 @@ import {
   AUTH_REQUIRED, fetchAuthConfig, getCachedAuthConfig, logout, useAuthSession
 } from './v2/auth';
 import { ExtensionProvider } from './v2/context/ExtensionContext';
+// Root edition-compare host: every Client/Master switch explains itself first.
+import EditionSwitchHost from '@shared/ui/EditionSwitchHost';
 import { clearDevAuthSkip, devAuthSkipped } from './v2/devAuth';
 import './v2/v2.css';
 import './v2/whiteTheme.css';
@@ -202,6 +204,7 @@ export default function App() {
       />
 
       <ExtensionProvider>
+        <EditionSwitchHost />
         <Suspense fallback={<PageLoader />}>
           <Routes>
             <Route path="/" element={<LandingLayout />}>

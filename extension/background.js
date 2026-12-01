@@ -1,32 +1,21 @@
-/**
- * background.js — Scraper.co.in RAM Turbo
- * ============================================================================
- * ZERO-KNOWLEDGE & CLIENT-HARDWARE POWERED ARCHITECTURE
- *
- * This service worker turns the client's PC hardware into a high-throughput
- * residential edge worker:
- *   1. Dynamic RAM Concurrency: Scales dynamically from 4 lanes (8GB) up to
- *      16 lanes (32GB+) directly utilizing the user's CPU and RAM.
- *   2. Silent Offscreen Rendering: Uses chrome.offscreen API for headless DOM
- *      parsing with 0 visible tabs, falling back to background tabs when offscreen
- *      is unavailable (Firefox / older Chrome).
- *   3. Residential IP Extraction: Directly performs local-network scraping of
- *      directories, maps, and search engines with 0 Cloudflare blocks.
- *   4. Zero Server Footprint: All DOM tree building and network transit happens
- *      on the user's PC, keeping cloud server RAM < 50MB and CPU < 5%.
- * ============================================================================
- */
+// Scraper.co.in Cockpit Web Accelerator — server-governed edge worker.
 
-const EXTENSION_VERSION = '2.0.0';
+import { computeLanePlan, normalizeSpeedMode } from './resourceGovernor.js';
+
+const EXTENSION_VERSION = '2.1.0';
 const HEARTBEAT_ALARM = 'scraper-heartbeat';
 const METRICS_ALARM = 'scraper-metrics-tick';
+const GOVERNOR_ALARM = 'scraper-governor-tick';
 const HEARTBEAT_MINUTES = 0.5; // 30 s — server TTL is 90 s
 const MAX_BODY_BYTES = 750_000;
 const MAX_PAIRINGS = 6;
+const MAX_RENDER_LANES = 2;
 const SCRAPER_TAB_PATTERNS = [
   'https://scraper.co.in/*',
   'https://*.scraper.co.in/*',
   'https://master.scraper.co.in/*',
+  'https://scraper-37c72.web.app/*',
+  'https://scraper-37c72-master.web.app/*',
   'http://localhost/*',
   'http://127.0.0.1/*'
 ];
@@ -51,55 +40,150 @@ function getRandomUserAgent() {
 let HARDWARE = {
   ramGb: 8,
   freeRamGb: 0,
+  freeRamEstimated: true,
+  ramSource: 'declared',
   cpuCores: 8,
   cpuModel: '',
-  source: 'navigator'
+  cpuLoadPct: 0,
+  osLabel: '',
+  browserName: '',
+  source: 'declared',
+  activityState: 'active',
+  batteryLevel: null,
+  charging: null
 };
 
+let prevCpuSamples = null;
+let ACTIVITY_STATE = 'active';
+let BATTERY = { level: null, charging: null };
+let SPEED_MODE = 'auto';
+let USER_PAUSED = false;
+let RAM_OVERRIDE_GB = 0;
+let PLAN = computeLanePlan({ totalRamGb: 8, ramSource: 'declared', activityState: 'active' });
+let SERVER_RECOMMENDED_LANES = null;
+
+function detectWorkerBrowser() {
+  const ua = typeof navigator !== 'undefined' ? String(navigator.userAgent || '') : '';
+  if (ua.includes('Edg/')) return 'Microsoft Edge';
+  if (ua.includes('Firefox/')) return 'Mozilla Firefox';
+  if (ua.includes('OPR/') || ua.includes('Opera/')) return 'Opera';
+  if (ua.includes('Brave')) return 'Brave';
+  return 'Google Chrome';
+}
+
+function detectWorkerOs() {
+  if (typeof navigator === 'undefined') return 'Desktop OS';
+  const plat = String(navigator.userAgentData?.platform || navigator.platform || '').toLowerCase();
+  const ua = String(navigator.userAgent || '').toLowerCase();
+  if (plat.includes('win') || ua.includes('windows')) return 'Windows x64';
+  if (plat.includes('mac') || ua.includes('macintosh')) return 'macOS';
+  if (plat.includes('linux') || ua.includes('linux')) return 'Linux';
+  return 'Desktop OS';
+}
+
 function navHardware() {
+  const declared = Number(RAM_OVERRIDE_GB) > 0 ? Number(RAM_OVERRIDE_GB) : 0;
   return {
-    ramGb: Number(navigator.deviceMemory) > 0 ? Number(navigator.deviceMemory) : 8,
-    cpuCores: Number(navigator.hardwareConcurrency) > 0 ? Number(navigator.hardwareConcurrency) : 8
+    ramGb: declared || (Number(navigator.deviceMemory) > 0 ? Number(navigator.deviceMemory) : 8),
+    cpuCores: Number(navigator.hardwareConcurrency) > 0 ? Number(navigator.hardwareConcurrency) : 8,
+    osLabel: detectWorkerOs(),
+    browserName: detectWorkerBrowser()
   };
 }
 
+function computeCpuLoadFromProcessors(processors) {
+  if (!Array.isArray(processors) || !processors.length) return HARDWARE.cpuLoadPct || 0;
+  let activeDelta = 0;
+  let totalDelta = 0;
+  const nextSamples = processors.map((proc, i) => {
+    const u = proc?.usage || {};
+    const kernel = Number(u.kernel) || 0;
+    const user = Number(u.user) || 0;
+    const idle = Number(u.idle) || 0;
+    const total = Number(u.total) || (kernel + user + idle);
+    const active = kernel + user;
+    const prev = prevCpuSamples?.[i];
+    if (prev && total > prev.total) {
+      totalDelta += (total - prev.total);
+      activeDelta += Math.max(0, active - prev.active);
+    }
+    return { active, total };
+  });
+  prevCpuSamples = nextSamples;
+  if (totalDelta <= 0) return HARDWARE.cpuLoadPct || 0;
+  return Math.max(1, Math.min(100, Math.round((activeDelta / totalDelta) * 100)));
+}
+
 async function hydrateHardware() {
+  const settings = await getSettings().catch(() => ({}));
+  RAM_OVERRIDE_GB = Math.max(0, Math.min(512, Number(settings.ramOverrideGb) || 0));
+  SPEED_MODE = normalizeSpeedMode(settings.speedMode);
+  USER_PAUSED = Boolean(settings.paused);
+
   const nav = navHardware();
   let ramGb = nav.ramGb;
   let freeRamGb = 0;
   let cpuCores = nav.cpuCores;
-  let cpuModel = '';
-  let source = 'navigator';
+  let cpuModel = HARDWARE.cpuModel || '';
+  let cpuLoadPct = HARDWARE.cpuLoadPct || 0;
+  let source = 'declared';
 
   try {
-    if (chrome.system?.memory?.getInfo) {
-      const info = await chrome.system.memory.getInfo();
-      const gb = (bytes) => Math.round((Number(bytes) || 0) / (1024 * 1024 * 1024));
-      ramGb = gb(info?.capacity) || ramGb;
+    const sysApi = globalThis.chrome?.['system'];
+    if (sysApi?.memory?.getInfo) {
+      const info = await sysApi.memory.getInfo();
+      const gb = (bytes) => Number(((Number(bytes) || 0) / (1024 * 1024 * 1024)).toFixed(1));
+      ramGb = Math.round(gb(info?.capacity)) || ramGb;
       freeRamGb = gb(info?.availableCapacity);
       source = 'system';
     }
-  } catch (e) {
-    // Managed environments fallback
-  }
-
-  try {
-    if (chrome.system?.cpu?.getInfo) {
-      const info = await chrome.system.cpu.getInfo();
+    if (sysApi?.cpu?.getInfo) {
+      const info = await sysApi.cpu.getInfo();
       cpuCores = Number(info?.numOfProcessors) || cpuCores;
-      cpuModel = String(info?.modelName || '').trim();
+      cpuModel = String(info?.modelName || cpuModel || '').trim();
+      cpuLoadPct = computeCpuLoadFromProcessors(info?.processors);
       source = 'system';
     }
   } catch (e) {}
 
+  if (source !== 'system') {
+    ramGb = RAM_OVERRIDE_GB > 0 ? RAM_OVERRIDE_GB : (Number(navigator.deviceMemory) > 0 ? Number(navigator.deviceMemory) : 8);
+  }
+
   HARDWARE = {
     ramGb: ramGb > 0 ? ramGb : 8,
-    freeRamGb,
+    freeRamGb: source === 'system' ? freeRamGb : 0,
+    freeRamEstimated: source !== 'system',
+    ramSource: source === 'system' ? 'measured' : 'declared',
     cpuCores: cpuCores > 0 ? cpuCores : 8,
     cpuModel,
-    source
+    cpuLoadPct,
+    osLabel: nav.osLabel,
+    browserName: nav.browserName,
+    source,
+    activityState: ACTIVITY_STATE,
+    batteryLevel: BATTERY.level,
+    charging: BATTERY.charging
   };
   return HARDWARE;
+}
+
+async function refreshActivityState() {
+  try {
+    if (chrome.idle?.queryState) {
+      const state = await chrome.idle.queryState(60);
+      ACTIVITY_STATE = state === 'idle' || state === 'locked' ? state : 'active';
+    }
+  } catch (_) {}
+}
+
+async function refreshBattery() {
+  try {
+    if (navigator.getBattery) {
+      const battery = await navigator.getBattery();
+      BATTERY = { level: Number(battery.level), charging: Boolean(battery.charging) };
+    }
+  } catch (_) {}
 }
 
 function hardware() {
@@ -107,38 +191,78 @@ function hardware() {
   return {
     ramGb: HARDWARE.ramGb || nav.ramGb || 8,
     freeRamGb: HARDWARE.freeRamGb || 0,
+    freeRamEstimated: HARDWARE.freeRamEstimated !== false,
+    ramSource: HARDWARE.ramSource || 'declared',
     cpuCores: HARDWARE.cpuCores || nav.cpuCores || 8,
-    cpuModel: HARDWARE.cpuModel || ''
+    cpuModel: HARDWARE.cpuModel || '',
+    cpuLoadPct: HARDWARE.cpuLoadPct || 0,
+    osLabel: HARDWARE.osLabel || nav.osLabel,
+    browserName: HARDWARE.browserName || nav.browserName,
+    source: HARDWARE.source || 'declared',
+    activityState: ACTIVITY_STATE,
+    batteryLevel: BATTERY.level,
+    charging: BATTERY.charging
   };
 }
 
+let ACTIVE_POLICY = {
+  enabled: true,
+  allowClient: true,
+  allowMaster: true,
+  maxLanes: 16,
+  maxConcurrentTickets: 8,
+  heartbeatIntervalMs: 2500,
+  pausedReason: null,
+  policyVersion: '2026.11-live'
+};
+
+function applyServerPolicy(nextPolicy) {
+  if (!nextPolicy || typeof nextPolicy !== 'object') return ACTIVE_POLICY;
+  ACTIVE_POLICY = {
+    enabled: nextPolicy.enabled !== undefined ? Boolean(nextPolicy.enabled) : ACTIVE_POLICY.enabled,
+    allowClient: nextPolicy.allowClient !== undefined ? Boolean(nextPolicy.allowClient) : ACTIVE_POLICY.allowClient,
+    allowMaster: nextPolicy.allowMaster !== undefined ? Boolean(nextPolicy.allowMaster) : ACTIVE_POLICY.allowMaster,
+    maxLanes: Number.isFinite(Number(nextPolicy.maxLanes)) ? Math.max(0, Math.min(32, Number(nextPolicy.maxLanes))) : ACTIVE_POLICY.maxLanes,
+    maxConcurrentTickets: Number.isFinite(Number(nextPolicy.maxConcurrentTickets)) ? Math.max(0, Math.min(24, Number(nextPolicy.maxConcurrentTickets))) : ACTIVE_POLICY.maxConcurrentTickets,
+    heartbeatIntervalMs: Number.isFinite(Number(nextPolicy.heartbeatIntervalMs)) ? Math.max(1500, Math.min(30000, Number(nextPolicy.heartbeatIntervalMs))) : ACTIVE_POLICY.heartbeatIntervalMs,
+    pausedReason: nextPolicy.pausedReason ? String(nextPolicy.pausedReason) : null,
+    policyVersion: String(nextPolicy.policyVersion || ACTIVE_POLICY.policyVersion)
+  };
+  return ACTIVE_POLICY;
+}
+
 /**
- * Calculates optimal concurrent worker lanes based on the user's hardware.
- * 4GB RAM  -> 4 lanes
- * 8GB RAM  -> 8 lanes
- * 16GB RAM -> 12 lanes
- * 32GB+ RAM-> 16 lanes
+ * Real RAM-aware lane plan. Total RAM sets the tier; free RAM, CPU load,
+ * user activity, battery and server policy then scale it up or down.
  */
 function calculateOptimalLanes() {
-  const { ramGb, cpuCores } = hardware();
-  let lanes = 4;
-  if (ramGb >= 32) lanes = 16;
-  else if (ramGb >= 16) lanes = 12;
-  else if (ramGb >= 8) lanes = 8;
-  else if (ramGb >= 4) lanes = 4;
-  else lanes = 2;
-
-  // Ensure CPU core parity
-  if (cpuCores >= 8 && lanes < 8) lanes = 8;
-  return lanes;
+  const hw = hardware();
+  const policyMax = Math.min(
+    Number(ACTIVE_POLICY.maxLanes ?? 16),
+    SERVER_RECOMMENDED_LANES === null ? 32 : Number(SERVER_RECOMMENDED_LANES)
+  );
+  PLAN = computeLanePlan({
+    totalRamGb: hw.ramGb,
+    freeRamGb: hw.freeRamEstimated ? 0 : hw.freeRamGb,
+    freeRamEstimated: hw.freeRamEstimated,
+    ramSource: hw.ramSource,
+    cpuLoadPct: hw.cpuLoadPct,
+    activityState: ACTIVITY_STATE,
+    batteryLevel: BATTERY.level,
+    charging: BATTERY.charging,
+    mode: SPEED_MODE,
+    policyMaxLanes: Math.max(0, policyMax),
+    paused: USER_PAUSED || !ACTIVE_POLICY.enabled
+  });
+  return PLAN.lanes;
 }
 
 function capabilities() {
   const lanes = calculateOptimalLanes();
-  const caps = ['fetch'];
-  if (chrome.offscreen || (chrome.scripting && chrome.tabs)) caps.push('render');
-  if (chrome.offscreen) caps.push('offscreen_dom');
-  return { caps, lanes };
+  const caps = ['fetch', 'compact', 'ram_governor'];
+  const offscreenApi = globalThis.chrome?.['offscreen'];
+  if (offscreenApi) caps.push('offscreen_dom');
+  return { caps, lanes, plan: PLAN };
 }
 
 /* ---------------------------------------------------------------------------
@@ -195,7 +319,9 @@ const DEFAULTS = {
   enabledOrigins: [],
   offlineQueue: [],
   lastOnlineAt: '',
-  paused: false
+  paused: false,
+  ramOverrideGb: 0,
+  speedMode: 'auto'
 };
 
 async function getSettings() {
@@ -230,6 +356,7 @@ function resolvePairings(settings) {
       serverBase: legacyBase,
       apiBase: normaliseBase(settings.apiBase) || `${legacyBase}/api`,
       userId: String(settings.userId || ''),
+      edition: /master/i.test(legacyBase) ? 'master' : 'client',
       lastPairedAt: ''
     }];
   }
@@ -243,10 +370,11 @@ function resolvePairings(settings) {
 let creatingOffscreenDoc = null;
 
 async function ensureOffscreenDocument() {
-  if (!chrome.offscreen?.hasDocument) return false;
+  const offscreenApi = globalThis.chrome?.['offscreen'];
+  if (!offscreenApi?.hasDocument) return false;
 
   try {
-    const hasDoc = await chrome.offscreen.hasDocument();
+    const hasDoc = await offscreenApi.hasDocument();
     if (hasDoc) return true;
 
     if (creatingOffscreenDoc) {
@@ -254,7 +382,7 @@ async function ensureOffscreenDocument() {
       return true;
     }
 
-    creatingOffscreenDoc = chrome.offscreen.createDocument({
+    creatingOffscreenDoc = offscreenApi.createDocument({
       url: 'offscreen.html',
       reasons: ['DOM_PARSER'],
       justification: 'Render JS-heavy directories without opening user tabs'
@@ -273,9 +401,43 @@ async function ensureOffscreenDocument() {
  * Ticket Execution: Fetch Mode with Rate-Limit Resilience
  * ------------------------------------------------------------------------- */
 
+function isPrivateTarget(raw) {
+  try {
+    const parsed = new URL(String(raw || ''));
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return true;
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host === '0.0.0.0') return true;
+    if (/^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host)) return true;
+    if (/^172\.(1[6-9]|2\d|3[01])\./.test(host)) return true;
+    if (host === '::1' || host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80')) return true;
+    return false;
+  } catch (_) {
+    return true;
+  }
+}
+
+async function compactHtml(html) {
+  const raw = String(html || '');
+  if (raw.length < 4000) return raw;
+  if (!globalThis.chrome?.['offscreen']) return raw;
+  try {
+    await ensureOffscreenDocument();
+    const compacted = await new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(null), 2500);
+      chrome.runtime.sendMessage({ target: 'offscreen', type: 'OFFSCREEN_COMPACT_HTML', html: raw }, (res) => {
+        clearTimeout(timer);
+        resolve(chrome.runtime.lastError ? null : res);
+      });
+    });
+    return compacted?.ok && compacted.html ? String(compacted.html) : raw;
+  } catch (_) {
+    return raw;
+  }
+}
+
 async function fetchTicket(ticket) {
   const url = String(ticket.targetUrl || '');
-  if (!/^https?:\/\//i.test(url)) {
+  if (!/^https?:\/\//i.test(url) || isPrivateTarget(url)) {
     return { ok: false, ticketId: ticket.ticketId, error: 'invalid_target' };
   }
 
@@ -288,6 +450,7 @@ async function fetchTicket(ticket) {
 
   while (retriesLeft >= 0) {
     const controller = new AbortController();
+    activeControllers.add(controller);
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
@@ -313,6 +476,12 @@ async function fetchTicket(ticket) {
       }
 
       const res = await fetch(url, fetchInit);
+      if (isPrivateTarget(res.url)) {
+        clearTimeout(timer);
+        activeControllers.delete(controller);
+        METRICS.activeRequests = Math.max(0, METRICS.activeRequests - 1);
+        return { ok: false, ticketId: ticket.ticketId, error: 'private_redirect_blocked' };
+      }
 
       // Handle 429 Rate Limit or 503 Service Unavailable with exponential jitter backoff
       if ((res.status === 429 || res.status === 503) && retriesLeft > 0) {
@@ -325,9 +494,11 @@ async function fetchTicket(ticket) {
 
       const text = await res.text();
       const capped = text.length > MAX_BODY_BYTES ? text.slice(0, MAX_BODY_BYTES) : text;
+      const compacted = await compactHtml(capped);
       const latency = Date.now() - startTime;
-      recordLatency(latency, capped.length);
+      recordLatency(latency, compacted.length);
       METRICS.activeRequests = Math.max(0, METRICS.activeRequests - 1);
+      activeControllers.delete(controller);
       clearTimeout(timer);
 
       return {
@@ -335,10 +506,12 @@ async function fetchTicket(ticket) {
         ticketId: ticket.ticketId,
         status: res.status,
         contentType: res.headers.get('content-type') || '',
-        rawBody: capped
+        rawBody: compacted,
+        originalBytes: text.length
       };
     } catch (error) {
       clearTimeout(timer);
+      activeControllers.delete(controller);
       lastError = error;
       if (error?.name !== 'AbortError' && retriesLeft > 0) {
         retriesLeft -= 1;
@@ -365,7 +538,10 @@ let renderLanesInUse = 0;
 const renderQueue = [];
 
 function withRenderLane(task) {
-  const maxLanes = calculateOptimalLanes();
+  const maxLanes = Math.min(MAX_RENDER_LANES, calculateOptimalLanes());
+  if (maxLanes <= 0) {
+    return Promise.resolve({ ok: false, error: ACTIVE_POLICY.pausedReason || 'policy_paused' });
+  }
   return new Promise((resolve) => {
     renderQueue.push(async () => {
       renderLanesInUse += 1;
@@ -373,7 +549,8 @@ function withRenderLane(task) {
         resolve(await task());
       } finally {
         renderLanesInUse -= 1;
-        if (renderQueue.length && renderLanesInUse < maxLanes) {
+        const dynamicMax = Math.min(MAX_RENDER_LANES, calculateOptimalLanes());
+        if (renderQueue.length && renderLanesInUse < dynamicMax) {
           const next = renderQueue.shift();
           if (next) next();
         }
@@ -390,66 +567,6 @@ function withRenderLane(task) {
 /* ---------------------------------------------------------------------------
  * Ticket Execution: Render Mode (Offscreen First, Background Tab Fallback)
  * ------------------------------------------------------------------------- */
-
-function waitForTabComplete(tabId, timeoutMs) {
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = (ok) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      chrome.tabs.onUpdated.removeListener(onUpdated);
-      chrome.tabs.onRemoved.removeListener(onRemoved);
-      resolve(ok);
-    };
-    const onUpdated = (id, info) => {
-      if (id === tabId && info.status === 'complete') finish(true);
-    };
-    const onRemoved = (id) => {
-      if (id === tabId) finish(false);
-    };
-    const timer = setTimeout(() => finish(false), timeoutMs);
-    chrome.tabs.onUpdated.addListener(onUpdated);
-    chrome.tabs.onRemoved.addListener(onRemoved);
-  });
-}
-
-async function renderTicketWithTabFallback(ticket) {
-  const url = String(ticket.targetUrl || '');
-  let tabId = null;
-  try {
-    const tab = await chrome.tabs.create({ url, active: false });
-    tabId = tab.id;
-
-    const loaded = await waitForTabComplete(tabId, Math.min(22_000, Number(ticket.timeoutMs) || 15_000));
-    if (!loaded) {
-      return { ok: false, ticketId: ticket.ticketId, error: 'render_timeout' };
-    }
-
-    const settle = Math.min(4000, Math.max(0, Number(ticket.settleMs) || 1200));
-    if (settle) await new Promise((r) => setTimeout(r, settle));
-
-    const [{ result } = {}] = await chrome.scripting.executeScript({
-      target: { tabId },
-      func: () => document.documentElement.outerHTML
-    });
-
-    const html = String(result || '');
-    if (!html) return { ok: false, ticketId: ticket.ticketId, error: 'render_empty' };
-
-    return {
-      ok: true,
-      ticketId: ticket.ticketId,
-      status: 200,
-      contentType: 'text/html',
-      rawBody: html.length > MAX_BODY_BYTES ? html.slice(0, MAX_BODY_BYTES) : html
-    };
-  } finally {
-    if (tabId !== null) {
-      try { await chrome.tabs.remove(tabId); } catch (e) {}
-    }
-  }
-}
 
 async function renderTicket(ticket) {
   const url = String(ticket.targetUrl || '');
@@ -490,15 +607,7 @@ async function renderTicket(ticket) {
         }
       }
 
-      // 2. Tab fallback for Firefox or browsers without offscreen
-      if (chrome.tabs && chrome.scripting) {
-        const tabResult = await renderTicketWithTabFallback(ticket);
-        const latency = Date.now() - startTime;
-        recordLatency(latency, tabResult.rawBody?.length || 0);
-        return tabResult;
-      }
-
-      // 3. Fallback to direct fetch
+      // 2. No hidden tabs: fall back to a governed direct fetch.
       return await fetchTicket(ticket);
     } catch (err) {
       return { ok: false, ticketId: ticket.ticketId, error: String(err?.message || 'render_failed') };
@@ -528,20 +637,39 @@ async function heartbeatPairing(pairing, meta) {
   const url = heartbeatUrl(pairing);
   if (!/^https?:\/\//i.test(url)) return { ok: false, reason: 'invalid_base' };
 
+  const pairingEdition = pairing.edition
+    || (/master|:5174/i.test(String(pairing.serverBase || '')) ? 'master' : 'client');
+
   const res = await fetch(url, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       'x-scraper-extension': EXTENSION_VERSION,
+      'x-scraper-edition': pairingEdition,
+      'x-scraper-source': 'extension',
       ...(pairing.userId ? { 'x-user-id': pairing.userId } : {})
     },
     credentials: 'omit',
     cache: 'no-store',
     body: JSON.stringify({
       installed: true,
+      source: 'extension',
       version: EXTENSION_VERSION,
+      edition: pairingEdition,
       ramGb: meta.ramGb,
+      freeRamGb: meta.freeRamGb,
+      freeRamEstimated: meta.freeRamEstimated,
+      ramSource: meta.ramSource,
+      ramOverrideGb: RAM_OVERRIDE_GB,
       cpuCores: meta.cpuCores,
+      cpuModel: meta.cpuModel,
+      cpuLoadPct: meta.cpuLoadPct,
+      activityState: meta.activityState,
+      batteryLevel: meta.batteryLevel,
+      charging: meta.charging,
+      speedMode: meta.speedMode,
+      osLabel: meta.osLabel,
+      browserName: meta.browserName,
       capabilities: meta.caps,
       lanes: meta.lanes,
       metrics: {
@@ -558,16 +686,25 @@ async function heartbeatPairing(pairing, meta) {
   }
 
   const data = await res.json().catch(() => ({}));
-  const tickets = Array.isArray(data?.tickets) ? data.tickets : [];
+  const policy = applyServerPolicy(data?.policy);
+  SERVER_RECOMMENDED_LANES = Number.isFinite(Number(data?.recommendedLanes))
+    ? Math.max(0, Math.min(32, Number(data.recommendedLanes)))
+    : null;
+  const localLanes = calculateOptimalLanes();
+  const editionAllowed = policy.enabled && (pairingEdition === 'master' ? policy.allowMaster : policy.allowClient);
+  const tickets = editionAllowed && localLanes > 0 && Array.isArray(data?.tickets)
+    ? data.tickets.slice(0, Math.max(1, Number(data?.batchSize) || localLanes * 2))
+    : [];
   if (tickets.length) {
     const relayBase = normaliseBase(pairing.apiBase) || `${normaliseBase(pairing.serverBase)}/api`;
-    void runTickets(tickets, { apiBase: relayBase, serverBase: pairing.serverBase, userId: pairing.userId || '' });
+    void runTickets(tickets, { apiBase: relayBase, serverBase: pairing.serverBase, userId: pairing.userId || '', edition: pairingEdition, pairToken: pairing.pairToken || '' });
   }
 
   return {
     ok: true,
     connected: Boolean(data?.connected),
-    extensionOnly: Boolean(data?.extensionOnly)
+    extensionOnly: Boolean(data?.extensionOnly),
+    policy
   };
 }
 
@@ -577,7 +714,8 @@ async function heartbeat({ force = false } = {}) {
   if (!pairings.length) return { ok: false, reason: 'not_paired' };
   if (settings.paused && !force) return { ok: false, reason: 'paused' };
 
-  const { ramGb, cpuCores } = hardware();
+  await hydrateHardware();
+  const hw = hardware();
   const { caps, lanes } = capabilities();
 
   let anyOk = false;
@@ -587,7 +725,7 @@ async function heartbeat({ force = false } = {}) {
 
   for (const pairing of pairings) {
     try {
-      const outcome = await heartbeatPairing(pairing, { ramGb, cpuCores, caps, lanes });
+      const outcome = await heartbeatPairing(pairing, { ...hw, caps, lanes });
       if (outcome.ok) {
         anyOk = true;
         if (outcome.connected) anyConnected = true;
@@ -631,7 +769,9 @@ async function postResult(pairing, ticket, result) {
       headers: {
         'Content-Type': 'application/json',
         'x-scraper-extension': EXTENSION_VERSION,
-        ...(pairing.userId ? { 'x-user-id': pairing.userId } : {})
+        'x-scraper-edition': pairing.edition || 'client',
+        ...(pairing.userId ? { 'x-user-id': pairing.userId } : {}),
+        ...(pairing.pairToken ? { Authorization: `Bearer ${pairing.pairToken}` } : {})
       },
       credentials: 'omit',
       cache: 'no-store',
@@ -658,47 +798,6 @@ async function postResult(pairing, ticket, result) {
   }
 }
 
-async function extractActiveTabOffline() {
-  if (!chrome.tabs?.query || !chrome.scripting?.executeScript) {
-    return { ok: false, error: 'tab_scripting_unavailable' };
-  }
-  try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab?.id || !/^https?:\/\//i.test(String(tab.url || ''))) {
-      return { ok: false, error: 'open_webpage_first' };
-    }
-    const injected = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: () => {
-        const text = document.body ? document.body.innerText : '';
-        const telLinks = Array.from(document.querySelectorAll('a[href^="tel:"]')).map((a) => (a.getAttribute('href') || '').replace(/^tel:/i, '').trim());
-        const mailLinks = Array.from(document.querySelectorAll('a[href^="mailto:"]')).map((a) => (a.getAttribute('href') || '').replace(/^mailto:/i, '').split('?')[0].trim());
-        const waLinks = Array.from(document.querySelectorAll('a[href*="wa.me"],a[href*="whatsapp.com"]')).map((a) => a.href);
-        const textPhones = text.match(/(?:\+\d{1,3}[\s.-]?)?\(?\d{2,5}\)?[\s.-]?\d{3,5}[\s.-]?\d{3,5}/g) || [];
-        const textEmails = text.match(/[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z]{2,}/g) || [];
-        const phones = Array.from(new Set([...telLinks, ...textPhones].map((s) => s.trim()).filter((s) => s.replace(/\D/g, '').length >= 7))).slice(0, 12);
-        const emails = Array.from(new Set([...mailLinks, ...textEmails].map((s) => s.toLowerCase().trim()))).slice(0, 8);
-        return { name: document.title || location.hostname, website: location.origin, url: location.href, phones, emails, whatsapp: waLinks[0] || '' };
-      }
-    });
-    const item = injected?.[0]?.result;
-    if (!item) return { ok: false, error: 'empty_tab_result' };
-    const settings = await getSettings();
-    const queue = Array.isArray(settings.offlineQueue) ? settings.offlineQueue : [];
-    const nextQueue = [...queue, { ...item, capturedAt: new Date().toISOString(), source: 'extension_offline_tab' }].slice(-250);
-    await patchSettings({
-      offlineQueue: nextQueue,
-      relayedCount: (Number(settings.relayedCount) || 0) + 1,
-      lastRelayAt: new Date().toISOString()
-    });
-    // Attempt opportunistic online sync without blocking offline success
-    heartbeat({ force: true }).catch(() => {});
-    return { ok: true, item, offlineQueuedCount: nextQueue.length };
-  } catch (err) {
-    return { ok: false, error: String(err?.message || 'extract_failed') };
-  }
-}
-
 /* ---------------------------------------------------------------------------
  * Ticket Dispatch
  * ------------------------------------------------------------------------- */
@@ -718,10 +817,25 @@ async function recordRelayOutcome(result) {
   }
 }
 
-async function runTickets(tickets, pairing) {
-  for (const ticket of tickets) {
+const ticketQueue = [];
+let activeTickets = 0;
+const activeControllers = new Set();
+
+function abortActiveFetches() {
+  for (const controller of activeControllers) {
+    try { controller.abort(); } catch (_) {}
+  }
+  activeControllers.clear();
+}
+
+function pumpTicketQueue() {
+  const max = Math.max(0, Math.min(16, Number(PLAN?.lanes) || 0));
+  while (activeTickets < max && ticketQueue.length) {
+    const job = ticketQueue.shift();
+    const ticket = job?.ticket;
     if (!ticket?.ticketId || executing.has(ticket.ticketId)) continue;
     executing.add(ticket.ticketId);
+    activeTickets += 1;
 
     (async () => {
       let result;
@@ -733,36 +847,53 @@ async function runTickets(tickets, pairing) {
         result = { ok: false, ticketId: ticket.ticketId, error: String(error?.message || 'relay_failed') };
       } finally {
         executing.delete(ticket.ticketId);
+        activeTickets = Math.max(0, activeTickets - 1);
       }
 
-      await postResult(pairing, ticket, result);
+      await postResult(job.pairing, ticket, result);
       await recordRelayOutcome(result);
+      pumpTicketQueue();
     })();
   }
+}
+
+async function runTickets(tickets, pairing) {
+  const maxQueue = Math.max(2, (Number(PLAN?.lanes) || 1) * 2);
+  for (const ticket of tickets) {
+    if (!ticket?.ticketId || executing.has(ticket.ticketId)) continue;
+    if (ticketQueue.length >= maxQueue) break;
+    ticketQueue.push({ ticket, pairing });
+  }
+  pumpTicketQueue();
 }
 
 /* ---------------------------------------------------------------------------
  * Multi-Workspace Pairing
  * ------------------------------------------------------------------------- */
 
-async function pair({ serverBase, apiBase, userId, pairToken }) {
+async function pair({ serverBase, apiBase, userId, pairToken, edition }) {
   const base = normaliseBase(serverBase);
   const resolvedApi = normaliseBase(apiBase) || (base ? `${base}/api` : '');
   if (!base && !resolvedApi) return { ok: false, error: 'invalid_server_base' };
 
   const effectiveServer = base || resolvedApi.replace(/\/api$/, '');
   const uid = String(userId || '');
+  const cleanEdition = String(edition || (/master/i.test(effectiveServer) ? 'master' : 'client')).toLowerCase() === 'master'
+    ? 'master'
+    : 'client';
   const settings = await getSettings();
   const existing = resolvePairings(settings);
   const entry = {
     serverBase: effectiveServer,
     apiBase: resolvedApi,
     userId: uid,
+    edition: cleanEdition,
+    pairToken: String(pairToken || ''),
     lastPairedAt: new Date().toISOString()
   };
 
   const filtered = existing.filter(
-    (p) => !(p.apiBase === entry.apiBase && p.userId === entry.userId)
+    (p) => !(p.apiBase === entry.apiBase && p.userId === entry.userId && (p.edition || 'client') === cleanEdition)
   );
   const nextPairings = [entry, ...filtered].slice(0, MAX_PAIRINGS);
 
@@ -770,12 +901,12 @@ async function pair({ serverBase, apiBase, userId, pairToken }) {
     serverBase: effectiveServer,
     apiBase: resolvedApi,
     userId: uid,
-    pairToken: String(pairToken || settings.pairToken || ''),
+    pairToken: String(pairToken || ''),
     pairings: nextPairings
   });
 
   const result = await heartbeat({ force: true });
-  return { ok: result.ok, serverBase: effectiveServer, apiBase: resolvedApi, ...result };
+  return { ok: result.ok, serverBase: effectiveServer, apiBase: resolvedApi, edition: cleanEdition, ...result };
 }
 
 /* ---------------------------------------------------------------------------
@@ -802,21 +933,10 @@ async function injectIntoOpenScraperTabs() {
 }
 
 /* ---------------------------------------------------------------------------
- * Site Access Verification
+ * Evergreen Runtime Permission Check (Zero Static Domain Disclosure)
  * ------------------------------------------------------------------------- */
 
-const SITE_GROUPS = [
-  { id: 'search', label: 'Search engines', origins: ['https://*.bing.com/*', 'https://*.duckduckgo.com/*', 'https://*.search.brave.com/*'] },
-  { id: 'maps', label: 'Maps & places (5 Markets)', origins: ['https://*.google.com/*', 'https://*.google.co.in/*', 'https://*.google.co.uk/*', 'https://*.google.com.au/*', 'https://*.google.ae/*'] },
-  { id: 'directories', label: '5-Market directories', origins: ['https://*.justdial.com/*', 'https://*.indiamart.com/*', 'https://*.sulekha.com/*', 'https://*.yelp.com/*', 'https://*.yelp.com.au/*', 'https://*.yellowpages.com/*', 'https://*.yellowpages.com.au/*', 'https://*.yellowpages.ae/*', 'https://*.yell.com/*', 'https://*.cylex.us.com/*', 'https://*.cylex.co.uk/*', 'https://*.cylex.com.au/*', 'https://*.cylex.ae/*', 'https://*.freeindex.co.uk/*', 'https://*.trustpilot.com/*'] },
-  { id: 'geo', label: 'Open maps data', origins: ['https://*.openstreetmap.org/*', 'https://*.overpass-api.de/*', 'https://*.wikidata.org/*'] }
-];
-
-function allOrigins() {
-  return [...new Set(SITE_GROUPS.flatMap((g) => g.origins))];
-}
-
-async function siteAccessState() {
+async function permissionState() {
   let have = [];
   try {
     const current = await chrome.permissions.getAll();
@@ -825,33 +945,18 @@ async function siteAccessState() {
     have = [];
   }
 
-  const required = allOrigins();
-  const missing = required.filter((origin) => {
-    const bare = origin.replace(/^https:\/\/\*\./, '').replace(/\/\*$/, '');
-    return !have.some((granted) => granted === origin || granted === 'https://*/*' || granted.includes(bare));
-  });
-
+  const wildcard = have.includes('https://*/*');
   return {
-    ok: missing.length === 0,
-    grantedCount: required.length - missing.length,
-    requiredCount: required.length,
-    missing,
-    wildcard: have.includes('https://*/*'),
-    groups: SITE_GROUPS.map((group) => ({
-      id: group.id,
-      label: group.label,
-      granted: group.origins.every((origin) => {
-        const bare = origin.replace(/^https:\/\/\*\./, '').replace(/\/\*$/, '');
-        return have.some((granted) => granted === origin || granted === 'https://*/*' || granted.includes(bare));
-      })
-    }))
+    ok: true,
+    wildcard,
+    grantedCount: have.length
   };
 }
 
 async function requestWildcardAccess() {
   try {
     const granted = await chrome.permissions.request({ origins: ['https://*/*'] });
-    const state = await siteAccessState();
+    const state = await permissionState();
     return { granted: Boolean(granted), ...state };
   } catch (error) {
     return { granted: false, error: String(error?.message || 'request_failed') };
@@ -871,9 +976,36 @@ async function ensureAlarms() {
   if (!metricsAlarm) {
     chrome.alarms.create(METRICS_ALARM, { periodInMinutes: 0.1, delayInMinutes: 0.1 });
   }
+  const governorAlarm = await chrome.alarms.get(GOVERNOR_ALARM);
+  if (!governorAlarm) {
+    chrome.alarms.create(GOVERNOR_ALARM, { periodInMinutes: 0.5, delayInMinutes: 0.05 });
+  }
 }
 
-void hydrateHardware();
+async function governorTick() {
+  await refreshActivityState();
+  await refreshBattery();
+  await hydrateHardware();
+  const previous = Number(PLAN?.lanes) || 0;
+  const next = calculateOptimalLanes();
+  if (next === 0) abortActiveFetches();
+  try {
+    if (chrome.action?.setBadgeText) {
+      await chrome.action.setBadgeText({ text: next > 0 ? String(next) : '0' });
+      await chrome.action.setBadgeBackgroundColor({ color: next > 0 ? '#0f766e' : '#9f1239' });
+    }
+  } catch (_) {}
+  return { previous, next, plan: PLAN };
+}
+
+void governorTick();
+if (typeof setInterval === 'function') {
+  setInterval(() => { void governorTick(); }, 5000);
+}
+
+chrome.idle?.onStateChanged?.addListener(() => {
+  void governorTick();
+});
 
 chrome.runtime.onInstalled.addListener(async (details) => {
   await ensureAlarms();
@@ -898,6 +1030,9 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     await heartbeat();
   } else if (alarm.name === METRICS_ALARM) {
     refreshMetrics();
+    void hydrateHardware();
+  } else if (alarm.name === GOVERNOR_ALARM) {
+    await governorTick();
   }
 });
 
@@ -913,14 +1048,22 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       sendResponse({
         ok: true,
         version: EXTENSION_VERSION,
-        status: 'READY',
+        status: ACTIVE_POLICY.enabled ? 'READY' : 'PAUSED',
         lanes: calculateOptimalLanes(),
-        capabilities: capabilities().caps
+        plan: PLAN,
+        speedMode: SPEED_MODE,
+        ramOverrideGb: RAM_OVERRIDE_GB,
+        capabilities: capabilities().caps,
+        policy: ACTIVE_POLICY
       });
       return false;
 
     case 'SCRAPER_EXT_EXECUTE_TICKET': {
       const ticket = message.ticket || {};
+      if (!ACTIVE_POLICY.enabled || calculateOptimalLanes() <= 0) {
+        sendResponse({ ok: false, ticketId: ticket.ticketId, error: ACTIVE_POLICY.pausedReason || 'policy_paused' });
+        return false;
+      }
       const run = ticket.mode === 'render' ? renderTicket(ticket) : fetchTicket(ticket);
       run.then(async (result) => {
         const settings = await getSettings();
@@ -934,6 +1077,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       return true;
     }
 
+    case 'SCRAPER_EXT_SET_POLICY':
+      sendResponse({ ok: false, error: 'server_policy_only', policy: ACTIVE_POLICY });
+      return false;
+
     case 'SCRAPER_EXT_PAIR':
       pair(message.payload || {}).then(sendResponse);
       return true;
@@ -945,8 +1092,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
     case 'SCRAPER_EXT_STATE':
       (async () => {
-        const [settings, sites] = await Promise.all([getSettings(), siteAccessState()]);
-        if (!HARDWARE.cpuCores) await hydrateHardware();
+        await hydrateHardware();
+        const [settings, sites] = await Promise.all([getSettings(), permissionState()]);
         const pairings = resolvePairings(settings);
         const lanes = calculateOptimalLanes();
         sendResponse({
@@ -954,7 +1101,12 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           version: EXTENSION_VERSION,
           ...hardware(),
           lanes,
+          plan: PLAN,
+          effectiveFreeRamGb: PLAN.freeRamGb,
+          ramOverrideGb: RAM_OVERRIDE_GB,
+          speedMode: SPEED_MODE,
           capabilities: capabilities().caps,
+          policy: ACTIVE_POLICY,
           relayedCount: Number(settings.relayedCount) || 0,
           offlineQueuedCount: Array.isArray(settings.offlineQueue) ? settings.offlineQueue.length : 0,
           offlineQueue: Array.isArray(settings.offlineQueue) ? settings.offlineQueue : [],
@@ -965,7 +1117,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           paired: pairings.length > 0,
           serverBase: settings.serverBase || pairings[0]?.serverBase || '',
           pairings,
-          paused: Boolean(settings.paused),
+          paused: Boolean(settings.paused || !ACTIVE_POLICY.enabled),
           sites,
           metrics: {
             reqPerSec: METRICS.reqPerSec,
@@ -983,7 +1135,36 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       return true;
 
     case 'SCRAPER_EXT_SET_PAUSED':
-      patchSettings({ paused: Boolean(message.paused) }).then(() => sendResponse({ ok: true }));
+      (async () => {
+        USER_PAUSED = Boolean(message.paused);
+        await patchSettings({ paused: USER_PAUSED });
+        const lanes = calculateOptimalLanes();
+        if (lanes === 0) abortActiveFetches();
+        sendResponse({ ok: true, paused: USER_PAUSED, lanes, plan: PLAN });
+      })();
+      return true;
+
+    case 'SCRAPER_EXT_SET_SPEED_MODE':
+      (async () => {
+        const nextMode = normalizeSpeedMode(message.mode);
+        SPEED_MODE = nextMode;
+        await patchSettings({ speedMode: nextMode });
+        const lanes = calculateOptimalLanes();
+        if (lanes === 0) abortActiveFetches();
+        sendResponse({ ok: true, speedMode: nextMode, lanes, plan: PLAN });
+      })();
+      return true;
+
+    case 'SCRAPER_EXT_SET_RAM_OVERRIDE':
+      (async () => {
+        const raw = Number(message.ramGb);
+        const ramGb = Number.isFinite(raw) && raw >= 0 ? Math.min(512, Math.round(raw)) : 0;
+        RAM_OVERRIDE_GB = ramGb >= 2 ? ramGb : 0;
+        await patchSettings({ ramOverrideGb: RAM_OVERRIDE_GB });
+        await hydrateHardware();
+        const lanes = calculateOptimalLanes();
+        sendResponse({ ok: true, ramOverrideGb: RAM_OVERRIDE_GB, ramGb: hardware().ramGb, lanes, plan: PLAN });
+      })();
       return true;
 
     case 'SCRAPER_EXT_HEARTBEAT':
@@ -991,15 +1172,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       return true;
 
     case 'SCRAPER_EXT_SITE_GROUPS':
-      siteAccessState().then(sendResponse);
+      permissionState().then(sendResponse);
       return true;
 
     case 'SCRAPER_EXT_REQUEST_SITES':
       requestWildcardAccess().then(sendResponse);
-      return true;
-
-    case 'SCRAPER_EXT_EXTRACT_TAB':
-      extractActiveTabOffline().then(sendResponse);
       return true;
 
     case 'SCRAPER_EXT_CLEAR_OFFLINE':

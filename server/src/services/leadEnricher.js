@@ -488,11 +488,16 @@ function abortSessionEnrichment(sessionId) {
 function getWorkerLimits() {
   const prof = HardwareSafetyEngine.getProfile();
   return {
-    maxWeb: Math.max(16, Math.min(48, Number(prof.webEnrichWorkers || 32))),
-    maxRescue: Math.max(8, Math.min(20, Number(prof.huntWorkers || 16))),
-    maxSocial: 8
+    maxWeb: Math.max(6, Math.min(18, Number(prof.webEnrichWorkers || 14))),
+    maxRescue: Math.max(4, Math.min(10, Number(prof.huntWorkers || 8))),
+    maxSocial: prof.isThrottled ? 2 : 4
   };
 }
+
+const MAX_WEB_QUEUE = 20000;
+const MAX_ZERO_PHONE_QUEUE = 400;
+const MAX_UPGRADE_PHONE_QUEUE = 200;
+const MAX_SOCIAL_QUEUE = 200;
 
 function getEnricherStats() {
   return {
@@ -509,13 +514,13 @@ function enqueuePhoneRescue(item, lead) {
   if (!item || !lead) return;
   const hasAnyPhone = Boolean(lead.phone || lead.mobilePhone || lead.landlinePhone);
   if (!hasAnyPhone) {
-    if (zeroPhoneRescueQueue.length < 18000) {
+    if (zeroPhoneRescueQueue.length < MAX_ZERO_PHONE_QUEUE) {
       zeroPhoneRescueQueue.push(item);
       pumpPhoneRescueQueue();
     }
     return;
   }
-  if (!lead.mobilePhone && phoneRescueQueue.length < 6000) {
+  if (!lead.mobilePhone && phoneRescueQueue.length < MAX_UPGRADE_PHONE_QUEUE) {
     phoneRescueQueue.push(item);
     pumpPhoneRescueQueue();
   }
@@ -535,7 +540,7 @@ function pumpWebsiteQueue() {
         if (changed) finalizeEnrichedLead(lead, sessionId);
         if (!lead.mobilePhone) {
           enqueuePhoneRescue(item, lead);
-        } else if ((!lead.email || !lead.instagram) && socialEnrichQueue.length < 2500) {
+        } else if ((!lead.email || !lead.instagram) && socialEnrichQueue.length < MAX_SOCIAL_QUEUE) {
           socialEnrichQueue.push(item);
           pumpSocialQueue();
         }
@@ -603,7 +608,7 @@ function pumpSocialQueue() {
 function queueLeadEnrichment(lead, sessionId, country = 'IN') {
   if (!lead || stoppedSessions.has(sessionId)) return;
   const needsWeb = lead.website && (!lead.email || !lead.mobilePhone || !lead.instagram || !lead.facebook || !lead.linkedin || !lead.whatsappLink);
-  if (needsWeb) {
+  if (needsWeb && websiteQueue.length < MAX_WEB_QUEUE) {
     websiteQueue.push({ lead, sessionId, country });
     pumpWebsiteQueue();
     return;
@@ -612,7 +617,7 @@ function queueLeadEnrichment(lead, sessionId, country = 'IN') {
     enqueuePhoneRescue({ lead, sessionId, country }, lead);
     return;
   }
-  if ((!lead.email || !lead.instagram || !lead.facebook) && socialEnrichQueue.length < 3000) {
+  if ((!lead.email || !lead.instagram || !lead.facebook) && socialEnrichQueue.length < MAX_SOCIAL_QUEUE) {
     socialEnrichQueue.push({ lead, sessionId, country });
     pumpSocialQueue();
   }

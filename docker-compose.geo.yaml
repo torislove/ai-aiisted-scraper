@@ -1,0 +1,52 @@
+# ==============================================================================
+# Scraper.co.in - Self-Hosted Geo Stack (5 Sovereign Countries)
+#
+# Nominatim serves forward/reverse geocoding, the administrative hierarchy and
+# boundary polygons for IN, US, GB, AU and AE, replacing the public 1 req/sec
+# service. The app points at it with NOMINATIM_URL.
+#
+#   1) node scripts/geo/fetch-extracts.mjs
+#   2) osmium merge geo-data/extracts/*.osm.pbf -o geo-data/sovereign-5.osm.pbf
+#   3) docker compose -f docker-compose.geo.yaml up -d
+#   4) server env: NOMINATIM_URL=http://<geo-host>:8088
+#
+# First start imports the PBF (30 min - 12 h). Follow it with:
+#   docker logs -f scraper-nominatim
+# ==============================================================================
+name: scraper-geo
+
+services:
+  nominatim:
+    image: mediagis/nominatim:5.3
+    container_name: scraper-nominatim
+    restart: unless-stopped
+    ports:
+      # 8088 is taken by the Docker Desktop local API on this machine, so default to 8089.
+      - "${NOMINATIM_PORT:-8089}:8080"
+    # Postgres needs shared memory for large imports (US + IN).
+    shm_size: "${NOMINATIM_SHM:-2gb}"
+    environment:
+      # Mounted at /data, NOT under /nominatim: the image runs
+      # `chown -R nominatim /nominatim` and a read-only mount there aborts the
+      # import. PBF_FILE lets you smoke-test one country before the full merge.
+      PBF_PATH: /data/${PBF_FILE:-sovereign-5.osm.pbf}
+      # 'address' skips POIs and roughly halves the database. We only need the
+      # administrative hierarchy and boundaries; POIs come from Overpass.
+      IMPORT_STYLE: "${IMPORT_STYLE:-address}"
+      THREADS: "${IMPORT_THREADS:-8}"
+      # Read-only after import: smaller DB, no replication worker.
+      FREEZE: "true"
+      NOMINATIM_PASSWORD: "${NOMINATIM_PASSWORD:-nominatim}"
+    volumes:
+      - ./geo-data:/data:ro
+      - nominatim_pgdata:/var/lib/postgresql/16/main
+      - nominatim_flatnode:/nominatim/flatnode
+    # No healthcheck on purpose: curl is not guaranteed in the image and the
+    # import takes hours, so a failing probe would only add noise. Use
+    # /status (or scripts/geo/verify-geo-stack.mjs) to confirm readiness.
+
+volumes:
+  nominatim_pgdata:
+    name: scraper_nominatim_pgdata
+  nominatim_flatnode:
+    name: scraper_nominatim_flatnode

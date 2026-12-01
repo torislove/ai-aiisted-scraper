@@ -56,6 +56,9 @@ To guarantee high-quality leads, the geo resolver enforces strict municipal boun
 - **Other Cities**: Bangalore, Mumbai, Dallas, London, Paris, Lyon.
 - Any harvested place whose address or coordinates fall outside the target municipal boundary is rejected before reaching the user.
 
+### Geo service endpoints
+Every lookup goes through `server/src/geo/geoFetch.js`, which reads `NOMINATIM_URL`, `PHOTON_URL`, `OVERPASS_URLS` and `QLEVER_URL` from the environment. Defaults stay on the public services under a 1 request/second policy; pointing them at the self-hosted Nominatim stack removes that limit and raises concurrency to 8. Sizing, the five-country extract list and the runbook live in [SELF_HOSTED_GEO.md](SELF_HOSTED_GEO.md).
+
 ---
 
 ## 4. In-Flight Contact Enrichment Pipeline

@@ -6,7 +6,7 @@
  * Uses pure-JS GeoJSON point-in-polygon checks (0 external dependencies).
  */
 
-const USER_AGENT = 'LeadHarvestGeoEngine/2.0 (local-workspace)';
+const { nominatimSearch } = require('./geoFetch');
 
 const URBAN_TYPES = new Set([
   'city', 'town', 'municipality', 'local_authority', 'borough',
@@ -101,17 +101,15 @@ function isPointInGeoJson(lat, lng, geojson) {
 
 async function resolveCityBoundary(city, countryCode = 'IN') {
   const cc = String(countryCode || 'IN').toLowerCase();
-  const url =
-    `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(city)}` +
-    `&countrycodes=${cc}&polygon_geojson=1&polygon_threshold=0.006&limit=6`;
-
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 5000);
   try {
-    const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: ctrl.signal });
-    clearTimeout(timer);
-    if (!res.ok) return null;
-    const hits = await res.json();
+    const hits = await nominatimSearch({
+      format: 'jsonv2',
+      q: city,
+      countrycodes: cc,
+      polygon_geojson: 1,
+      polygon_threshold: '0.006',
+      limit: 6
+    }, { timeoutMs: 5000, tag: 'nominatim-boundary' });
     if (!Array.isArray(hits) || hits.length === 0) return null;
 
     const ranked = hits
@@ -137,7 +135,6 @@ async function resolveCityBoundary(city, countryCode = 'IN') {
       geojson: isPoly ? best.geojson : null
     };
   } catch (_) {
-    clearTimeout(timer);
     return null;
   }
 }

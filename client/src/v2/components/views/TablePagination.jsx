@@ -16,7 +16,7 @@ export default function TablePagination({
   const PAGE_SIZES = [100, 250, 500];
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 pt-3 px-2 border-t border-slate-200/80 text-xs text-slate-600">
+    <div className="lp-table-pagination flex flex-wrap items-center justify-between gap-3 pt-3 px-2 border-t border-slate-200/80 text-xs text-slate-600">
       {/* 1. Page Size Selector Pills */}
       <div className="flex items-center gap-2">
         <span className="font-medium text-slate-500">Per page:</span>

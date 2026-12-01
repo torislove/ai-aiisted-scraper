@@ -55,7 +55,7 @@ export default function RenameModal({ folder, onClose, onSave }) {
               type="text"
               value={tags}
               onChange={e => setTags(e.target.value)}
-              placeholder="e.g. Priority, Cold Call, Telugu, Central Zone"
+              placeholder="e.g. Priority, Cold Call, Telugu, Central Region"
             />
           </label>
 

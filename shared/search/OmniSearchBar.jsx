@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Search, MapPin, Play, Square, Download, X, Tag, ShieldCheck, Sparkles
+  Search, MapPin, Play, Square, Download, X, Tag, ShieldCheck, Sparkles, Laptop, Server
 } from 'lucide-react';
 import { getCountryByCode } from '../data/countries';
 import { detectCountryForText, formatPlaceDisplay } from '../data/sovereignPlaces';
@@ -25,7 +25,23 @@ function defaultSuggest({ q, country: cc, signal }) {
     .catch(() => ({ suggestions: [] }));
 }
 
+const MASTER_SCOPE = {
+  IN: 'District · City · State',
+  US: 'County · City · State',
+  GB: 'County · City · Region',
+  AU: 'State · City · Suburb',
+  AE: 'Emirate · City · District'
+};
+const CLIENT_SCOPE = {
+  IN: 'City · Mandal · Ward',
+  US: 'City · County · ZIP',
+  GB: 'City · Borough · Postcode',
+  AU: 'City · Suburb · Postcode',
+  AE: 'City · District · Community'
+};
+
 export default function OmniSearchBar({
+  edition = '',
   query = '', setQuery, city = '', setCity, country = 'IN', setCountry,
   scanning = false, onStart, onStop, onExport, leadCount = 0,
   suggestFn, ctaLabel = 'Sweep leads', variant = 'inline', className = ''
@@ -58,6 +74,13 @@ export default function OmniSearchBar({
   } = search;
 
   const activeCountry = getCountryByCode(country);
+  const isMasterEdition = edition === 'master';
+  const scopeText = `${activeCountry?.name || country} · ${
+    isMasterEdition
+      ? MASTER_SCOPE[country] || 'District · City · State'
+      : CLIENT_SCOPE[country] || 'City · Locality'
+  }`;
+  const sweepModeLabel = isMasterEdition ? 'Territory sweep' : 'City sweep';
 
   // Global "/" focuses the field on desktop or opens the sheet on mobile.
   useEffect(() => {
@@ -235,7 +258,7 @@ export default function OmniSearchBar({
           >
             <Search size={16} aria-hidden="true" />
             <span className={input ? 'os-mobile-field__text' : 'os-mobile-field__text is-placeholder'}>
-              {input || 'Category or city'}
+              {input || (isMasterEdition ? 'Category, district or state' : 'Category, city or mandal')}
             </span>
           </button>
         ) : (
@@ -248,7 +271,13 @@ export default function OmniSearchBar({
               onChange={(e) => handleInput(e.target.value)}
               onFocus={() => openPanel()}
               onKeyDown={handleKeyDown}
-              placeholder="Search category and city…"
+              placeholder={
+                isMasterEdition
+                  ? 'Search a district, state, city or category…'
+                  : country === 'IN'
+                    ? 'Category, city or mandal…'
+                    : 'Search category, city or county…'
+              }
               disabled={scanning}
               className="os-input"
               aria-label="Search category and city"
@@ -342,6 +371,16 @@ export default function OmniSearchBar({
 
   return (
     <div className={`os-bar ${className}`}>
+      {edition && (
+        <div className={`os-edition-scope is-${edition}`} aria-live="polite">
+          <span className="os-edition-scope__chip">
+            {isMasterEdition ? <Server size={12} /> : <Laptop size={12} />}
+            {isMasterEdition ? 'Master selected' : 'Client selected'}
+          </span>
+          <span className="os-edition-scope__mode">{sweepModeLabel}</span>
+          <span className="os-edition-scope__text">{scopeText}</span>
+        </div>
+      )}
       {pod}
 
       <SearchPanel
