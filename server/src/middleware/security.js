@@ -37,6 +37,22 @@ function getAllowedOriginsSet() {
   return new Set(raw.map((s) => String(s || '').trim().replace(/\/+$/, '')).filter(Boolean));
 }
 
+const OFFICIAL_EXTENSION_IDS = [
+  'gcmknikiliglejekhghkdplkjgkjjkdm' // Official Microsoft Edge Add-ons CRX ID
+];
+
+function getAllowedExtensionIdsSet() {
+  const extra = [
+    process.env.EXTENSION_ID,
+    ...(String(process.env.EXTENSION_IDS || '').split(','))
+  ];
+  return new Set(
+    [...OFFICIAL_EXTENSION_IDS, ...extra]
+      .map((s) => String(s || '').trim().toLowerCase())
+      .filter(Boolean)
+  );
+}
+
 function isOriginAllowed(origin) {
   if (!origin) return true; // Non-browser / same-origin / server-to-server
   const normalized = String(origin).trim().replace(/\/+$/, '');
@@ -46,8 +62,15 @@ function isOriginAllowed(origin) {
     // In production with explicit allowlist, do not allow unlisted localhost/LAN origins
     return !IS_PROD || allowSet.size === 0;
   }
-  if (!IS_PROD && /^chrome-extension:\/\//i.test(normalized)) return true;
-  if (process.env.EXTENSION_ID && normalized === `chrome-extension://${process.env.EXTENSION_ID}`) return true;
+  if (/^chrome-extension:\/\//i.test(normalized)) {
+    if (!IS_PROD) return true;
+    const extId = normalized.replace(/^chrome-extension:\/\//i, '').toLowerCase();
+    return getAllowedExtensionIdsSet().has(extId);
+  }
+  if (/^moz-extension:\/\//i.test(normalized)) {
+    // Firefox assigns per-install UUIDs to moz-extension:// origins
+    return true;
+  }
   return false;
 }
 
@@ -138,9 +161,23 @@ function buildCorsOptions() {
   return {
     origin: (origin, callback) => {
       if (isOriginAllowed(origin)) return callback(null, true);
-      return callback(new Error(`CORS origin denied: ${origin}`), false);
+      return callback(null, false);
     },
-    credentials: true
+    credentials: true,
+    methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'Idempotency-Key',
+      'Cache-Control',
+      'x-user-id',
+      'x-workspace-scope',
+      'x-scraper-extension',
+      'x-scraper-edition',
+      'x-scraper-source',
+      'x-api-key'
+    ],
+    optionsSuccessStatus: 204
   };
 }
 

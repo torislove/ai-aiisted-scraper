@@ -20,12 +20,15 @@ import './v2/console3d.css';
 
 const LandingLayout = lazyRetry(() => import('./v2/landing/LandingLayout'));
 const LandingHome = lazyRetry(() => import('./v2/landing/LandingHome'));
+const PricingPage = lazyRetry(() => import('@shared/pages/PricingPage'));
+const WhyUsPage = lazyRetry(() => import('@shared/pages/WhyUsPage'));
+const ExtensionsPage = lazyRetry(() => import('@shared/pages/ExtensionsPage'));
+const ApiDocsPage = lazyRetry(() => import('@shared/pages/ApiDocsPage'));
 const CommandCenter = lazyRetry(() => import('./v2/CommandCenter'));
 const FoldersVaultPage = lazyRetry(() => import('@shared/pages/FoldersVaultPage'));
 const LoginV2 = lazyRetry(() => import('./v2/LoginV2'));
 const SeoLandingPage = lazyRetry(() => import('./pages/SeoLandingPage'));
 const DirectoryPage = lazyRetry(() => import('./pages/DirectoryPage'));
-const PricingPage = lazyRetry(() => import('@shared/pages/PricingPage'));
 
 function PageLoader() {
   return (
@@ -233,6 +236,10 @@ export default function App() {
           <Routes>
             <Route path="/" element={<LandingLayout />}>
               <Route index element={<LandingHome />} />
+              <Route path="why-us" element={<WhyUsPage />} />
+              <Route path="pricing" element={<PricingPage />} />
+              <Route path="extensions" element={<ExtensionsPage />} />
+              <Route path="api-docs" element={<ApiDocsPage />} />
               <Route path="solutions" element={<Navigate to="/#how-it-works" replace />} />
               <Route path="architecture" element={<Navigate to="/#how-it-works" replace />} />
               <Route path="global-coverage" element={<Navigate to="/#markets" replace />} />

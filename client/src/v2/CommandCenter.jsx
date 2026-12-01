@@ -12,6 +12,7 @@ import { useCityZones } from '@shared/cockpit/useCityZones';
 import CockpitMissionBar from '@shared/cockpit/CockpitMissionBar';
 import ZoneActivityHud from '@shared/cockpit/ZoneActivityHud';
 import CockpitSystemSidebar from '@shared/cockpit/CockpitSystemSidebar';
+import AdminSitePopupHost from '@shared/popups/AdminSitePopupHost';
 import StatTile from '@shared/ui/StatTile';
 import { useExtension } from './context/extensionState';
 import { safeLeadId } from './utils/safeTypes';
@@ -470,6 +471,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
           onClose={() => setMissionCompleteRun(null)}
         />
       )}
+      <AdminSitePopupHost isMaster={Boolean(edition.isMaster)} />
     </div>
   );
 }

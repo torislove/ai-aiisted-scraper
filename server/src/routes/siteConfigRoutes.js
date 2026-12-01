@@ -1,0 +1,165 @@
+'use strict';
+
+/**
+ * server/src/routes/siteConfigRoutes.js
+ * Admin-controlled Popups, Immediate SSE Live Push Broadcasts,
+ * 5-Market Pricing & Offers, Browser Extension Store URLs, and API Interest/Keys.
+ */
+
+const siteConfigStore = require('../services/siteConfigStore');
+
+const liveEventClients = new Set();
+
+function broadcastLiveEvent(eventName, payload = {}) {
+  const frame = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
+  let delivered = 0;
+  for (const client of Array.from(liveEventClients)) {
+    try {
+      client.write(frame);
+      delivered += 1;
+    } catch (_) {
+      liveEventClients.delete(client);
+    }
+  }
+  return delivered;
+}
+
+function registerSiteConfigRoutes(app, { requireAdmin } = {}) {
+  const adminGuard = typeof requireAdmin === 'function'
+    ? requireAdmin
+    : (_req, _res, next) => next();
+
+  // ---- Public Endpoints (Firebase -> Railway CORS-safe) ----
+
+  app.get('/api/public/site-config', (_req, res) => {
+    res.json({ ok: true, ...siteConfigStore.getPublicSiteConfig() });
+  });
+
+  // Compatibility endpoint replacing legacy empty stub
+  app.get('/api/popups', (_req, res) => {
+    const pub = siteConfigStore.getPublicSiteConfig();
+    res.json({ ok: true, customPopups: pub.popups, offerBanner: pub.pricing?.offerBanner || null });
+  });
+
+  // Lightweight public SSE stream for immediate Admin push popups & config refreshes
+  app.get('/api/public/live-events', (req, res) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    if (typeof res.flushHeaders === 'function') res.flushHeaders();
+
+    res.write(`event: connected\ndata: ${JSON.stringify({ ok: true, ts: Date.now() })}\n\n`);
+    liveEventClients.add(res);
+
+    const keepalive = setInterval(() => {
+      try {
+        res.write(': keepalive\n\n');
+      } catch (_) {
+        clearInterval(keepalive);
+        liveEventClients.delete(res);
+      }
+    }, 25_000);
+
+    req.on?.('close', () => {
+      clearInterval(keepalive);
+      liveEventClients.delete(res);
+    });
+  });
+
+  // Public Developer API Interest Capture
+  app.post('/api/public/api-interest', (req, res) => {
+    try {
+      const entry = siteConfigStore.addApiInterest(req.body || {});
+      res.status(201).json({ ok: true, id: entry.id, message: 'API access request received.' });
+    } catch (err) {
+      res.status(err.statusCode || 400).json({ ok: false, error: err.message });
+    }
+  });
+
+  // ---- Admin-Only Control Routes ----
+
+  app.get('/api/admin/site-config', adminGuard, (_req, res) => {
+    res.json({ ok: true, success: true, config: siteConfigStore.getSiteConfig(), liveVisitors: liveEventClients.size });
+  });
+
+  app.get('/api/admin/popups', adminGuard, (_req, res) => {
+    const cfg = siteConfigStore.getSiteConfig();
+    res.json({ ok: true, success: true, popups: cfg.popups, liveVisitors: liveEventClients.size });
+  });
+
+  app.post('/api/admin/popups', adminGuard, (req, res) => {
+    if (Array.isArray(req.body?.popups)) {
+      siteConfigStore.resetPopups();
+      for (const p of req.body.popups) siteConfigStore.upsertPopup(p);
+      broadcastLiveEvent('site_config_updated', { reason: 'popups_saved', ts: Date.now() });
+    }
+    res.json({ ok: true, success: true, popups: siteConfigStore.getSiteConfig().popups });
+  });
+
+  app.post('/api/admin/popups/custom', adminGuard, (req, res) => {
+    const popup = siteConfigStore.upsertPopup(req.body || {});
+    broadcastLiveEvent('site_config_updated', { reason: 'popup_upserted', id: popup.id, ts: Date.now() });
+    res.json({ ok: true, success: true, popup });
+  });
+
+  app.put('/api/admin/popups/custom/:id', adminGuard, (req, res) => {
+    const popup = siteConfigStore.upsertPopup({ ...(req.body || {}), id: req.params.id });
+    broadcastLiveEvent('site_config_updated', { reason: 'popup_updated', id: popup.id, ts: Date.now() });
+    res.json({ ok: true, success: true, popup });
+  });
+
+  app.delete('/api/admin/popups/custom/:id', adminGuard, (req, res) => {
+    const deleted = siteConfigStore.deletePopup(req.params.id);
+    broadcastLiveEvent('site_config_updated', { reason: 'popup_deleted', id: req.params.id, ts: Date.now() });
+    res.json({ ok: true, success: true, deleted });
+  });
+
+  app.post('/api/admin/popups/reset', adminGuard, (_req, res) => {
+    siteConfigStore.resetPopups();
+    broadcastLiveEvent('site_config_updated', { reason: 'popups_reset', ts: Date.now() });
+    res.json({ ok: true, success: true });
+  });
+
+  app.post('/api/admin/popups/push-now', adminGuard, (req, res) => {
+    const b = req.body || {};
+    if (!String(b.title || '').trim()) {
+      return res.status(400).json({ ok: false, error: 'Popup title is required for immediate push.' });
+    }
+    const popup = {
+      ...siteConfigStore.sanitizePopup({ ...b, enabled: true, trigger: 'immediate', frequency: 'always' }),
+      id: `push_${Date.now().toString(36)}`,
+      immediate: true
+    };
+    const deliveredTo = broadcastLiveEvent('immediate_popup', popup);
+    res.json({ ok: true, success: true, deliveredTo, popup });
+  });
+
+  app.put('/api/admin/pricing', adminGuard, (req, res) => {
+    const pricing = siteConfigStore.updatePricing(req.body || {});
+    broadcastLiveEvent('site_config_updated', { reason: 'pricing_updated', ts: Date.now() });
+    res.json({ ok: true, success: true, pricing });
+  });
+
+  app.put('/api/admin/extensions', adminGuard, (req, res) => {
+    const extensions = siteConfigStore.updateExtensions(req.body || {});
+    broadcastLiveEvent('site_config_updated', { reason: 'extensions_updated', ts: Date.now() });
+    res.json({ ok: true, success: true, extensions });
+  });
+
+  app.get('/api/admin/api-program', adminGuard, (_req, res) => {
+    res.json({ ok: true, success: true, apiProgram: siteConfigStore.getSiteConfig().apiProgram });
+  });
+
+  app.post('/api/admin/api-keys', adminGuard, (req, res) => {
+    const created = siteConfigStore.createApiKey(req.body || {});
+    res.status(201).json({ ok: true, success: true, ...created });
+  });
+
+  app.delete('/api/admin/api-keys/:id', adminGuard, (req, res) => {
+    const revoked = siteConfigStore.revokeApiKey(req.params.id);
+    res.json({ ok: true, success: true, revoked });
+  });
+}
+
+module.exports = { registerSiteConfigRoutes, broadcastLiveEvent, liveEventClients };

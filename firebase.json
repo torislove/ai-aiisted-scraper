@@ -74,6 +74,22 @@
           "destination": "/index.html"
         },
         {
+          "source": "/why-us",
+          "destination": "/index.html"
+        },
+        {
+          "source": "/pricing",
+          "destination": "/index.html"
+        },
+        {
+          "source": "/extensions",
+          "destination": "/index.html"
+        },
+        {
+          "source": "/api-docs",
+          "destination": "/index.html"
+        },
+        {
           "source": "/story",
           "destination": "/index.html"
         }

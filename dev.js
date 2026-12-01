@@ -89,11 +89,21 @@ function startNode(name, cwd, args, autoRestart = true, portToEnsure = null) {
 }
 
 let sidecarChild = null;
+let sidecarGen = 0;
+let sidecarRestartTimer = null;
+let sidecarRecycling = false;
+
 function startPythonTlsSidecar() {
   const scriptPath = path.join(root, 'server', 'python', 'tls_engine.py');
   if (!fs.existsSync(scriptPath)) return;
+  if (sidecarRestartTimer) {
+    clearTimeout(sidecarRestartTimer);
+    sidecarRestartTimer = null;
+  }
+  const myGen = ++sidecarGen;
   const trySpawn = (cmd, baseArgs, fallbackCmd = null) => {
-    if (shuttingDown) return;
+    if (shuttingDown || myGen !== sidecarGen) return;
+    if (sidecarChild && sidecarChild.exitCode === null && !sidecarChild.killed) return;
     const child = spawn(cmd, [...baseArgs, scriptPath, '5003'], {
       cwd: root,
       stdio: 'inherit',
@@ -102,6 +112,8 @@ function startPythonTlsSidecar() {
     });
     sidecarChild = child;
     child.on('error', () => {
+      if (sidecarChild === child) sidecarChild = null;
+      if (myGen !== sidecarGen) return;
       if (fallbackCmd && !shuttingDown) {
         trySpawn(fallbackCmd.cmd, fallbackCmd.args, null);
       } else {
@@ -110,9 +122,15 @@ function startPythonTlsSidecar() {
     });
     child.on('exit', (code) => {
       if (sidecarChild === child) sidecarChild = null;
-      if (shuttingDown || code === 0) return;
+      if (shuttingDown || code === 0 || myGen !== sidecarGen || sidecarRecycling) return;
       console.log(`[tls-sidecar] exited with code ${code}; restarting in 2s...`);
-      setTimeout(() => trySpawn(cmd, baseArgs, null), 2000);
+      if (sidecarRestartTimer) clearTimeout(sidecarRestartTimer);
+      sidecarRestartTimer = setTimeout(() => {
+        sidecarRestartTimer = null;
+        if (!shuttingDown && myGen === sidecarGen && !sidecarChild) {
+          trySpawn(cmd, baseArgs, null);
+        }
+      }, 2000);
     });
     children.push(child);
   };
@@ -230,11 +248,21 @@ async function main() {
       return;
     }
     sidecarMisses += 1;
-    if (sidecarMisses >= 2) {
+    if (sidecarMisses >= 2 && !sidecarRecycling) {
       sidecarMisses = 0;
-      console.warn('[dev.js] TLS Sidecar :5003 unresponsive; cleanly recycling process...');
-      if (sidecarChild) killChildTree(sidecarChild);
+      sidecarRecycling = true;
+      sidecarGen += 1;
+      if (sidecarRestartTimer) {
+        clearTimeout(sidecarRestartTimer);
+        sidecarRestartTimer = null;
+      }
+      console.warn('[dev.js] TLS Sidecar :5003 unresponsive; cleanly recycling single process...');
+      if (sidecarChild) {
+        killChildTree(sidecarChild);
+        sidecarChild = null;
+      }
       try { await freePorts([5003]); } catch (_) {}
+      sidecarRecycling = false;
       if (!shuttingDown) startPythonTlsSidecar();
     }
   }, 15000).unref();

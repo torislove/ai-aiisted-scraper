@@ -35,10 +35,10 @@ export async function hydrateUnifiedSession({ apiUrl = '/api', getSession, setSe
   if (!hydratePromise) {
     hydratePromise = (async () => {
       try {
-        const res = await fetch(`${apiUrl}/auth/me`, { credentials: 'include' });
+        const res = await fetch(`${apiUrl}/auth/me?soft=1`, { credentials: 'include' });
         if (!res.ok) return null;
         const data = await res.json();
-        if (data?.token && data?.user) {
+        if (data?.authenticated !== false && data?.token && data?.user) {
           return setSession({ token: data.token, expiresAt: data.expiresAt, user: data.user }, { persistent: true });
         }
       } catch (_) { /* ignore offline */ }

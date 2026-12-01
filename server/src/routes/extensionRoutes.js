@@ -220,6 +220,17 @@ function dispatchBlindTicket({ targetUrl, mode = 'fetch', userId = '', businessN
   });
 }
 
+const siteConfigStore = require('../services/siteConfigStore');
+
+function getLiveStoreUrls() {
+  const extCfg = siteConfigStore.getPublicSiteConfig()?.extensions || {};
+  return {
+    edge: extCfg.edgeUrl || STORE_URLS.edge,
+    chrome: extCfg.chromeUrl || STORE_URLS.chrome,
+    firefox: extCfg.firefoxUrl || STORE_URLS.firefox
+  };
+}
+
 function registerExtensionRoutes(app) {
   app.get(['/api/scrape/extension-status', '/api/extension/status'], (req, res) => {
     const edition = resolveEdition(req);
@@ -228,6 +239,7 @@ function registerExtensionRoutes(app) {
     const top = active[0] || null;
     const policy = getExtensionPolicy({ req, edition, userId: identity || resolveWorkerKey(req, edition), hardware: top || {} });
     const lanes = top ? clampLanesWithPolicy(top.lanes || 0, policy, edition) : 0;
+    const liveStoreUrls = getLiveStoreUrls();
     res.json({
       success: true,
       connected: active.length > 0,
@@ -256,8 +268,8 @@ function registerExtensionRoutes(app) {
       browserVersion: top?.browserVersion || '',
       capabilities: top?.capabilities || ['fetch'],
       plan: top?.plan || null,
-      storeUrl: STORE_URLS.edge,
-      storeUrls: STORE_URLS,
+      storeUrl: liveStoreUrls.edge,
+      storeUrls: liveStoreUrls,
       policy,
       offlineSupported: true
     });

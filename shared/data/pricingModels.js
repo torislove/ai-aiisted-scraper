@@ -164,20 +164,53 @@ export function formatPriceDisplay(amount, countryCode = 'IN') {
 export const SUPPORTED_PRICING_MARKETS = ['IN', 'US', 'GB', 'AU', 'AE'];
 
 export const PLAN_PRICE_TABLE = {
-  IN: { currency: 'INR', symbol: '₹', hourly: 199, proMonthly: 1999, enterpriseMonthly: 4999 },
-  US: { currency: 'USD', symbol: '$', hourly: 5, proMonthly: 29, enterpriseMonthly: 79 },
-  GB: { currency: 'GBP', symbol: '£', hourly: 4, proMonthly: 24, enterpriseMonthly: 65 },
-  AU: { currency: 'AUD', symbol: 'A$', hourly: 8, proMonthly: 44, enterpriseMonthly: 119 },
-  AE: { currency: 'AED', symbol: 'AED ', hourly: 19, proMonthly: 109, enterpriseMonthly: 299 }
+  IN: { currency: 'INR', symbol: '₹', locale: 'en-IN', hourly: 299, proMonthly: 3999, enterpriseMonthly: 9999, premiumServerMonthly: 19999 },
+  US: { currency: 'USD', symbol: '$', locale: 'en-US', hourly: 9, proMonthly: 69, enterpriseMonthly: 179, premiumServerMonthly: 349 },
+  GB: { currency: 'GBP', symbol: '£', locale: 'en-GB', hourly: 7, proMonthly: 55, enterpriseMonthly: 139, premiumServerMonthly: 279 },
+  AU: { currency: 'AUD', symbol: 'A$', locale: 'en-AU', hourly: 14, proMonthly: 105, enterpriseMonthly: 269, premiumServerMonthly: 529 },
+  AE: { currency: 'AED', symbol: 'AED ', locale: 'en-AE', hourly: 33, proMonthly: 249, enterpriseMonthly: 649, premiumServerMonthly: 1299 }
 };
 
+export const PAY_PER_SCRAPE_PACKS = [
+  {
+    id: 'pack_1k',
+    name: '1,000 Enriched Leads',
+    leads: 1000,
+    badge: 'PAY AS YOU GO',
+    blurb: 'Instant pay-per-scrape — 30% below Outscraper all-in',
+    points: ['1,000 verified business leads', 'Phones + Emails + Websites included', 'Credits never expire'],
+    prices: { IN: 799, US: 15, GB: 12, AU: 23, AE: 55 }
+  },
+  {
+    id: 'pack_5k',
+    name: '5,000 Enriched Leads',
+    leads: 5000,
+    badge: 'BEST VALUE',
+    popular: true,
+    blurb: 'Most popular for agencies & outbound sales teams',
+    points: ['5,000 verified business leads', 'Client + Master sweeps unlocked', 'Priority enrichment + CSV/JSON export'],
+    prices: { IN: 2999, US: 59, GB: 49, AU: 89, AE: 219 }
+  },
+  {
+    id: 'pack_25k',
+    name: '25,000 Agency Bulk Pack',
+    leads: 25000,
+    badge: 'AGENCY BULK',
+    blurb: 'Lowest cost per enriched lead — beats Outscraper & Apollo by 30–40%',
+    points: ['25,000 verified business leads', 'Priority server compute lane', 'Developer API v1 + bulk exports'],
+    prices: { IN: 11999, US: 249, GB: 199, AU: 379, AE: 899 }
+  }
+];
+
 export function getPlanPricing(countryCode = 'IN') {
-  const cc = String(countryCode || 'IN').toUpperCase();
+  const raw = typeof countryCode === 'object' && countryCode !== null ? countryCode.country : countryCode;
+  const cc = String(raw || 'IN').toUpperCase();
   if (PLAN_PRICE_TABLE[cc]) return { country: cc, ...PLAN_PRICE_TABLE[cc] };
   return { country: 'IN', ...PLAN_PRICE_TABLE.IN };
 }
 
-export function formatPlanPrice(amount, countryCode = 'IN') {
-  const pricing = getPlanPricing(countryCode);
-  return `${pricing.symbol}${Number(amount).toLocaleString()}`;
+export function formatPlanPrice(amount, countryOrPricing = 'IN') {
+  const pricing = getPlanPricing(countryOrPricing);
+  const formatted = Number(amount || 0).toLocaleString(pricing.locale || 'en-US');
+  return `${pricing.symbol}${formatted}`;
 }

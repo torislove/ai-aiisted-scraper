@@ -22,6 +22,7 @@ import CommandCenterHeader from './components/CommandCenterHeader';
 import CockpitMissionBar from '@shared/cockpit/CockpitMissionBar';
 import ZoneActivityHud from '@shared/cockpit/ZoneActivityHud';
 import CockpitSystemSidebar from '@shared/cockpit/CockpitSystemSidebar';
+import AdminSitePopupHost from '@shared/popups/AdminSitePopupHost';
 import LeadsTableView from './components/views/LeadsTableView';
 import { useExtension } from './context/extensionState';
 import CockpitDossierDrawer from './components/dossier/CockpitDossierDrawer';
@@ -471,6 +472,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
         onOpenFolder={() => setIsFoldersModalOpen(true)}
         onClose={() => setMissionCompleteRun(null)}
       />
+      <AdminSitePopupHost isMaster />
     </div>
   );
 }

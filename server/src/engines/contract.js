@@ -166,11 +166,8 @@ function normalizeLead(raw = {}, source = 'unknown') {
     scrapedAt: raw.scrapedAt || new Date().toISOString()
   };
 
-  if (!lead.logo && lead.website) {
-    const regHost = getRegistrableDomain(lead.website);
-    if (regHost && !/facebook|instagram|youtube|twitter|x\.com|linkedin|justdial|google/i.test(regHost)) {
-      lead.logo = `https://www.google.com/s2/favicons?domain=${regHost}&sz=128`;
-    }
+  if (lead.logo && /google\.com\/s2\/favicons|gstatic\.com\/faviconV2/i.test(lead.logo)) {
+    lead.logo = '';
   }
   if (!lead.logo && lead.photo) {
     lead.logo = lead.photo;

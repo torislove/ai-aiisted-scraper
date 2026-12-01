@@ -90,6 +90,8 @@ function computeGovernedLanes(hardware = {}, policyMaxLanes = 16) {
   };
 }
 
+const siteConfigStore = require('./siteConfigStore');
+
 function resolveDynamicPricingOverride(ctx = {}) {
   const hook = globalThis.__SCRAPER_EXTENSION_POLICY_RESOLVER;
   if (typeof hook === 'function') {
@@ -102,7 +104,9 @@ function resolveDynamicPricingOverride(ctx = {}) {
   }
   const req = ctx.req || {};
   const userPolicy = req.user?.extensionPolicy || req.pricingPolicy || null;
-  return (userPolicy && typeof userPolicy === 'object') ? userPolicy : {};
+  if (userPolicy && typeof userPolicy === 'object') return userPolicy;
+  const planPolicy = req.user?.plan ? siteConfigStore.getPlanExtensionPolicy(req.user.plan) : null;
+  return planPolicy || {};
 }
 
 function getExtensionPolicy({ req = null, edition = 'client', userId = '', hardware = {} } = {}) {
@@ -148,6 +152,11 @@ function getExtensionPolicy({ req = null, edition = 'client', userId = '', hardw
     pausedReason = `${cleanEdition === 'master' ? 'Master' : 'Client'} workspace paused by server policy`;
   }
 
+  const isPremiumServer = Boolean(
+    override.bypassExtensionGate ||
+    String(req?.user?.plan || '').toLowerCase() === 'premium_server'
+  );
+
   return {
     enabled,
     allowClient,
@@ -157,8 +166,10 @@ function getExtensionPolicy({ req = null, edition = 'client', userId = '', hardw
     maxConcurrentTickets,
     heartbeatIntervalMs,
     pausedReason,
+    bypassExtensionGate: isPremiumServer,
+    priorityServerRam: isPremiumServer,
     policyVersion: String(override.policyVersion || process.env.SCRAPER_EXT_POLICY_VERSION || DEFAULT_POLICY_VERSION),
-    mode: String(override.mode || 'server_monitored')
+    mode: isPremiumServer ? 'dedicated_server_ram' : String(override.mode || 'server_monitored')
   };
 }
 

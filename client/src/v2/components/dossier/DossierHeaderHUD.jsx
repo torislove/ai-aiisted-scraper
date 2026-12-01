@@ -13,7 +13,7 @@ export default function DossierHeaderHUD({ vendor, country = 'IN', onClose }) {
   const cc = (vendor.country || country || 'IN').toUpperCase();
   const quality = qualityOf(vendor) ?? 50;
   const isStore = String(vendor.intentType || vendor.businessModel || '').toLowerCase().includes('store');
-  const vendorImg = (vendor.photo || vendor.logo) && typeof (vendor.photo || vendor.logo) === 'string' && (vendor.photo || vendor.logo).startsWith('http') && !/ui-avatars/i.test(vendor.photo || vendor.logo) ? (vendor.photo || vendor.logo) : '';
+  const vendorImg = (vendor.photo || vendor.logo) && typeof (vendor.photo || vendor.logo) === 'string' && (vendor.photo || vendor.logo).startsWith('http') && !/ui-avatars|google\.com\/s2\/favicons|gstatic\.com\/faviconV2/i.test(vendor.photo || vendor.logo) ? (vendor.photo || vendor.logo) : '';
   const [imgFailed, setImgFailed] = React.useState(false);
   React.useEffect(() => { setImgFailed(false); }, [vendorImg]);
 

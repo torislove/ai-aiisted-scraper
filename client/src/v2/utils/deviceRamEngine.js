@@ -217,6 +217,7 @@ export function startLocalDeviceRamEngine({
         if (!extInfo.installed || stopped) return;
         const hbRes = await fetch(`${base}/api/scrape/extension-heartbeat`, {
           method: 'POST',
+          credentials: 'include',
           headers: {
             'Content-Type': 'application/json',
             'x-scraper-extension': extInfo.version || '3.3.1',

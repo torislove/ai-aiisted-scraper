@@ -22,9 +22,6 @@
     }
   }
 
-  // Only connect inside Client & Master Command Center / Cockpit routes.
-  if (!isCockpitRoute()) return;
-
   if (typeof window.__SCRAPER_BRIDGE_ANNOUNCE__ === 'function') {
     window.__SCRAPER_BRIDGE_ANNOUNCE__();
     return;
@@ -161,38 +158,52 @@
     refreshState();
   };
 
-  // Boot inside Cockpit
+  // Boot lightweight presence on all scraper.co.in routes; full telemetry inside Cockpit
   announce(null);
-  refreshState();
+  if (isCockpitRoute()) refreshState();
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => announce(lastState), { once: true });
   }
 
   window.addEventListener('pageshow', () => announce(lastState));
+  window.addEventListener('popstate', () => {
+    announce(lastState);
+    if (isCockpitRoute()) refreshState();
+  });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && isCockpitRoute()) announce(lastState);
   });
 
-  // Periodic hardware & state push inside active Cockpit tabs
+  // Watch SPA route changes & push periodic hardware state inside active Cockpit tabs
+  let lastPath = String(window.location?.pathname || '/');
   setInterval(() => {
+    const nowPath = String(window.location?.pathname || '/');
+    if (nowPath !== lastPath) {
+      lastPath = nowPath;
+      announce(lastState);
+      if (isCockpitRoute()) refreshState();
+      return;
+    }
     if (!isCockpitRoute() || document.hidden) return;
     refreshState();
   }, 2500);
 
-  // Page -> Extension message bus (Cockpit only)
+  // Page -> Extension message bus (PING works on every route; Cockpit ops stay cockpit-scoped)
   window.addEventListener('message', (event) => {
     if (event.source !== window || !event.data || typeof event.data !== 'object') return;
-    if (!isCockpitRoute()) return;
     const msg = event.data;
     if (msg.source === SOURCE) return;
 
-    switch (msg.type) {
-      case 'SCRAPER_EXT_PING':
-        announce(lastState);
-        if (!lastState) refreshState();
-        break;
+    if (msg.type === 'SCRAPER_EXT_PING') {
+      announce(lastState);
+      if (isCockpitRoute() && !lastState) refreshState();
+      return;
+    }
 
+    if (!isCockpitRoute()) return;
+
+    switch (msg.type) {
       case 'SCRAPER_EXT_GET_STATE':
         refreshState();
         break;

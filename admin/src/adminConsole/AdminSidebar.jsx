@@ -1,7 +1,7 @@
 import React from 'react';
 import {
   LayoutDashboard, Radio, Globe2, Users, Database, LogOut,
-  ShieldCheck, Wifi, WifiOff, Circle
+  ShieldCheck, Wifi, WifiOff, Circle, BellRing, Tag, Puzzle
 } from 'lucide-react';
 import { NAV_ITEMS, initials, formatUptime } from './consoleData';
 
@@ -10,7 +10,10 @@ const ICONS = {
   leads: Radio,
   markets: Globe2,
   clients: Users,
-  vault: Database
+  vault: Database,
+  popups: BellRing,
+  pricing: Tag,
+  extensions: Puzzle
 };
 
 export default function AdminSidebar({ active, onNavigate, counts, user, onLogout, stream, health }) {

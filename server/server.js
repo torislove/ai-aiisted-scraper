@@ -47,10 +47,16 @@ process.on('uncaughtException', (err) => {
 
 app.disable('x-powered-by');
 if (process.env.NODE_ENV === 'production') app.set('trust proxy', 1);
+const corsMiddleware = cors(buildCorsOptions());
 app.use(securityHeaders);
-app.use(cors(buildCorsOptions()));
+app.use(corsMiddleware);
+app.options('*', corsMiddleware);
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true }));
+
+if (typeof sse.registerActiveSessionResolver === 'function') {
+  sse.registerActiveSessionResolver((sid) => orchestrator.getActiveSession(sid));
+}
 
 const authRateLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 120, message: 'Too many authentication attempts. Wait a few minutes.' });
 
@@ -329,25 +335,35 @@ app.post('/api/auth/sso-exchange', authRateLimiter, (req, res) => {
 });
 
 app.get('/api/auth/me', (req, res) => {
+  const isSoft = String(req.query?.soft || '') === '1' || String(req.query?.soft || '').toLowerCase() === 'true';
   const token = getBearerToken(req);
   if (!token) {
     // Auto-auth permitted only when explicitly opted in during non-production dev on true loopback
     const allowAutoDev = process.env.NODE_ENV !== 'production' && process.env.ALLOW_DEV_AUTO_AUTH === '1';
     if (allowAutoDev && isRealLoopback(req)) {
       const admin = auth.getAllUsers().find(u => u.role === 'admin') || auth.getUserById('usr_admin_001');
-      return res.json({ success: true, user: admin, isDevAutoAuth: true });
+      return res.json({ success: true, authenticated: true, user: admin, isDevAutoAuth: true });
+    }
+    if (isSoft) {
+      return res.json({ success: true, authenticated: false, user: null });
     }
     return res.status(401).json({ success: false, message: 'Authorization token required' });
   }
   const payload = auth.verifyToken(token);
   if (!payload || !payload.uid) {
+    if (isSoft) {
+      return res.json({ success: true, authenticated: false, user: null });
+    }
     return res.status(401).json({ success: false, message: 'Invalid or expired session token' });
   }
   const user = auth.getUserById(payload.uid);
   if (!user) {
+    if (isSoft) {
+      return res.json({ success: true, authenticated: false, user: null });
+    }
     return res.status(401).json({ success: false, message: 'User not found' });
   }
-  res.json({ success: true, user, token, expiresAt: payload.exp ? new Date(payload.exp).toISOString() : undefined });
+  res.json({ success: true, authenticated: true, user, token, expiresAt: payload.exp ? new Date(payload.exp).toISOString() : undefined });
 });
 
 app.post('/api/auth/refresh', (req, res) => {
@@ -488,8 +504,8 @@ const handleStartScrape = async (req, res) => {
     const rawLocation = String(req.body?.location || req.body?.city || req.body?.place || '').trim();
     const rawCountry = countryRegistry.assertCountryEnabled(req.body?.country || req.body?.countryCode || 'IN');
     const normalized = normalizeScrapeIntent({ query: rawQuery, location: rawLocation, country: rawCountry });
-    const query = normalized.query;
-    const location = normalized.location;
+    const query = String(normalized.query || rawQuery || '').trim();
+    const location = String(normalized.location || rawLocation || '').trim();
     const country = countryRegistry.isCountryEnabled(normalized.country) ? normalized.country : rawCountry;
     const {
       targetLeads,
@@ -1361,55 +1377,15 @@ app.get('/api/admin/vault/leads', (req, res) => {
   });
 });
 
-const POPUPS_STORAGE_DIR = process.env.STORAGE_ROOT
-  ? path.resolve(process.env.STORAGE_ROOT)
-  : path.resolve(__dirname, 'data');
-const POPUPS_FILE = path.join(POPUPS_STORAGE_DIR, 'custom_popups.json');
+const { registerSiteConfigRoutes } = require('./src/routes/siteConfigRoutes');
+const { registerDeveloperApiRoutes } = require('./src/routes/developerApiRoutes');
 
-let customPopups = [];
-try {
-  if (fs.existsSync(POPUPS_FILE)) {
-    customPopups = JSON.parse(fs.readFileSync(POPUPS_FILE, 'utf8'));
-    if (!Array.isArray(customPopups)) customPopups = [];
-  }
-} catch (_) {
-  customPopups = [];
-}
-
-function saveCustomPopups() {
-  try {
-    if (!fs.existsSync(POPUPS_STORAGE_DIR)) {
-      fs.mkdirSync(POPUPS_STORAGE_DIR, { recursive: true });
-    }
-    fs.writeFileSync(POPUPS_FILE, JSON.stringify(customPopups, null, 2), 'utf8');
-  } catch (err) {
-    console.error('[Server] Failed to persist custom popups:', err.message);
-  }
-}
-
-app.get('/api/admin/popups', (req, res) => res.json({ ok: true, success: true, popups: customPopups }));
-app.post('/api/admin/popups', (req, res) => res.json({ ok: true, success: true, message: 'Settings saved' }));
-app.post('/api/admin/popups/custom', (req, res) => {
-  const popup = { id: `pop_${Date.now()}`, ...req.body };
-  customPopups.push(popup);
-  saveCustomPopups();
-  res.json({ ok: true, success: true, popup });
-});
-app.delete('/api/admin/popups/custom/:id', (req, res) => {
-  customPopups = customPopups.filter(p => p.id !== req.params.id);
-  saveCustomPopups();
-  res.json({ ok: true, success: true });
-});
-app.post('/api/admin/popups/reset', (req, res) => {
-  customPopups = [];
-  saveCustomPopups();
-  res.json({ ok: true, success: true });
-});
+registerSiteConfigRoutes(app, { requireAdmin });
+registerDeveloperApiRoutes(app, { orchestrator, store, geo });
 app.get('/api/admin/trends/categories', (req, res) => res.json({ ok: true, success: true, trends: [] }));
 
 // Compatibility Stubs
 app.get('/api/sources', (req, res) => res.json({ sources: ['googleMaps', 'gmapDirect', 'justdial', 'yellowpages', 'osmPoi', 'serp', 'socialDork'] }));
-app.get('/api/popups', (req, res) => res.json([]));
 app.get(['/api/sessions', '/api/sessions/list'], (req, res) => {
   const uid = requesterId(req);
   const isAdmin = hasAdminRole(req);

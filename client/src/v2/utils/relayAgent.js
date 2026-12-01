@@ -248,6 +248,7 @@ export function startRelayAgent(options = {}) {
 
     const res = await fetch(`${current.apiBase}/scrape/extension-heartbeat`, {
       method: 'POST',
+      credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
         'x-scraper-extension': state.version || '3.3.1',

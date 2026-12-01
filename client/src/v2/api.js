@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { API_URL, BACKEND_URL, DIRECT_BACKEND_URL, SSE_STREAM_BASE } from '../apiConfig';
 import { getUserId } from '../utils/sessionManager';
-import { getToken, withStreamToken, clearSession } from './auth';
+import { getSession, getToken, withStreamToken, clearSession } from './auth';
 
 const client = axios.create({
   baseURL: API_URL,
@@ -385,8 +385,16 @@ export function getActiveStreamSessionId() {
   return activeStreamSessionId;
 }
 
+function resolveStreamUid() {
+  try {
+    const authUid = getSession()?.user?.id;
+    if (authUid) return String(authUid);
+  } catch (_) {}
+  return getUserId() || 'anonymous';
+}
+
 function streamScopeQuery(scope) {
-  const uid = getUserId() || 'anonymous';
+  const uid = resolveStreamUid();
   const parts = [`scope=${scope}`, `uid=${encodeURIComponent(uid)}`];
   if (activeStreamSessionId) parts.push(`sessionId=${encodeURIComponent(activeStreamSessionId)}`);
   return parts.join('&');

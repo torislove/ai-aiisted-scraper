@@ -166,6 +166,20 @@ async function geoFetch(url, options = {}) {
   }
 
   return withPermit(concurrencyLimit(cfg), async () => {
+    const host = hostOf(url);
+    const localOnly = process.env.GEO_LOCAL_ONLY === '1' || process.env.GEO_EXTERNAL_DISABLED === '1';
+    const allowPublicSlowGeo = process.env.GEO_ALLOW_PUBLIC_FALLBACK === '1';
+    const isExternalPublic = !isSelfHostedUrl(url);
+    if (isExternalPublic && (localOnly || (!allowPublicSlowGeo && (kind === 'photon' || kind === 'overpass')) || (cfg.selfHostedNominatim && (kind === 'photon' || kind === 'overpass')))) {
+      const skipped = new Error(`External geo host skipped in local-first mode (${host})`);
+      skipped.code = 'GEO_LOCAL_FIRST_SKIP';
+      throw skipped;
+    }
+    if (isExternalPublic && isHostCircuitOpen(host)) {
+      const tripped = new Error(`External geo host circuit open (${host})`);
+      tripped.code = 'GEO_CIRCUIT_OPEN';
+      throw tripped;
+    }
     const timeoutMs = Number(options.timeoutMs || 6000);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -184,17 +198,22 @@ async function geoFetch(url, options = {}) {
         signal: controller.signal
       });
       if (!response.ok) {
-        warn(tag, 'HTTP ' + response.status + ' from ' + hostOf(url));
-        const err = new Error('HTTP ' + response.status + ' from ' + hostOf(url));
+        if (isExternalPublic && (response.status === 429 || response.status >= 500)) {
+          tripHostCircuit(host);
+        }
+        warn(tag, 'HTTP ' + response.status + ' from ' + host);
+        const err = new Error('HTTP ' + response.status + ' from ' + host);
         err.status = response.status;
         throw err;
       }
       return response;
     } catch (err) {
       if (err && err.name === 'AbortError') {
-        warn(tag, 'timeout after ' + timeoutMs + 'ms (' + hostOf(url) + ')');
+        if (isExternalPublic) tripHostCircuit(host);
+        warn(tag, 'timeout after ' + timeoutMs + 'ms (' + host + ')');
       } else if (!err || !err.status) {
-        warn(tag, ((err && err.message) || 'network failure') + ' (' + hostOf(url) + ')');
+        if (isExternalPublic) tripHostCircuit(host);
+        warn(tag, ((err && err.message) || 'network failure') + ' (' + host + ')');
       }
       throw err;
     } finally {
@@ -202,6 +221,21 @@ async function geoFetch(url, options = {}) {
       if (external) external.removeEventListener('abort', onAbort);
     }
   });
+}
+
+const HOST_CIRCUIT_OPEN_MS = 5 * 60 * 1000;
+const hostCircuitUntil = new Map();
+
+function isHostCircuitOpen(host) {
+  const until = hostCircuitUntil.get(host) || 0;
+  if (until > Date.now()) return true;
+  if (until) hostCircuitUntil.delete(host);
+  return false;
+}
+
+function tripHostCircuit(host) {
+  if (!host || isSelfHostedUrl(`http://${host}`)) return;
+  hostCircuitUntil.set(host, Date.now() + HOST_CIRCUIT_OPEN_MS);
 }
 
 async function geoFetchJson(url, options = {}) {

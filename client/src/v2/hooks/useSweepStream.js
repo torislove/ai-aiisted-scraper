@@ -78,6 +78,16 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
         } catch {}
       });
 
+      es.addEventListener('session_expired', (e) => {
+        try {
+          const info = JSON.parse(e.data || '{}');
+          if (!info.sessionId || activeSessionIdRef.current === String(info.sessionId)) {
+            activeSessionIdRef.current = '';
+            setActiveStreamSessionId('');
+          }
+        } catch (_) {}
+      });
+
       es.addEventListener('telemetry', (e) => {
         try {
           const t = JSON.parse(e.data);
@@ -198,6 +208,10 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
       return res;
     } catch (err) {
       setScanning(false);
+      if (!resumeSessionId && !resumeFolderId) {
+        activeSessionIdRef.current = '';
+        setActiveStreamSessionId('');
+      }
       throw err;
     } finally {
       startPendingRef.current = false;

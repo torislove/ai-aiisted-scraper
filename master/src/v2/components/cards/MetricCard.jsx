@@ -9,7 +9,7 @@ export function vendorInitial(vendor) {
 
 export function hasValidLogo(vendor) {
   const img = vendor?.logo || vendor?.photo;
-  return Boolean(img) && typeof img === 'string' && img.startsWith('http') && !/ui-avatars/i.test(img);
+  return Boolean(img) && typeof img === 'string' && img.startsWith('http') && !/ui-avatars|google\.com\/s2\/favicons|gstatic\.com\/faviconV2/i.test(img);
 }
 
 export function VendorAvatar({ vendor, size = 36 }) {

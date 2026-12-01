@@ -13,7 +13,10 @@ export const NAV_ITEMS = [
   { id: 'leads', label: 'Live leads', kicker: 'Incoming records', desc: 'Every lead arriving from Client and Master sweeps.' },
   { id: 'markets', label: 'Markets', kicker: '5 sovereign markets', desc: 'Country-level volume, coverage and access.' },
   { id: 'clients', label: 'Clients', kicker: 'Accounts & access', desc: 'Provision operators, plans and reset codes.' },
-  { id: 'vault', label: 'Data vault', kicker: 'Permanent retention', desc: 'Folders retained even after a client deletes them.' }
+  { id: 'vault', label: 'Data vault', kicker: 'Permanent retention', desc: 'Folders retained even after a client deletes them.' },
+  { id: 'popups', label: 'Popups & Push', kicker: 'Live campaigns', desc: 'Scheduled popups, offers and immediate SSE broadcasts.' },
+  { id: 'pricing', label: 'Pricing & Offers', kicker: 'Plans & promos', desc: '5-market plan pricing, flash discounts and extension lane caps.' },
+  { id: 'extensions', label: 'Extensions & API', kicker: 'Stores & keys', desc: 'Edge/Firefox store links, API inquiries and developer keys.' }
 ];
 
 export const PLAN_OPTIONS = [

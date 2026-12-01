@@ -78,7 +78,7 @@ export default defineConfig(({ mode }) => {
         allow: ['..'],
       },
       proxy: {
-        '/api': {
+        '/api/': {
           target: 'http://127.0.0.1:5002',
           changeOrigin: true,
           secure: false,

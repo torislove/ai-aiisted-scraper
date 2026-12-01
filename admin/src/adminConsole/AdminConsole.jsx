@@ -9,6 +9,9 @@ import LeadsPanel from './LeadsPanel';
 import MarketsPanel from './MarketsPanel';
 import ClientsPanel from './ClientsPanel';
 import VaultPanel from './VaultPanel';
+import PopupsControlPanel from './PopupsControlPanel';
+import PricingControlPanel from './PricingControlPanel';
+import ExtensionsApiPanel from './ExtensionsApiPanel';
 import useAdminStream from './useAdminStream';
 import ConsoleBoundary from './ConsoleBoundary';
 import { NAV_ITEMS, marketRows } from './consoleData';
@@ -344,6 +347,9 @@ export default function AdminConsole({ onLogout }) {
               ) : null}
               {active === 'clients' ? <ClientsPanel clients={bundle.clients} loading={loading} onCreate={createClient} onResetCode={resetClientCode} onApprovePlan={approvePlanRequest} /> : null}
               {active === 'vault' ? <VaultPanel folders={bundle.folders} loading={loading} onExport={exportFolder} /> : null}
+              {active === 'popups' ? <PopupsControlPanel /> : null}
+              {active === 'pricing' ? <PricingControlPanel /> : null}
+              {active === 'extensions' ? <ExtensionsApiPanel /> : null}
               </ConsoleBoundary>
             </div>
             <footer className="ac-footer">

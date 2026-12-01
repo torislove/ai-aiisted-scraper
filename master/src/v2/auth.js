@@ -290,7 +290,11 @@ export async function fetchMe() {
   const session = getSession();
   if (!session?.token) return null;
   try {
-    const result = await request('/auth/me');
+    const result = await request('/auth/me?soft=1');
+    if (result?.authenticated === false || !result?.user) {
+      clearSession();
+      return null;
+    }
     const updated = { ...session, user: result.user, expiresAt: result.expiresAt || session.expiresAt };
     const isPersistent = Boolean(localStorage.getItem(SESSION_KEY));
     return setSession(updated, { persistent: isPersistent });

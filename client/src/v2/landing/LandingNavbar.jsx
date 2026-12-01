@@ -11,14 +11,12 @@ import LiquidButton from '@shared/ui/LiquidButton';
 import useIsMobileViewport from '@shared/hooks/useIsMobileViewport';
 import './landingNav.css';
 
-const ANCHOR_LINKS = [
-  { href: '/#coverage', hash: '#coverage', label: 'Coverage' },
-  { href: '/#why', hash: '#why', label: 'Platform' },
-  { href: '/#how-it-works', hash: '#how-it-works', label: 'How it works' },
-  { href: '/#editions', hash: '#editions', label: 'Client vs Master' },
-  { href: '/#enterprise', hash: '#enterprise', label: 'Enterprise' },
-  { href: '/pricing', hash: '#pricing', label: 'Pricing' },
-  { href: '/#start', hash: '#start', label: 'Get started' }
+const NAV_LINKS = [
+  { href: '/', label: 'Home' },
+  { href: '/why-us', label: 'Why Us' },
+  { href: '/pricing', label: 'Pricing' },
+  { href: '/extensions', label: 'Extensions' },
+  { href: '/api-docs', label: 'API Docs' }
 ];
 
 export default function LandingNavbar() {
@@ -29,7 +27,7 @@ export default function LandingNavbar() {
   const isMobile = useIsMobileViewport(767);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const activeHash = location.hash || (location.pathname === '/' ? '#overview' : '');
+  const isActiveLink = (href) => (href === '/' ? location.pathname === '/' : location.pathname.startsWith(href));
 
   useEffect(() => {
     if (!mobileMenuOpen) return undefined;
@@ -76,12 +74,12 @@ export default function LandingNavbar() {
           </div>
         ) : (
           <>
-            <nav className="ln-links" aria-label="Landing sections">
-              {ANCHOR_LINKS.map((item) => (
+            <nav className="ln-links" aria-label="Primary navigation">
+              {NAV_LINKS.map((item) => (
                 <button
                   key={item.href}
                   type="button"
-                  className={`ln-link${activeHash === item.hash ? ' is-active' : ''}`}
+                  className={`ln-link${isActiveLink(item.href) ? ' is-active' : ''}`}
                   onClick={() => navigate(item.href)}
                 >
                   {item.label}
@@ -122,12 +120,12 @@ export default function LandingNavbar() {
             />
             <div className="ln-mobile-menu" role="menu">
               <div className="ln-mobile-grid">
-                {ANCHOR_LINKS.map((item) => (
+                {NAV_LINKS.map((item) => (
                   <button
                     key={item.href}
                     type="button"
                     role="menuitem"
-                    className={`ln-mobile-link${activeHash === item.hash ? ' is-active' : ''}`}
+                    className={`ln-mobile-link${isActiveLink(item.href) ? ' is-active' : ''}`}
                     onClick={() => { setMobileMenuOpen(false); navigate(item.href); }}
                   >
                     {item.label}
