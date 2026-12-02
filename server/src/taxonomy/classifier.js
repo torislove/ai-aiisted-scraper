@@ -716,7 +716,7 @@ function buildCustomDomainFilters(lower = '') {
   const customFilter = new RegExp(stems.map((s) => `(?:${s})`).join('|'), 'i');
 
   let sectorRejectRe = null;
-  const isChemicalPaintQuery = /(?:paint|waterproof|chemi|coat|hardware|tile|marble|granite|cement|steel)/i.test(lower);
+  const isChemicalPaintQuery = /\b(?:paints?|waterproof\w*|chemic\w*|coatings?\b|hardware\b|tiles?\b|marble\b|granite\b|cement\b|steel\b)/i.test(lower);
   if (isChemicalPaintQuery) {
     sectorRejectRe = /\b(book\s*(?:store|shop)|stationery|computer|laptop|mobile\s*phone|electronics\s*store|saw\s*mill|timber|seed\s*store|fertilizer|pesticide|pharmacy|chemist|dental|hospital|clinic|doctor|jewell?er|clothing|apparel|shoe\s*store|bakery|restaurant|hotel)\b/i;
   } else if (hasModifiedContainer && containerTokens.some((t) => /^schools?$/i.test(t)) && !/\b(high|primary|elementary|pre|play|montessori|cbse|icse|public|international)\b/i.test(lower)) {

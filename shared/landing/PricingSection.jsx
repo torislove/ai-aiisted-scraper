@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ArrowRight, Check, Sparkles, Zap, Rocket, Building2 } from 'lucide-react';
 import LiquidButton from '../ui/LiquidButton';
+import { FlagSphere } from '../ui/FlagChip';
 
 const PLANS = [
   {
@@ -34,16 +35,16 @@ const PLANS = [
   }
 ];
 
-const FLAGS = ['🇮🇳', '🇺🇸', '🇬🇧', '🇦🇺', '🇦🇪'];
+const MARKET_CODES = ['IN', 'US', 'GB', 'AU', 'AE'];
 
 export default function PricingSection() {
   return (
     <section className="lv-section" id="pricing">
       <motion.div
-        initial={{ opacity: 0, y: 18 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: 0.2 }}
-        transition={{ duration: 0.5 }}
+        initial={{ y: 14 }}
+        whileInView={{ y: 0 }}
+        viewport={{ once: true, amount: 0.1 }}
+        transition={{ duration: 0.45 }}
       >
         <span className="lv-eyebrow"><Sparkles size={12} /> Pricing</span>
         <h2 className="lv-title">Start free. Scale when the pipeline does.</h2>
@@ -51,8 +52,8 @@ export default function PricingSection() {
           Transparent local pricing for India, the US, the UK, Australia and the UAE.
           Paid plans are requested and approved by the administrator.
         </p>
-        <div style={{ display: 'flex', gap: 8, marginTop: 16, fontSize: 20 }} aria-label="Supported markets">
-          {FLAGS.map((flag) => <span key={flag}>{flag}</span>)}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 16 }} aria-label="Supported markets">
+          {MARKET_CODES.map((code) => <FlagSphere key={code} code={code} size={22} />)}
         </div>
       </motion.div>
 
@@ -63,10 +64,10 @@ export default function PricingSection() {
             <motion.article
               className="lv-card"
               key={plan.id}
-              initial={{ opacity: 0, y: 22 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.2 }}
-              transition={{ duration: 0.45, delay: index * 0.08 }}
+              initial={{ y: 16 }}
+              whileInView={{ y: 0 }}
+              viewport={{ once: true, amount: 0.1 }}
+              transition={{ duration: 0.4, delay: index * 0.08 }}
               whileHover={{ y: -5 }}
               style={{ borderTop: `3px solid ${plan.tone}` }}
             >

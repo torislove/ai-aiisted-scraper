@@ -32,6 +32,7 @@ import { exportLeadsToVcf } from '../utils/whatsappCatalog';
 import { useUiTheme } from '@shared/ui/uiTheme';
 import { getSessions, deleteSession, deepEnrichVendor } from './api';
 import MasterOmniSearchBar from './components/MasterOmniSearchBar';
+import MobileBottomNav from '@shared/mobile/MobileBottomNav';
 
 export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const { isAurora } = useUiTheme();
@@ -318,7 +319,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
               onExportCsv={() => vault.exportCsv(`${query}_${city}_leads.csv`)} isMaster
               searchBarSlot={
                 <MasterOmniSearchBar
-                  variant="aurora" query={query} setQuery={setQuery} city={city} setCity={setCity}
+                  variant={isAurora ? 'pearl' : 'aurora'} query={query} setQuery={setQuery} city={city} setCity={setCity}
                   country={country} setCountry={setCountry} scanning={stream.scanning} onStop={handleStopSweep}
                   onStart={(subs, payload) => { setCockpitSearchOpen(false); handleStartSweep(subs, undefined, payload); }}
                 />
@@ -481,6 +482,11 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
         onExportCsv={() => vault.exportCsv(`${query || 'master'}_${city || 'territory'}_leads.csv`)}
         onOpenFolder={() => setIsFoldersModalOpen(true)}
         onClose={() => setMissionCompleteRun(null)}
+      />
+      <MobileBottomNav
+        mode="cockpit" tone={isAurora ? 'pearl' : 'dark'} activeTab={activeTab} leadsCount={vault.metrics.total}
+        onSelectTab={setActiveTab} onOpenFolders={() => setIsFoldersModalOpen(true)}
+        onFocusSearch={() => { setCockpitSearchOpen(true); window.setTimeout(() => window.dispatchEvent(new Event('scraper:focus-search')), 60); }}
       />
       <AdminSitePopupHost isMaster />
     </div>

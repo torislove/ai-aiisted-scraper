@@ -219,7 +219,15 @@ export function autoCorrectTypedQuery(rawInput = '', { commitFinalToken = false 
     const low = part.toLowerCase().replace(/[^a-z]/g, '');
     if (!low || STOP_WORDS.has(low)) return part;
     let fixed = CITY_ALIASES[low] || STATIC_WORD_TYPOS[low];
-    if (!fixed) {
+    let nextWord = '';
+    for (let j = idx + 1; j < parts.length; j += 1) {
+      if (parts[j] && !/^\s+$/.test(parts[j]) && parts[j] !== ',') {
+        nextWord = parts[j].toLowerCase().replace(/[^a-z]/g, '');
+        break;
+      }
+    }
+    if (fixed && nextWord && fixed.toLowerCase().endsWith(` ${nextWord}`)) fixed = null;
+    if (!fixed && nextWord !== 'pradesh') {
       const catFix = fuzzyMatchWord(low, CANONICAL_CATEGORIES);
       const cityFix = !catFix ? fuzzyMatchWord(low, ALL_KNOWN_CITIES) : null;
       fixed = catFix || cityFix;

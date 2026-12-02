@@ -11,6 +11,14 @@
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
+const {
+  foldGeoKey,
+  foldGeoWords,
+  normalizeAdminNameKey,
+  resolveStateQualifier,
+  STATE_ABBR_BY_COUNTRY,
+  STATE_ABBR_DEFAULT
+} = require('./geoCanonical');
 
 const GZ_PATH = path.join(__dirname, 'places5.json.gz');
 const DEFAULT_COUNTRIES = ['IN', 'US', 'GB', 'AU', 'AE'];
@@ -18,7 +26,7 @@ const DEFAULT_COUNTRIES = ['IN', 'US', 'GB', 'AU', 'AE'];
 let _loaded = null;
 
 function cleanAlphaNum(str) {
-  return String(str || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+  return foldGeoKey(str);
 }
 
 function loadPlaces5() {
@@ -62,7 +70,7 @@ function loadPlaces5() {
         if (state) {
           let stMap = statesByCountry.get(cc);
           if (!stMap) { stMap = new Map(); statesByCountry.set(cc, stMap); }
-          const stKey = state.toLowerCase();
+          const stKey = foldGeoWords(state);
           let stRec = stMap.get(stKey);
           if (!stRec) {
             stRec = { name: state, country: cc, center: { lat, lng }, pop, districts: new Set() };
@@ -77,11 +85,13 @@ function loadPlaces5() {
         if (district) {
           let dMap = districtsByCountry.get(cc);
           if (!dMap) { dMap = new Map(); districtsByCountry.set(cc, dMap); }
-          const dNorm = district.toLowerCase().replace(/\b(district|county|parish|borough|shire|council)\b/g, '').trim();
-          for (const dk of new Set([district.toLowerCase(), dNorm].filter(Boolean))) {
+          const dFull = foldGeoWords(district);
+          const dNorm = dFull.replace(/\b(district|county|parish|borough|shire|council)\b/g, '').trim();
+          const dAdm = normalizeAdminNameKey(district);
+          for (const dk of new Set([dFull, dNorm, dAdm].filter(Boolean))) {
             let dList = dMap.get(dk);
             if (!dList) { dList = []; dMap.set(dk, dList); }
-            let dRec = dList.find((x) => x.state.toLowerCase() === state.toLowerCase() && x.district.toLowerCase() === district.toLowerCase());
+            let dRec = dList.find((x) => foldGeoWords(x.state) === foldGeoWords(state) && normalizeAdminNameKey(x.district) === dAdm);
             if (!dRec) {
               dList.push({ district, state, country: cc, hq: name, pop, center: { lat, lng } });
             } else if (pop > dRec.pop) {
@@ -90,7 +100,7 @@ function loadPlaces5() {
               dRec.center = { lat, lng };
             }
           }
-          const dtKey = `${cc}:${state.toLowerCase()}:${district.toLowerCase()}`;
+          const dtKey = `${cc}:${foldGeoWords(state)}:${dAdm}`;
           let dtList = districtTowns.get(dtKey);
           if (!dtList) { dtList = []; districtTowns.set(dtKey, dtList); }
           dtList.push({ name, lat, lng, pop });
@@ -122,40 +132,30 @@ function lookupPlaces5Exact(key, cc) {
 function lookupPlaces5Prefix(prefixKey, cc, limit = 8) {
   const clean = cleanAlphaNum(prefixKey);
   if (clean.length < 3) return [];
+  const code = String(cc || '').toUpperCase();
   const { entriesByCountry } = loadPlaces5();
-  const entries = entriesByCountry.get(String(cc || '').toUpperCase()) || [];
+  const entries = entriesByCountry.get(code) || [];
   const matches = [];
   for (const e of entries) {
     if (!e.key.startsWith(clean) || e.key === clean) continue;
     const top = e.list[0];
-    if (!top || (top.pop || 0) < 3000) continue;
+    if (!top) continue;
+    // Allow IN Tier-1 mandals/industrial hubs (even pop=0 ADM3/PPLX stored in places5) alongside populated towns
+    if (code !== 'IN' && (top.pop || 0) < 1500) continue;
     matches.push(top);
   }
   matches.sort((a, b) => (b.pop || 0) - (a.pop || 0));
   return matches.slice(0, limit);
 }
 
-const STATE_ABBREV_MAP = {
-  tx: 'texas', ca: 'california', ny: 'new york', fl: 'florida', il: 'illinois', wa: 'washington',
-  ma: 'massachusetts', mo: 'missouri', oh: 'ohio', or: 'oregon', va: 'virginia', ga: 'georgia',
-  nc: 'north carolina', az: 'arizona', pa: 'pennsylvania', nj: 'new jersey', co: 'colorado',
-  tn: 'tennessee', mi: 'michigan', mn: 'minnesota', nv: 'nevada', ut: 'utah', wi: 'wisconsin',
-  al: 'alabama', in: 'indiana', ky: 'kentucky', la: 'louisiana', md: 'maryland', ks: 'kansas',
-  vic: 'victoria', nsw: 'new south wales', qld: 'queensland', sa: 'south australia',
-  act: 'australian capital territory', nt: 'northern territory', tas: 'tasmania',
-  ap: 'andhra pradesh', ts: 'telangana', tg: 'telangana', ka: 'karnataka',
-  mh: 'maharashtra', dl: 'delhi', gj: 'gujarat', kl: 'kerala', wb: 'west bengal',
-  rj: 'rajasthan', up: 'uttar pradesh', mp: 'madhya pradesh', pb: 'punjab', hr: 'haryana',
-  dxb: 'dubai', auh: 'abu dhabi'
-};
+const STATE_ABBREV_MAP = STATE_ABBR_DEFAULT;
 
 function matchesStateOrDistrict(entry, qualifierRaw) {
-  const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const q = norm(qualifierRaw).trim();
+  const q = foldGeoWords(qualifierRaw);
   if (!q) return true;
-  const hay = `${norm(entry.state)} ${norm(entry.district)}`;
+  const hay = `${foldGeoWords(entry.state)} ${foldGeoWords(entry.district)}`;
   if (hay.includes(q)) return true;
-  const expanded = STATE_ABBREV_MAP[q];
+  const expanded = resolveStateQualifier(q, entry.country);
   return Boolean(expanded && hay.includes(expanded));
 }
 
@@ -186,12 +186,14 @@ function findAdminInPlaces5(rawQuery, countryCode = 'IN') {
   const { statesByCountry, districtsByCountry } = loadPlaces5();
   const cc = String(countryCode || 'IN').toUpperCase();
   const parts = raw.split(',').map((s) => s.trim()).filter(Boolean);
-  const primary = (parts[0] || raw).toLowerCase();
-  const qual = parts.slice(1).join(' ').toLowerCase().trim();
-  const expandedQual = STATE_ABBREV_MAP[qual] || qual;
+  const primary = foldGeoWords(parts[0] || raw);
+  const qual = foldGeoWords(parts.slice(1).join(' '));
+  const expandedQual = qual ? resolveStateQualifier(qual, cc) : '';
+  const ccMap = STATE_ABBR_BY_COUNTRY[cc] || {};
 
   const stMap = statesByCountry.get(cc);
-  const stHit = stMap?.get(primary) || (STATE_ABBREV_MAP[primary] ? stMap?.get(STATE_ABBREV_MAP[primary]) : null);
+  const resolvedSt = ccMap[primary] || resolveStateQualifier(primary, cc);
+  const stHit = stMap?.get(primary) || (resolvedSt ? stMap?.get(resolvedSt) : null);
   if (stHit && !qual) {
     return {
       scope: 'state',
@@ -205,10 +207,11 @@ function findAdminInPlaces5(rawQuery, countryCode = 'IN') {
 
   const dMap = districtsByCountry.get(cc);
   const dNorm = primary.replace(/\b(district|county|parish|borough|shire|council)\b/g, '').trim();
-  const dList = dMap?.get(primary) || dMap?.get(dNorm) || [];
+  const dAdm = normalizeAdminNameKey(parts[0] || raw);
+  const dList = dMap?.get(primary) || dMap?.get(dNorm) || dMap?.get(dAdm) || [];
   if (dList.length > 0) {
     const match = expandedQual
-      ? dList.find((d) => d.state.toLowerCase().includes(expandedQual)) || dList[0]
+      ? dList.find((d) => foldGeoWords(d.state).includes(expandedQual)) || dList[0]
       : [...dList].sort((a, b) => (b.pop || 0) - (a.pop || 0))[0];
     return {
       scope: 'district',
@@ -226,8 +229,79 @@ function findAdminInPlaces5(rawQuery, countryCode = 'IN') {
 function getDistrictTownsFromPlaces5(districtName, stateName, countryCode = 'IN') {
   const { districtTowns } = loadPlaces5();
   const cc = String(countryCode || 'IN').toUpperCase();
-  const key = `${cc}:${String(stateName || '').toLowerCase()}:${String(districtName || '').toLowerCase()}`;
+  const key = `${cc}:${foldGeoWords(stateName)}:${normalizeAdminNameKey(districtName)}`;
   return districtTowns.get(key) || [];
+}
+
+function searchAdminInPlaces5(prefix = '', countryCode = 'IN', limit = 12) {
+  const { statesByCountry, districtsByCountry } = loadPlaces5();
+  const cc = String(countryCode || 'IN').toUpperCase();
+  const q = foldGeoWords(prefix);
+  const qKey = foldGeoKey(prefix);
+  const ccMap = STATE_ABBR_BY_COUNTRY[cc] || {};
+  const abbrTarget = q ? (ccMap[q] || '') : '';
+  const out = [];
+  const seen = new Set();
+
+  const stMap = statesByCountry.get(cc);
+  if (stMap) {
+    const statesSorted = Array.from(stMap.values()).sort((a, b) => (b.pop || 0) - (a.pop || 0));
+    for (const st of statesSorted) {
+      const sWords = foldGeoWords(st.name);
+      const sKey = foldGeoKey(st.name);
+      if (!q || sWords.includes(q) || sKey.startsWith(qKey) || (abbrTarget && sWords === abbrTarget)) {
+        const dk = `state:${sWords}`;
+        if (!seen.has(dk)) {
+          seen.add(dk);
+          out.push({
+            name: st.name,
+            displayName: st.name,
+            stateName: st.name,
+            country: cc,
+            scope: 'state',
+            districtCount: st.districts?.size || 0,
+            coordinates: st.center
+          });
+        }
+      }
+    }
+  }
+
+  const dMap = districtsByCountry.get(cc);
+  if (dMap) {
+    const distPool = new Map();
+    for (const list of dMap.values()) {
+      for (const d of list) {
+        const dk = `${foldGeoWords(d.state)}:${normalizeAdminNameKey(d.district)}`;
+        if (!distPool.has(dk)) distPool.set(dk, d);
+      }
+    }
+    const distsSorted = Array.from(distPool.values()).sort((a, b) => (b.pop || 0) - (a.pop || 0));
+    for (const d of distsSorted) {
+      const dWords = foldGeoWords(d.district);
+      const dKey = foldGeoKey(d.district);
+      const sWords = foldGeoWords(d.state);
+      const hqWords = foldGeoWords(d.hq);
+      if (!q || dWords.includes(q) || dKey.startsWith(qKey) || hqWords.includes(q) || sWords.includes(q)) {
+        const dk = `dist:${normalizeAdminNameKey(d.district)}:${sWords}`;
+        if (!seen.has(dk)) {
+          seen.add(dk);
+          out.push({
+            name: d.district,
+            displayName: `${d.district}, ${d.state}`,
+            stateName: d.state,
+            hqCity: d.hq,
+            country: cc,
+            scope: 'district',
+            coordinates: d.center
+          });
+          if (out.length >= limit * 2) break;
+        }
+      }
+    }
+  }
+
+  return out.slice(0, limit);
 }
 
 module.exports = {
@@ -238,5 +312,6 @@ module.exports = {
   findPlaceCoords5,
   findAdminInPlaces5,
   getDistrictTownsFromPlaces5,
+  searchAdminInPlaces5,
   STATE_ABBREV_MAP
 };

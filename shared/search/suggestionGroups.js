@@ -37,7 +37,7 @@ function placeSubtitle(cityName, countryCode) {
   const meta = getCountryByCode(countryCode);
   const hit = findSovereignPlace(city);
   const base = hit ? `${hit.label || hit.name}, ${hit.state}` : formatPlaceDisplay(city, countryCode, false);
-  return meta?.flag ? `${base} · ${meta.flag} ${meta.name || countryCode}` : base;
+  return meta?.name ? `${base} · ${meta.name}` : base;
 }
 
 /**

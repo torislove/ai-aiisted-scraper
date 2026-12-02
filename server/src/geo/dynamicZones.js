@@ -105,15 +105,23 @@ function formatModeResult(entry, zoneMode = 'smart', cached = false) {
   };
 }
 
+const { lookupIndiaPin } = require('./indiaExtrasIndex');
+
 async function resolveDynamicCity(
   location,
   countryCode = 'IN',
   { zoneMode = 'smart', curatedCity = null, fallbackCentroid = null, pinCenter = null, state = '' } = {}
 ) {
-  const cleanCity = String(location || curatedCity?.city || '').trim();
+  let cleanCity = String(location || curatedCity?.city || '').trim();
   const cc = String(countryCode || curatedCity?.country || 'IN').toUpperCase();
-  const validPin = pinCenter && Number.isFinite(Number(pinCenter.lat)) && Number.isFinite(Number(pinCenter.lng))
-    ? { lat: Number(pinCenter.lat), lng: Number(pinCenter.lng) }
+  const rawPinMatch = cc === 'IN' ? cleanCity.match(/\b(\d{6})\b/) : null;
+  const resolvedPinInfo = rawPinMatch ? lookupIndiaPin(rawPinMatch[1]) : null;
+  if (resolvedPinInfo && /^\d{6}$/.test(cleanCity)) {
+    cleanCity = [resolvedPinInfo.area || resolvedPinInfo.district, resolvedPinInfo.state].filter(Boolean).join(', ') || cleanCity;
+  }
+  const effectivePinCenter = pinCenter || (resolvedPinInfo ? { lat: resolvedPinInfo.lat, lng: resolvedPinInfo.lng } : null);
+  const validPin = effectivePinCenter && Number.isFinite(Number(effectivePinCenter.lat)) && Number.isFinite(Number(effectivePinCenter.lng))
+    ? { lat: Number(effectivePinCenter.lat), lng: Number(effectivePinCenter.lng) }
     : null;
   // Never inherit India's centroid for another country. Prefer verified pinCenter over generic country centroid.
   const safeFallback = validPin || fallbackCentroid || COUNTRY_CENTROIDS[cc] || { lat: 0, lng: 0 };

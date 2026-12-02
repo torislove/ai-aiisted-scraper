@@ -1,23 +1,49 @@
-import React, { useEffect } from 'react';
-import '@shared/design/auroraGlass.css';
-import '@shared/ui/browserLogos.css';
-import UiThemeToggle from './UiThemeToggle';
+import { useEffect } from 'react';
 import { applyUiTheme, getUiTheme } from './uiTheme';
-
-// Apply before React paints so an Aurora user never sees a white flash.
-if (typeof document !== 'undefined') {
-  applyUiTheme(getUiTheme());
-}
+import '@shared/design/auroraGlass.css';
 
 /**
- * Mount once per app (client, master, admin). It owns the html attribute that
- * scopes the Aurora CSS and renders the permanent theme switch.
+ * Keeps html[data-ui-theme] and <meta name="theme-color"> synchronised across
+ * Client, Master, routes, tabs, and OS/PWA window chrome.
  */
-export default function UiThemeRuntime({ showToggle = true }) {
+export default function UiThemeRuntime() {
   useEffect(() => {
-    const theme = applyUiTheme(getUiTheme());
-    document.documentElement.dataset.uiTheme = theme;
+    const syncMeta = (activeTheme) => {
+      const path = String(window.location?.pathname || '/');
+      const isShellLight = activeTheme === 'classic' && (
+        path.startsWith('/command') ||
+        path.startsWith('/folders') ||
+        path.startsWith('/login') ||
+        path.startsWith('/signup')
+      );
+      const color = isShellLight ? '#ffffff' : '#05070c';
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', color);
+    };
+
+    const syncAll = () => {
+      const theme = getUiTheme();
+      applyUiTheme(theme);
+      syncMeta(theme);
+    };
+    syncAll();
+
+    const onCustom = (e) => {
+      const next = e?.detail || getUiTheme();
+      syncMeta(next);
+    };
+    const onStorage = (e) => {
+      if (!e.key || e.key === 'lp_ui_theme') syncAll();
+    };
+    window.addEventListener('lp:ui-theme', onCustom);
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('popstate', syncAll);
+    return () => {
+      window.removeEventListener('lp:ui-theme', onCustom);
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('popstate', syncAll);
+    };
   }, []);
 
-  return showToggle ? <UiThemeToggle /> : null;
+  return null;
 }

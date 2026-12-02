@@ -1486,13 +1486,11 @@ select option:hover {
 }
 
 /* ==========================================================================
-   INPUTS & SEARCHBARS — DEEP EXECUTIVE BLACK TEXT OVERRIDES
+   INPUTS & SEARCHBARS — SEMANTIC LIGHT CERAMIC INPUT TOKENS
    ========================================================================== */
-input:not(.os-input):not(.os-sheet-input),
-textarea,
-select,
-input[type="text"]:not(.os-input):not(.os-sheet-input),
-input[type="search"]:not(.os-input):not(.os-sheet-input),
+.ui-surface-light input:not(.os-input):not(.os-sheet-input),
+.ui-surface-light textarea,
+.ui-surface-light select,
 .v2-console-input,
 .v2-console-input:focus,
 .v2-filter-search input,
@@ -1509,8 +1507,8 @@ input[type="search"]:not(.os-input):not(.os-sheet-input),
   font-weight: 550 !important;
 }
 
-input:not(.os-input):not(.os-sheet-input)::placeholder,
-textarea::placeholder,
+.ui-surface-light input:not(.os-input):not(.os-sheet-input)::placeholder,
+.ui-surface-light textarea::placeholder,
 .v2-console-input::placeholder,
 .v2-filter-search input::placeholder,
 .v2-folder-search-input::placeholder,

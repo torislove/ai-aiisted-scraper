@@ -60,12 +60,12 @@ export default function BrowserExtensionStatus() {
                 href={storeUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                style={{ display: 'inline-flex', minHeight: 40, alignItems: 'center', padding: '0 14px', borderRadius: 10, background: '#0f172a', color: '#ffffff', fontWeight: 700, textDecoration: 'none' }}
+                style={{ display: 'inline-flex', minHeight: 40, alignItems: 'center', padding: '0 14px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.18)', background: '#0f172a', color: '#ffffff', fontWeight: 700, textDecoration: 'none' }}
               >
                 Install for Microsoft Edge
               </a>
             ) : comingSoon ? (
-              <p style={{ margin: 0, color: '#475569', fontSize: 14 }}>
+              <p style={{ margin: 0, color: '#cbd5e1', fontSize: 14 }}>
                 {browser?.name || 'This browser'} support is coming soon. Use Microsoft Edge to install today.
               </p>
             ) : (
@@ -73,7 +73,7 @@ export default function BrowserExtensionStatus() {
                 href={storeUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                style={{ display: 'inline-flex', minHeight: 40, alignItems: 'center', padding: '0 14px', borderRadius: 10, background: '#0f172a', color: '#ffffff', fontWeight: 700, textDecoration: 'none' }}
+                style={{ display: 'inline-flex', minHeight: 40, alignItems: 'center', padding: '0 14px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.18)', background: '#0f172a', color: '#ffffff', fontWeight: 700, textDecoration: 'none' }}
               >
                 Install extension
               </a>

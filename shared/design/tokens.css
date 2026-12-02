@@ -678,6 +678,16 @@ select:focus-visible,
   color: #f8fafc !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
 }
+.lp-mission-aurora .lp-mission-search-btn {
+  background: rgba(255, 255, 255, 0.08) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  color: #f8fafc !important;
+}
+.lp-mission-aurora .lp-mission-search-btn:hover {
+  background: rgba(255, 255, 255, 0.15) !important;
+  border-color: rgba(251, 191, 36, 0.4) !important;
+  color: #ffffff !important;
+}
 .lp-hud-aurora {
   background: rgba(255, 255, 255, 0.05) !important;
   border: 1px solid rgba(255, 255, 255, 0.12) !important;

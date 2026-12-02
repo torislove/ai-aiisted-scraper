@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { LogIn, Folder, Menu, X } from 'lucide-react';
+import { LogIn, Folder, Menu, X, Download } from 'lucide-react';
 import BrandLogo from '../components/BrandLogo';
 import { isMasterRuntime } from '../utils/editionSwitch';
 import { requestEditionSwitch } from '@shared/utils/editionCompareHelpers';
 import EditionSwitchPill from '@shared/ui/EditionSwitchPill';
+import UiThemeToggle from '@shared/ui/UiThemeToggle';
+import { canPromptPwaInstall, promptPwaInstall } from '@shared/utils/pwaRuntime';
 import { useAuthSession } from '../auth';
 import AccountMenu from '../components/AccountMenu';
 import LiquidButton from '@shared/ui/LiquidButton';
@@ -25,9 +27,20 @@ export default function LandingNavbar() {
   const location = useLocation();
   const masterActive = isMasterRuntime();
   const session = useAuthSession();
-  const isMobile = useIsMobileViewport(767);
+  const isCompactNav = useIsMobileViewport(1023);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [serverHealthy, setServerHealthy] = useState(true);
+  const [canInstallApp, setCanInstallApp] = useState(() => canPromptPwaInstall());
+
+  useEffect(() => {
+    const syncInstall = () => setCanInstallApp(canPromptPwaInstall());
+    window.addEventListener('scraper:pwa-install-ready', syncInstall);
+    window.addEventListener('scraper:pwa-install-consumed', syncInstall);
+    return () => {
+      window.removeEventListener('scraper:pwa-install-ready', syncInstall);
+      window.removeEventListener('scraper:pwa-install-consumed', syncInstall);
+    };
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -61,15 +74,26 @@ export default function LandingNavbar() {
 
   return (
     <>
-      <header className={isMobile ? 'ln-nav ln-nav--mobile' : 'ln-nav'}>
+      <header className={isCompactNav ? 'ln-nav ln-nav--mobile' : 'ln-nav'}>
         <div className="ln-brand">
           <Link to="/#overview" className="ln-logo" aria-label="Scraper.co.in home">
-            <BrandLogo size={isMobile ? 24 : 28} variant="compact" theme="dark" />
+            <BrandLogo size={isCompactNav ? 24 : 28} variant="compact" theme="dark" />
           </Link>
         </div>
 
-        {isMobile ? (
+        {isCompactNav ? (
           <div className="ln-actions">
+            {canInstallApp && (
+              <button
+                type="button"
+                className="ln-install-btn"
+                onClick={() => promptPwaInstall()}
+                title="Install Scraper App"
+              >
+                <Download size={13} />
+                <span>App</span>
+              </button>
+            )}
             {session?.token ? (
               <AccountMenu variant={masterActive ? 'master' : 'client'} />
             ) : (
@@ -104,33 +128,24 @@ export default function LandingNavbar() {
 
             <div className="ln-actions">
               <span
+                className={`ln-health ${serverHealthy ? 'is-healthy' : 'is-offline'}`}
                 title={serverHealthy ? 'Healthy Server' : 'Unhealthy Server'}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '5px 10px',
-                  borderRadius: 999,
-                  background: serverHealthy ? 'rgba(56,189,248,0.14)' : 'rgba(239,68,68,0.16)',
-                  border: `1px solid ${serverHealthy ? 'rgba(56,189,248,0.38)' : 'rgba(239,68,68,0.45)'}`,
-                  color: serverHealthy ? '#7dd3fc' : '#fca5a5',
-                  fontSize: 11.5,
-                  fontWeight: 750,
-                  whiteSpace: 'nowrap'
-                }}
               >
-                <span
-                  style={{
-                    width: 8,
-                    height: 8,
-                    borderRadius: '50%',
-                    background: serverHealthy ? '#38bdf8' : '#ef4444',
-                    boxShadow: serverHealthy ? '0 0 10px #38bdf8' : '0 0 8px #ef4444',
-                    animation: serverHealthy ? 'pulse 1.8s ease-in-out infinite' : 'none'
-                  }}
-                />
-                <span>{serverHealthy ? 'Healthy Server' : 'Unhealthy Server'}</span>
+                <span className="ln-health__dot" />
+                <span className="ln-health__label">{serverHealthy ? 'Healthy Server' : 'Server Offline'}</span>
               </span>
+              {canInstallApp && (
+                <button
+                  type="button"
+                  className="ln-install-btn"
+                  onClick={() => promptPwaInstall()}
+                  title="Install Scraper as Windows / Desktop App"
+                >
+                  <Download size={13} />
+                  <span>Install App</span>
+                </button>
+              )}
+              <UiThemeToggle docked compact surface="dark" />
               <EditionSwitchPill theme="dark" isMaster={masterActive} onRequestSwitch={switchEdition} />
               <button
                 type="button"
@@ -153,7 +168,7 @@ export default function LandingNavbar() {
           </>
         )}
 
-        {isMobile && mobileMenuOpen && (
+        {isCompactNav && mobileMenuOpen && (
           <>
             <button
               type="button"
@@ -175,8 +190,9 @@ export default function LandingNavbar() {
                   </button>
                 ))}
               </div>
-              <div className="ln-mobile-row" style={{ alignItems: 'center' }}>
-                <EditionSwitchPill isMaster={masterActive} onRequestSwitch={switchEdition} />
+              <div className="ln-mobile-row" style={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                <EditionSwitchPill theme="dark" isMaster={masterActive} onRequestSwitch={switchEdition} />
+                <UiThemeToggle docked surface="dark" />
               </div>
               <div className="ln-mobile-row">
                 <button
@@ -186,6 +202,15 @@ export default function LandingNavbar() {
                 >
                   <Folder size={15} /> Folders
                 </button>
+                {canInstallApp && (
+                  <button
+                    type="button"
+                    className="ln-mobile-action"
+                    onClick={() => { setMobileMenuOpen(false); promptPwaInstall(); }}
+                  >
+                    <Download size={15} /> Install App
+                  </button>
+                )}
               </div>
             </div>
           </>

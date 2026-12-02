@@ -61,6 +61,36 @@
   text-shadow: 0 1px 10px rgba(2, 6, 23, 0.6);
 }
 
+html[data-ui-theme="aurora"] .lp-cockpit-shell .os-edition-scope__chip {
+  border-color: rgba(5, 150, 105, 0.34);
+  background: rgba(16, 185, 129, 0.14);
+  color: #065f46;
+  box-shadow: none;
+}
+
+html[data-ui-theme="aurora"] .lp-cockpit-shell .os-edition-scope.is-master .os-edition-scope__chip {
+  border-color: rgba(217, 119, 6, 0.38);
+  background: rgba(245, 158, 11, 0.16);
+  color: #92400e;
+}
+
+html[data-ui-theme="aurora"] .lp-cockpit-shell .os-edition-scope__mode {
+  border-color: rgba(15, 23, 42, 0.14);
+  background: rgba(15, 23, 42, 0.06);
+  color: #1e293b;
+}
+
+html[data-ui-theme="aurora"] .lp-cockpit-shell .os-edition-scope.is-master .os-edition-scope__mode {
+  border-color: rgba(217, 119, 6, 0.34);
+  background: rgba(245, 158, 11, 0.12);
+  color: #92400e;
+}
+
+html[data-ui-theme="aurora"] .lp-cockpit-shell .os-edition-scope__text {
+  color: #334155;
+  text-shadow: none;
+}
+
 @keyframes osEditionScopeIn {
   from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: translateY(0); }
@@ -243,6 +273,51 @@
 .os-pod--aurora .os-intent,
 .aurora__search .os-pod .os-intent {
   border-top-color: rgba(255, 255, 255, 0.1);
+}
+
+.os-pod--aurora .os-note--ok,
+.aurora__search .os-pod .os-note--ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.34);
+  color: #6ee7b7;
+}
+
+.os-pod--aurora .os-note--error,
+.aurora__search .os-pod .os-note--error {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(244, 63, 94, 0.14);
+  border-color: rgba(251, 113, 133, 0.36);
+  color: #fda4af;
+}
+
+.os-pod--aurora .os-typo,
+.aurora__search .os-pod .os-typo {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(251, 191, 36, 0.42);
+  color: #fde68a;
+}
+
+/* Pearl light glass search bar (Cockpit when light ceramic card is active) */
+.os-pod--pearl {
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 8px 24px -14px rgba(15, 23, 42, 0.16), inset 0 1px 0 #ffffff;
+}
+
+.os-pod--pearl .os-input {
+  color: #0b1220 !important;
+  -webkit-text-fill-color: #0b1220 !important;
+  caret-color: #d97706 !important;
+}
+
+.os-pod--pearl .os-input::placeholder {
+  color: #64748b !important;
+  -webkit-text-fill-color: #64748b !important;
 }
 
 .os-pod--aurora .os-countrytag,

@@ -1073,10 +1073,93 @@
   display: none !important;
 }
 
-.login-title em,
-.login-shell--master .login-title em {
-  color: #b45309 !important;
-  font-style: normal !important;
+html:not([data-ui-theme="aurora"]) .login-title em,
+html:not([data-ui-theme="aurora"]) .login-shell--master .login-title em {
+  color: #b45309;
+  font-style: normal;
+}
+
+.login-session-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: #f7f9fc;
+  border: 1px solid #e6eaf0;
+}
+
+.login-session-banner__eyebrow {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.login-session-banner__name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #0b1220;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.login-session-banner__btn {
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid #0b1220;
+  background: #0b1220;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.login-trial-badge {
+  margin-top: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  color: #065f46;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+html[data-ui-theme="aurora"] .login-session-banner {
+  background: rgba(15, 23, 42, 0.72);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+html[data-ui-theme="aurora"] .login-session-banner__eyebrow {
+  color: #94a3b8;
+}
+
+html[data-ui-theme="aurora"] .login-session-banner__name {
+  color: #f8fafc;
+}
+
+html[data-ui-theme="aurora"] .login-session-banner__btn {
+  background: #10b981;
+  border-color: #10b981;
+  color: #04231c;
+}
+
+html[data-ui-theme="aurora"] .login-trial-badge {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.4);
+  color: #6ee7b7;
 }
 
 .login-eyebrow {
@@ -1222,7 +1305,7 @@
 }
 
 .login-input::placeholder {
-  color: #94a3b8 !important;
+  color: #64748b !important;
 }
 
 .login-submit,

@@ -156,25 +156,27 @@
 .aurora__orb--one {
   width: 92px;
   height: 92px;
-  left: 8%;
-  top: 30%;
+  left: 3%;
+  top: 22%;
+  opacity: 0.34;
   animation: aurora-orb 16s ease-in-out infinite;
 }
 
 .aurora__orb--two {
-  width: 46px;
-  height: 46px;
-  right: 12%;
-  top: 24%;
+  width: 48px;
+  height: 48px;
+  right: 4%;
+  top: 20%;
+  opacity: 0.32;
   animation: aurora-orb 12s ease-in-out infinite reverse;
 }
 
 .aurora__orb--three {
-  width: 140px;
-  height: 140px;
-  right: 7%;
-  bottom: 12%;
-  opacity: 0.7;
+  width: 120px;
+  height: 120px;
+  right: 3%;
+  bottom: 10%;
+  opacity: 0.3;
   animation: aurora-orb 20s ease-in-out infinite;
 }
 
@@ -1353,22 +1355,22 @@
 
   .aurora__orb--one {
     display: block;
-    width: 66px;
-    height: 66px;
-    left: 7%;
+    width: 48px;
+    height: 48px;
+    left: -18px;
     top: auto;
-    bottom: 14%;
-    opacity: 0.75;
+    bottom: 90px;
+    opacity: 0.28;
   }
 
   .aurora__orb--two {
     display: block;
-    width: 30px;
-    height: 30px;
-    right: 9%;
+    width: 26px;
+    height: 26px;
+    right: 6%;
     top: 14%;
     bottom: auto;
-    opacity: 0.7;
+    opacity: 0.35;
   }
 
   .aurora__orb--three {

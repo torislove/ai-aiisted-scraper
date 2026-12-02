@@ -26,11 +26,17 @@ const COUNTRIES = ['IN', 'US', 'GB', 'AU', 'AE'];
 const ALLOWED_FCODES = new Set([
   'PPL', 'PPLA', 'PPLA2', 'PPLA3', 'PPLA4', 'PPLC', 'PPLX', 'PPLL', 'ADM3', 'ADM4', 'ADM5'
 ]);
-const SEAT_FCODES = new Set(['PPLC', 'PPLA', 'PPLA2', 'PPLA3']);
+const SEAT_FCODES = new Set(['PPLC', 'PPLA', 'PPLA2', 'PPLA3', 'PPLA4']);
+const IMPORTANT_SUB_FCODES = new Set(['PPLX', 'PPLL', 'ADM3', 'ADM4']);
 const BAD_NAME_RE = /\b(airport|railway|junction|station|reservoir|dam|forest|hill|lake|cemetery|unincorporated)\b/i;
 
 function cleanNameKey(s) {
-  return String(s || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+  return String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
 }
 
 async function fetchText(url) {
@@ -114,7 +120,9 @@ async function main() {
           if (Array.isArray(cached) && cached.length > 0 && cached[0].length >= 7) {
             for (const r of cached) {
               const [name, lat, lng, fcode, pop, stateName, districtName] = r;
-              if (!name || String(fcode).startsWith('ADM')) continue;
+              const fc = String(fcode || '').toUpperCase();
+              const isKeepAdm = fc === 'ADM3' || fc === 'ADM4';
+              if (!name || (fc.startsWith('ADM') && !isKeepAdm)) continue;
               if (stateName || districtName) {
                 allSettlements.push({
                   name,
@@ -124,7 +132,7 @@ async function main() {
                   cc,
                   lat,
                   lng,
-                  fcode,
+                  fcode: fc,
                   pop: Number(pop || 0)
                 });
               }
@@ -231,10 +239,12 @@ async function main() {
         return bSeat - aSeat;
       });
 
-      const hasNotable = candidates.some((c) => SEAT_FCODES.has(c.fcode) || c.pop >= 2000);
+      const hasNotable = candidates.some((c) => SEAT_FCODES.has(c.fcode) || IMPORTANT_SUB_FCODES.has(c.fcode) || c.pop >= 500);
       const isHomonym = candidates.length >= 2;
-      for (const c of candidates.slice(0, 10)) {
-        if (SEAT_FCODES.has(c.fcode) || c.pop >= 2000 || (isHomonym && hasNotable && c.pop >= 300)) {
+      for (const c of candidates.slice(0, 12)) {
+        const keepImportantSub = IMPORTANT_SUB_FCODES.has(c.fcode) && (c.cc === 'IN' || c.pop >= 500 || isHomonym);
+        const keepPop = c.cc === 'IN' ? c.pop >= 500 : c.pop >= 1500;
+        if (SEAT_FCODES.has(c.fcode) || keepImportantSub || keepPop || (isHomonym && hasNotable && c.pop >= 200)) {
           packedRows.push([
             c.name,
             internState(c.state),

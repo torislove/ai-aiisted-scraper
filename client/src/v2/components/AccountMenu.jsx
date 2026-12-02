@@ -113,7 +113,7 @@ export default function AccountMenu({ variant = 'client' }) {
         <span className="lx-account-avatar">{initials}</span>
         <span className="lx-account-meta">
           <b>{user.name || 'Account'}</b>
-          <small>{isMaster ? 'Master' : planBadge}</small>
+          <small>{planBadge}</small>
         </span>
       </button>
 
@@ -132,7 +132,7 @@ export default function AccountMenu({ variant = 'client' }) {
               <ShieldCheck size={11} /> {user.role === 'master' ? 'Sovereign Master' : 'Verified Workspace'}
             </span>
             <span className="lx-acct-tag is-kiwi">
-              <Sparkles size={11} /> {isMaster ? 'MASTER' : planBadge}
+              <Sparkles size={11} /> {planBadge}
             </span>
           </div>
 

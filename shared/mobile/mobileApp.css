@@ -1,0 +1,298 @@
+/* ============================================================================
+   shared/mobile/mobileApp.css
+   Native Mobile App Shell, Persistent Bottom Tab Bar & Responsive Cockpit
+   Covers compact phones (360px), standard phones (390px), and foldables (500-767px).
+   ============================================================================ */
+
+@media (max-width: 767px) {
+  /* Unlock vertical scrolling on mobile landing, pricing, login, and info pages */
+  html,
+  body {
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Leave clean vertical clearance above fixed native mobile bottom bar */
+  .lp-landing-dark #main-content,
+  .login-shell {
+    padding-bottom: calc(68px + env(safe-area-inset-bottom));
+  }
+
+  /* Tighter, cleaner landing mobile proportions across every section front-to-last */
+  .lv-wrap {
+    padding: 44px 14px 36px !important;
+  }
+  .lv-section + .lv-section {
+    margin-top: 52px !important;
+  }
+  .lv-grid,
+  .lv-steps,
+  .lv-stats {
+    grid-template-columns: 1fr !important;
+    gap: 12px !important;
+  }
+  .lv-cta {
+    padding: 28px 16px !important;
+    border-radius: 20px !important;
+  }
+  .lv-cta__actions {
+    flex-direction: column;
+    width: 100%;
+  }
+  .lv-cta__actions > * {
+    width: 100%;
+    justify-content: center;
+  }
+  .lv-foot {
+    flex-direction: column;
+    align-items: flex-start !important;
+    gap: 8px !important;
+    margin-top: 32px !important;
+  }
+
+  /* ── Mobile Command Center Alignment (360px - 767px) ── */
+  .lp-cockpit-shell {
+    min-height: 100dvh;
+    overflow-x: hidden;
+  }
+
+  .lp-cockpit-shell .v2-cmd-top {
+    padding: calc(8px + env(safe-area-inset-top)) 12px 8px !important;
+    height: auto !important;
+    min-height: 52px !important;
+  }
+
+  .lp-cockpit-main {
+    padding: 10px 10px calc(76px + env(safe-area-inset-bottom)) !important;
+    overflow-x: hidden !important;
+  }
+
+  .lp-cockpit-split {
+    gap: 12px !important;
+  }
+
+  .lp-cockpit-deck-pearl,
+  .lp-cockpit-deck-aurora {
+    padding: 10px !important;
+    border-radius: 16px !important;
+    margin-bottom: 10px !important;
+  }
+
+  .lp-mission-aurora {
+    padding: 9px 10px !important;
+    border-radius: 12px !important;
+    margin-bottom: 8px !important;
+  }
+
+  .lp-mission-row {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+
+  .lp-mission-left {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+  }
+
+  .lp-mission-pill {
+    flex: 1 1 100% !important;
+    padding: 6px 10px !important;
+  }
+
+  .lp-mission-actions {
+    width: 100% !important;
+    display: grid !important;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)) !important;
+    gap: 6px !important;
+  }
+
+  .lp-mission-actions > button {
+    width: 100% !important;
+    justify-content: center !important;
+    min-height: 38px !important;
+  }
+
+  /* Balanced 2-column mobile KPI stat tiles */
+  .lp-cockpit-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+
+  .lp-stat-tile {
+    padding: 10px !important;
+    border-radius: 12px !important;
+    min-width: 0 !important;
+  }
+
+  .lp-stat-tile-val {
+    font-size: 18px !important;
+    line-height: 1.15 !important;
+  }
+
+  .lp-stat-tile-sub {
+    font-size: 10.5px !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Leads container edge-to-edge precision */
+  .lp-cockpit-left .lp-glass-subtle {
+    padding: 10px !important;
+    border-radius: 16px !important;
+    min-height: 52dvh !important;
+    overflow: visible !important;
+  }
+
+  .v2-filter-bar {
+    gap: 8px !important;
+  }
+
+  .v2-filter-toggles {
+    width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap !important;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .v2-filter-toggles::-webkit-scrollbar { display: none; }
+  .v2-filter-toggles button {
+    flex: 0 0 auto;
+    min-height: 36px !important;
+  }
+
+  .lp-cockpit-right {
+    border-radius: 16px !important;
+    margin-top: 2px;
+  }
+}
+
+/* Dark Dossier Mobile Card Harmony (.lp-cockpit--aurora) */
+.lp-cockpit--aurora .v2-filter-search {
+  background: rgba(255, 255, 255, 0.08) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+}
+.lp-cockpit--aurora .v2-filter-search input {
+  color: #f8fafc !important;
+  -webkit-text-fill-color: #f8fafc !important;
+}
+.lp-cockpit--aurora .v2-filter-search input::placeholder {
+  color: rgba(226, 232, 240, 0.58) !important;
+  -webkit-text-fill-color: rgba(226, 232, 240, 0.58) !important;
+}
+.lp-cockpit--aurora .lp-folder-pill {
+  background: rgba(255, 255, 255, 0.08) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+  color: #f8fafc !important;
+}
+.lp-cockpit--aurora .lp-folder-pill.is-active {
+  background: rgba(245, 158, 11, 0.22) !important;
+  border-color: rgba(251, 191, 36, 0.55) !important;
+  color: #fef3c7 !important;
+}
+
+/* ── Fixed Native Mobile App Bottom Navigation Bar ── */
+.mbn-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 65;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: center;
+  min-height: calc(58px + env(safe-area-inset-bottom));
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+
+.mbn-bar--dark {
+  background: rgba(6, 10, 19, 0.9);
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 -10px 30px -16px rgba(0, 0, 0, 0.85);
+}
+
+.mbn-bar--pearl {
+  background: rgba(255, 255, 255, 0.92);
+  border-top: 1px solid rgba(15, 23, 42, 0.09);
+  box-shadow: 0 -10px 28px -18px rgba(15, 23, 42, 0.22);
+}
+
+@media (min-width: 768px) {
+  .mbn-bar {
+    display: none !important;
+  }
+}
+
+body:has(.os-sheet-root) .mbn-bar {
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+  transform: translateY(12px);
+}
+
+.mbn-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 44px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 140ms ease, color 140ms ease, transform 120ms ease;
+}
+
+.mbn-bar--dark .mbn-item {
+  color: #94a3b8;
+}
+.mbn-bar--dark .mbn-item.is-active {
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.12);
+}
+
+.mbn-bar--pearl .mbn-item {
+  color: #64748b;
+}
+.mbn-bar--pearl .mbn-item.is-active {
+  color: #047857;
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.mbn-item:active {
+  transform: scale(0.95);
+}
+
+.mbn-item span {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1;
+}
+
+.mbn-badge {
+  position: absolute;
+  top: 2px;
+  right: calc(50% - 20px);
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #10b981;
+  color: #04231c;
+  font-size: 9px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}

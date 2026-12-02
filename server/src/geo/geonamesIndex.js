@@ -200,7 +200,7 @@ function findPlaceByName(placeName, countryCode = 'IN') {
   let bestExact = null;
   let bestExactScore = -1;
   for (const r of rows) {
-    const nameClean = r[0].toLowerCase().replace(/[^a-z0-9]/g, '');
+    const nameClean = stripAccents(r[0]).replace(/[^a-z0-9]/g, '');
     if (nameClean === targetClean) {
       const s = scoreRow(r);
       if (s > bestExactScore) {
@@ -215,7 +215,7 @@ function findPlaceByName(placeName, countryCode = 'IN') {
   let best = null;
   let bestPartialScore = -1;
   for (const r of rows) {
-    const nameLower = r[0].toLowerCase();
+    const nameLower = stripAccents(r[0]);
     if (nameLower.startsWith(target) || nameLower.includes(target)) {
       const s = scoreRow(r);
       if (s > bestPartialScore) {

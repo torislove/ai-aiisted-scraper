@@ -213,22 +213,22 @@ export default function ApiDocsPage() {
 
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700, color: '#334155' }}>
               Full Name *
-              <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Your name" style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #cbd5e1', fontSize: 13 }} />
+              <input id="api-req-name" name="name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Your name" style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #cbd5e1', fontSize: 14, background: '#ffffff', color: '#0b1220' }} />
             </label>
 
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700, color: '#334155' }}>
               Work Email *
-              <input required type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="you@company.com" style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #cbd5e1', fontSize: 13 }} />
+              <input id="api-req-email" name="email" required type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="you@company.com" style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #cbd5e1', fontSize: 14, background: '#ffffff', color: '#0b1220' }} />
             </label>
 
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700, color: '#334155' }}>
               Company / Product
-              <input value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} placeholder="Company name" style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #cbd5e1', fontSize: 13 }} />
+              <input id="api-req-company" name="company" value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} placeholder="Company name" style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #cbd5e1', fontSize: 14, background: '#ffffff', color: '#0b1220' }} />
             </label>
 
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700, color: '#334155' }}>
               Expected Monthly Volume
-              <select value={form.expectedVolume} onChange={(e) => setForm({ ...form, expectedVolume: e.target.value })} style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #cbd5e1', fontSize: 13, background: '#fff' }}>
+              <select id="api-req-volume" name="expectedVolume" value={form.expectedVolume} onChange={(e) => setForm({ ...form, expectedVolume: e.target.value })} style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #cbd5e1', fontSize: 14, background: '#ffffff', color: '#0b1220' }}>
                 <option value="Under 10k leads/mo">Under 10k leads / month</option>
                 <option value="10k - 50k leads/mo">10k – 50k leads / month</option>
                 <option value="50k - 250k leads/mo">50k – 250k leads / month</option>
@@ -238,7 +238,7 @@ export default function ApiDocsPage() {
 
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700, color: '#334155' }}>
               Use Case
-              <textarea rows={3} value={form.useCase} onChange={(e) => setForm({ ...form, useCase: e.target.value })} placeholder="CRM enrichment, automated outbound, SaaS data pipeline..." style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #cbd5e1', fontSize: 13, resize: 'vertical' }} />
+              <textarea id="api-req-usecase" name="useCase" rows={3} value={form.useCase} onChange={(e) => setForm({ ...form, useCase: e.target.value })} placeholder="CRM enrichment, automated outbound, SaaS data pipeline..." style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #cbd5e1', fontSize: 14, background: '#ffffff', color: '#0b1220', resize: 'vertical' }} />
             </label>
 
             {errorMsg && <div style={{ padding: '8px 10px', borderRadius: 9, background: '#fff1f2', color: '#be123c', fontSize: 12, fontWeight: 700 }}>{errorMsg}</div>}

@@ -2,6 +2,7 @@ import { defineConfig, loadEnv, createLogger } from 'vite'
 import react from '@vitejs/plugin-react'
 import { fileURLToPath } from 'node:url'
 import http from 'node:http'
+import { versionManifestPlugin } from '../shared/vite/versionPlugin.mjs'
 
 let lastProxyWarnAt = 0
 
@@ -118,7 +119,7 @@ export default defineConfig(({ mode }) => {
         'Cross-Origin-Opener-Policy': 'unsafe-none'
       }
     },
-    plugins: [react()],
+    plugins: [react(), versionManifestPlugin('client')],
     resolve: {
       alias: {
         '@shared': fileURLToPath(new URL('../shared', import.meta.url)),

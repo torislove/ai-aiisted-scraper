@@ -373,39 +373,94 @@
   .ln-folder span { display: none; }
 }
 
-/* Desktop header architecture: brand left, section links centred on the
-   search-pod axis, and the full account cluster pinned to the right edge.
-   The links are taken out of flow so the action cluster can never be dragged
-   toward the middle by long labels or a narrow right grid track. */
-@media (min-width: 768px) {
+/* Desktop header architecture: crisp 3-track CSS Grid so center nav links
+   can NEVER collide with the right action cluster at any desktop width. */
+.ln-health {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 750;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ln-health.is-healthy {
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  color: #7dd3fc;
+}
+
+.ln-health.is-offline {
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+}
+
+.ln-health__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+}
+
+.ln-install-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  background: rgba(16, 185, 129, 0.14);
+  color: #6ee7b7;
+  font-size: 11px;
+  font-weight: 750;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease;
+}
+
+.ln-install-btn:hover {
+  background: rgba(16, 185, 129, 0.24);
+  border-color: rgba(52, 211, 153, 0.6);
+  color: #ecfdf5;
+}
+
+@media (min-width: 1024px) {
   .ln-nav {
-    display: flex;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
-    justify-content: flex-start;
-    position: relative;
+    gap: 14px;
+    padding: 0 clamp(14px, 2vw, 24px);
   }
 
   .ln-brand {
-    flex: 0 0 auto;
-    align-self: center;
+    justify-self: start;
   }
 
   .ln-links {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    transform: translate(-50%, -50%);
+    position: static;
+    transform: none;
+    justify-self: center;
     justify-content: center;
-    max-width: min(900px, calc(100vw - 760px));
-    overflow: visible;
-    z-index: 1;
+    width: auto;
+    max-width: 100%;
+    gap: clamp(2px, 0.45vw, 8px);
+    overflow: hidden;
   }
 
   .ln-nav .ln-actions {
-    position: relative;
-    z-index: 2;
-    margin-left: auto;
-    justify-self: auto;
+    position: static;
+    margin-left: 0;
+    justify-self: end;
+    display: flex;
+    align-items: center;
+    gap: 7px;
     padding-left: 12px;
     border-left: 1px solid rgba(255, 255, 255, 0.1);
   }
@@ -413,20 +468,16 @@
   .ln-nav .ln-actions > * { align-self: center; }
 }
 
-/* Keep the links readable before the nav gets tight. */
-@media (min-width: 1024px) and (max-width: 1599px) {
-  .ln-link {
-    padding: 0 4px;
-    font-size: 11.5px;
-  }
+@media (min-width: 1024px) and (max-width: 1299px) {
+  .ln-nav { padding: 0 14px; gap: 10px; }
+  .ln-link { padding: 0 6px; font-size: 11.5px; }
+  .ln-folder span, .ln-health__label { display: none; }
+  .ln-health { padding: 6px 8px; }
+  .ln-folder { padding: 0 8px; }
 }
 
-@media (min-width: 1280px) and (max-width: 1499px) {
-  .ln-link {
-    padding: 0 3px;
-    font-size: 11px;
-  }
-
+@media (min-width: 1300px) and (max-width: 1499px) {
+  .ln-link { padding: 0 7px; font-size: 12px; }
   .ln-icon--kbd { display: none; }
 }
 
@@ -434,28 +485,7 @@
   .ln-icon--kbd { display: inline-flex; }
 }
 
-/* Below 1280 the links and the action cluster cannot share one line without
-   colliding, so secondary links step out first; the primary pair remains. */
-@media (min-width: 1024px) and (max-width: 1279px) {
-  .ln-link {
-    padding: 0 3px;
-    font-size: 11px;
-  }
-
-  .ln-link:nth-child(3),
-  .ln-link:nth-child(6),
-  .ln-link:nth-child(7) {
-    display: none;
-  }
-
-  .ln-icon--kbd { display: none; }
-}
-
-@media (min-width: 1024px) and (max-width: 1099px) {
-  .ln-link:nth-child(4) { display: none; }
-}
-
-@media (min-width: 768px) and (max-width: 1023px) {
+@media (max-width: 1023px) {
   .ln-links { display: none; }
   .ln-icon--kbd { display: none; }
 }

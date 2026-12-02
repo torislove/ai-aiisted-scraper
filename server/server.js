@@ -589,8 +589,14 @@ app.get(['/api/search/suggest', '/api/search/suggestions'], async (req, res) => 
   if (!countryRegistry.isCountryEnabled(requestedCc)) {
     return res.status(400).json({ ok: false, error: `Country "${requestedCc}" is not enabled. Enable it in Admin Panel first.` });
   }
-  const result = await searchSuggest.suggest({ q, country: requestedCc });
-  res.json(result);
+  const suggestResult = await searchSuggest.suggest({
+    q,
+    country: requestedCc,
+    isMaster: req.query.isMaster === '1' || req.query.isMaster === 'true',
+    skipGeo: req.query.skipGeo === '1' || req.query.skipGeo === 'true',
+    limit: Number(req.query.limit || 12)
+  });
+  res.json(suggestResult);
 });
 
 app.get('/api/locations/suggest', (req, res) => {

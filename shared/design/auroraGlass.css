@@ -349,10 +349,10 @@ html[data-ui-theme="aurora"] .v2-root table tbody td {
   border-bottom: 1px solid rgba(8, 23, 38, 0.06) !important;
 }
 
-html[data-ui-theme="aurora"] .v2-root input,
+html[data-ui-theme="aurora"] .v2-root input:not(.os-input):not(.os-sheet-input):not(.v2-terminal-search):not([type="checkbox"]):not([type="radio"]),
 html[data-ui-theme="aurora"] .v2-root select,
-html[data-ui-theme="aurora"] .v2-root textarea {
-  background-color: rgba(255, 255, 255, 0.72);
+html[data-ui-theme="aurora"] .v2-root textarea:not(.os-input) {
+  background-color: rgba(255, 255, 255, 0.82);
 }
 
 html[data-ui-theme="aurora"] .v2-root ::selection {
@@ -523,9 +523,61 @@ body:has(.os-sheet-root) .lp-theme-toggle {
   transform: translateX(13px);
 }
 
+/* Docked theme switcher: integrates directly into header/drawer bars without blocking page elements */
+.lp-theme-toggle.is-docked {
+  position: static;
+  right: auto;
+  bottom: auto;
+  z-index: auto;
+  height: 32px;
+  padding: 3px 9px 3px 5px;
+  gap: 6px;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.lp-theme-toggle.is-docked:hover {
+  transform: none;
+  box-shadow: none;
+}
+
+.lp-theme-toggle.is-docked .lp-theme-toggle__orb {
+  width: 22px;
+  height: 22px;
+}
+
+.lp-theme-toggle.is-docked .lp-theme-toggle__text b {
+  font-size: 11px;
+}
+
+.lp-theme-toggle.is-docked.is-docked-dark.is-classic {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+}
+
+.lp-theme-toggle.is-docked.is-docked-dark.is-aurora {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #ecfdf5;
+}
+
+.lp-theme-toggle.is-docked.is-docked-light.is-classic {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+.lp-theme-toggle.is-docked.is-docked-light.is-aurora {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #065f46;
+}
+
 /* Glass-tier fallback: no heavy blur on constrained machines */
 @media (max-width: 640px) {
-  .lp-theme-toggle { right: 12px; bottom: 12px; padding: 6px 10px 6px 6px; }
+  .lp-theme-toggle:not(.is-docked) { right: 12px; bottom: 12px; padding: 6px 10px 6px 6px; }
   .lp-theme-toggle__text i { display: none; }
   .lp-theme-toggle__track { display: none; }
   .aurora-stage { transform: scale(0.92); }
@@ -597,9 +649,25 @@ html[data-ui-theme="aurora"] .lp-cockpit-shell .lp-cockpit-header-pearl .v2-btn-
 }
 
 html[data-ui-theme="aurora"] .lp-cockpit-shell .lp-cockpit-header-pearl .lp-cockpit-search-pill {
-  background: rgba(255, 255, 255, 0.8) !important;
-  border-color: rgba(8, 23, 38, 0.12) !important;
-  color: #54707f !important;
+  background: rgba(255, 255, 255, 0.85) !important;
+  border-color: rgba(8, 23, 38, 0.14) !important;
+  color: #334155 !important;
+}
+
+html[data-ui-theme="aurora"] .lp-cockpit-shell .lp-cockpit-header-pearl .lx-account-pill {
+  background: rgba(255, 255, 255, 0.92) !important;
+  border-color: rgba(8, 23, 38, 0.14) !important;
+  color: #0b1220 !important;
+  box-shadow: 0 4px 14px -8px rgba(8, 23, 38, 0.25) !important;
+}
+
+html[data-ui-theme="aurora"] .lp-cockpit-shell .lp-cockpit-header-pearl .lx-account-meta b {
+  color: #0b1220 !important;
+}
+
+html[data-ui-theme="aurora"] .lp-cockpit-shell .lp-cockpit-header-pearl .lx-account-meta small {
+  color: #047857 !important;
+  background: #ecfdf5 !important;
 }
 
 html[data-ui-theme="aurora"] .lp-cockpit-shell .lp-cockpit-deck-pearl {
@@ -768,8 +836,34 @@ html[data-ui-theme="aurora"] .lp-cockpit-shell .lp-mission-aurora {
   box-shadow: inset 0 1px 0 #ffffff !important;
 }
 
-html[data-ui-theme="aurora"] .lp-cockpit-shell .lp-mission-aurora * {
+html[data-ui-theme="aurora"] .lp-cockpit-shell .lp-mission-aurora > span,
+html[data-ui-theme="aurora"] .lp-cockpit-shell .lp-mission-aurora small,
+html[data-ui-theme="aurora"] .lp-cockpit-shell .lp-mission-aurora b {
   color: #24404f !important;
+}
+
+html[data-ui-theme="aurora"] .lp-cockpit-shell .lp-mission-aurora .lp-mission-pill {
+  background: rgba(15, 23, 42, 0.05) !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+}
+
+html[data-ui-theme="aurora"] .lp-cockpit-shell .lp-mission-aurora .lp-mission-pill__q {
+  color: #081726 !important;
+}
+
+html[data-ui-theme="aurora"] .lp-cockpit-shell .lp-mission-aurora .lp-mission-pill__c {
+  color: #475569 !important;
+}
+
+html[data-ui-theme="aurora"] .lp-cockpit-shell .lp-mission-aurora .lp-mission-search-btn {
+  background: rgba(15, 23, 42, 0.06) !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+  color: #0f172a !important;
+}
+
+html[data-ui-theme="aurora"] .lp-cockpit-shell .lp-mission-aurora .lp-mission-search-btn:hover {
+  background: rgba(15, 23, 42, 0.11) !important;
+  color: #0b1220 !important;
 }
 
 html[data-ui-theme="aurora"] .lp-cockpit-shell .lp-hud-aurora {

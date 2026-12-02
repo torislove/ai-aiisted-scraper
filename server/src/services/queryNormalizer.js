@@ -85,7 +85,7 @@ const WORD_TYPOS = {
   'angle inester': 'angel investors', 'angle inestor': 'angel investors', 'angle investor': 'angel investors', 'angle investers': 'angel investors',
   phtogrpher: 'photographers', phtographer: 'photographers', phtographers: 'photographers', phtography: 'photography',
   phtostudio: 'photo studio', 'wedding phtography': 'wedding photography',
-  dentst: 'dentists', dentsts: 'dentists', docter: 'doctors', doctrs: 'doctors',
+  dentsts: 'dentists',
   'dental doctor': 'dental doctors', 'dental docter': 'dental doctors'
 };
 
@@ -339,7 +339,14 @@ function normalizeScrapeIntent(input, locFallback = '', ccFallback = 'IN') {
     stateProbe.match(/,\s*(tx|ca|fl|ny|il|ga|wa|az|co|nc|oh|mi|pa|nj|va|ma|al|mo|tn|or|wi|mn|nv|ut|md|ky|ks|la)$/i) ||
     (locRaw ? locRaw.match(/\s+(tx|ca|fl|ny|il|ga|wa|az|co|nc|oh|mi|pa|nj|va|ma|al|mo|tn|or|wi|mn|nv|ut|md|ky|ks|la)$/i) : null);
   const rawLocationBeforeStateStrip = locRaw;
-  if ((usStateMatch || usCompoundState) && (country === 'IN' || country === 'US')) {
+  // Disambiguate "TN": in India "Chennai, TN" / "Coimbatore, TN" means Tamil Nadu (not US Tennessee)
+  const isIndianTamilNaduTn = usStateMatch
+    && String(usStateMatch[1] || '').toUpperCase() === 'TN'
+    && country === 'IN'
+    && !/\b(?:nashville|memphis|knoxville|chattanooga|clarksville|murfreesboro|franklin|tennessee)\b/i.test(stateProbe);
+  if (isIndianTamilNaduTn) {
+    if (locRaw) locRaw = locRaw.replace(/(?:,\s*|\s+)tn\b/gi, ', Tamil Nadu').replace(/^,\s*/, '').trim();
+  } else if ((usStateMatch || usCompoundState) && (country === 'IN' || country === 'US')) {
     country = 'US';
     if (usStateMatch) {
       qRaw = qRaw.replace(new RegExp(`(?:,\\s*|\\s+)${usStateMatch[1]}\\b`, 'g'), ' ').trim();

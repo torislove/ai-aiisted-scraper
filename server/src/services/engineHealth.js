@@ -6,7 +6,8 @@
  * never claim an engine is ready just because the process is alive.
  */
 
-const { isGosomAvailable } = require('../engines/gosom');
+const fs = require('fs');
+const { isGosomAvailable, GOSOM_BINARY_PATH } = require('../engines/gosom');
 const { isTlsSidecarHealthy } = require('../engines/tlsSidecar');
 const { isLightpandaAvailable } = require('../engines/lightpanda');
 
@@ -22,6 +23,7 @@ async function getEngineHealth(force = false) {
   const now = Date.now();
   if (!force && cache.value && now - cache.at < CACHE_MS) return cache.value;
 
+  const gosomConfigured = Boolean(String(process.env.GOSOM_BIN || '').trim() || fs.existsSync(GOSOM_BINARY_PATH));
   const lightpandaConfigured = Boolean(String(process.env.LIGHTPANDA_CDP_URL || '').trim());
   const [gosom, tls, lightpanda] = await Promise.all([
     Promise.resolve(isGosomAvailable()),
@@ -30,7 +32,7 @@ async function getEngineHealth(force = false) {
   ]);
 
   const engines = {
-    gosom: state(gosom),
+    gosom: state(gosom, gosomConfigured),
     tlsSidecar: state(tls),
     lightpanda: state(lightpanda, lightpandaConfigured)
   };

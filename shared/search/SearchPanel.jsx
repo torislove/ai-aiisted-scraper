@@ -49,7 +49,7 @@ export default function SearchPanel({
       const r = anchor.getBoundingClientRect();
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      const width = Math.max(340, Math.min(Math.max(r.width, 440), 720, vw - 24));
+      const width = Math.max(340, Math.min(Math.max(r.width, 440), vw - 24));
       const left = Math.min(Math.max(12, r.left), Math.max(12, vw - 12 - width));
       const top = Math.min(r.bottom + 8, vh - 120);
       const maxHeight = Math.max(200, Math.min(384, vh - top - 16));
@@ -58,9 +58,15 @@ export default function SearchPanel({
     update();
     window.addEventListener('resize', update);
     window.addEventListener('scroll', update, true);
+    let ro = null;
+    if (typeof ResizeObserver === 'function') {
+      ro = new ResizeObserver(update);
+      ro.observe(anchorRef.current);
+    }
     return () => {
       window.removeEventListener('resize', update);
       window.removeEventListener('scroll', update, true);
+      ro?.disconnect();
     };
   }, [open, anchorRef]);
 
@@ -114,7 +120,7 @@ export default function SearchPanel({
         {loading && count === 0 && <SkeletonRows />}
         {error && <div className="os-state os-state--error" role="status">{error}</div>}
 
-        {!loading && groups.map((group) => {
+        {!(loading && count === 0) && groups.map((group) => {
           const start = cursor;
           cursor += group.items.length;
           return (

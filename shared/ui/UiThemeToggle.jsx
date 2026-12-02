@@ -3,30 +3,35 @@ import { MoonStar, Sparkles } from 'lucide-react';
 import { useUiTheme } from './uiTheme';
 
 /**
- * Small, always-reachable switch between the original Classic UI and the new
- * Aurora Glass experience. It is intentionally fixed so every route (landing,
- * auth, both cockpits, admin) can change theme without header surgery.
+ * Clean theme switcher between Classic and Aurora Glass.
+ * Supports `docked` placement inside headers/drawers so it never floats over
+ * hero cards or mobile action buttons.
  */
-export default function UiThemeToggle({ compact = false }) {
+export default function UiThemeToggle({ compact = false, docked = false, surface = 'dark' }) {
   const { isAurora, toggle } = useUiTheme();
-  const label = isAurora ? 'Classic UI' : 'Aurora UI';
 
   return (
     <button
       type="button"
-      className={`lp-theme-toggle ${isAurora ? 'is-aurora' : 'is-classic'} ${compact ? 'is-compact' : ''}`}
+      className={[
+        'lp-theme-toggle',
+        isAurora ? 'is-aurora' : 'is-classic',
+        compact ? 'is-compact' : '',
+        docked ? 'is-docked' : '',
+        docked ? `is-docked-${surface}` : ''
+      ].filter(Boolean).join(' ')}
       onClick={toggle}
       aria-pressed={isAurora}
-      title={isAurora ? 'Switch back to the Classic UI' : 'Try the new Aurora Glass UI'}
+      title={isAurora ? 'Switch to Classic UI' : 'Switch to Aurora Glass UI'}
     >
       <span className="lp-theme-toggle__orb" aria-hidden="true">
-        {isAurora ? <Sparkles size={14} /> : <MoonStar size={14} />}
+        {isAurora ? <Sparkles size={13} /> : <MoonStar size={13} />}
       </span>
       <span className="lp-theme-toggle__text">
         <b>{isAurora ? 'Aurora' : 'Classic'}</b>
-        <i>{isAurora ? 'liquid glass' : 'switch to new'}</i>
+        {!docked && <i>{isAurora ? 'liquid glass' : 'switch to new'}</i>}
       </span>
-      <span className="lp-theme-toggle__track" aria-hidden="true"><span /></span>
+      {!docked && <span className="lp-theme-toggle__track" aria-hidden="true"><span /></span>}
     </button>
   );
 }

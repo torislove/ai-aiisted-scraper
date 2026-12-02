@@ -24,8 +24,8 @@ export default function MobilePwaModeCard({ hardware = {}, onContinueMobile }) {
 
   const handleInstallApp = async () => {
     const res = await promptMobileInstall();
-    if (res?.outcome === 'accepted') setInstalledHint('App added to your home screen!');
-    else if (res?.outcome === 'unavailable') setInstalledHint('Tap browser Share / Menu -> Add to Home Screen.');
+    if (res?.outcome === 'accepted') setInstalledHint('App installed! You can launch Scraper directly from your app launcher.');
+    else if (res?.outcome === 'unavailable') setInstalledHint('In Chrome/Edge, click the Install App icon in the address bar or menu -> Install.');
     setInstallReady(false);
   };
 
@@ -98,7 +98,7 @@ export default function MobilePwaModeCard({ hardware = {}, onContinueMobile }) {
             }}
           >
             <Download size={15} />
-            <span>{installReady ? 'Install Scraper Mobile App (PWA)' : 'Add to Mobile Home Screen (PWA)'}</span>
+            <span>{installReady ? 'Install Scraper App (Desktop / Mobile PWA)' : 'Install Scraper App (PWA)'}</span>
           </button>
         )}
 

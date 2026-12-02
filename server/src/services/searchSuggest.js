@@ -229,9 +229,13 @@ async function suggest(input = {}, countryFallback = 'IN') {
     : (brainHit?.label || umbrella?.label || umbrella?.key || commodity?.label || niche?.label || titleCaseFallback);
 
   // Check for multi-location / homonymous places across active & enabled sovereign countries
-  const hasKnownCategoryHit = Boolean(brainHit || umbrella || commodity || niche || isDirectPassthrough);
-  const targetLoc = disambigLocRaw || (!norm.correctedLocation && !hasKnownCategoryHit ? categoryPart : '');
-  const disambiguated = targetLoc.length >= 2 ? await disambiguateLocation(targetLoc, effectiveCountry) : [];
+  // Note: direct_passthrough means an unknown phrase (e.g. a bare Indian town/mandal/village/PIN);
+  // it must NOT suppress location disambiguation.
+  const hasKnownCategoryHit = Boolean(brainHit || umbrella || commodity || niche);
+  const targetLoc = input?.skipGeo ? '' : (disambigLocRaw || ((!norm.correctedLocation && (!hasKnownCategoryHit || /^\d{3,6}$/.test(categoryPart))) ? categoryPart : ''));
+  const disambiguated = targetLoc.length >= 2
+    ? await disambiguateLocation(targetLoc, effectiveCountry, { allowSlowNetwork: Boolean(locationPart) })
+    : [];
 
   if (!mismatch && disambiguated.length > 0 && disambiguated[0].country && disambiguated[0].country !== activeCountry && isCountryEnabled(disambiguated[0].country)) {
     const topCc = disambiguated[0].country;
@@ -257,12 +261,11 @@ async function suggest(input = {}, countryFallback = 'IN') {
       const qHead = locationPart ? primaryLabel : 'Businesses';
       const placeLabel = d.label || (d.state && !String(d.name).includes(d.state) ? `${d.name}, ${d.state}` : d.name);
       const dCountry = d.country || effectiveCountry;
-      const dFlag = COUNTRY_FLAGS[dCountry]?.flag || '';
       const dCountryName = COUNTRY_FLAGS[dCountry]?.name || dCountry;
       suggestions.push({
         type: 'location',
         text: `${qHead} in ${placeLabel}`,
-        subtitle: `${placeLabel} · ${dFlag ? `${dFlag} ` : ''}${dCountryName}`,
+        subtitle: `${placeLabel} · ${dCountryName}`,
         badge: d.badge || `${d.district || d.state} · ${dCountry}`,
         category: qHead,
         city: d.name,
@@ -279,8 +282,15 @@ async function suggest(input = {}, countryFallback = 'IN') {
     }
   }
 
-  const matchedPlace = SOVEREIGN_PLACES.find((p) => p.name.toLowerCase() === String(locationPart || '').toLowerCase());
-  const fullDisplayLoc = matchedPlace ? `${matchedPlace.label}, ${matchedPlace.state}` : locationPart;
+  const locBase = String(locationPart || '').split(',')[0].trim().toLowerCase();
+  const matchedPlace = SOVEREIGN_PLACES.find((p) =>
+    p.country === effectiveCountry && p.name.toLowerCase() === locBase
+  ) || SOVEREIGN_PLACES.find((p) => p.name.toLowerCase() === locBase);
+  const fullDisplayLoc = matchedPlace
+    ? (matchedPlace.state && !String(matchedPlace.label || '').includes(matchedPlace.state)
+        ? `${matchedPlace.label}, ${matchedPlace.state}`
+        : (matchedPlace.label || matchedPlace.name))
+    : locationPart;
   const purePlaceMatch = !locationPart && (SOVEREIGN_PLACES.find((p) => p.name.toLowerCase() === String(categoryPart || '').toLowerCase()) || disambiguated.length > 0);
   const entityInfo = disambiguateEntity(categoryPart || cleanedQuery);
   const entityLabel = entityInfo.isIndividual ? 'Individual Practitioner' : 'Business Establishment';
@@ -331,12 +341,11 @@ async function suggest(input = {}, countryFallback = 'IN') {
   if (!purePlaceMatch && !isDirectPassthrough && suggestions.length < 8) {
     for (const sub of subvectors.slice(0, 5)) {
       if (sub.toLowerCase() !== primaryLabel.toLowerCase()) {
-        const flag = COUNTRY_FLAGS[effectiveCountry]?.flag || '';
         const countryName = COUNTRY_FLAGS[effectiveCountry]?.name || effectiveCountry;
         suggestions.push({
           type: 'subvector',
           text: fullDisplayLoc ? `${sub} in ${fullDisplayLoc}` : sub,
-          subtitle: matchedPlace ? `${matchedPlace.label || matchedPlace.name}, ${matchedPlace.state} · ${flag} ${countryName}` : (fullDisplayLoc ? `${fullDisplayLoc} · ${flag} ${countryName}` : undefined),
+          subtitle: matchedPlace ? `${matchedPlace.label || matchedPlace.name}, ${matchedPlace.state} · ${countryName}` : (fullDisplayLoc ? `${fullDisplayLoc} · ${countryName}` : undefined),
           category: sub,
           city: matchedPlace ? matchedPlace.name : (locationPart || ''),
           country: effectiveCountry,
@@ -350,15 +359,16 @@ async function suggest(input = {}, countryFallback = 'IN') {
   // 4. Attach instant lead cache count and ensure complete State & Country transparency
   for (const s of suggestions) {
     const sCountry = s.country || effectiveCountry;
-    const flag = COUNTRY_FLAGS[sCountry]?.flag || '';
     const countryName = COUNTRY_FLAGS[sCountry]?.name || sCountry;
 
     if (!s.subtitle && s.city) {
-      const p = SOVEREIGN_PLACES.find((sp) => sp.name.toLowerCase() === s.city.toLowerCase());
+      const sCityBase = String(s.city || '').split(',')[0].trim().toLowerCase();
+      const p = SOVEREIGN_PLACES.find((sp) => sp.country === sCountry && sp.name.toLowerCase() === sCityBase)
+        || SOVEREIGN_PLACES.find((sp) => sp.name.toLowerCase() === sCityBase);
       if (p) {
-        s.subtitle = `${p.label || p.name}, ${p.state} · ${flag} ${countryName}${p.district ? ` (${p.district})` : ''}`;
+        s.subtitle = `${p.label || p.name}, ${p.state} · ${countryName}${p.district ? ` (${p.district})` : ''}`;
       } else {
-        s.subtitle = `${s.city} · ${flag} ${countryName}`;
+        s.subtitle = `${s.city} · ${countryName}`;
       }
     }
 

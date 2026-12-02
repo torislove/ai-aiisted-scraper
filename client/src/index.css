@@ -626,7 +626,10 @@ body {
    MOBILE OPTIMIZATIONS
 ──────────────────────────────────────────── */
 @media (max-width: 767px) {
-  body { overflow: hidden; }
+  body {
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
 
   /* Ensure tap areas are large enough */
   button, a, [role="button"] { min-height: 36px; }

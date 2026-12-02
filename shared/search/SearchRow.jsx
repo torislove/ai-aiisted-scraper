@@ -90,7 +90,7 @@ export default function SearchRow({
             {flag}
           </span>
         )}
-        {type === 'category' && <FlagSphere code={flag} size={14} />}
+        {(type === 'category' || type === 'correction') && <FlagSphere code={flag} size={14} />}
         {type === 'recent' && <span className="os-row__badge">Recent</span>}
       </span>
     </button>

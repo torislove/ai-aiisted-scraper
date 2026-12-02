@@ -1,19 +1,60 @@
 {
-  "name": "Scraper.co.in — Sovereign B2B Leads",
+  "id": "/?edition=client",
+  "name": "Scraper.co.in — Sovereign B2B Lead Intelligence",
   "short_name": "Scraper",
-  "description": "Mobile Command Cockpit for sovereign B2B lead discovery, phone verification, and CSV/vCard export.",
-  "start_url": "/command",
+  "description": "Precision local business search across IN, US, GB, AU, and AE with verified phones, Command Cockpit, and CSV/vCard exports.",
+  "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#faf9f6",
-  "theme_color": "#d97706",
-  "orientation": "portrait-primary",
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "background_color": "#05070c",
+  "theme_color": "#05070c",
+  "orientation": "any",
+  "categories": ["business", "productivity"],
   "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
     {
       "src": "/favicon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "New Lead Search",
+      "short_name": "Search",
+      "url": "/?focus=search",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Command Cockpit",
+      "short_name": "Cockpit",
+      "url": "/command",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Saved Folders",
+      "short_name": "Folders",
+      "url": "/folders",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
     }
   ]
 }

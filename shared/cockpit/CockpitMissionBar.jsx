@@ -48,6 +48,7 @@ export default function CockpitMissionBar({
               icon={Search}
               onClick={onToggleSearch}
               title="Search or switch category & location inline"
+              className="lp-mission-search-btn"
               style={{ height: 32, padding: '0 10px', fontSize: 11.5, borderRadius: 9 }}
             >
               {searchOpen ? 'Close Search' : 'Search'}

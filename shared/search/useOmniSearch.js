@@ -49,6 +49,7 @@ export default function useOmniSearch({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [noticeCountry, setNoticeCountry] = useState('');
   const [recents, setRecents] = useState(() => readRecentSearches(country, RECENT_KEY));
 
   const lastEmitRef = useRef({ q: query, c: city });
@@ -127,9 +128,12 @@ export default function useOmniSearch({
           place: String(mismatch.matchedPlace || '').toLowerCase(),
           country: effectiveCountry
         };
-        setNotice(`Matches in ${mismatch.flag || ''} ${mismatch.countryName || effectiveCountry} — pick a city to switch`.trim());
+        setNoticeCountry(effectiveCountry);
+        setNotice(`Matches in ${mismatch.countryName || effectiveCountry} — pick a city to switch`.trim());
       } else {
         detectedMismatchRef.current = null;
+        setNotice('');
+        setNoticeCountry('');
       }
 
       const built = buildSuggestionGroups({
@@ -217,6 +221,7 @@ export default function useOmniSearch({
     setOpen(true);
     setActiveIndex(-1);
     setNotice('');
+    setNoticeCountry('');
     setError('');
   }, []);
 
@@ -297,7 +302,10 @@ export default function useOmniSearch({
     }
 
     const meta = getCountryByCode(pickedCc);
-    if (pickedCc !== country) setNotice(`Switched to ${meta.flag} ${meta.name}`);
+    if (pickedCc !== country) {
+      setNoticeCountry(pickedCc);
+      setNotice(`Switched to ${meta.name}`);
+    }
     setOpen(false);
     setActiveIndex(-1);
     setError('');
@@ -339,6 +347,7 @@ export default function useOmniSearch({
     setActiveIndex(-1);
     setError('');
     setNotice('');
+    setNoticeCountry('');
     return {
       ok: true,
       query: finalQ,
@@ -363,6 +372,7 @@ export default function useOmniSearch({
     setOpen(false);
     setError('');
     setNotice('');
+    setNoticeCountry('');
   }, [recentGroups, setCity, setQuery]);
 
   const clearRecents = useCallback(() => {
@@ -389,6 +399,7 @@ export default function useOmniSearch({
     loading,
     error,
     notice,
+    noticeCountry,
     setNotice,
     recents,
     clearRecents,

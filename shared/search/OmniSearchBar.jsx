@@ -48,6 +48,7 @@ export default function OmniSearchBar({
 }) {
   const isMobile = useIsMobileViewport(767);
   const isAurora = variant === 'aurora';
+  const isPearl = variant === 'pearl';
   const [backendTax, setBackendTax] = useState(null);
   const [inputHint, setInputHint] = useState('');
   const [autoFixedNote, setAutoFixedNote] = useState('');
@@ -55,6 +56,7 @@ export default function OmniSearchBar({
 
   const inputRef = useRef(null);
   const anchorRef = useRef(null);
+  const podRef = useRef(null);
   const mobileInputRef = useRef(null);
   const classifyRef = useRef(null);
 
@@ -68,7 +70,7 @@ export default function OmniSearchBar({
 
   const {
     input, open, groups, flatItems, activeIndex, activeItem,
-    loading, error, notice, clearRecents,
+    loading, error, notice, noticeCountry, clearRecents,
     onInputChange, openPanel, closePanel, moveActive, setActiveIndex,
     select, sweep, clear
   } = search;
@@ -243,7 +245,10 @@ export default function OmniSearchBar({
   const hasIntent = Boolean(inputHint || autoFixedNote || notice || query || city || typoSuggestion);
 
   const pod = (
-    <div className={`os-pod ${variant === 'hero' ? 'os-pod--hero' : ''}${isAurora ? ' os-pod--aurora' : ''}`}>
+    <div
+      ref={podRef}
+      className={`os-pod ${variant === 'hero' ? 'os-pod--hero' : ''}${isAurora ? ' os-pod--aurora ui-surface-dark' : isPearl ? ' os-pod--pearl ui-surface-light' : ' ui-surface-light'}`}
+    >
       <div className="os-row1">
         <OmniCountryPicker country={country} setCountry={setCountry} disabled={scanning} />
         <span className="os-divider" aria-hidden="true" />
@@ -265,6 +270,8 @@ export default function OmniSearchBar({
           <div className="os-inputwrap" ref={anchorRef}>
             <Search size={17} className="os-input__icon" aria-hidden="true" />
             <input
+              id="os-search-input"
+              name="searchQuery"
               ref={inputRef}
               type="text"
               value={input}
@@ -331,7 +338,12 @@ export default function OmniSearchBar({
       {hasIntent && (
         <div className="os-intent no-scrollbar">
           {inputHint && <span className="os-note os-note--error">{inputHint}</span>}
-          {notice && <span className="os-note os-note--ok">{notice}</span>}
+          {notice && (
+            <span className="os-note os-note--ok">
+              {noticeCountry && <FlagSphere code={noticeCountry} size={13} />}
+              <span>{notice}</span>
+            </span>
+          )}
           {autoFixedNote && !typoSuggestion && <span className="os-note os-note--ok">{autoFixedNote}</span>}
           {typoSuggestion && (
             <button type="button" className="os-typo" onClick={applyTypoFix}>
@@ -386,7 +398,7 @@ export default function OmniSearchBar({
       <SearchPanel
         open={open && !isMobile}
         dark={isAurora}
-        anchorRef={anchorRef}
+        anchorRef={podRef}
         groups={groups}
         flatItems={flatItems}
         activeIndex={activeIndex}
@@ -421,6 +433,7 @@ export default function OmniSearchBar({
         loading={loading}
         error={error}
         notice={notice}
+        noticeCountry={noticeCountry}
         scanning={scanning}
         ctaLabel={ctaLabel}
         inputRef={mobileInputRef}

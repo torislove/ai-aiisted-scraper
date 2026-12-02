@@ -12,17 +12,11 @@ import { useExtension } from '../context/extensionState';
 import { requestEditionSwitch } from '@shared/utils/editionCompareHelpers';
 
 const MARKETS = [
-  { code: 'IN', label: 'India — 633 Districts & Tech Corridors', icon: '🇮🇳' },
-  { code: 'US', label: 'United States — 3,143 Counties', icon: '🇺🇸' },
-  { code: 'GB', label: 'United Kingdom — London & 76 Cities', icon: '🇬🇧' },
-  { code: 'AE', label: 'United Arab Emirates — DIFC & Free Zones', icon: '🇦🇪' },
-  { code: 'SG', label: 'Singapore — Marina Bay & Jurong', icon: '🇸🇬' },
-  { code: 'AU', label: 'Australia — Sydney & Melbourne', icon: '🇦🇺' },
-  { code: 'DE', label: 'Germany — Munich & Mittelstand', icon: '🇩🇪' },
-  { code: 'CA', label: 'Canada — Toronto & Vancouver', icon: '🇨🇦' },
-  { code: 'NZ', label: 'New Zealand — Auckland & Christchurch', icon: '🇳🇿' },
-  { code: 'IE', label: 'Ireland — Dublin & Galway', icon: '🇮🇪' },
-  { code: 'ZA', label: 'South Africa — Johannesburg & Cape Town', icon: '🇿🇦' }
+  { code: 'IN', label: 'India — 749 Districts, Mandals & PIN Graph', icon: 'IN' },
+  { code: 'US', label: 'United States — 3,143 Counties & Zips', icon: 'US' },
+  { code: 'GB', label: 'United Kingdom — London & 76 Cities', icon: 'GB' },
+  { code: 'AU', label: 'Australia — Sydney, Melbourne & Regions', icon: 'AU' },
+  { code: 'AE', label: 'United Arab Emirates — Dubai, Abu Dhabi & Free Zones', icon: 'AE' }
 ];
 
 export default function CommandPalette({ workspaceActions = null }) {
@@ -181,8 +175,8 @@ export default function CommandPalette({ workspaceActions = null }) {
     for (const m of MARKETS) {
       list.push({
         id: `mkt-${m.code}`,
-        group: '11 Sovereign Markets',
-        label: `${m.icon} ${m.label}`,
+        group: '5 Sovereign Markets',
+        label: `[${m.icon}] ${m.label}`,
         hint: `/command?country=${m.code}`,
         icon: Globe2,
         run: () => navigate(`/command?country=${m.code}`)

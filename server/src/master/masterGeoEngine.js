@@ -16,7 +16,13 @@ const { MASTER_ADMIN_PACK, getCountryAdminLabels } = require('./adminRegistry');
 const { resolveDynamicCity } = require('../geo/dynamicZones');
 const { COUNTRY_CENTROIDS } = require('../geo/worldCountries');
 const { fetchNominatimAdmin, fetchQleverSubdivisions, resolveCoordsForPlaces } = require('./masterOsmFetcher');
-const { findAdminInPlaces5, findPlaceCoords5, getDistrictTownsFromPlaces5 } = require('../geo/places5Index');
+const {
+  findAdminInPlaces5,
+  findPlaceCoords5,
+  getDistrictTownsFromPlaces5,
+  searchAdminInPlaces5
+} = require('../geo/places5Index');
+const { lookupIndiaPin, lookupIndiaPinPrefix } = require('../geo/indiaExtrasIndex');
 
 const CACHE_FILE = process.env.STORAGE_ROOT
   ? path.resolve(process.env.STORAGE_ROOT, 'db/master_geo_cache.json')
@@ -147,7 +153,7 @@ async function validateMasterLocationAsync(rawLocation, countryCode = 'IN') {
     };
   }
 
-  // Offline 5-country GeoNames index for all 106 states and 3,195 counties/districts (works on Railway too)
+  // Offline 5-country GeoNames index for all states and 3,271+ districts (works on Railway too)
   const p5Admin = findAdminInPlaces5(clean, cc);
   if (p5Admin) {
     return {
@@ -155,6 +161,27 @@ async function validateMasterLocationAsync(rawLocation, countryCode = 'IN') {
       ...p5Admin,
       labels
     };
+  }
+
+  // Offline 6-digit Indian Postal PIN resolution -> parent District
+  const pinDigits = clean.replace(/\s+/g, '');
+  if (cc === 'IN' && /^\d{6}$/.test(pinDigits)) {
+    const pinHit = lookupIndiaPin(pinDigits);
+    if (pinHit && (pinHit.district || pinHit.state)) {
+      const distName = pinHit.district ? `${pinHit.district} District` : `${pinHit.state}`;
+      return {
+        ok: true,
+        scope: 'district',
+        country: 'IN',
+        canonicalName: distName,
+        districtName: distName,
+        stateName: pinHit.state || '',
+        hqCity: pinHit.area || pinHit.district || pinHit.state,
+        center: { lat: pinHit.lat, lng: pinHit.lng },
+        postalCode: pinDigits,
+        labels
+      };
+    }
   }
 
   // If caller passed a disambiguated "City, State" (e.g. "Troy, Michigan"), resolve parent County/District cleanly
@@ -223,9 +250,39 @@ function suggestMasterLocations(prefix = '', countryCode = 'IN', limit = 12) {
   const out = [];
   const seen = new Set();
 
+  // 0. PIN code prefix matching for India (3-6 digits)
+  const digits = String(prefix || '').replace(/\s+/g, '');
+  if (cc === 'IN' && /^\d{3,6}$/.test(digits)) {
+    const pinMatches = digits.length === 6 ? [lookupIndiaPin(digits)].filter(Boolean) : lookupIndiaPinPrefix(digits, limit);
+    for (const pm of pinMatches) {
+      const distName = pm.district ? `${pm.district} District` : pm.state;
+      const key = `pin:${pm.pin}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push({
+          name: distName,
+          displayName: `${distName}, ${pm.state} (${pm.pin})`,
+          city: pm.area || pm.district || pm.state,
+          state: pm.state,
+          stateName: pm.state,
+          district: distName,
+          hqCity: pm.area || pm.district || pm.state,
+          postalCode: pm.pin,
+          country: 'IN',
+          scope: 'district',
+          isDisambiguated: true,
+          coordinates: { lat: pm.lat, lng: pm.lng },
+          badge: `PIN ${pm.pin} · IN`,
+          subtitle: `${pm.area || pm.district} · ${distName}, ${pm.state} · ${labels.level2} Sweep`
+        });
+      }
+    }
+    if (out.length > 0) return out.slice(0, limit);
+  }
+
   for (const st of pack.states || []) {
     if (!q || slugLower(st.name).includes(q) || (st.aliases || []).some((a) => slugLower(a).includes(q))) {
-      const key = `state:${st.name.toLowerCase()}`;
+      const key = `state:${normKey(st.name)}`;
       if (!seen.has(key)) {
         seen.add(key);
         out.push({
@@ -243,7 +300,7 @@ function suggestMasterLocations(prefix = '', countryCode = 'IN', limit = 12) {
       const staticInfo = findStaticDistrict(d, cc);
       const hq = staticInfo?.hq || '';
       if (!q || slugLower(d).includes(q) || slugLower(st.name).includes(q) || (hq && slugLower(hq).includes(q))) {
-        const key = `dist:${d.toLowerCase()}`;
+        const key = `dist:${normKey(d)}:${normKey(st.name)}`;
         if (!seen.has(key)) {
           seen.add(key);
           const fullDistLabel = d.toLowerCase() === st.name.toLowerCase() ? `${d}, ${st.name}` : `${d}, ${st.name}`;
@@ -260,6 +317,33 @@ function suggestMasterLocations(prefix = '', countryCode = 'IN', limit = 12) {
       }
     }
   }
+
+  // Merge offline places5 coverage (ALL 36 Indian States/UTs & 749 Districts + US/GB/AU/AE admin divisions)
+  if (out.length < limit) {
+    const p5Admins = searchAdminInPlaces5(prefix, cc, limit * 2);
+    for (const item of p5Admins) {
+      const key = item.scope === 'state'
+        ? `state:${normKey(item.stateName || item.name)}`
+        : `dist:${normKey(item.name)}:${normKey(item.stateName || '')}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        name: item.name,
+        displayName: item.displayName || item.name,
+        stateName: item.stateName || item.name,
+        hqCity: item.hqCity || item.name,
+        country: cc,
+        scope: item.scope,
+        coordinates: item.coordinates,
+        badge: item.scope === 'state' ? labels.level1 : `${labels.level2} · ${cc}`,
+        subtitle: item.scope === 'state'
+          ? `${item.districtCount || 'All'} ${labels.level2}s · Full ${labels.level1} Sweep`
+          : `${item.name}, ${item.stateName}${item.hqCity ? ` · HQ: ${item.hqCity}` : ''} · Towns & ${labels.level3}`
+      });
+      if (out.length >= limit) break;
+    }
+  }
+
   return out.slice(0, limit);
 }
 
@@ -405,7 +489,7 @@ async function buildDistrictPlan(districtMeta, cc, labels) {
       hqWards: hqZones.length,
       towns: zones.filter((z) => z.stage === 'towns').length,
       mandals: zones.filter((z) => z.stage === 'mandals').length,
-      unresolvedTowns: townNames.filter((name) => !osmTownMap.has(normKey(name)) && !missingTownMap.has(normKey(name))).length,
+      unresolvedTowns: townNames.filter((name) => !osmTownMap.has(normKey(name)) && !p5TownMap.has(normKey(name)) && !missingTownMap.has(normKey(name))).length,
       unresolvedMandals: mandalNames.filter((name) => !osmMandalMap.has(normKey(name)) && !missingMandalMap.has(normKey(name))).length,
       total: zones.length
     },

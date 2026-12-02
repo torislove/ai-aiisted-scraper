@@ -1,0 +1,103 @@
+/* ============================================================================
+   shared/design/inputSurfaces.css
+   Single Source of Truth for Text Contrast, Caret, Placeholder & Autofill
+   across Dark Glass (.ui-surface-dark) and Light Ceramic/Pearl (.ui-surface-light)
+   ============================================================================ */
+
+.ui-surface-light {
+  --ui-inp-bg: #ffffff;
+  --ui-inp-fg: #0b1220;
+  --ui-inp-ph: #64748b;
+  --ui-inp-caret: #d97706;
+  --ui-inp-af-bg: #ffffff;
+  --ui-inp-af-fg: #0b1220;
+}
+
+.ui-surface-dark {
+  --ui-inp-bg: rgba(10, 15, 28, 0.88);
+  --ui-inp-fg: #ffffff;
+  --ui-inp-ph: rgba(226, 232, 240, 0.62);
+  --ui-inp-caret: #fbbf24;
+  --ui-inp-af-bg: #0f172a;
+  --ui-inp-af-fg: #ffffff;
+}
+
+/* Light surfaces: cockpit pearl search, light filters, classic login, API docs, admin */
+.ui-surface-light input:not([type="checkbox"]):not([type="radio"]),
+.ui-surface-light textarea,
+.ui-surface-light select,
+.os-pod--pearl .os-input,
+.os-pod--hero:not(.os-pod--aurora) .os-input,
+.lp-cockpit-deck-pearl input:not([type="checkbox"]):not([type="radio"]):not(.ui-surface-dark input),
+.v2-filter-search input {
+  color: #0b1220 !important;
+  -webkit-text-fill-color: #0b1220 !important;
+  caret-color: #d97706 !important;
+}
+
+.ui-surface-light input::placeholder,
+.ui-surface-light textarea::placeholder,
+.os-pod--pearl .os-input::placeholder,
+.os-pod--hero:not(.os-pod--aurora) .os-input::placeholder,
+.v2-filter-search input::placeholder {
+  color: #64748b !important;
+  -webkit-text-fill-color: #64748b !important;
+  opacity: 1;
+}
+
+/* Dark surfaces: Aurora hero, dark search pod, mobile dark sheet, terminal/zone/atlas drawers */
+.ui-surface-dark input:not([type="checkbox"]):not([type="radio"]),
+.ui-surface-dark textarea,
+.ui-surface-dark select,
+.lp-landing-dark .os-pod .os-input,
+.aurora__search .os-pod .os-input,
+.os-pod--aurora .os-input,
+.os-sheet--dark .os-sheet-input,
+.os-sheet--dark .os-sheet__input input,
+.lp-cockpit-deck-aurora .os-input,
+.lp-cockpit-deck-aurora input:not([type="checkbox"]):not([type="radio"]),
+.v2-terminal-search,
+.v2-modal-dark input,
+.v2-modal-dark textarea {
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  caret-color: #fbbf24 !important;
+}
+
+.ui-surface-dark input::placeholder,
+.ui-surface-dark textarea::placeholder,
+.lp-landing-dark .os-pod .os-input::placeholder,
+.aurora__search .os-pod .os-input::placeholder,
+.os-pod--aurora .os-input::placeholder,
+.os-sheet--dark .os-sheet-input::placeholder,
+.lp-cockpit-deck-aurora .os-input::placeholder,
+.v2-terminal-search::placeholder {
+  color: rgba(226, 232, 240, 0.62) !important;
+  -webkit-text-fill-color: rgba(226, 232, 240, 0.62) !important;
+  opacity: 1;
+}
+
+/* Universal Browser Autofill Styling (Chrome / Edge / Safari / Android WebView) */
+.ui-surface-light input:-webkit-autofill,
+.ui-surface-light input:-webkit-autofill:hover,
+.ui-surface-light input:-webkit-autofill:focus,
+.login-shell:not(.login-aurora-mode) .login-input:-webkit-autofill,
+.login-shell:not(.login-aurora-mode) .login-input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #0b1220 !important;
+  box-shadow: 0 0 0 1000px #ffffff inset !important;
+  caret-color: #d97706 !important;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
+.ui-surface-dark input:-webkit-autofill,
+.ui-surface-dark input:-webkit-autofill:hover,
+.ui-surface-dark input:-webkit-autofill:focus,
+.aurora__search input:-webkit-autofill,
+.os-pod--aurora input:-webkit-autofill,
+.os-sheet--dark input:-webkit-autofill,
+html[data-ui-theme="aurora"] .login-shell .login-input:-webkit-autofill {
+  -webkit-text-fill-color: #ffffff !important;
+  box-shadow: 0 0 0 1000px #0f172a inset !important;
+  caret-color: #fbbf24 !important;
+  transition: background-color 5000s ease-in-out 0s;
+}

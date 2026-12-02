@@ -127,7 +127,7 @@ export default function CityZonesExplorer({
           }}
         >
           <div
-            className="lp-glass"
+            className="lp-glass ui-surface-light"
             onClick={(e) => e.stopPropagation()}
             style={{
               width: '100%',

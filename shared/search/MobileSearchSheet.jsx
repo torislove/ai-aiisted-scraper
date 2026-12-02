@@ -5,6 +5,7 @@ import OmniCountryPicker from './OmniCountryPicker';
 import LiquidButton from '../ui/LiquidButton';
 import SearchSection from './SearchSection';
 import { popularFor } from './popularSearches';
+import { FlagSphere } from '../ui/FlagChip';
 
 export default function MobileSearchSheet({
   open = false,
@@ -25,6 +26,7 @@ export default function MobileSearchSheet({
   loading = false,
   error = '',
   notice = '',
+  noticeCountry = '',
   scanning = false,
   ctaLabel = 'Sweep leads',
   inputRef,
@@ -147,6 +149,8 @@ export default function MobileSearchSheet({
           >
             <Search size={16} aria-hidden="true" />
             <input
+              id="os-sheet-search-input"
+              name="mobileSearchQuery"
               ref={ref}
               className="os-sheet-input"
               type="search"
@@ -182,7 +186,12 @@ export default function MobileSearchSheet({
           aria-label="Search suggestions"
           className="os-sheet__body"
         >
-          {notice && <div className="os-sheet__notice" role="status">{notice}</div>}
+          {notice && (
+            <div className="os-sheet__notice" role="status" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              {noticeCountry && <FlagSphere code={noticeCountry} size={14} />}
+              <span>{notice}</span>
+            </div>
+          )}
           {isRecentMode && groups.length > 0 && (
             <div className="os-sheet__sectionlabel">
               <Sparkles size={13} /> Recent searches

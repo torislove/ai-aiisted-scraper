@@ -183,73 +183,75 @@ export default function LeadsTableView({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, gap: 8 }}>
       {/* Auto-Saved Scraped Folders Strip */}
-      <div className="no-scrollbar lp-folder-rail" style={{ display: 'flex', alignItems: 'center', gap: 6, overflowX: 'auto', paddingBottom: 2, flexShrink: 0 }}>
-        <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--lp-ink-4)', display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
-          <Folder size={12} color="#d97706" /> Scraped Folders:
-        </span>
-        {activeSelection && (
-          <span
-            className="lp-folder-scope"
+      <div className="lp-folder-rail" style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, minWidth: 0 }}>
+        <div className="no-scrollbar" style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>
+          <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--lp-ink-4)', display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+            <Folder size={12} color="#d97706" /> Scraped Folders:
+          </span>
+          {activeSelection && (
+            <span
+              className="lp-folder-scope"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '4px 10px',
+                borderRadius: 10,
+                fontSize: 11.5,
+                fontWeight: 800,
+                background: '#f0f9ff',
+                color: '#0369a1',
+                border: '1px solid rgba(2, 132, 199, 0.28)',
+                flexShrink: 0
+              }}
+            >
+              <span>
+                Viewing: {activeSelection.folderTitle}
+                {activeSelection.sublocation ? ` › ${activeSelection.sublocation}` : ''}
+                {activeSelection.segment ? ` › ${activeSelection.segment}` : ''}
+              </span>
+              {onClearFolderSelection && (
+                <button
+                  type="button"
+                  onClick={onClearFolderSelection}
+                  style={{ border: 'none', background: 'transparent', color: '#0369a1', cursor: 'pointer', padding: 0, display: 'inline-flex' }}
+                  title="Clear folder scope"
+                >
+                  <X size={12} />
+                </button>
+              )}
+            </span>
+          )}
+          {folders.slice(0, 5).map((fld) => (
+            <AutoFolderPill
+              key={fld.id}
+              folder={fld}
+              active={activeSelection?.folderId === fld.id}
+              onOpenFolder={onQuickOpenFolder}
+            />
+          ))}
+          <button
+            type="button"
+            onClick={onOpenFoldersModal}
+            className="lp-folder-all"
             style={{
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 6,
+              gap: 5,
               padding: '4px 10px',
               borderRadius: 10,
-              fontSize: 11.5,
-              fontWeight: 800,
-              background: '#f0f9ff',
-              color: '#0369a1',
-              border: '1px solid rgba(2, 132, 199, 0.28)',
+              fontSize: 11,
+              fontWeight: 600,
+              background: '#ffffff',
+              color: '#334155',
+              border: '1px solid #e6eaf0',
+              cursor: 'pointer',
               flexShrink: 0
             }}
           >
-            <span>
-              Viewing: {activeSelection.folderTitle}
-              {activeSelection.sublocation ? ` › ${activeSelection.sublocation}` : ''}
-              {activeSelection.segment ? ` › ${activeSelection.segment}` : ''}
-            </span>
-            {onClearFolderSelection && (
-              <button
-                type="button"
-                onClick={onClearFolderSelection}
-                style={{ border: 'none', background: 'transparent', color: '#0369a1', cursor: 'pointer', padding: 0, display: 'inline-flex' }}
-                title="Clear folder scope"
-              >
-                <X size={12} />
-              </button>
-            )}
-          </span>
-        )}
-        {folders.slice(0, 5).map((fld) => (
-          <AutoFolderPill
-            key={fld.id}
-            folder={fld}
-            active={activeSelection?.folderId === fld.id}
-            onOpenFolder={onQuickOpenFolder}
-          />
-        ))}
-        <button
-          type="button"
-          onClick={onOpenFoldersModal}
-          className="lp-folder-all"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 5,
-            padding: '4px 10px',
-            borderRadius: 10,
-            fontSize: 11,
-            fontWeight: 600,
-            background: '#ffffff',
-            color: '#334155',
-            border: '1px solid #e6eaf0',
-            cursor: 'pointer',
-            flexShrink: 0
-          }}
-        >
-          <FolderOpen size={12} /> All Folders ({folders.length})
-        </button>
+            <FolderOpen size={12} /> All Folders ({folders.length})
+          </button>
+        </div>
 
         {typeof onDeepEnrichPage === 'function' && pageRows.length > 0 && (
           <button
@@ -268,8 +270,7 @@ export default function LeadsTableView({
               color: '#0369a1',
               border: '1px solid rgba(2, 132, 199, 0.28)',
               cursor: 'pointer',
-              flexShrink: 0,
-              marginLeft: 'auto'
+              flexShrink: 0
             }}
           >
             <Sparkles size={12} /> Deep Enrich Page

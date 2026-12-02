@@ -15,6 +15,13 @@ const { photonSearch, nominatimSearch, geoConfig } = require('./geoFetch');
 const { loadCachedCountry } = require('./geonamesIndex');
 const { isCountryEnabled, getEnabledCountryCodes } = require('../countryRegistry');
 const { lookupPlaces5Exact, lookupPlaces5Prefix, loadPlaces5, cleanAlphaNum } = require('./places5Index');
+const { foldGeoWords, resolveStateQualifier } = require('./geoCanonical');
+const {
+  lookupIndiaPin,
+  lookupIndiaPinPrefix,
+  lookupIndiaAlphaExact,
+  lookupIndiaAlphaPrefix
+} = require('./indiaExtrasIndex');
 
 // Pre-warm compact 518KB 5-country places index (<15ms once) so keystroke #1 runs in <2ms
 setImmediate(() => { try { loadPlaces5(); } catch (_) {} });
@@ -355,9 +362,10 @@ const QUALIFIER_ABBREVS = {
 
 function matchesQualifier(place, qualifier) {
   if (!qualifier) return true;
-  const hay = `${place.name || ''} ${place.parentCity || ''} ${place.district || ''} ${place.state || ''} ${place.badge || ''}`.toLowerCase();
-  if (hay.includes(qualifier)) return true;
-  const expanded = QUALIFIER_ABBREVS[qualifier];
+  const q = foldGeoWords(qualifier);
+  const hay = foldGeoWords(`${place.name || ''} ${place.parentCity || ''} ${place.district || ''} ${place.state || ''} ${place.badge || ''}`);
+  if (hay.includes(q)) return true;
+  const expanded = resolveStateQualifier(q, place.country);
   return Boolean(expanded && hay.includes(expanded));
 }
 
@@ -365,18 +373,20 @@ function buildCandidateFromGeo(m, targetCc, fallbackDistInfo) {
   const cc = String(targetCc || 'IN').toUpperCase();
   const fallbackCountry = COUNTRY_NAMES[cc] || cc;
   const hasRealState = Boolean(m.state);
+  const rawName = String(m.name || '').trim();
+  const displayName = cc === 'IN' ? rawName.normalize('NFD').replace(/[\u0300-\u036f]/g, '') : rawName;
   const stateName = m.state || (fallbackDistInfo ? fallbackDistInfo.state : fallbackCountry);
   const districtName = hasRealState ? (m.district || '') : (fallbackDistInfo ? fallbackDistInfo.name : '');
-  const parentCity = hasRealState ? m.name : (fallbackDistInfo ? fallbackDistInfo.parent : m.name);
+  const parentCity = hasRealState ? displayName : (fallbackDistInfo ? fallbackDistInfo.parent : displayName);
   const shortDist = districtName ? districtName.replace(/\s+(District|County|Borough|Parish|Council)$/i, '') : '';
   const badge = hasRealState
     ? (shortDist && shortDist !== stateName ? `${shortDist} · ${stateName}` : `${stateName} · ${cc}`)
     : (fallbackDistInfo ? `${parentCity} · ${stateName}` : fallbackCountry);
-  const label = stateName && !m.name.toLowerCase().includes(stateName.toLowerCase())
-    ? `${m.name}, ${stateName}`
-    : `${m.name} (${fallbackCountry})`;
+  const label = stateName && !displayName.toLowerCase().includes(stateName.toLowerCase())
+    ? `${displayName}, ${stateName}`
+    : `${displayName} (${fallbackCountry})`;
   return {
-    name: m.name,
+    name: displayName,
     parentCity,
     district: districtName || stateName,
     state: stateName,
@@ -423,7 +433,7 @@ function collectCountryOfflineMatches(key, qualifier, targetCc, { allowPrefix = 
 /**
  * Disambiguates a typed location into an array of qualified geographic entities.
  */
-async function disambiguateLocation(rawLocation = '', countryCode = 'IN') {
+async function disambiguateLocation(rawLocation = '', countryCode = 'IN', { allowSlowNetwork = true } = {}) {
   const cc = String(countryCode || 'IN').toUpperCase();
   const segments = String(rawLocation || '').split(',').map(s => s.trim()).filter(Boolean);
   let primaryRaw = segments[0] || String(rawLocation || '').trim();
@@ -431,6 +441,10 @@ async function disambiguateLocation(rawLocation = '', countryCode = 'IN') {
   let clean = cleanAlphaNum(primaryRaw);
   const fullClean = cleanAlphaNum(rawLocation);
   if (!clean || clean.length < 2) return [];
+  // Never treat multi-word business/category phrases without location intent as remote village lookups
+  if (/\b(?:stores?|shops?|clinics?|hospitals?|rent|rental|on\s+rent|dealers?|suppliers?|services?|traders?|mills?|textiles?|garments?|surgical|agents?|companies?|agencies|attorneys?|lawyers?|engineers?|installers?|consultants?)\b/i.test(primaryRaw)) {
+    return [];
+  }
 
   // Handle "troy michigan" or "troy mi" written without a comma
   if (!qualifier && primaryRaw.includes(' ')) {
@@ -460,6 +474,33 @@ async function disambiguateLocation(rawLocation = '', countryCode = 'IN') {
     results.push(item);
     return true;
   };
+
+  // 0. Instant India Postal PIN Code resolution (19,238 6-digit PINs offline in <1ms)
+  const pinDigits = rawLocation.trim().replace(/\s+/g, '');
+  if ((cc === 'IN' || !qualifier) && /^\d{3,6}$/.test(pinDigits) && isCountryEnabled('IN')) {
+    const pinMatches = pinDigits.length === 6
+      ? [lookupIndiaPin(pinDigits)].filter(Boolean)
+      : lookupIndiaPinPrefix(pinDigits, 8);
+    for (const pm of pinMatches) {
+      const distClean = pm.district ? `${pm.district} District` : '';
+      const locTitle = pm.area && pm.area !== pm.district ? `${pm.area} (${pm.pin})` : `${pm.district || pm.state} (${pm.pin})`;
+      pushUnique({
+        name: pm.area || pm.district || pm.pin,
+        parentCity: pm.district || pm.area || pm.state,
+        district: distClean,
+        state: pm.state,
+        postalCode: pm.pin,
+        country: 'IN',
+        lat: pm.lat,
+        lng: pm.lng,
+        pop: 50000,
+        badge: `${pm.pin} · ${pm.district || pm.state} · ${pm.state}`,
+        isDisambiguated: true,
+        label: `${locTitle}${pm.state ? `, ${pm.state}` : ''}`
+      });
+    }
+    if (results.length > 0) return results.slice(0, 10);
+  }
 
   // 1. Instant check against Curated Homonyms (always prefers activeCountry, falls back to all countries)
   const curated = CURATED_HOMONYMS[clean] || CURATED_HOMONYMS[fullClean];
@@ -505,18 +546,34 @@ async function disambiguateLocation(rawLocation = '', countryCode = 'IN') {
     }
   }
 
-  // Deep local GeoNames fallback ONLY when compact places5 had zero exact matches in any enabled country
-  if (results.length === 0) {
-    for (const c of collectCountryOfflineMatches(clean, qualifier, cc, { allowDeepGeo: true })) pushUnique(c);
-    if (results.length === 0) {
-      for (const market of enabled) {
-        if (market === cc) continue;
-        for (const c of collectCountryOfflineMatches(clean, qualifier, market, { allowDeepGeo: true })) {
-          pushUnique(c);
-          if (results.length >= 10) break;
-        }
-        if (results.length > 0) break;
+  // Async sharded 555k India settlement index (zero main-thread freeze for rural villages/hamlets)
+  if (results.length === 0 && isCountryEnabled('IN') && (cc === 'IN' || !qualifier)) {
+    const alphaExact = await lookupIndiaAlphaExact(primaryRaw, qualifier, 10);
+    for (const m of alphaExact) {
+      const candidate = buildCandidateFromGeo(m, 'IN', null);
+      if (qualifier && !matchesQualifier(candidate, qualifier)) continue;
+      pushUnique(candidate);
+    }
+    if (results.length === 0 && clean.length >= 3) {
+      const alphaPrefix = await lookupIndiaAlphaPrefix(clean, 8);
+      for (const m of alphaPrefix) {
+        const candidate = buildCandidateFromGeo(m, 'IN', null);
+        if (qualifier && !matchesQualifier(candidate, qualifier)) continue;
+        pushUnique(candidate);
       }
+    }
+  }
+
+  // Never synchronously JSON.parse 14MB geonames_US.json during keystroke suggestions; only query
+  // already-warm RAM maps or compact places5 + async sharded in_alpha above.
+  if (results.length === 0) {
+    for (const market of enabled) {
+      if (market === 'IN' || !countryGeoNameMaps.has(market)) continue;
+      for (const c of collectCountryOfflineMatches(clean, qualifier, market, { allowDeepGeo: false })) {
+        pushUnique(c);
+        if (results.length >= 10) break;
+      }
+      if (results.length > 0) break;
     }
   }
 
@@ -537,7 +594,7 @@ async function disambiguateLocation(rawLocation = '', countryCode = 'IN') {
       }
     }
   }
-  if (results.length > 0) return results.slice(0, 10);
+  if (results.length > 0 || !allowSlowNetwork) return results.slice(0, 10);
 
   // 4. Local Nominatim fallback (http://127.0.0.1:8089, zero public rate limit)
   const osmHits = await queryLocalNominatim(primaryRaw, cc);

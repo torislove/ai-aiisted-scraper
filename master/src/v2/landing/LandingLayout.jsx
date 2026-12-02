@@ -2,8 +2,8 @@ import React, { useEffect } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import LandingNavbar from './LandingNavbar';
 import CommandPalette from '../components/CommandPalette';
-import GoldenParticleCanvas from '@shared/ui/GoldenParticleCanvas';
 import AdminSitePopupHost from '@shared/popups/AdminSitePopupHost';
+import MobileBottomNav from '@shared/mobile/MobileBottomNav';
 
 export default function LandingLayout({ children }) {
   const location = useLocation();
@@ -21,13 +21,13 @@ export default function LandingLayout({ children }) {
   }, [location.pathname, location.hash]);
 
   return (
-    <div className="lp-canvas-bg" style={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', position: 'relative' }}>
-      <GoldenParticleCanvas tone="light" intensity={1} />
+    <div className="lp-landing-dark" style={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', position: 'relative' }}>
       <LandingNavbar />
       <main id="main-content" style={{ flex: 1, width: '100%' }}>
         {children || <Outlet />}
       </main>
       <CommandPalette />
+      <MobileBottomNav mode="landing" />
       <AdminSitePopupHost isMaster />
     </div>
   );

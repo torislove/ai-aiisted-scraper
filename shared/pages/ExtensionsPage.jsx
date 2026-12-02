@@ -77,26 +77,26 @@ export default function ExtensionsPage() {
   ];
 
   return (
-    <div style={{ minHeight: '100dvh', position: 'relative', overflow: 'hidden', padding: '92px 20px 72px', background: 'linear-gradient(180deg, #060911 0%, #0b111e 400px, #f8fafc 400px, #f8fafc 100%)' }}>
+    <div style={{ minHeight: '100dvh', position: 'relative', overflow: 'hidden', background: '#f8fafc' }}>
       <SeoHead
         title="Browser Extensions — Edge & Firefox | Scraper.co.in"
         description="Install the official Scraper.co.in Cockpit Web Accelerator for Microsoft Edge and Mozilla Firefox."
         path="/extensions"
       />
 
-      <motion.div
-        aria-hidden="true"
-        animate={{ scale: [1, 1.08, 1], opacity: [0.55, 0.85, 0.55] }}
-        transition={{ duration: 8, repeat: Infinity, ease: 'easeInOut' }}
-        style={{ position: 'absolute', top: -70, left: '50%', transform: 'translateX(-50%)', width: 580, height: 300, borderRadius: '50%', background: 'radial-gradient(circle, rgba(16,185,129,0.22), transparent 70%)', pointerEvents: 'none' }}
-      />
+      <div style={{ position: 'relative', overflow: 'hidden', padding: '92px 20px 54px', background: 'linear-gradient(180deg, #060911 0%, #0b111e 100%)' }}>
+        <motion.div
+          aria-hidden="true"
+          animate={{ scale: [1, 1.08, 1], opacity: [0.55, 0.85, 0.55] }}
+          transition={{ duration: 8, repeat: Infinity, ease: 'easeInOut' }}
+          style={{ position: 'absolute', top: -70, left: '50%', transform: 'translateX(-50%)', width: 580, height: 300, borderRadius: '50%', background: 'radial-gradient(circle, rgba(16,185,129,0.22), transparent 70%)', pointerEvents: 'none' }}
+        />
 
-      <div style={{ maxWidth: 1120, margin: '0 auto', position: 'relative', zIndex: 1 }}>
         <motion.div
           initial={{ opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.45 }}
-          style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 14, color: '#f8fafc', marginBottom: 40 }}
+          style={{ maxWidth: 1120, margin: '0 auto', position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 14, color: '#f8fafc' }}
         >
           <Browser3DEmblem browserSlug={visitor.slug} browserName={visitor.name} statusTone={detected.installed ? 'live' : 'standby'} size={82} />
 
@@ -125,6 +125,9 @@ export default function ExtensionsPage() {
             </span>
           </div>
         </motion.div>
+      </div>
+
+      <div style={{ maxWidth: 1120, margin: '0 auto', position: 'relative', zIndex: 1, padding: '36px 20px 72px' }}>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 22, marginBottom: 30 }}>
           {cards.map((card, idx) => (

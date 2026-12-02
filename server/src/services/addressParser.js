@@ -18,11 +18,9 @@ const US_STATE_NAMES = {
   'new mexico': 'NM', arkansas: 'AR'
 };
 
-const IN_STATES = [
-  'Andhra Pradesh', 'Telangana', 'Maharashtra', 'Karnataka', 'Tamil Nadu', 'Delhi', 'Gujarat',
-  'Rajasthan', 'Uttar Pradesh', 'West Bengal', 'Kerala', 'Madhya Pradesh', 'Punjab', 'Haryana',
-  'Bihar', 'Odisha', 'Assam', 'Jharkhand', 'Chhattisgarh', 'Uttarakhand', 'Goa', 'Chandigarh'
-];
+const { IN_STATE_NAMES } = require('../geo/geoCanonical');
+
+const IN_STATES = IN_STATE_NAMES;
 
 const GUNTUR_LOCALITIES = {
   'brodipet': { name: 'Brodipet', pin: '522002' },

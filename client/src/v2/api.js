@@ -43,6 +43,10 @@ client.interceptors.request.use(config => {
 let serverReachable = true;
 
 function isBackendUnreachableError(error) {
+  if (!error) return false;
+  if (error?.code === 'ERR_CANCELED' || error?.name === 'AbortError' || axios.isCancel?.(error)) {
+    return false;
+  }
   const status = error?.response?.status;
   if (!error?.response) return true;
   if (status === 502 || status === 503 || status === 504) return true;

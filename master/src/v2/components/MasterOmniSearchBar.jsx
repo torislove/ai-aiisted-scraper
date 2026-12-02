@@ -1,5 +1,6 @@
 import React, { useCallback } from 'react';
 import OmniSearchBar from '@shared/search/OmniSearchBar';
+import { getCountryByCode } from '@shared/data/countries';
 import { strictParseSearchIntent } from '@shared/data/searchNormalize';
 import { suggestSearch } from '../api';
 import { suggestMasterLocationsApi } from '../apiMaster';
@@ -17,7 +18,7 @@ export default function MasterOmniSearchBar({
     const parsedCat = parsed.q || '';
     const locQuery = parsed.c || parsed.rawC || q;
     const [baseRes, territoryHits] = await Promise.allSettled([
-      suggestSearch({ q, country: cc, isMaster: true, limit: 10 }, { signal }),
+      suggestSearch({ q, country: cc, isMaster: true, skipGeo: true, limit: 10 }, { signal }),
       suggestMasterLocationsApi(locQuery, cc, 8, signal)
     ]);
     const base = baseRes.status === 'fulfilled' && baseRes.value ? baseRes.value : { suggestions: [] };
@@ -42,8 +43,15 @@ export default function MasterOmniSearchBar({
         })
       : [];
     const baseList = Array.isArray(base.suggestions) ? base.suggestions : [];
+    const firstAuto = extraLocs.find((l) => l.autoSwitchCountry && l.country && l.country !== cc);
+    const detectedCountryMismatch = base.detectedCountryMismatch || (firstAuto ? {
+      detectedCountry: firstAuto.country,
+      countryName: getCountryByCode(firstAuto.country)?.name || firstAuto.country,
+      matchedPlace: firstAuto.city
+    } : null);
     return {
       ...base,
+      detectedCountryMismatch,
       suggestions: [...extraLocs, ...baseList]
     };
   }, []);

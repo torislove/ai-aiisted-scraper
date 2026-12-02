@@ -155,7 +155,7 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
     },
     signup: {
       title: 'Create your workspace',
-      sub: 'Launch distributed business intelligence across 11 sovereign markets in seconds.'
+      sub: 'Launch distributed business intelligence across 5 sovereign markets in seconds.'
     },
     reset: {
       title: 'Reset your password',
@@ -175,12 +175,12 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
         <section className="login-card-wrap">
           <div className="login-card">
             {activeSession?.token && activeSession?.user && (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, padding: '10px 12px', marginBottom: 14, borderRadius: 10, background: '#f7f9fc', border: '1px solid #e6eaf0' }}>
+              <div className="login-session-banner">
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 10.5, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Unified session ready</div>
-                  <div style={{ fontSize: 12.5, fontWeight: 600, color: '#0b1220', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{activeSession.user.name || activeSession.user.email}</div>
+                  <div className="login-session-banner__eyebrow">Unified session ready</div>
+                  <div className="login-session-banner__name">{activeSession.user.name || activeSession.user.email}</div>
                 </div>
-                <button type="button" onClick={() => navigate(nextPath, { replace: true })} style={{ padding: '7px 12px', borderRadius: 8, border: '1px solid #0b1220', background: '#0b1220', color: '#ffffff', fontSize: 12, fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <button type="button" onClick={() => navigate(nextPath, { replace: true })} className="login-session-banner__btn">
                   <span>Continue</span> <ArrowRight size={13} />
                 </button>
               </div>
@@ -217,22 +217,8 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
               <h2>{headingByMode.title}</h2>
               <p>{headingByMode.sub}</p>
               {!isMaster && !config.paymentRequired && (
-                <div
-                  style={{
-                    marginTop: 10,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    padding: '5px 11px',
-                    borderRadius: 999,
-                    background: 'rgba(16, 185, 129, 0.12)',
-                    border: '1px solid rgba(16, 185, 129, 0.35)',
-                    color: '#065f46',
-                    fontSize: 11.5,
-                    fontWeight: 700
-                  }}
-                >
-                  <Sparkles size={12} color="#059669" />
+                <div className="login-trial-badge">
+                  <Sparkles size={12} />
                   <span>{config.freeTrialDays || 7}-Day Free Launch Access · No Card or Payment Required</span>
                 </div>
               )}

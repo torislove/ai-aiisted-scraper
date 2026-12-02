@@ -741,7 +741,7 @@ const TRENDING_5_COUNTRY_NICHES = [
   },
   {
     key: 'car_rentals',
-    patterns: [/\b(rent[\s-]*a[\s-]*car|car\s*(?:rentals?|hire)|self[\s-]*drive\s*cars?|luxury\s*car\s*hire)\b/i],
+    patterns: [/\b(rent[\s-]*a[\s-]*car|cars?\s*(?:on|for)\s*rent|car\s*(?:rentals?|hire)|self[\s-]*drive\s*cars?|luxury\s*car\s*hire)\b/i],
     categoryFamily: 'automotive_rental',
     label: 'Car Rentals, Self-Drive & Fleet Hire',
     intentType: 'service',

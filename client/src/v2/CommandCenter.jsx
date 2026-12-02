@@ -24,6 +24,7 @@ import { exportLeadsToVcf } from '../utils/whatsappCatalog';
 import { getSessions, deleteSession, deepEnrichVendor, deepEnrichBatch, suggestSearch } from './api';
 import { useUiTheme } from '@shared/ui/uiTheme';
 import OmniSearchBar from '@shared/search/OmniSearchBar';
+import MobileBottomNav from '@shared/mobile/MobileBottomNav';
 
 const PENDING_LAUNCH_KEY = 'lp_pending_launch';
 
@@ -320,7 +321,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
               onExportCsv={() => vault.exportCsv(`${query || 'leads'}_${city || country}.csv`)}
               searchBarSlot={
                 <OmniSearchBar
-                  variant="aurora" query={query} setQuery={setQuery} city={city} setCity={setCity}
+                  variant={isAurora ? 'pearl' : 'aurora'} query={query} setQuery={setQuery} city={city} setCity={setCity}
                   country={country} setCountry={setCountry} suggestFn={suggestSearch}
                   scanning={stream.scanning} onStop={handleStopSweep}
                   onStart={(subs, payload) => { setCockpitSearchOpen(false); handleStartSweep(subs, undefined, payload); }}
@@ -480,6 +481,11 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
           onClose={() => setMissionCompleteRun(null)}
         />
       )}
+      <MobileBottomNav
+        mode="cockpit" tone={isAurora ? 'pearl' : 'dark'} activeTab={activeTab} leadsCount={vault.metrics.total}
+        onSelectTab={setActiveTab} onOpenFolders={() => setIsFoldersModalOpen(true)}
+        onFocusSearch={() => { setCockpitSearchOpen(true); window.setTimeout(() => window.dispatchEvent(new Event('scraper:focus-search')), 60); }}
+      />
       <AdminSitePopupHost isMaster={Boolean(edition.isMaster)} />
     </div>
   );

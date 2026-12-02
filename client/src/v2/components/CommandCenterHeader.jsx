@@ -6,6 +6,7 @@ import AccountMenu from './AccountMenu';
 import LiquidButton from '@shared/ui/LiquidButton';
 import EditionSwitchPill from '@shared/ui/EditionSwitchPill';
 import EditionCompareModal from '@shared/ui/EditionCompareModal';
+import UiThemeToggle from '@shared/ui/UiThemeToggle';
 import { shouldSkipEditionModal, buildEditionSwitchUrl } from '@shared/utils/editionCompareHelpers';
 import useIsMobileViewport from '@shared/hooks/useIsMobileViewport';
 import { navigateUnifiedUrl } from '../utils/editionSwitch';
@@ -63,7 +64,7 @@ export default function CommandCenterHeader({
               onClick={goLandingSearch}
               title="Back to Landing Page Search & Folders"
             >
-              <Logo compact theme="dark" />
+              <Logo compact theme={isAurora ? 'light' : 'dark'} />
             </button>
 
             <div className="v2-cmd-top-status">
@@ -79,9 +80,9 @@ export default function CommandCenterHeader({
                   width: 36,
                   height: 36,
                   borderRadius: 8,
-                  border: '1px solid rgba(255,255,255,0.16)',
-                  background: 'rgba(255,255,255,0.08)',
-                  color: '#f8fafc',
+                  border: isAurora ? '1px solid rgba(15,23,42,0.14)' : '1px solid rgba(255,255,255,0.16)',
+                  background: isAurora ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.08)',
+                  color: isAurora ? '#0f172a' : '#f8fafc',
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -102,7 +103,7 @@ export default function CommandCenterHeader({
               gap: 6,
               overflowX: 'auto',
               paddingTop: 6,
-              borderTop: '1px solid rgba(255,255,255,0.1)'
+              borderTop: isAurora ? '1px solid rgba(15,23,42,0.08)' : '1px solid rgba(255,255,255,0.1)'
             }}
           >
             <button
@@ -115,12 +116,12 @@ export default function CommandCenterHeader({
                 alignItems: 'center',
                 gap: 5,
                 borderRadius: 8,
-                border: '1px solid rgba(255,255,255,0.72)',
-                background: 'linear-gradient(180deg, #ffffff 0%, #f1f5f9 92%)',
+                border: isAurora ? '1px solid rgba(15,23,42,0.16)' : '1px solid rgba(255,255,255,0.72)',
+                background: isAurora ? '#0f172a' : 'linear-gradient(180deg, #ffffff 0%, #f1f5f9 92%)',
                 padding: '0 10px',
                 fontSize: 12,
                 fontWeight: 650,
-                color: '#0b1220',
+                color: isAurora ? '#ffffff' : '#0b1220',
                 cursor: 'pointer'
               }}
             >
@@ -136,12 +137,12 @@ export default function CommandCenterHeader({
                 alignItems: 'center',
                 gap: 5,
                 borderRadius: 8,
-                border: `1px solid ${isCockpitActive ? 'rgba(255,255,255,0.18)' : 'transparent'}`,
-                background: isCockpitActive ? 'rgba(255,255,255,0.1)' : 'transparent',
+                border: `1px solid ${isCockpitActive ? (isAurora ? 'rgba(15,157,143,0.34)' : 'rgba(255,255,255,0.18)') : 'transparent'}`,
+                background: isCockpitActive ? (isAurora ? 'rgba(15,157,143,0.12)' : 'rgba(255,255,255,0.1)') : 'transparent',
                 padding: '0 10px',
                 fontSize: 12,
                 fontWeight: 600,
-                color: '#f8fafc',
+                color: isAurora ? '#0f172a' : '#f8fafc',
                 cursor: 'pointer'
               }}
             >
@@ -160,12 +161,12 @@ export default function CommandCenterHeader({
                 alignItems: 'center',
                 gap: 5,
                 borderRadius: 10,
-                border: `1px solid ${isFoldersActive ? 'rgba(255,255,255,0.18)' : 'transparent'}`,
-                background: isFoldersActive ? 'rgba(255,255,255,0.1)' : 'transparent',
+                border: `1px solid ${isFoldersActive ? (isAurora ? 'rgba(15,157,143,0.34)' : 'rgba(255,255,255,0.18)') : 'transparent'}`,
+                background: isFoldersActive ? (isAurora ? 'rgba(15,157,143,0.12)' : 'rgba(255,255,255,0.1)') : 'transparent',
                 padding: '0 10px',
                 fontSize: 12,
                 fontWeight: 600,
-                color: '#f8fafc',
+                color: isAurora ? '#0f172a' : '#f8fafc',
                 cursor: 'pointer'
               }}
             >
@@ -174,8 +175,9 @@ export default function CommandCenterHeader({
           </div>
 
           {mobileMenuOpen && (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', paddingTop: 6, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
-              <EditionSwitchPill theme="dark" isMaster={isMaster} onRequestSwitch={handleRequestSwitch} />
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', paddingTop: 6, borderTop: isAurora ? '1px solid rgba(15,23,42,0.08)' : '1px solid rgba(255,255,255,0.1)' }}>
+              <EditionSwitchPill theme={isAurora ? 'light' : 'dark'} isMaster={isMaster} onRequestSwitch={handleRequestSwitch} />
+              <UiThemeToggle docked compact surface={isAurora ? 'light' : 'dark'} />
               <button
                 type="button"
                 onClick={() => {
@@ -186,9 +188,9 @@ export default function CommandCenterHeader({
                   minHeight: 34,
                   padding: '0 10px',
                   borderRadius: 8,
-                  border: '1px solid rgba(255,255,255,0.16)',
-                  background: 'rgba(255,255,255,0.08)',
-                  color: '#e2e8f0',
+                  border: isAurora ? '1px solid rgba(15,23,42,0.14)' : '1px solid rgba(255,255,255,0.16)',
+                  background: isAurora ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.08)',
+                  color: isAurora ? '#0f172a' : '#e2e8f0',
                   fontSize: 11.5,
                   fontWeight: 600,
                   display: 'inline-flex',
@@ -224,7 +226,7 @@ export default function CommandCenterHeader({
               onClick={goLandingSearch}
               title="Back to Landing Page Search & Folders"
             >
-              <Logo compact theme="dark" />
+              <Logo compact theme={isAurora ? 'light' : 'dark'} />
             </button>
           </div>
 
@@ -239,8 +241,8 @@ export default function CommandCenterHeader({
               height: 44,
               padding: 3,
               borderRadius: 12,
-              border: '1px solid rgba(255, 255, 255, 0.12)',
-              background: 'rgba(255, 255, 255, 0.06)',
+              border: isAurora ? '1px solid rgba(15, 23, 42, 0.1)' : '1px solid rgba(255, 255, 255, 0.12)',
+              background: isAurora ? 'rgba(255, 255, 255, 0.72)' : 'rgba(255, 255, 255, 0.06)',
               overflowX: 'auto',
               minWidth: 0,
               justifySelf: 'center'
@@ -277,7 +279,8 @@ export default function CommandCenterHeader({
               {isEngineReady ? <Wifi size={11} /> : <WifiOff size={11} />}
               {isEngineReady ? 'LIVE' : sseStatus === 'connecting' ? 'CONNECTING' : 'RECONNECTING'}
             </StatusPill>
-            <EditionSwitchPill theme="dark" isMaster={isMaster} onRequestSwitch={handleRequestSwitch} />
+            <UiThemeToggle docked compact surface={isAurora ? 'light' : 'dark'} />
+            <EditionSwitchPill theme={isAurora ? 'light' : 'dark'} isMaster={isMaster} onRequestSwitch={handleRequestSwitch} />
             <AccountMenu variant={isMaster ? 'master' : 'client'} />
           </div>
           </div>

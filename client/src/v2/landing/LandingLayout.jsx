@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 import LandingNavbar from './LandingNavbar';
 import CommandPalette from '../components/CommandPalette';
 import AdminSitePopupHost from '@shared/popups/AdminSitePopupHost';
+import MobileBottomNav from '@shared/mobile/MobileBottomNav';
 
 export default function LandingLayout({ children }) {
   const location = useLocation();
@@ -26,6 +27,7 @@ export default function LandingLayout({ children }) {
         {children || <Outlet />}
       </main>
       <CommandPalette />
+      <MobileBottomNav mode="landing" />
       <AdminSitePopupHost isMaster={false} />
     </div>
   );

@@ -32,31 +32,27 @@ const DirectoryPage = lazyRetry(() => import('./pages/DirectoryPage'));
 
 function PageLoader() {
   return (
-    <div className="v2-root" style={{ display: 'grid', placeItems: 'center' }}>
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
-        <div
-          style={{
-            width: 44,
-            height: 44,
-            borderRadius: '50%',
-            border: '3px solid rgba(5, 150, 105, 0.16)',
-            borderTopColor: '#10b981',
-            borderRightColor: '#0e7490',
-            animation: 'v2-spin 0.8s linear infinite'
-          }}
-        />
-        <span
-          style={{
-            fontFamily: 'ui-monospace, "JetBrains Mono", Consolas, monospace',
-            fontSize: 10.5,
-            fontWeight: 700,
-            letterSpacing: '0.22em',
-            color: '#64748b'
-          }}
-        >
-          LOADING WORKSPACE
-        </span>
-      </div>
+    <div
+      style={{
+        minHeight: '100dvh',
+        display: 'grid',
+        placeItems: 'center',
+        background: '#05070c'
+      }}
+      aria-busy="true"
+      aria-label="Loading"
+    >
+      <div
+        style={{
+          width: 34,
+          height: 34,
+          borderRadius: '50%',
+          border: '2.5px solid rgba(52, 211, 153, 0.16)',
+          borderTopColor: '#34d399',
+          borderRightColor: '#fbbf24',
+          animation: 'v2-spin 0.75s linear infinite'
+        }}
+      />
     </div>
   );
 }
@@ -268,7 +264,6 @@ export default function App() {
 
             <Route path="/terms" element={<Terms />} />
             <Route path="/privacy" element={<Privacy />} />
-            <Route path="/pricing" element={<PricingPage />} />
             <Route path="/directory" element={<DirectoryPage />} />
             <Route path="/categories" element={<DirectoryPage />} />
 
