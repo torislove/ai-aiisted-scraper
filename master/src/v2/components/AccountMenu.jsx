@@ -57,6 +57,9 @@ export default function AccountMenu({ variant = 'master' }) {
   }
 
   const user = session.user;
+  const planBadge = (user.role === 'admin' || user.role === 'superadmin')
+    ? 'ADMIN'
+    : String(user.plan || 'starter').replace(/_/g, ' ').toUpperCase();
   const initials = String(user.name || user.email || 'M')
     .split(/\s+/)
     .slice(0, 2)
@@ -110,7 +113,7 @@ export default function AccountMenu({ variant = 'master' }) {
         <span className="lx-account-avatar">{initials}</span>
         <span className="lx-account-meta">
           <b>{user.name || 'Admin'}</b>
-          <small>MASTER</small>
+          <small>{user.role === 'admin' || user.role === 'superadmin' ? 'MASTER' : planBadge}</small>
         </span>
       </button>
 
@@ -129,7 +132,7 @@ export default function AccountMenu({ variant = 'master' }) {
               <ShieldCheck size={11} /> Master Admin
             </span>
             <span className="lx-acct-tag is-kiwi">
-              <Sparkles size={11} /> MASTER
+              <Sparkles size={11} /> {user.role === 'admin' || user.role === 'superadmin' ? 'MASTER' : planBadge}
             </span>
           </div>
 

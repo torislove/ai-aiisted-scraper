@@ -148,6 +148,7 @@ export default function MobileSearchSheet({
             <Search size={16} aria-hidden="true" />
             <input
               ref={ref}
+              className="os-sheet-input"
               type="search"
               enterKeyHint="search"
               value={value}

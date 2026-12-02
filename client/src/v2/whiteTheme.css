@@ -1488,11 +1488,11 @@ select option:hover {
 /* ==========================================================================
    INPUTS & SEARCHBARS — DEEP EXECUTIVE BLACK TEXT OVERRIDES
    ========================================================================== */
-input,
+input:not(.os-input):not(.os-sheet-input),
 textarea,
 select,
-input[type="text"],
-input[type="search"],
+input[type="text"]:not(.os-input):not(.os-sheet-input),
+input[type="search"]:not(.os-input):not(.os-sheet-input),
 .v2-console-input,
 .v2-console-input:focus,
 .v2-filter-search input,
@@ -1509,7 +1509,7 @@ input[type="search"],
   font-weight: 550 !important;
 }
 
-input::placeholder,
+input:not(.os-input):not(.os-sheet-input)::placeholder,
 textarea::placeholder,
 .v2-console-input::placeholder,
 .v2-filter-search input::placeholder,

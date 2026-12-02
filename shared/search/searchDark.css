@@ -187,14 +187,17 @@
 
 .os-pod--aurora .os-input,
 .aurora__search .os-pod .os-input {
-  color: #ffffff;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  caret-color: #fbbf24 !important;
   font-size: 16px;
   font-weight: 500;
 }
 
 .os-pod--aurora .os-input::placeholder,
 .aurora__search .os-pod .os-input::placeholder {
-  color: rgba(255, 255, 255, 0.52);
+  color: rgba(255, 255, 255, 0.56) !important;
+  -webkit-text-fill-color: rgba(255, 255, 255, 0.56) !important;
 }
 
 .os-pod--aurora .os-kbd,
@@ -478,11 +481,14 @@
 }
 
 .os-sheet--dark .os-sheet__input input {
-  color: #ffffff;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  caret-color: #fbbf24 !important;
 }
 
 .os-sheet--dark .os-sheet__input input::placeholder {
-  color: rgba(255, 255, 255, 0.45);
+  color: rgba(255, 255, 255, 0.5) !important;
+  -webkit-text-fill-color: rgba(255, 255, 255, 0.5) !important;
 }
 
 .os-sheet--dark .os-sheet__sectionlabel {
