@@ -24,6 +24,7 @@ export default function MobileSearchSheet({
   onMove,
   loading = false,
   error = '',
+  notice = '',
   scanning = false,
   ctaLabel = 'Sweep leads',
   inputRef,
@@ -136,11 +137,19 @@ export default function MobileSearchSheet({
 
           <OmniCountryPicker country={country} setCountry={setCountry} disabled={scanning} />
 
-          <div className="os-sheet__input">
+          <form
+            className="os-sheet__input"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (activeIndex >= 0 && flatItems[activeIndex]) onSelect?.(flatItems[activeIndex]);
+              else onSubmit?.();
+            }}
+          >
             <Search size={16} aria-hidden="true" />
             <input
               ref={ref}
-              type="text"
+              type="search"
+              enterKeyHint="search"
               value={value}
               onChange={(e) => onChange?.(e.target.value)}
               onKeyDown={onInputKeyDown}
@@ -152,6 +161,8 @@ export default function MobileSearchSheet({
               aria-autocomplete="list"
               aria-activedescendant={activeIndex >= 0 ? `os-opt-${activeIndex}` : undefined}
               autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
               spellCheck="false"
             />
             {value ? (
@@ -159,7 +170,7 @@ export default function MobileSearchSheet({
                 <X size={15} />
               </button>
             ) : null}
-          </div>
+          </form>
 
           <button type="button" className="os-sheet__cancel" onClick={onClose}>Cancel</button>
         </header>
@@ -170,6 +181,7 @@ export default function MobileSearchSheet({
           aria-label="Search suggestions"
           className="os-sheet__body"
         >
+          {notice && <div className="os-sheet__notice" role="status">{notice}</div>}
           {isRecentMode && groups.length > 0 && (
             <div className="os-sheet__sectionlabel">
               <Sparkles size={13} /> Recent searches

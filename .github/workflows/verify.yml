@@ -213,6 +213,7 @@ jobs:
           node tests/geo_selfhost_live.test.js
           node tests/five_market_engines.test.js
           node scripts/verify/geo-disambiguation.test.cjs
+          node tests/troy_multicity_on_prep_and_landing.test.js
           node scripts/verify/taxonomy_audit.cjs
           node scripts/package-extension.cjs
           node tests/extension_policy_stealth.test.js

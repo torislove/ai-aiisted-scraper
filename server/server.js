@@ -619,7 +619,10 @@ const handleStartScrape = async (req, res) => {
   try {
     const rawQuery = String(req.body?.query || req.body?.q || req.body?.category || '').trim();
     const rawLocation = String(req.body?.location || req.body?.city || req.body?.place || '').trim();
-    const rawCountry = countryRegistry.assertCountryEnabled(req.body?.country || req.body?.countryCode || 'IN');
+    const bodyLocationMeta = req.body?.locationMeta && typeof req.body.locationMeta === 'object' ? req.body.locationMeta : null;
+    const rawCountry = countryRegistry.assertCountryEnabled(
+      bodyLocationMeta?.country || req.body?.country || req.body?.countryCode || 'IN'
+    );
     const normalized = normalizeScrapeIntent({ query: rawQuery, location: rawLocation, country: rawCountry });
     const query = String(normalized.query || rawQuery || '').trim();
     const location = String(normalized.location || rawLocation || '').trim();
@@ -704,6 +707,7 @@ const handleStartScrape = async (req, res) => {
       }
       res.json({
         ...result,
+        country: result.country || country,
         allowance: reservation ? { edition: 'client', remaining: reservation.remaining, trial: reservation.trial } : undefined,
         normalizedQuery: query,
         normalizedLocation: location,

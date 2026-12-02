@@ -13,6 +13,11 @@
 
 const { photonSearch, nominatimSearch, geoConfig } = require('./geoFetch');
 const { loadCachedCountry } = require('./geonamesIndex');
+const { isCountryEnabled, getEnabledCountryCodes } = require('../countryRegistry');
+const { lookupPlaces5Exact, lookupPlaces5Prefix, loadPlaces5, cleanAlphaNum } = require('./places5Index');
+
+// Pre-warm compact 518KB 5-country places index (<15ms once) so keystroke #1 runs in <2ms
+setImmediate(() => { try { loadPlaces5(); } catch (_) {} });
 
 const citiesIn = require('./cities_in');
 const citiesUs = require('./cities_us');
@@ -135,8 +140,37 @@ function resolveNearestDistrict(lat, lng) {
   return best;
 }
 
-function cleanAlphaNum(str) {
-  return String(str || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+function getCountryGeoNamesMap(countryCode = 'IN') {
+  const cc = String(countryCode || 'IN').toUpperCase();
+  if (countryGeoNameMaps.has(cc)) return countryGeoNameMaps.get(cc);
+  const map = new Map();
+  const rows = loadCachedCountry(cc);
+  if (Array.isArray(rows)) {
+    for (const r of rows) {
+      if (!r || typeof r[0] !== 'string') continue;
+      const key = cleanAlphaNum(r[0]);
+      if (!key) continue;
+      let list = map.get(key);
+      if (!list) {
+        list = [];
+        map.set(key, list);
+      }
+      list.push({
+        name: r[0],
+        lat: Number(r[1]),
+        lng: Number(r[2]),
+        fcode: r[3],
+        pop: Number(r[4] || 0),
+        state: r[5] ? String(r[5]) : '',
+        district: r[6] ? String(r[6]) : ''
+      });
+    }
+    for (const list of map.values()) {
+      if (list.length > 1) list.sort((a, b) => (b.pop || 0) - (a.pop || 0));
+    }
+  }
+  countryGeoNameMaps.set(cc, map);
+  return map;
 }
 
 function getCuratedCitiesMap(countryCode = 'IN') {
@@ -215,36 +249,7 @@ function resolveNearestParentCity(lat, lng, countryCode = 'IN') {
   return best;
 }
 
-function getCountryGeoNamesMap(countryCode = 'IN') {
-  const cc = String(countryCode || 'IN').toUpperCase();
-  if (countryGeoNameMaps.has(cc)) return countryGeoNameMaps.get(cc);
-  const map = new Map();
-  const rows = loadCachedCountry(cc);
-  if (Array.isArray(rows)) {
-    for (const r of rows) {
-      if (!r || typeof r[0] !== 'string') continue;
-      const key = cleanAlphaNum(r[0]);
-      if (!key) continue;
-      let list = map.get(key);
-      if (!list) {
-        list = [];
-        map.set(key, list);
-      }
-      list.push({
-        name: r[0],
-        lat: Number(r[1]),
-        lng: Number(r[2]),
-        fcode: r[3],
-        pop: Number(r[4] || 0)
-      });
-    }
-    for (const list of map.values()) {
-      if (list.length > 1) list.sort((a, b) => (b.pop || 0) - (a.pop || 0));
-    }
-  }
-  countryGeoNameMaps.set(cc, map);
-  return map;
-}
+// duplicate cleanup guard removed
 
 async function photonHits(cleanLocation, countryCode) {
   const allowPublic = process.env.GEO_ALLOW_PUBLIC_FALLBACK === '1';
@@ -356,111 +361,198 @@ function matchesQualifier(place, qualifier) {
   return Boolean(expanded && hay.includes(expanded));
 }
 
+function buildCandidateFromGeo(m, targetCc, fallbackDistInfo) {
+  const cc = String(targetCc || 'IN').toUpperCase();
+  const fallbackCountry = COUNTRY_NAMES[cc] || cc;
+  const hasRealState = Boolean(m.state);
+  const stateName = m.state || (fallbackDistInfo ? fallbackDistInfo.state : fallbackCountry);
+  const districtName = hasRealState ? (m.district || '') : (fallbackDistInfo ? fallbackDistInfo.name : '');
+  const parentCity = hasRealState ? m.name : (fallbackDistInfo ? fallbackDistInfo.parent : m.name);
+  const shortDist = districtName ? districtName.replace(/\s+(District|County|Borough|Parish|Council)$/i, '') : '';
+  const badge = hasRealState
+    ? (shortDist && shortDist !== stateName ? `${shortDist} · ${stateName}` : `${stateName} · ${cc}`)
+    : (fallbackDistInfo ? `${parentCity} · ${stateName}` : fallbackCountry);
+  const label = stateName && !m.name.toLowerCase().includes(stateName.toLowerCase())
+    ? `${m.name}, ${stateName}`
+    : `${m.name} (${fallbackCountry})`;
+  return {
+    name: m.name,
+    parentCity,
+    district: districtName || stateName,
+    state: stateName,
+    country: cc,
+    lat: m.lat,
+    lng: m.lng,
+    pop: Number(m.pop || 0),
+    badge,
+    isDisambiguated: true,
+    label
+  };
+}
+
+function collectCountryOfflineMatches(key, qualifier, targetCc, { allowPrefix = false, allowDeepGeo = false } = {}) {
+  const cc = String(targetCc || 'IN').toUpperCase();
+  const out = [];
+  const localSeen = new Set();
+  const pushList = (list) => {
+    for (const m of list) {
+      const fallbackDistInfo = m.state ? null : resolveNearestParentCity(m.lat, m.lng, cc);
+      const candidate = buildCandidateFromGeo(m, cc, fallbackDistInfo);
+      if (qualifier && !matchesQualifier(candidate, qualifier)) continue;
+      const dedupeKey = `${candidate.name}:${candidate.state}:${candidate.country}`.toLowerCase();
+      if (!localSeen.has(dedupeKey)) {
+        localSeen.add(dedupeKey);
+        out.push(candidate);
+        if (out.length >= 10) break;
+      }
+    }
+  };
+
+  if (!allowPrefix) {
+    pushList(lookupPlaces5Exact(key, cc));
+    if (out.length === 0 && (allowDeepGeo || countryGeoNameMaps.has(cc))) {
+      const gRows = getCountryGeoNamesMap(cc).get(key) || [];
+      pushList(gRows.slice(0, 20));
+    }
+  } else if (key.length >= 3) {
+    pushList(lookupPlaces5Prefix(key, cc, 8));
+  }
+  return out;
+}
+
 /**
  * Disambiguates a typed location into an array of qualified geographic entities.
  */
 async function disambiguateLocation(rawLocation = '', countryCode = 'IN') {
   const cc = String(countryCode || 'IN').toUpperCase();
   const segments = String(rawLocation || '').split(',').map(s => s.trim()).filter(Boolean);
-  const primaryRaw = segments[0] || String(rawLocation || '').trim();
-  const qualifier = segments.slice(1).join(' ').toLowerCase().trim();
-  const clean = cleanAlphaNum(primaryRaw);
+  let primaryRaw = segments[0] || String(rawLocation || '').trim();
+  let qualifier = segments.slice(1).join(' ').toLowerCase().trim();
+  let clean = cleanAlphaNum(primaryRaw);
   const fullClean = cleanAlphaNum(rawLocation);
   if (!clean || clean.length < 2) return [];
 
+  // Handle "troy michigan" or "troy mi" written without a comma
+  if (!qualifier && primaryRaw.includes(' ')) {
+    const pWords = primaryRaw.split(/\s+/).filter(Boolean);
+    if (pWords.length >= 2) {
+      const tail = pWords[pWords.length - 1].toLowerCase();
+      if (QUALIFIER_ABBREVS[tail] || lookupPlaces5Exact(clean, cc).length === 0) {
+        const directExists = CURATED_HOMONYMS[clean] || getCuratedCitiesMap(cc).get(clean)?.length || lookupPlaces5Exact(clean, cc).length;
+        if (!directExists) {
+          qualifier = tail;
+          primaryRaw = pWords.slice(0, -1).join(' ');
+          clean = cleanAlphaNum(primaryRaw);
+        }
+      }
+    }
+  }
+
+  const enabled = isCountryEnabled(cc)
+    ? [cc, ...getEnabledCountryCodes().filter((c) => c !== cc)]
+    : getEnabledCountryCodes();
   const results = [];
   const seenKey = new Set();
+  const pushUnique = (item) => {
+    const k = `${item.name}:${item.mandal || item.state || item.district}:${item.country}`.toLowerCase();
+    if (seenKey.has(k)) return false;
+    seenKey.add(k);
+    results.push(item);
+    return true;
+  };
 
-  // 1. Instant check against Curated Homonyms
+  // 1. Instant check against Curated Homonyms (always prefers activeCountry, falls back to all countries)
   const curated = CURATED_HOMONYMS[clean] || CURATED_HOMONYMS[fullClean];
   if (Array.isArray(curated)) {
     const ccFiltered = curated.filter(p => String(p.country || '').toUpperCase() === cc);
     const pool = ccFiltered.length > 0 ? ccFiltered : curated;
     for (const place of pool) {
       if (qualifier && !matchesQualifier(place, qualifier)) continue;
-      const k = `${place.name}:${place.district || place.state}:${place.country}`.toLowerCase();
-      if (!seenKey.has(k)) {
-        seenKey.add(k);
-        results.push({
-          ...place,
-          isDisambiguated: true,
-          label: place.mandal ? `${place.name} (${place.mandal}, ${place.district || place.state})` : `${place.name} (${place.state})`
-        });
-      }
-    }
-    if (results.length > 0) return results;
-  }
-
-  // 2. Instant check against Local Curated City & Zone Packs (all 11 countries)
-  const cityMap = getCuratedCitiesMap(cc);
-  const curatedCityMatches = cityMap.get(clean) || cityMap.get(fullClean) || [];
-  for (const m of curatedCityMatches) {
-    if (qualifier && !matchesQualifier(m, qualifier)) continue;
-    const k = `${m.name}:${m.state || m.district}:${m.country}`.toLowerCase();
-    if (!seenKey.has(k)) {
-      seenKey.add(k);
-      results.push({
-        ...m,
-        isDisambiguated: true
+      pushUnique({
+        ...place,
+        isDisambiguated: true,
+        label: place.mandal ? `${place.name} (${place.mandal}, ${place.district || place.state})` : `${place.name}, ${place.state}`
       });
     }
+    if (results.length > 0) return results.slice(0, 10);
   }
 
-  // 3. Query In-Memory GeoNames Index across all 11 sovereign countries (server/db/geonames_<CC>.json)
-  const gMap = getCountryGeoNamesMap(cc);
-  const matches = gMap.get(clean) || gMap.get(fullClean) || [];
-  for (const m of matches.slice(0, 12)) {
-    const distInfo = resolveNearestParentCity(m.lat, m.lng, cc);
-    const fallbackCountry = COUNTRY_NAMES[cc] || cc;
-    const districtName = distInfo ? distInfo.name : '';
-    const stateName = distInfo ? distInfo.state : fallbackCountry;
-    const parentCity = distInfo ? distInfo.parent : m.name;
-    const badge = distInfo
-      ? `${parentCity} · ${stateName}`
-      : fallbackCountry;
-    const label = distInfo
-      ? (districtName && districtName !== stateName ? `${m.name}, ${districtName}, ${stateName}` : `${m.name}, ${stateName}`)
-      : `${m.name} (${fallbackCountry})`;
-    const candidate = {
-      name: m.name,
-      parentCity,
-      district: districtName || stateName,
-      state: stateName,
-      country: cc,
-      lat: m.lat,
-      lng: m.lng,
-      badge,
-      isDisambiguated: true,
-      label
-    };
-    if (qualifier && !matchesQualifier(candidate, qualifier)) continue;
-    const k = `${m.name}:${stateName}:${cc}`.toLowerCase();
-    if (!seenKey.has(k)) {
-      seenKey.add(k);
-      results.push(candidate);
-      if (results.length >= 8) break;
+  // 2. Instant check against Local Curated City & Zone Packs (activeCountry first, then cross-country)
+  for (const market of enabled) {
+    const cityMap = getCuratedCitiesMap(market);
+    const curatedCityMatches = cityMap.get(clean) || cityMap.get(fullClean) || [];
+    for (const m of curatedCityMatches) {
+      if (qualifier && !matchesQualifier(m, qualifier)) continue;
+      pushUnique({ ...m, isDisambiguated: true });
+    }
+    if (market === cc && results.length > 0) break;
+  }
+
+  // 3. Query Committed 5-Country Places5 Index first (<0.1ms across all 5 countries), then deep geonames if still 0
+  const activeExact = collectCountryOfflineMatches(clean, qualifier, cc);
+  for (const c of activeExact) pushUnique(c);
+
+  if (results.length === 0) {
+    const crossMatches = [];
+    for (const market of enabled) {
+      if (market === cc) continue;
+      crossMatches.push(...collectCountryOfflineMatches(clean, qualifier, market));
+    }
+    crossMatches.sort((a, b) => (b.pop || 0) - (a.pop || 0));
+    for (const c of crossMatches) {
+      pushUnique(c);
+      if (results.length >= 10) break;
     }
   }
-  if (results.length > 0) return results.slice(0, 8);
+
+  // Deep local GeoNames fallback ONLY when compact places5 had zero exact matches in any enabled country
+  if (results.length === 0) {
+    for (const c of collectCountryOfflineMatches(clean, qualifier, cc, { allowDeepGeo: true })) pushUnique(c);
+    if (results.length === 0) {
+      for (const market of enabled) {
+        if (market === cc) continue;
+        for (const c of collectCountryOfflineMatches(clean, qualifier, market, { allowDeepGeo: true })) {
+          pushUnique(c);
+          if (results.length >= 10) break;
+        }
+        if (results.length > 0) break;
+      }
+    }
+  }
+
+  // 3b. Prefix fallback (e.g. "bengal" or "sacram") if no exact matches were found
+  if (results.length === 0 && clean.length >= 3) {
+    const prefixActive = collectCountryOfflineMatches(clean, qualifier, cc, { allowPrefix: true });
+    for (const c of prefixActive) pushUnique(c);
+    if (results.length === 0) {
+      const crossPrefix = [];
+      for (const market of enabled) {
+        if (market === cc) continue;
+        crossPrefix.push(...collectCountryOfflineMatches(clean, qualifier, market, { allowPrefix: true }));
+      }
+      crossPrefix.sort((a, b) => (b.pop || 0) - (a.pop || 0));
+      for (const c of crossPrefix) {
+        pushUnique(c);
+        if (results.length >= 10) break;
+      }
+    }
+  }
+  if (results.length > 0) return results.slice(0, 10);
 
   // 4. Local Nominatim fallback (http://127.0.0.1:8089, zero public rate limit)
   const osmHits = await queryLocalNominatim(primaryRaw, cc);
   if (Array.isArray(osmHits) && osmHits.length > 0) {
     for (const hit of osmHits) {
       if (qualifier && !matchesQualifier(hit, qualifier)) continue;
-      const k = `${hit.name}:${hit.district || hit.state}:${hit.country}`.toLowerCase();
-      if (!seenKey.has(k)) {
-        seenKey.add(k);
-        results.push({
-          ...hit,
-          isDisambiguated: true,
-          label: hit.district ? `${hit.name}, ${hit.district}, ${hit.state}` : `${hit.name}, ${hit.state}`
-        });
-      }
+      pushUnique({
+        ...hit,
+        isDisambiguated: true,
+        label: hit.state ? `${hit.name}, ${hit.state}` : (hit.district ? `${hit.name}, ${hit.district}` : hit.name)
+      });
     }
   }
 
-  return results;
+  return results.slice(0, 10);
 }
 
 module.exports = {

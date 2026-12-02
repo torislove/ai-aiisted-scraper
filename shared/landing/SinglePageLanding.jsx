@@ -45,11 +45,11 @@ export default function SinglePageLanding({
       : {
         query: subsOrOptions?.qOverride,
         city: subsOrOptions?.cityOverride,
-        country: subsOrOptions?.countryOverride
+        country: subsOrOptions?.countryOverride,
+        locationMeta: subsOrOptions?.locationMeta
       };
 
     const cc = String(payload?.country || country || 'IN').toUpperCase();
-    const meta = getCountryByCode(cc);
     const qFinal = String(payload?.query ?? query ?? '').trim();
     const cFinal = String(payload?.city ?? city ?? '').trim();
     if (!qFinal || !cFinal) return;
@@ -59,6 +59,7 @@ export default function SinglePageLanding({
         query: qFinal,
         city: cFinal,
         country: cc,
+        locationMeta: payload?.locationMeta && typeof payload.locationMeta === 'object' ? payload.locationMeta : undefined,
         subcategories: Array.isArray(subcategories) && subcategories.length ? subcategories : undefined
       }));
     } catch (_) { /* storage can be blocked */ }

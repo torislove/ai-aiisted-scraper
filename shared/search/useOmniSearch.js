@@ -12,9 +12,9 @@ import { buildSuggestionGroups } from './suggestionGroups';
 import { readRecentSearches, saveRecentSearch, clearRecentSearches } from './searchRecent';
 
 const RECENT_KEY = 'lp_recent_searches_v1';
-const DEBOUNCE_MS = 200;
+const DEBOUNCE_MS = 90;
 const CACHE_TTL_MS = 60 * 1000;
-const CACHE_MAX = 40;
+const CACHE_MAX = 80;
 
 function inputFor(query, city) {
   const q = String(query || '').trim();
@@ -58,6 +58,8 @@ export default function useOmniSearch({
   const cacheRef = useRef(new Map());
   const loadingTimerRef = useRef(null);
   const locationMetaRef = useRef(null);
+  const pickedCountryRef = useRef(null);
+  const detectedMismatchRef = useRef(null);
   const suggestRef = useRef(suggestFn);
   const recentsRef = useRef(recents);
 
@@ -120,8 +122,14 @@ export default function useOmniSearch({
       const mismatch = data?.detectedCountryMismatch;
       if (mismatch?.detectedCountry && mismatch.detectedCountry !== cc) {
         effectiveCountry = mismatch.detectedCountry;
-        setCountry?.(effectiveCountry);
-        setNotice(`Switched to ${mismatch.flag || ''} ${mismatch.countryName || effectiveCountry}`.trim());
+        detectedMismatchRef.current = {
+          text: value.toLowerCase(),
+          place: String(mismatch.matchedPlace || '').toLowerCase(),
+          country: effectiveCountry
+        };
+        setNotice(`Matches in ${mismatch.flag || ''} ${mismatch.countryName || effectiveCountry} — pick a city to switch`.trim());
+      } else {
+        detectedMismatchRef.current = null;
       }
 
       const built = buildSuggestionGroups({
@@ -168,6 +176,26 @@ export default function useOmniSearch({
       setError('');
       return undefined;
     }
+
+    const cacheKey = `${country}:${value.trim().toLowerCase()}`;
+    const cached = cacheRef.current.get(cacheKey);
+    if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
+      setGroups(cached.groups);
+      setError('');
+      return undefined;
+    }
+
+    // 0ms optimistic local suggestions while backend suggestions load in background
+    const localPreview = buildSuggestionGroups({
+      typed: value,
+      city,
+      country,
+      effectiveCountry: country,
+      backend: null,
+      idleFix: autoCorrectTypedQuery(value, { commitFinalToken: true }),
+      recents: recentsRef.current
+    });
+    if (localPreview.groups.length) setGroups(localPreview.groups);
 
     debounceRef.current = setTimeout(() => {
       void runSuggest(value, country);
@@ -224,23 +252,35 @@ export default function useOmniSearch({
     const pickedCc = item.country ? String(item.country).toUpperCase() : country;
     if (pickedCc !== country) setCountry?.(pickedCc);
 
-    const baseCity = item.isDisambiguated && item.parentCity && item.parentCity !== item.city
-      ? `${item.city}, ${item.parentCity}`
-      : String(item.city || '').split(',')[0].trim();
-    const cleanCity = baseCity || String(item.city || '').trim();
+    const rawCity = String(item.city || '').trim();
+    const stateName = String(item.state || '').trim();
+    const baseCity = item.isDisambiguated && item.parentCity && item.parentCity !== rawCity
+      ? `${rawCity}, ${item.parentCity}`
+      : (item.isDisambiguated && stateName && rawCity && !rawCity.toLowerCase().includes(stateName.toLowerCase()) && !item.mandal)
+        ? `${rawCity}, ${stateName}`
+        : (rawCity.includes(',') && (stateName || item.type === 'district') ? rawCity : rawCity.split(',')[0].trim());
+    const cleanCity = baseCity || rawCity;
 
+    pickedCountryRef.current = { city: cleanCity, country: pickedCc };
     locationMetaRef.current = item.coordinates && Number.isFinite(item.coordinates.lat)
       ? {
         lat: item.coordinates.lat,
         lng: item.coordinates.lng,
-        name: item.city || item.text,
-        city: cleanCity || item.city || '',
+        name: rawCity || item.text,
+        city: cleanCity || rawCity || '',
+        state: stateName || '',
+        country: pickedCc,
         radiusKm: 4.0
       }
-      : null;
+      : {
+        name: rawCity || item.text,
+        city: cleanCity || rawCity || '',
+        state: stateName || '',
+        country: pickedCc
+      };
 
     const parsedNow = strictParseSearchIntent(input, city);
-    const category = item.category || (item.type === 'location' ? (parsedNow.q || query) : '');
+    const category = item.category || ((item.type === 'location' || item.type === 'district' || item.type === 'state') ? (parsedNow.q || query) : '');
     const fullText = category && cleanCity ? `${category} in ${cleanCity}` : (item.text || '');
 
     if (category && cleanCity) {
@@ -273,9 +313,16 @@ export default function useOmniSearch({
       return { ok: false, reason: !finalQ ? 'missing-query' : 'missing-city' };
     }
 
+    const pickedMatch = pickedCountryRef.current && cityMatches({ city: pickedCountryRef.current.city }, finalC)
+      ? pickedCountryRef.current
+      : null;
+    const mismatchMatch = detectedMismatchRef.current &&
+      (detectedMismatchRef.current.place && finalC.toLowerCase().includes(detectedMismatchRef.current.place))
+      ? detectedMismatchRef.current
+      : null;
     const det = detectCountryForText(finalC);
-    const effectiveCountry = det?.country || country;
-    if (det && det.country !== country) setCountry?.(det.country);
+    const effectiveCountry = pickedMatch?.country || det?.country || mismatchMatch?.country || country;
+    if (effectiveCountry !== country) setCountry?.(effectiveCountry);
 
     lastEmitRef.current = { q: finalQ, c: finalC };
     setInput(`${finalQ} in ${finalC}`);
@@ -286,6 +333,7 @@ export default function useOmniSearch({
 
     const meta = locationMetaRef.current;
     if (meta && !cityMatches(meta, finalC)) locationMetaRef.current = null;
+    if (meta && cityMatches(meta, finalC) && !meta.country) meta.country = effectiveCountry;
 
     setOpen(false);
     setActiveIndex(-1);
@@ -304,6 +352,9 @@ export default function useOmniSearch({
   const clear = useCallback(() => {
     abortRef.current?.abort();
     lastEmitRef.current = { q: '', c: '' };
+    pickedCountryRef.current = null;
+    detectedMismatchRef.current = null;
+    locationMetaRef.current = null;
     setInput('');
     setQuery?.('');
     setCity?.('');

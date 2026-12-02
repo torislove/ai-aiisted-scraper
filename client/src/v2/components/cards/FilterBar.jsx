@@ -27,7 +27,7 @@ export default function FilterBar({ filters = {}, onChange = () => {}, onReset, 
           <SlidersHorizontal size={12} /> Filter List{currentQuery ? `: ${currentQuery}` : ''}
         </button>
         {(textFilterOpen || currentQuery) && (
-          <div className="v2-filter-search" style={{ minWidth: 195, maxWidth: 250, height: 30, padding: '0 8px' }}>
+          <div className="v2-filter-search">
             <input
               autoFocus
               value={currentQuery}

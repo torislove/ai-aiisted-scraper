@@ -23,6 +23,7 @@ const { parseAddress, US_STATE_NAMES, AU_STATE_NAMES } = require('./services/add
 const { WORLD_COUNTRIES, ALL_COUNTRY_CODES, COUNTRY_CENTROIDS, getCountry } = require('./geo/worldCountries');
 const { findPlaceByName } = require('./geo/geonamesIndex');
 const { getEnabledCountryCodes, isCountryEnabled, assertCountryEnabled } = require('./countryRegistry');
+const { findPlaceCoords5 } = require('./geo/places5Index');
 
 const KNOWN_CITIES = {
   ...citiesIn,
@@ -73,22 +74,39 @@ function resolveCityKey(rawLocation, countryCode = '') {
     if (firstClean.includes(cityClean)) return key;
   }
 
-  // 4. Substring match on full string
-  for (const [key, conf] of Object.entries(KNOWN_CITIES)) {
-    if (ccFilter && conf.country !== ccFilter) continue;
-    const cityClean = conf.city.toLowerCase().replace(/[^a-z0-9]/g, '');
-    if (fullClean.includes(cityClean)) return key;
+  // 4. Substring match on full string only when single-segment OR part1 matches a zone of that city
+  // (prevents "Troy, New York" state suffix from wrongly matching New York City!)
+  if (!String(rawLocation || '').includes(',')) {
+    for (const [key, conf] of Object.entries(KNOWN_CITIES)) {
+      if (ccFilter && conf.country !== ccFilter) continue;
+      const cityClean = conf.city.toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (fullClean.includes(cityClean)) return key;
+    }
+  } else {
+    for (const [key, conf] of Object.entries(KNOWN_CITIES)) {
+      if (ccFilter && conf.country !== ccFilter) continue;
+      const cityClean = conf.city.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const hasFirstZone = Array.isArray(conf.zones) && conf.zones.some((z) => {
+        const zClean = String(z.name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        return zClean && (zClean === firstClean || firstClean.includes(zClean));
+      });
+      if (hasFirstZone && fullClean.includes(cityClean)) return key;
+    }
   }
 
-  // Tier 2: Offline GeoNames Global Index (matches towns, mandals, and municipalities worldwide)
-  const gnPlace = findPlaceByName(firstSegment, ccFilter || 'IN') || findPlaceByName(rawLocation, ccFilter || 'IN');
+  // Tier 2: Offline GeoNames Global Index (state-qualified lookup so Troy, MI != Troy, WV)
+  const gnPlace = findPlaceByName(rawLocation, ccFilter || 'IN') || findPlaceByName(firstSegment, ccFilter || 'IN');
   if (gnPlace) {
-    const gnKey = `gn_${gnPlace.name.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
+    const stateSlug = String(gnPlace.state || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const gnKey = stateSlug
+      ? `gn_${gnPlace.name.toLowerCase().replace(/[^a-z0-9]/g, '')}_${stateSlug}`
+      : `gn_${gnPlace.name.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
     if (!KNOWN_CITIES[gnKey]) {
       const radiusKm = gnPlace.pop > 100000 ? 12 : gnPlace.pop > 30000 ? 8 : 5;
       const degPad = radiusKm / 111.0;
       KNOWN_CITIES[gnKey] = {
-        city: gnPlace.name,
+        city: gnPlace.state ? `${gnPlace.name}, ${gnPlace.state}` : gnPlace.name,
+        state: gnPlace.state || '',
         country: ccFilter || 'IN',
         center: { lat: gnPlace.lat, lng: gnPlace.lng },
         bounds: {
@@ -174,27 +192,46 @@ function resolveZones(location, countryCode = 'IN', zoneMode = 'smart') {
  * Full Async Zero-Cost OSM Planet + Nominatim Polygon + Offline GeoNames resolver.
  * Merges authoritative curated landmark seeds with full municipal QLever OSM + GeoNames coverage.
  */
-async function resolveZonesAsync(location, countryCode = 'IN', { zoneMode = 'smart', lockCountry = false } = {}) {
-  let normCountry = assertCountryEnabled(countryCode || 'IN');
+async function resolveZonesAsync(location, countryCode = 'IN', { zoneMode = 'smart', lockCountry = false, locationMeta = null } = {}) {
+  const metaCc = locationMeta?.country && isCountryEnabled(locationMeta.country)
+    ? String(locationMeta.country).toUpperCase()
+    : '';
+  let normCountry = assertCountryEnabled(metaCc || countryCode || 'IN');
   const hasExplicitSuffix = /,\s*[A-Za-z]{2,}\s*$/.test(String(location || ''));
   const sameCountryKey = resolveCityKey(location, normCountry);
   const globalKey = sameCountryKey || (!lockCountry && !hasExplicitSuffix ? resolveCityKey(location) : null);
-  const curatedCity = globalKey ? KNOWN_CITIES[globalKey] : null;
-  if (!sameCountryKey && curatedCity?.country && isCountryEnabled(curatedCity.country) && !lockCountry && !hasExplicitSuffix) {
-    normCountry = curatedCity.country;
+  const matchedPack = globalKey ? KNOWN_CITIES[globalKey] : null;
+  if (!sameCountryKey && matchedPack?.country && isCountryEnabled(matchedPack.country) && !lockCountry && !hasExplicitSuffix && !metaCc) {
+    normCountry = matchedPack.country;
   }
 
+  const metaLat = Number(locationMeta?.lat);
+  const metaLng = Number(locationMeta?.lng);
+  const gazMatch = findPlaceCoords5(location, normCountry);
+  if (!metaCc && (!matchedPack || matchedPack.isGeoNames) && gazMatch?.country && isCountryEnabled(gazMatch.country) && hasExplicitSuffix) {
+    normCountry = gazMatch.country;
+  }
+  const pinCenter = (Number.isFinite(metaLat) && Number.isFinite(metaLng))
+    ? { lat: metaLat, lng: metaLng }
+    : (gazMatch ? { lat: gazMatch.lat, lng: gazMatch.lng } : null);
+  const resolvedState = String(locationMeta?.state || gazMatch?.state || matchedPack?.state || '').trim();
+
+  // Never let a generic GeoNames centroid mask explicit pinCenter or qualified State names
+  const curatedCity = matchedPack && (!matchedPack.isGeoNames || !pinCenter) ? matchedPack : null;
   const queryCity = curatedCity?.city || String(location || '').trim();
   const centroid = COUNTRY_CENTROIDS[normCountry] || COUNTRY_CENTROIDS.IN;
 
   const resolved = await resolveDynamicCity(queryCity, normCountry, {
     zoneMode,
     curatedCity,
-    fallbackCentroid: centroid
+    pinCenter,
+    state: resolvedState,
+    fallbackCentroid: pinCenter || centroid
   });
 
   return {
     ...resolved,
+    state: resolved.state || resolvedState,
     country: resolved.country || normCountry,
     rejectTerms: curatedCity?.rejectTerms || [],
     zones: prioritizeTargetWard(resolved.zones, location)
@@ -220,12 +257,14 @@ const STATE_BOUNDS = {
 function isWithinCityBounds(lead, targetLocation, resolvedGeo = null) {
   const targetCc = String(resolvedGeo?.country || lead?.country || '').toUpperCase();
   const key = resolveCityKey(targetLocation, targetCc);
-  const conf = (key && KNOWN_CITIES[key]) || resolvedGeo;
+  const keyPack = key ? KNOWN_CITIES[key] : null;
+  const conf = (keyPack && (!keyPack.isGeoNames || !resolvedGeo)) ? keyPack : (resolvedGeo || keyPack);
 
   const addr = String(lead.address || '').toLowerCase();
   const cityField = String(lead.city || '').toLowerCase();
   const targetLocLow = String(targetLocation || '').trim().toLowerCase();
-  const expectedUsState = US_STATE_NAMES[targetLocLow] || (conf?.state && US_STATE_NAMES[String(conf.state).toLowerCase()]) || '';
+  const targetStatePart = targetLocLow.includes(',') ? targetLocLow.split(',').slice(1).join(' ').trim() : '';
+  const expectedUsState = US_STATE_NAMES[targetLocLow] || US_STATE_NAMES[targetStatePart] || (conf?.state && US_STATE_NAMES[String(conf.state).toLowerCase()]) || '';
 
   const lat = Number(lead.latitude || lead.lat);
   const lng = Number(lead.longitude || lead.lng);

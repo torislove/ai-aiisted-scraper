@@ -420,6 +420,7 @@ export default function OmniSearchBar({
         onMove={moveActive}
         loading={loading}
         error={error}
+        notice={notice}
         scanning={scanning}
         ctaLabel={ctaLabel}
         inputRef={mobileInputRef}

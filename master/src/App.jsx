@@ -16,8 +16,8 @@ import './v2/whiteTheme.css';
 import './v2/designSystem.css';
 import './v2/console3d.css';
 
-const LandingLayout = lazyRetry(() => import('./v2/landing/LandingLayout'));
-const LandingHome = lazyRetry(() => import('./v2/landing/LandingHome'));
+import LandingLayout from './v2/landing/LandingLayout';
+import LandingHome from './v2/landing/LandingHome';
 const PricingPage = lazyRetry(() => import('@shared/pages/PricingPage'));
 const WhyUsPage = lazyRetry(() => import('@shared/pages/WhyUsPage'));
 const ExtensionsPage = lazyRetry(() => import('@shared/pages/ExtensionsPage'));

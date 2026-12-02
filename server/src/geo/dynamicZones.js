@@ -21,7 +21,7 @@ const DB_DIR = process.env.STORAGE_ROOT
   ? require('path').resolve(process.env.STORAGE_ROOT, 'db')
   : path.resolve(__dirname, '../../db');
 const CACHE_FILE = path.join(DB_DIR, 'geo_cache.json');
-const GEO_CACHE_VERSION = 3;
+const GEO_CACHE_VERSION = 4;
 
 const memoryCache = new Map();
 const inFlight = new Map();
@@ -88,6 +88,7 @@ function formatModeResult(entry, zoneMode = 'smart', cached = false) {
   const zones = mode === 'all' ? entry.allZones : entry.smartZones;
   return {
     cityName: entry.cityName,
+    state: entry.state || '',
     country: entry.country,
     center: entry.center,
     bounds: entry.bounds,
@@ -107,13 +108,15 @@ function formatModeResult(entry, zoneMode = 'smart', cached = false) {
 async function resolveDynamicCity(
   location,
   countryCode = 'IN',
-  { zoneMode = 'smart', curatedCity = null, fallbackCentroid = null } = {}
+  { zoneMode = 'smart', curatedCity = null, fallbackCentroid = null, pinCenter = null, state = '' } = {}
 ) {
   const cleanCity = String(location || curatedCity?.city || '').trim();
   const cc = String(countryCode || curatedCity?.country || 'IN').toUpperCase();
-  // Never inherit India's centroid for another country. A Nominatim timeout must
-  // degrade to the requested country, not silently sweep coordinates 3,000 km away.
-  const safeFallback = fallbackCentroid || COUNTRY_CENTROIDS[cc] || { lat: 0, lng: 0 };
+  const validPin = pinCenter && Number.isFinite(Number(pinCenter.lat)) && Number.isFinite(Number(pinCenter.lng))
+    ? { lat: Number(pinCenter.lat), lng: Number(pinCenter.lng) }
+    : null;
+  // Never inherit India's centroid for another country. Prefer verified pinCenter over generic country centroid.
+  const safeFallback = validPin || fallbackCentroid || COUNTRY_CENTROIDS[cc] || { lat: 0, lng: 0 };
 
   if (!cleanCity) {
     return {
@@ -132,8 +135,14 @@ async function resolveDynamicCity(
 
   const key = cacheKey(cleanCity, cc);
   if (memoryCache.has(key)) {
-    const entry = mergeCuratedIntoEntry(memoryCache.get(key), curatedCity);
-    return formatModeResult(entry, zoneMode, true);
+    const cachedEntry = memoryCache.get(key);
+    const cachedDistKm = validPin && cachedEntry?.center
+      ? Math.hypot((cachedEntry.center.lat - validPin.lat) * 111, (cachedEntry.center.lng - validPin.lng) * 111 * Math.cos((validPin.lat * Math.PI) / 180))
+      : 0;
+    if (!validPin || cachedDistKm <= 50) {
+      const entry = mergeCuratedIntoEntry(cachedEntry, curatedCity);
+      return formatModeResult(entry, zoneMode, true);
+    }
   }
 
   if (inFlight.has(key)) {
@@ -142,8 +151,13 @@ async function resolveDynamicCity(
   }
 
   const task = (async () => {
-    const boundary = await resolveCityBoundary(cleanCity, cc);
-    const center = boundary?.center || curatedCity?.center || safeFallback;
+    const rawBoundary = await resolveCityBoundary(cleanCity, cc);
+    const boundaryTooFar = Boolean(
+      rawBoundary?.center && validPin &&
+      (Math.hypot((rawBoundary.center.lat - validPin.lat) * 111, (rawBoundary.center.lng - validPin.lng) * 111 * Math.cos((validPin.lat * Math.PI) / 180)) > 65)
+    );
+    const boundary = boundaryTooFar ? null : rawBoundary;
+    const center = boundary?.center || curatedCity?.center || validPin || safeFallback;
     const curatedBounds = curatedCity?.bounds
       ? {
           ...curatedCity.bounds,
@@ -212,6 +226,7 @@ async function resolveDynamicCity(
     const entry = {
       cacheVersion: GEO_CACHE_VERSION,
       cityName: boundary?.displayName || curatedCity?.city || cleanCity,
+      state: state || curatedCity?.state || '',
       country: cc,
       center,
       bounds: {

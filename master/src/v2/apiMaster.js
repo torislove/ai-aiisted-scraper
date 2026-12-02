@@ -51,10 +51,10 @@ export async function getMasterGeoLabels(country = 'IN') {
   );
 }
 
-export async function suggestMasterLocationsApi(q = '', country = 'IN', limit = 12) {
+export async function suggestMasterLocationsApi(q = '', country = 'IN', limit = 12, signal) {
   return callMaster(
     async () => {
-      const { data } = await masterHttp.get('/master/geo/suggest', { params: { q, country, limit } });
+      const { data } = await masterHttp.get('/master/geo/suggest', { params: { q, country, limit }, signal });
       return Array.isArray(data?.suggestions) ? data.suggestions : localSuggestMasterLocations(q, country, limit);
     },
     () => localSuggestMasterLocations(q, country, limit)

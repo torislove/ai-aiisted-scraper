@@ -8,9 +8,9 @@ import { strictParseSearchIntent } from '../data/searchNormalize.js';
 import { formatPlaceDisplay, findSovereignPlace } from '../data/sovereignPlaces.js';
 import { getCountryByCode } from '../data/countries.js';
 
-const MAX_TOTAL = 8;
+const MAX_TOTAL = 10;
 const MAX_CATEGORIES = 4;
-const MAX_LOCATIONS = 3;
+const MAX_LOCATIONS = 7;
 const MAX_RECENTS = 5;
 
 function clean(value) {
@@ -18,7 +18,7 @@ function clean(value) {
 }
 
 function keyOf(item) {
-  return `${clean(item.text).toLowerCase()}|${clean(item.city).toLowerCase()}`;
+  return `${clean(item.text).toLowerCase()}|${clean(item.city).toLowerCase()}|${clean(item.state).toLowerCase()}|${clean(item.country).toLowerCase()}`;
 }
 
 function isLocation(item) {
@@ -179,12 +179,15 @@ export function buildSuggestionGroups({
     if (group.items.length) groups.push(group);
   }
 
+  const disambigCount = locations.items.filter((i) => i.isDisambiguated).length;
+  const effectiveMaxTotal = disambigCount > 3 ? Math.max(limit, 10) : Math.min(limit, MAX_TOTAL);
+
   // 5. Recents at the bottom when there is room.
   const flatCount = groups.reduce((n, g) => n + g.items.length, 0);
-  if (flatCount < Math.min(limit, MAX_TOTAL) && Array.isArray(recents) && recents.length) {
+  if (flatCount < effectiveMaxTotal && Array.isArray(recents) && recents.length) {
     const recentGroup = { id: 'recent', label: 'Recent searches', max: MAX_RECENTS, items: [] };
     for (const r of recents) {
-      if (flatCount + recentGroup.items.length >= Math.min(limit, MAX_TOTAL)) break;
+      if (flatCount + recentGroup.items.length >= effectiveMaxTotal) break;
       push(recentGroup, {
         type: 'recent',
         text: r.text || `${r.category || ''} in ${r.city || ''}`,
@@ -199,7 +202,7 @@ export function buildSuggestionGroups({
   const capped = [];
   let total = 0;
   for (const group of groups) {
-    const room = Math.min(group.max, Math.max(0, Math.min(limit, MAX_TOTAL) - total));
+    const room = Math.min(group.max, Math.max(0, effectiveMaxTotal - total));
     if (room <= 0) continue;
     const items = group.items.slice(0, room);
     total += items.length;

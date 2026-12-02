@@ -83,6 +83,21 @@ async function buildCountryIndex(cc) {
       const tsvFile = path.join(tmpDir, `${code}.txt`);
       if (!fs.existsSync(tsvFile)) return [];
 
+      let admin1Map = null;
+      try {
+        const a1Res = await fetch('https://download.geonames.org/export/dump/admin1CodesASCII.txt', {
+          signal: AbortSignal.timeout(5000),
+          headers: { 'User-Agent': 'LeadHarvestGeoEngine/2.0' }
+        });
+        if (a1Res.ok) {
+          admin1Map = new Map();
+          for (const l of (await a1Res.text()).split('\n')) {
+            const [cKey, cName] = l.split('\t');
+            if (cKey && cName) admin1Map.set(cKey.trim(), cName.trim());
+          }
+        }
+      } catch (_) {}
+
       const raw = fs.readFileSync(tsvFile, 'utf8');
       const rows = [];
       for (const line of raw.split('\n')) {
@@ -97,8 +112,9 @@ async function buildCountryIndex(cc) {
         const lng = Math.round(Number(c[5]) * 10000) / 10000;
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
         const pop = Number(c[14] || 0);
-        // [name, lat, lng, fcode, pop] — ultra-compact disk format
-        rows.push([name, lat, lng, fcode, pop]);
+        const stateName = admin1Map ? (admin1Map.get(`${code}.${String(c[10] || '').trim()}`) || '') : '';
+        // [name, lat, lng, fcode, pop, stateName, districtName]
+        rows.push(stateName ? [name, lat, lng, fcode, pop, stateName, ''] : [name, lat, lng, fcode, pop]);
       }
 
       fs.writeFileSync(getCachePath(code), JSON.stringify(rows), 'utf8');
@@ -163,25 +179,48 @@ function findPlaceByName(placeName, countryCode = 'IN') {
   const rows = loadCachedCountry(code);
   if (!rows || !rows.length) return null;
 
-  const target = String(placeName).trim().toLowerCase();
+  const stripAccents = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const segments = String(placeName).split(',').map((s) => s.trim()).filter(Boolean);
+  const targetRaw = segments[0] || String(placeName).trim();
+  const qual = stripAccents(segments.slice(1).join(' ')).trim();
+  const target = stripAccents(targetRaw);
   const targetClean = target.replace(/[^a-z0-9]/g, '');
   if (!targetClean) return null;
 
-  // 1. Exact match
+  const scoreRow = (r) => {
+    const stateStr = stripAccents(r[5]);
+    const distStr = stripAccents(r[6]);
+    const pop = Number(r[4] || 0);
+    const qualHit = qual && (stateStr.includes(qual) || distStr.includes(qual)) ? 1e9 : 0;
+    const seatBonus = TOWN_FCODES.has(r[3]) ? 5e5 : 0;
+    return qualHit + seatBonus + pop;
+  };
+
+  // 1. Exact match (pick best qualified / highest-population settlement, never alphabetical row #0)
+  let bestExact = null;
+  let bestExactScore = -1;
   for (const r of rows) {
     const nameClean = r[0].toLowerCase().replace(/[^a-z0-9]/g, '');
     if (nameClean === targetClean) {
-      return { name: r[0], lat: r[1], lng: r[2], fcode: r[3], pop: r[4] };
+      const s = scoreRow(r);
+      if (s > bestExactScore) {
+        bestExactScore = s;
+        bestExact = { name: r[0], lat: r[1], lng: r[2], fcode: r[3], pop: r[4], state: r[5] || '', district: r[6] || '' };
+      }
     }
   }
+  if (bestExact) return bestExact;
 
   // 2. Starts with / contains match (prefer higher population or ADM)
   let best = null;
+  let bestPartialScore = -1;
   for (const r of rows) {
     const nameLower = r[0].toLowerCase();
     if (nameLower.startsWith(target) || nameLower.includes(target)) {
-      if (!best || (r[4] || 0) > (best.pop || 0)) {
-        best = { name: r[0], lat: r[1], lng: r[2], fcode: r[3], pop: r[4] };
+      const s = scoreRow(r);
+      if (s > bestPartialScore) {
+        bestPartialScore = s;
+        best = { name: r[0], lat: r[1], lng: r[2], fcode: r[3], pop: r[4], state: r[5] || '', district: r[6] || '' };
       }
     }
   }

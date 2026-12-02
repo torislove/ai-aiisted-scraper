@@ -324,9 +324,9 @@ export function strictParseSearchIntent(rawInput, currentCity = '') {
     }
   }
 
-  // 4. Preposition split if rawC is not yet resolved
+  // 4. Preposition split (incl. safe 'on' excluding commercial 'on rent/hire/sale/emi/call/gold')
   if (!rawC && text) {
-    const m = text.match(/^(.*?)(?:\s+(?:in|near|at|around|à|in\s+der)\s+|,\s*)(.*)$/i);
+    const m = text.match(/^(.*?)(?:\s+(?:in|near|at|around|à|in\s+der)\s+|\s+on\s+(?!(?:rent|hire|lease|sale|emi|installment\w*|credit|cash|demand|call|wheels|site|board|line|hold|time|gold|jewellery|jewelry|property)\b)|,\s*)(.*)$/i);
     if (m) {
       rawQ = m[1].trim();
       rawC = m[2].trim();
@@ -364,7 +364,7 @@ export function strictParseSearchIntent(rawInput, currentCity = '') {
     if (normFull.changed || ALL_KNOWN_CITIES.some((c) => c.toLowerCase() === normFull.value.toLowerCase())) {
       rawC = normFull.value;
     } else {
-      const prep = rawC.match(/^(?:.*?\s+)?(?:in|near|at|around)\s+(.*)$/i);
+      const prep = rawC.match(/^(?:.*?\s+)?(?:(?:in|near|at|around)\s+|on\s+(?!(?:rent|hire|lease|sale|emi|installment\w*|credit|cash|demand|call|wheels|site|board|line|hold|time|gold|jewellery|jewelry|property)\b))(.*)$/i);
       if (prep) rawC = prep[1].trim();
     }
     rawC = rawC.replace(/^[,\s·•|–—]+|[,\s·•|–—]+$/g, '').trim();

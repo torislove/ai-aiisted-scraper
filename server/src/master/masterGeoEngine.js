@@ -16,6 +16,7 @@ const { MASTER_ADMIN_PACK, getCountryAdminLabels } = require('./adminRegistry');
 const { resolveDynamicCity } = require('../geo/dynamicZones');
 const { COUNTRY_CENTROIDS } = require('../geo/worldCountries');
 const { fetchNominatimAdmin, fetchQleverSubdivisions, resolveCoordsForPlaces } = require('./masterOsmFetcher');
+const { findAdminInPlaces5, findPlaceCoords5, getDistrictTownsFromPlaces5 } = require('../geo/places5Index');
 
 const CACHE_FILE = process.env.STORAGE_ROOT
   ? path.resolve(process.env.STORAGE_ROOT, 'db/master_geo_cache.json')
@@ -146,6 +147,32 @@ async function validateMasterLocationAsync(rawLocation, countryCode = 'IN') {
     };
   }
 
+  // Offline 5-country GeoNames index for all 106 states and 3,195 counties/districts (works on Railway too)
+  const p5Admin = findAdminInPlaces5(clean, cc);
+  if (p5Admin) {
+    return {
+      ok: true,
+      ...p5Admin,
+      labels
+    };
+  }
+
+  // If caller passed a disambiguated "City, State" (e.g. "Troy, Michigan"), resolve parent County/District cleanly
+  const p5City = clean.includes(',') ? findPlaceCoords5(clean, cc) : null;
+  if (p5City?.district) {
+    return {
+      ok: true,
+      scope: 'district',
+      country: p5City.country || cc,
+      canonicalName: p5City.district,
+      districtName: p5City.district,
+      stateName: p5City.state || '',
+      hqCity: p5City.name,
+      center: { lat: p5City.lat, lng: p5City.lng },
+      labels
+    };
+  }
+
   // Live check for international / uncovered districts or states via Nominatim
   const hits = await fetchNominatimAdmin(`${clean}, ${COUNTRY_NAMES[cc] || cc}`, cc);
   for (const h of hits) {
@@ -240,15 +267,19 @@ async function buildDistrictPlan(districtMeta, cc, labels) {
   const distName = districtMeta.canonicalName || districtMeta.districtName;
   const hqCity = districtMeta.hqCity || districtMeta.hq || distName;
   const staticDist = findStaticDistrict(distName, cc);
-  const center = staticDist?.center || (districtMeta.nominatimHit
+  const center = staticDist?.center || districtMeta.center || (districtMeta.nominatimHit
     ? { lat: Number(districtMeta.nominatimHit.lat), lng: Number(districtMeta.nominatimHit.lon) }
     : null);
 
   // Stage 1: District Headquarters Urban Wards (uses Client geo engine in genuine municipal mode)
+  const hqState = districtMeta.stateName || staticDist?.state || '';
+  const hqQuery = hqState && !String(hqCity).includes(',') ? `${hqCity}, ${hqState}` : hqCity;
   let hqPlan = null;
   try {
-    hqPlan = await resolveDynamicCity(hqCity, cc, {
+    hqPlan = await resolveDynamicCity(hqQuery, cc, {
       zoneMode: 'smart',
+      pinCenter: center || undefined,
+      state: hqState,
       fallbackCentroid: center || COUNTRY_CENTROIDS[cc] || { lat: 0, lng: 0 }
     });
   } catch (_) {}
@@ -281,24 +312,26 @@ async function buildDistrictPlan(districtMeta, cc, labels) {
   // Static seeds are a floor, never a ceiling. Always ask OSM as well so a
   // district with a small seed file still resolves every live suburb/village.
   const osmSubdivs = await fetchQleverSubdivisions(districtBbox, resolvedCenter, 7000);
+  const p5Towns = getDistrictTownsFromPlaces5(distName, districtMeta.stateName || staticDist?.state || '', cc);
   const hqNorm = normKey(hqCity);
   const seenTowns = new Set([hqNorm]);
   const townNames = [];
-  for (const t of [...(staticDist?.towns || []), ...osmSubdivs.towns.map((x) => x.name)]) {
+  for (const t of [...(staticDist?.towns || []), ...p5Towns.map((x) => x.name), ...osmSubdivs.towns.map((x) => x.name)]) {
     const nk = normKey(t);
     if (!nk || seenTowns.has(nk)) continue;
     seenTowns.add(nk);
     townNames.push(t);
   }
+  const p5TownMap = new Map(p5Towns.map((t) => [normKey(t.name), t]));
   const osmTownMap = new Map(osmSubdivs.towns.map((t) => [normKey(t.name), t]));
-  const missingTownCoords = townNames.filter((t) => !osmTownMap.has(normKey(t)));
+  const missingTownCoords = townNames.filter((t) => !osmTownMap.has(normKey(t)) && !p5TownMap.has(normKey(t)));
   const resolvedMissingTowns = missingTownCoords.length > 0
     ? await resolveCoordsForPlaces(missingTownCoords, `${distName}, ${COUNTRY_NAMES[cc] || cc}`, cc, resolvedCenter)
     : [];
   const missingTownMap = new Map(resolvedMissingTowns.map((t) => [normKey(t.name), t]));
 
   const townZones = townNames.slice(0, 40).map((name) => {
-    const pt = osmTownMap.get(normKey(name)) || missingTownMap.get(normKey(name));
+    const pt = osmTownMap.get(normKey(name)) || p5TownMap.get(normKey(name)) || missingTownMap.get(normKey(name));
     if (!pt) return null;
     return {
       name: `${name} (Town)`,
@@ -391,7 +424,7 @@ async function resolveMasterTerritoryAsync(rawLocation, countryCode = 'IN', { ma
   const cache = loadCache();
   // Bump when the subdivision algorithm changes so a 7-day disk cache can never
   // keep serving fake pins or truncated territories after a deploy.
-  const cacheKey = `v6:${cc}:${validation.scope}:${slugLower(validation.canonicalName)}`;
+  const cacheKey = `v7:${cc}:${validation.scope}:${slugLower(validation.canonicalName)}`;
   const cached = cache.entries[cacheKey];
   if (cached && cached.ts && Date.now() - cached.ts < 7 * 86400 * 1000 && cached.data?.zones?.length > 0) {
     return { ok: true, ...cached.data, cached: true };
@@ -421,7 +454,8 @@ async function resolveMasterTerritoryAsync(rawLocation, countryCode = 'IN', { ma
       districtNames = [cap, ...districtNames.filter((d) => d.toLowerCase() !== cap.toLowerCase())];
     }
     if (districtNames.length === 0) {
-      districtNames = [`${validation.stateName} Central`];
+      const p5St = findAdminInPlaces5(validation.stateName, cc);
+      districtNames = p5St?.districts?.length ? p5St.districts : [`${validation.stateName} Central`];
     }
     const targetDistricts = districtNames.slice(0, maxStateDistricts);
     const planPromises = targetDistricts.map(async (dName) => {

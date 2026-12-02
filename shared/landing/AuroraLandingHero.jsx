@@ -1,4 +1,4 @@
-import React, { useCallback, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import OmniSearchBar from '../search/OmniSearchBar';
 import HeroBrandLockup from '../ui/HeroBrandLockup';
 import AuroraMarketRail from './AuroraMarketRail';
@@ -22,6 +22,20 @@ export default function AuroraLandingHero({
 }) {
   const heroRef = useRef(null);
   const rafRef = useRef(0);
+  const [showGlobe, setShowGlobe] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+    const w = window;
+    let id;
+    if (typeof w.requestIdleCallback === 'function') {
+      id = w.requestIdleCallback(() => setShowGlobe(true), { timeout: 350 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    id = window.setTimeout(() => setShowGlobe(true), 120);
+    return () => window.clearTimeout(id);
+  }, []);
 
   const onPointerMove = useCallback((event) => {
     if (event.pointerType === 'touch') return;
@@ -61,11 +75,13 @@ export default function AuroraLandingHero({
       onPointerLeave={onPointerLeave}
     >
       <div className="aurora__bg" aria-hidden="true">
-        <div style={{ position: 'absolute', inset: 0, opacity: 0.75, pointerEvents: 'none' }}>
-          <React.Suspense fallback={null}>
-            <LandingGlobe country={country} />
-          </React.Suspense>
-        </div>
+        {showGlobe && (
+          <div style={{ position: 'absolute', inset: 0, opacity: 0.75, pointerEvents: 'none' }}>
+            <React.Suspense fallback={null}>
+              <LandingGlobe country={country} />
+            </React.Suspense>
+          </div>
+        )}
         <span className="aurora__spotlight" />
         <span className="aurora__blob aurora__blob--a" />
         <span className="aurora__blob aurora__blob--b" />

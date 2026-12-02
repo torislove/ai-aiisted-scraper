@@ -9,6 +9,8 @@ const ICONS = {
   correction: Sparkles,
   category: Building2,
   location: MapPin,
+  district: MapPin,
+  state: MapPin,
   recent: Clock
 };
 
@@ -82,7 +84,7 @@ export default function SearchRow({
             <CornerDownLeft size={12} /> Sweep
           </span>
         )}
-        {type === 'location' && (
+        {(type === 'location' || type === 'district' || type === 'state') && (
           <span className="os-row__flag">
             <FlagSphere code={flag} size={14} />
             {flag}

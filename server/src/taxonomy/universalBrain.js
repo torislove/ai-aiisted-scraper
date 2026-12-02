@@ -658,8 +658,8 @@ function resolveQuerySync(rawQuery = '', countryCode = 'IN') {
   const clean = String(rawQuery || '').trim().toLowerCase();
   if (!clean || clean.length < 2) return null;
 
-  // Strip location suffix: "photographers in guntur" → "photographers"
-  const categoryPart = clean.replace(/\s+(?:in|near|at|around)\s+[\w\s,.-]+$/i, '').trim();
+  // Strip location suffix: "photographers in guntur" or "computer stores on troy"
+  const categoryPart = clean.replace(/\s+(?:in|near|at|around|on\s+(?!(?:rent|hire|lease|sale|emi|installment\w*|credit|cash|demand|call|wheels|site|board|line|hold|time|gold|jewellery|jewelry|property)\b))\s*[\w\s,.-]+$/i, '').trim();
   const term = categoryPart || clean;
   const termWords = term.split(/\s+/).filter(Boolean);
   const coreWords = termWords.filter((w) => !GENERIC_QUERY_MODIFIERS.has(w));

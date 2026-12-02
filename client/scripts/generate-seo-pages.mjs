@@ -29,8 +29,10 @@ async function writeStaticPage(urlPath, { title, description, content }) {
   html = replaceMeta(html, /(<meta\s+name="twitter:url"\s+content=")[^"]*("\s*\/?>)/i, canonical);
   html = replaceMeta(html, /(<meta\s+name="twitter:title"\s+content=")[^"]*("\s*\/?>)/i, title);
   html = replaceMeta(html, /(<meta\s+name="twitter:description"\s+content=")[^"]*("\s*\/?>)/i, description);
-  html = html.replace('<div id="root"></div>', `<div id="root">${content}</div>`);
-  if (!html.includes('<h1>')) throw new Error(`Static page has no heading: ${urlPath}`);
+  if (urlPath !== '/') {
+    html = html.replace('<div id="root"></div>', `<div id="root">${content}</div>`);
+    if (!html.includes('<h1>')) throw new Error(`Static page has no heading: ${urlPath}`);
+  }
   const outputFile = path.join(distRoot, urlPath === '/' ? 'index.html' : urlPath.slice(1), ...(urlPath === '/' ? [] : ['index.html']));
   await mkdir(path.dirname(outputFile), { recursive: true });
   await writeFile(outputFile, html, 'utf8');
@@ -39,18 +41,10 @@ async function writeStaticPage(urlPath, { title, description, content }) {
 
 const pageCss = `<style>.seo-static-page{max-width:920px;margin:0 auto;padding:32px 20px 64px;color:#172033;font:16px/1.65 system-ui,sans-serif}.seo-static-page nav{font-size:13px;margin-bottom:28px;color:#526078}.seo-static-page h1{font-size:clamp(30px,5vw,48px);line-height:1.12;letter-spacing:-.035em;margin:0 0 18px}.seo-static-page h2{font-size:22px;margin:34px 0 12px}.seo-static-page a{color:#0369a1;font-weight:650}.seo-static-page li{margin:6px 0}</style>`;
 const generatedPaths = [];
-const homeContent = `
-  <main id="seo-page" class="seo-static-page">
-    <h1>Search a category in a local area</h1>
-    <p>Prepare searches for publicly listed businesses across India, the United States, the United Kingdom, Australia and the UAE. Client supports focused local searches; Master supports broader territory workflows. Search results depend on available sources and may be incomplete.</p>
-    <p>These public guides come from curated market categories and supported locations—not from individual users' private searches.</p>
-    <p><a href="/directory">Browse supported markets and category-location guides</a></p>
-    <ul>${SEO_PAGES.map((page) => `<li><a href="${escapeHtml(page.path)}">${escapeHtml(page.category)} in ${escapeHtml(page.city)}, ${escapeHtml(page.countryName)}</a></li>`).join('')}</ul>
-  </main>${pageCss}`;
 generatedPaths.push(await writeStaticPage('/', {
-  title: 'Search a Category in a Local Area | Scraper.co.in',
-  description: 'Prepare local searches for publicly listed businesses in five supported markets. Browse curated category and location guides; search results may be incomplete.',
-  content: homeContent
+  title: 'Scraper.co.in — Local Business Search Across Five Markets',
+  description: 'Prepare local searches for publicly listed businesses in India, the United States, the United Kingdom, Australia and the UAE. Results depend on available sources and may be incomplete.',
+  content: ''
 }));
 
 for (const page of SEO_PAGES) {

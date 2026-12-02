@@ -21,8 +21,9 @@ import LeadsTableView from './components/views/LeadsTableView';
 import CockpitDossierDrawer from './components/dossier/CockpitDossierDrawer';
 import MissionCompleteDrawer from './components/popups/MissionCompleteDrawer';
 import { exportLeadsToVcf } from '../utils/whatsappCatalog';
-import { getSessions, deleteSession, deepEnrichVendor, deepEnrichBatch } from './api';
+import { getSessions, deleteSession, deepEnrichVendor, deepEnrichBatch, suggestSearch } from './api';
 import { useUiTheme } from '@shared/ui/uiTheme';
+import OmniSearchBar from '@shared/search/OmniSearchBar';
 
 const PENDING_LAUNCH_KEY = 'lp_pending_launch';
 
@@ -46,6 +47,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const [sessions, setSessions] = useState([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
   const [isFoldersModalOpen, setIsFoldersModalOpen] = useState(false);
+  const [cockpitSearchOpen, setCockpitSearchOpen] = useState(false);
   const autoStartRef = useRef(false);
   const hasExecutedRef = useRef(hasExecutedSearch);
   const scanningRef = useRef(false);
@@ -222,7 +224,9 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
     cleanParams.delete('autoStart');
     setSearchParams(cleanParams, { replace: true });
     if (qUrl && cUrl) {
-      handleStartSweep(pending?.subcategories, pending?.selectedZones, { query: qUrl, city: cUrl, country: ccUrl, zoneMode: modeUrl });
+      handleStartSweep(pending?.subcategories, pending?.selectedZones, {
+        query: qUrl, city: cUrl, country: ccUrl, zoneMode: modeUrl, locationMeta: pending?.locationMeta
+      });
     }
   }, [searchParams, setSearchParams, cityZones, handleStartSweep]);
 
@@ -309,14 +313,19 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
         <div className="lp-cockpit-left">
           <div className={isAurora ? 'lp-cockpit-deck-pearl' : 'lp-cockpit-deck-aurora'}>
             <CockpitMissionBar
-              query={query}
-              city={city}
-              country={country}
-              scanning={stream.scanning}
-              stopping={stream.stopping}
-              onNewSearch={handleNewSearch}
-              onStopSweep={handleStopSweep}
+              query={query} city={city} country={country}
+              scanning={stream.scanning} stopping={stream.stopping}
+              searchOpen={cockpitSearchOpen} onToggleSearch={() => setCockpitSearchOpen((v) => !v)}
+              onNewSearch={handleNewSearch} onStopSweep={handleStopSweep}
               onExportCsv={() => vault.exportCsv(`${query || 'leads'}_${city || country}.csv`)}
+              searchBarSlot={
+                <OmniSearchBar
+                  variant="aurora" query={query} setQuery={setQuery} city={city} setCity={setCity}
+                  country={country} setCountry={setCountry} suggestFn={suggestSearch}
+                  scanning={stream.scanning} onStop={handleStopSweep}
+                  onStart={(subs, payload) => { setCockpitSearchOpen(false); handleStartSweep(subs, undefined, payload); }}
+                />
+              }
             />
             <ZoneActivityHud
               activePoint={stream.activePoint}
@@ -328,7 +337,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
               onResumeSweep={handleResumeSweep}
               zonesCount={Number(stream.sweepProgress?.totalMandalsAcrossAll || stream.currentRun?.totalZones || 0)}
             />
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(148px, 1fr))', gap: 10 }}>
+            <div className="lp-cockpit-stats-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(148px, 1fr))', gap: 10 }}>
               <StatTile
                 label="Extracted Leads"
                 value={Math.max(vault.metrics.total, stream.scanning ? Number(stream.sweepProgress?.vendorsFound || 0) : 0)}

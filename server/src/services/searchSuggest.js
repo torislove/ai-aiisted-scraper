@@ -187,6 +187,7 @@ async function suggest(input = {}, countryFallback = 'IN') {
   const norm = normalizeScrapeIntent({ query: rawCleaned, country: activeCountry });
   const categoryPart = norm.query;
   const locationPart = norm.location;
+  const disambigLocRaw = norm.rawLocation || norm.location;
   const cleanedQuery = locationPart ? `${categoryPart} in ${locationPart}` : categoryPart;
 
   if (!cleanedQuery || cleanedQuery.length < 2) {
@@ -196,50 +197,83 @@ async function suggest(input = {}, countryFallback = 'IN') {
     };
   }
 
-  // Country Mismatch Auto-Detection (switch suggest taxonomy + city list to detected country)
-  const mismatch = detectCountryMismatch(cleanedQuery, activeCountry);
-  const effectiveCountry = mismatch?.detectedCountry || activeCountry;
+  // Country Mismatch Auto-Detection (checks explicit sovereign places + normalizer state codes)
+  let mismatch = detectCountryMismatch(cleanedQuery, activeCountry);
+  if (!mismatch && norm.country && norm.country !== activeCountry && isCountryEnabled(norm.country)) {
+    const meta = COUNTRY_FLAGS[norm.country] || { name: norm.country, flag: '🌐' };
+    mismatch = {
+      detectedCountry: norm.country,
+      countryName: meta.name,
+      flag: meta.flag,
+      matchedPlace: disambigLocRaw || locationPart
+    };
+  }
+  let effectiveCountry = mismatch?.detectedCountry || activeCountry;
 
   // Umbrella, NAICS & Niche Matching localized for effectiveCountry
-  const brainHit = resolveQuerySync(categoryPart, effectiveCountry);
-  const umbrella = resolveUmbrella(categoryPart, effectiveCountry);
+  let brainHit = resolveQuerySync(categoryPart, effectiveCountry);
+  let umbrella = resolveUmbrella(categoryPart, effectiveCountry);
   const classification = classifyQuery(categoryPart, effectiveCountry);
   const isDirectPassthrough = classification?.mode === 'direct_passthrough';
   const naics = (brainHit || isDirectPassthrough) ? null : resolveNaics(categoryPart);
   const commodity = resolveCommodity(categoryPart);
   const niche = resolveNiche(categoryPart);
-  const subvectors = isDirectPassthrough
+  let subvectors = isDirectPassthrough
     ? [categoryPart]
     : (brainHit?.subvectors?.length ? brainHit.subvectors : getSubvectorsForQuery(categoryPart, effectiveCountry));
 
   const titleCaseFallback = categoryPart.replace(/\b([a-z])/g, (_, ch) => ch.toUpperCase());
   const suggestions = [];
-  const primaryLabel = isDirectPassthrough
+  let primaryLabel = isDirectPassthrough
     ? titleCaseFallback
     : (brainHit?.label || umbrella?.label || umbrella?.key || commodity?.label || niche?.label || titleCaseFallback);
 
-  // Check for multi-location / homonymous places ONLY when explicit location exists or category didn't match a sector/niche
+  // Check for multi-location / homonymous places across active & enabled sovereign countries
   const hasKnownCategoryHit = Boolean(brainHit || umbrella || commodity || niche || isDirectPassthrough);
-  const targetLoc = locationPart || (!norm.correctedLocation && !hasKnownCategoryHit ? categoryPart : '');
+  const targetLoc = disambigLocRaw || (!norm.correctedLocation && !hasKnownCategoryHit ? categoryPart : '');
   const disambiguated = targetLoc.length >= 2 ? await disambiguateLocation(targetLoc, effectiveCountry) : [];
 
+  if (!mismatch && disambiguated.length > 0 && disambiguated[0].country && disambiguated[0].country !== activeCountry && isCountryEnabled(disambiguated[0].country)) {
+    const topCc = disambiguated[0].country;
+    const meta = COUNTRY_FLAGS[topCc] || { name: topCc, flag: '🌐' };
+    mismatch = {
+      detectedCountry: topCc,
+      countryName: meta.name,
+      flag: meta.flag,
+      matchedPlace: disambiguated[0].name,
+      matchedState: disambiguated[0].state || ''
+    };
+    effectiveCountry = topCc;
+    if (!isDirectPassthrough) {
+      brainHit = resolveQuerySync(categoryPart, effectiveCountry);
+      umbrella = resolveUmbrella(categoryPart, effectiveCountry);
+      subvectors = brainHit?.subvectors?.length ? brainHit.subvectors : getSubvectorsForQuery(categoryPart, effectiveCountry);
+      primaryLabel = brainHit?.label || umbrella?.label || umbrella?.key || commodity?.label || niche?.label || titleCaseFallback;
+    }
+  }
+
   if (disambiguated.length > 0) {
-    for (const d of disambiguated.slice(0, 6)) {
+    for (const d of disambiguated.slice(0, 8)) {
       const qHead = locationPart ? primaryLabel : 'Businesses';
+      const placeLabel = d.label || (d.state && !String(d.name).includes(d.state) ? `${d.name}, ${d.state}` : d.name);
+      const dCountry = d.country || effectiveCountry;
+      const dFlag = COUNTRY_FLAGS[dCountry]?.flag || '';
+      const dCountryName = COUNTRY_FLAGS[dCountry]?.name || dCountry;
       suggestions.push({
         type: 'location',
-        text: `${qHead} in ${d.label || d.name}`,
-        subtitle: `${d.label || d.name} · ${COUNTRY_FLAGS[d.country]?.name || d.country}`,
-        badge: d.badge || `${d.district || d.state} · ${d.country}`,
+        text: `${qHead} in ${placeLabel}`,
+        subtitle: `${placeLabel} · ${dFlag ? `${dFlag} ` : ''}${dCountryName}`,
+        badge: d.badge || `${d.district || d.state} · ${dCountry}`,
         category: qHead,
         city: d.name,
         parentCity: d.parentCity || d.name,
         district: d.district || '',
         state: d.state || '',
-        country: d.country || effectiveCountry,
+        mandal: d.mandal || '',
+        country: dCountry,
         coordinates: { lat: d.lat, lng: d.lng },
         isDisambiguated: true,
-        autoSwitchCountry: d.country !== activeCountry,
+        autoSwitchCountry: dCountry !== activeCountry,
         naics
       });
     }
@@ -354,7 +388,7 @@ async function suggest(input = {}, countryFallback = 'IN') {
     directives,
     detectedCountryMismatch: mismatch,
     category: { label: primaryLabel, naics, subvectors },
-    suggestions: suggestions.slice(0, 8),
+    suggestions: suggestions.slice(0, 12),
     latencyMs: Date.now() - t0
   };
 }

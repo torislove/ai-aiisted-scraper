@@ -129,8 +129,10 @@ class PolyglotOrchestrator {
     if (!rawQuery || !rawLocation) {
       throw new Error('Both query and location are required to start a sweep.');
     }
-    const ccRequested = assertCountryEnabled(country || 'IN');
-    const normalizedIntent = normalizeScrapeIntent({ query: rawQuery, location: rawLocation, country: ccRequested });
+    const rawCcRequested = assertCountryEnabled(country || 'IN');
+    const normalizedIntent = normalizeScrapeIntent({ query: rawQuery, location: rawLocation, country: rawCcRequested });
+    const metaCountry = locationMeta?.country ? String(locationMeta.country).toUpperCase() : '';
+    const ccRequested = assertCountryEnabled(metaCountry || normalizedIntent.country || rawCcRequested);
     const cleanQuery = normalizedIntent.query || rawQuery;
     const cleanLocation = normalizedIntent.location || rawLocation;
     const isIncomingMaster = Boolean(geoOverride?.isMaster);
@@ -168,9 +170,9 @@ class PolyglotOrchestrator {
 
     let geoData = geoOverride;
     if (!geoData) {
-      // Always resolve the full city zone graph. A picked suggestion pin may bias
-      // ordering/priority, but it must never collapse a city sweep to one 4 km pin.
-      geoData = await resolveZonesAsync(cleanLocation, ccRequested, { zoneMode });
+      // Always resolve the full city zone graph. A picked suggestion pin biases
+      // ordering/center and prevents wrong-state fallback, never collapsing to one pin.
+      geoData = await resolveZonesAsync(cleanLocation, ccRequested, { zoneMode, locationMeta });
       const pinLat = Number(locationMeta?.lat);
       const pinLng = Number(locationMeta?.lng);
       if (Number.isFinite(pinLat) && Number.isFinite(pinLng) && Array.isArray(geoData.zones) && geoData.zones.length > 1) {

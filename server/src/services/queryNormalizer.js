@@ -333,11 +333,12 @@ function normalizeScrapeIntent(input, locFallback = '', ccFallback = 'IN') {
 
   // 2. State codes for US and AU (only match UPPERCASE state codes OR comma/trailing state codes, never bare lowercase category words like 'pa system' or 'co working')
   const stateProbe = locRaw || qRaw;
-  const usCompoundState = /\b(New\s+Mexico|New\s+Jersey|North\s+Carolina|South\s+Carolina|Texas|California|Florida)\b/i.test(stateProbe);
+  const usCompoundState = /\b(New\s+Mexico|New\s+Jersey|North\s+Carolina|South\s+Carolina|New\s+York|New\s+Hampshire|Rhode\s+Island|West\s+Virginia|North\s+Dakota|South\s+Dakota|Texas|California|Florida|Michigan|Ohio|Alabama|Missouri|Illinois|Pennsylvania|Tennessee|Indiana|Massachusetts|Virginia|Georgia|Washington|Arizona|Colorado|Oregon|Wisconsin|Minnesota|Nevada|Utah|Maryland|Kentucky|Kansas|Louisiana|Oklahoma|Iowa|Arkansas|Mississippi|Connecticut|Nebraska|Idaho|Hawaii|Maine|Montana|Delaware|Vermont|Wyoming|Alaska)\b/i.test(stateProbe);
   const usStateMatch =
-    stateProbe.match(/(?:,\s*|\s+)(TX|CA|FL|NY|IL|GA|WA|AZ|CO|NC|OH|MI|PA|NJ|VA|MA)\b/) ||
-    stateProbe.match(/,\s*(tx|ca|fl|ny|il|ga|wa|az|co|nc|oh|mi|pa|nj|va|ma)$/i) ||
-    (locRaw ? locRaw.match(/\s+(tx|ca|fl|ny|il|ga|wa|az|co|nc|oh|mi|pa|nj|va|ma)$/i) : null);
+    stateProbe.match(/(?:,\s*|\s+)(TX|CA|FL|NY|IL|GA|WA|AZ|CO|NC|OH|MI|PA|NJ|VA|MA|AL|MO|TN|OR|WI|MN|NV|UT|MD|KY|KS|LA)\b/) ||
+    stateProbe.match(/,\s*(tx|ca|fl|ny|il|ga|wa|az|co|nc|oh|mi|pa|nj|va|ma|al|mo|tn|or|wi|mn|nv|ut|md|ky|ks|la)$/i) ||
+    (locRaw ? locRaw.match(/\s+(tx|ca|fl|ny|il|ga|wa|az|co|nc|oh|mi|pa|nj|va|ma|al|mo|tn|or|wi|mn|nv|ut|md|ky|ks|la)$/i) : null);
+  const rawLocationBeforeStateStrip = locRaw;
   if ((usStateMatch || usCompoundState) && (country === 'IN' || country === 'US')) {
     country = 'US';
     if (usStateMatch) {
@@ -371,9 +372,9 @@ function normalizeScrapeIntent(input, locFallback = '', ccFallback = 'IN') {
   }
 
   let locCorrected = false;
-  // 5. Preposition split or trailing city check if locRaw is still empty
+  // 5. Preposition split (including safe 'on' for locations while preserving commercial 'on rent/hire/lease/sale/emi/call/gold')
   if (!locRaw && qRaw) {
-    const prep = qRaw.match(/^(.*?)\s+(?:in|near|at|around|à|in\s+der)\s+(.*)$/i) || qRaw.match(/^(.*?),\s*(.*)$/);
+    const prep = qRaw.match(/^(.*?)(?:\s+(?:in|near|at|around|à|in\s+der)\s+|\s+on\s+(?!(?:rent|hire|lease|sale|emi|installment\w*|credit|cash|demand|call|wheels|site|board|line|hold|time|gold|jewellery|jewelry|property)\b)|,\s*)(.*)$/i);
     if (prep) {
       qRaw = prep[1].trim();
       locRaw = prep[2].trim();
@@ -405,7 +406,7 @@ function normalizeScrapeIntent(input, locFallback = '', ccFallback = 'IN') {
       if (normFull.changed) locCorrected = true;
       locRaw = normFull.value;
     } else {
-      const prep = locRaw.match(/^(?:.*?\s+)?(?:in|near|at|around)\s+(.*)$/i);
+      const prep = locRaw.match(/^(?:.*?\s+)?(?:(?:in|near|at|around)\s+|on\s+(?!(?:rent|hire|lease|sale|emi|installment\w*|credit|cash|demand|call|wheels|site|board|line|hold|time|gold|jewellery|jewelry|property)\b))(.*)$/i);
       if (prep) locRaw = prep[1].trim();
     }
     locRaw = locRaw.replace(/^[,\s·•|–—-]+|[,\s·•|–—-]+$/g, '').trim();
@@ -427,6 +428,7 @@ function normalizeScrapeIntent(input, locFallback = '', ccFallback = 'IN') {
   return {
     query: normQ.value || qRaw,
     location: normL.value || locRaw,
+    rawLocation: rawLocationBeforeStateStrip || locRaw,
     country: String(country || 'IN').toUpperCase(),
     directives,
     correctedQuery: normQ.changed,

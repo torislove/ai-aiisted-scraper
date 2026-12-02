@@ -31,6 +31,7 @@ import { deepEnrichBatch } from './apiMaster';
 import { exportLeadsToVcf } from '../utils/whatsappCatalog';
 import { useUiTheme } from '@shared/ui/uiTheme';
 import { getSessions, deleteSession, deepEnrichVendor } from './api';
+import MasterOmniSearchBar from './components/MasterOmniSearchBar';
 
 export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const { isAurora } = useUiTheme();
@@ -51,6 +52,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const [sessions, setSessions] = useState([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
   const [isFoldersModalOpen, setIsFoldersModalOpen] = useState(false);
+  const [cockpitSearchOpen, setCockpitSearchOpen] = useState(false);
   const [activeSubcategories, setActiveSubcategories] = useState(undefined);
   const [upgradeMessage, setUpgradeMessage] = useState('');
 
@@ -156,11 +158,14 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const handleStartSweep = useCallback(async (subs, explicitZones, overrideParams = {}) => {
     const qRun = overrideParams.query ?? query;
     const locRun = overrideParams.city ?? city;
-    const ccRun = overrideParams.country ?? country;
+    const ccRun = String(overrideParams.country ?? country).toUpperCase();
     if (!qRun?.trim() || !locRun?.trim()) {
       toast.error(`Enter category and a ${masterZones.labels.level2} or ${masterZones.labels.level1}.`);
       return;
     }
+    if (qRun !== query) setQuery(qRun);
+    if (locRun !== city) setCity(locRun);
+    if (ccRun !== country) setCountry(ccRun);
     const chosenZones = Array.isArray(explicitZones) && explicitZones.length > 0
       ? explicitZones
       : masterZones.selectedZoneNames || undefined;
@@ -248,7 +253,9 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
     if (cUrl) setCity(cUrl);
     if (ccUrl) setCountry(ccUrl);
     if (qUrl && cUrl) {
-      handleStartSweep(pending?.subcategories, pending?.selectedZones, { query: qUrl, city: cUrl, country: ccUrl });
+      handleStartSweep(pending?.subcategories, pending?.selectedZones, {
+        query: qUrl, city: cUrl, country: ccUrl, locationMeta: pending?.locationMeta
+      });
     }
   }, [searchParams, country, handleStartSweep]);
 
@@ -304,15 +311,18 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
         <div className="lp-cockpit-left">
           <div className={isAurora ? 'lp-cockpit-deck-pearl' : 'lp-cockpit-deck-aurora'}>
             <CockpitMissionBar
-              query={query}
-              city={city}
-              country={country}
-              scanning={stream.scanning}
-              stopping={stream.stopping}
-              onNewSearch={handleNewSearch}
-              onStopSweep={handleStopSweep}
-              onExportCsv={() => vault.exportCsv(`${query}_${city}_leads.csv`)}
-              isMaster
+              query={query} city={city} country={country}
+              scanning={stream.scanning} stopping={stream.stopping}
+              searchOpen={cockpitSearchOpen} onToggleSearch={() => setCockpitSearchOpen((v) => !v)}
+              onNewSearch={handleNewSearch} onStopSweep={handleStopSweep}
+              onExportCsv={() => vault.exportCsv(`${query}_${city}_leads.csv`)} isMaster
+              searchBarSlot={
+                <MasterOmniSearchBar
+                  variant="aurora" query={query} setQuery={setQuery} city={city} setCity={setCity}
+                  country={country} setCountry={setCountry} scanning={stream.scanning} onStop={handleStopSweep}
+                  onStart={(subs, payload) => { setCockpitSearchOpen(false); handleStartSweep(subs, undefined, payload); }}
+                />
+              }
             />
 
             <ZoneActivityHud
@@ -327,7 +337,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
               isMaster
             />
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(148px, 1fr))', gap: 10 }}>
+            <div className="lp-cockpit-stats-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(148px, 1fr))', gap: 10 }}>
               <StatTile
                 label="Territory Leads"
                 value={Math.max(vault.metrics.total, stream.scanning ? Number(stream.sweepProgress?.vendorsFound || 0) : 0)}

@@ -504,6 +504,12 @@
   color: #1c1206;
 }
 
+.os-sheet--dark .os-sheet__notice {
+  border-color: rgba(16, 185, 129, 0.35);
+  background: rgba(16, 185, 129, 0.14);
+  color: #6ee7b7;
+}
+
 .os-sheet--dark .os-state__title {
   color: #f8fafc;
 }

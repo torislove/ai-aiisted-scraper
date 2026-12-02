@@ -1808,3 +1808,93 @@ body .ln-nav .lx-account-menu .lx-account-head small {
     scroll-behavior: auto !important;
   }
 }
+
+/* Mobile Cockpit Mission Bar + Filter Search Alignment (320px - 767px) */
+.lp-mission-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.lp-mission-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.lp-mission-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.lp-mission-pill__q {
+  font-size: 12.5px;
+  font-weight: 750;
+  color: #f8fafc;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lp-mission-pill__c {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: #cbd5e1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lp-mission-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.v2-filter-search {
+  min-width: 195px;
+  max-width: 250px;
+  height: 30px;
+  padding: 0 8px;
+}
+@media (max-width: 767px) {
+  .lp-cockpit-deck-aurora {
+    padding: 10px;
+    border-radius: 14px;
+    margin-bottom: 10px;
+  }
+  .lp-mission-row {
+    align-items: stretch;
+  }
+  .lp-mission-pill {
+    flex: 1 1 100%;
+  }
+  .lp-mission-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .lp-cockpit-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+}
+@media (max-width: 640px) {
+  .v2-filter-search {
+    min-width: 0;
+    max-width: none;
+    width: 100%;
+    flex: 1 1 100%;
+    height: 38px;
+    padding: 0 10px;
+  }
+  .v2-filter-search input {
+    font-size: 16px !important;
+  }
+}

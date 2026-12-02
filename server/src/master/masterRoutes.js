@@ -13,7 +13,9 @@ const {
   startMasterSweep
 } = require('./masterOrchestrator');
 const { MASTER_ADMIN_PACK, getCountryAdminLabels } = require('./adminRegistry');
-const { assertCountryEnabled, getEnabledCountryCodes } = require('../countryRegistry');
+const { assertCountryEnabled, getEnabledCountryCodes, isCountryEnabled } = require('../countryRegistry');
+const { disambiguateLocation } = require('../geo/locationDisambiguator');
+const { normalizeScrapeIntent } = require('../services/queryNormalizer');
 const auth = require('../auth');
 const searchUsage = require('../services/searchUsage');
 const {
@@ -27,33 +29,80 @@ function registerMasterRoutes(app, orchestrator) {
     res.json({ ok: true, country: cc, labels: getCountryAdminLabels(cc) });
   });
 
-  app.get('/api/master/geo/suggest', (req, res) => {
+  app.get('/api/master/geo/suggest', async (req, res) => {
     try {
-      const q = String(req.query.q || '').trim();
+      const rawQ = String(req.query.q || '').trim();
       const cc = assertCountryEnabled(req.query.country || 'IN');
       const limit = Math.min(25, Math.max(1, Number(req.query.limit || 12)));
-      let suggestions = suggestMasterLocations(q, cc, limit);
+      const norm = normalizeScrapeIntent({ query: rawQ, country: cc });
+      const q = norm.rawLocation || norm.location || rawQ;
+      const categoryHead = norm.location ? norm.query : '';
+
+      let suggestions = suggestMasterLocations(q, cc, limit).map((s) => ({
+        ...s,
+        category: categoryHead || undefined,
+        autoSwitchCountry: false
+      }));
       let detectedCountryMismatch = null;
+
+      if (q.length >= 2) {
+        const seen = new Set(suggestions.map((s) => `${s.name}:${s.country}`.toLowerCase()));
+        const disambig = await disambiguateLocation(q, cc);
+        for (const d of disambig) {
+          const dCc = String(d.country || cc).toUpperCase();
+          if (!isCountryEnabled(dCc)) continue;
+          const labels = getCountryAdminLabels(dCc);
+          const hasDist = Boolean(d.district && d.district !== d.state);
+          const canonicalTarget = hasDist
+            ? `${d.district}${d.state ? `, ${d.state}` : ''}`
+            : (d.state ? `${d.name}, ${d.state}` : d.name);
+          const key = `${canonicalTarget}:${dCc}`.toLowerCase();
+          if (seen.has(key)) continue;
+          seen.add(key);
+          suggestions.push({
+            name: canonicalTarget,
+            displayName: hasDist ? `${d.district}, ${d.state} (${d.name})` : canonicalTarget,
+            city: d.name,
+            state: d.state || '',
+            stateName: d.state || '',
+            district: d.district || '',
+            hqCity: d.name,
+            country: dCc,
+            scope: 'district',
+            category: categoryHead || undefined,
+            coordinates: Number.isFinite(d.lat) ? { lat: d.lat, lng: d.lng } : undefined,
+            isDisambiguated: true,
+            autoSwitchCountry: dCc !== cc,
+            badge: `${d.state || dCc} · ${dCc}`,
+            subtitle: `${d.name} · ${hasDist ? `${d.district}, ` : ''}${d.state || dCc} · ${labels.level2} Sweep`
+          });
+        }
+      }
+
       if (suggestions.length === 0 && q.length >= 2) {
         const globalHits = [];
         for (const market of getEnabledCountryCodes()) {
           if (market === cc) continue;
           for (const hit of suggestMasterLocations(q, market, limit)) {
-            globalHits.push({ ...hit, autoSwitchCountry: true });
+            globalHits.push({ ...hit, category: categoryHead || undefined, autoSwitchCountry: true });
           }
         }
         if (globalHits.length > 0) {
           suggestions = globalHits.slice(0, limit);
-          const topCc = globalHits[0].country;
-          detectedCountryMismatch = { detectedCountry: topCc, matchedPlace: globalHits[0].name };
         }
       }
+
+      if (suggestions.length > 0 && suggestions[0].country && suggestions[0].country !== cc) {
+        const topCc = suggestions[0].country;
+        detectedCountryMismatch = { detectedCountry: topCc, matchedPlace: suggestions[0].city || suggestions[0].name };
+      }
+
       res.json({
         ok: true,
         country: detectedCountryMismatch?.detectedCountry || cc,
         detectedCountryMismatch,
         labels: getCountryAdminLabels(detectedCountryMismatch?.detectedCountry || cc),
-        suggestions
+        suggestions: suggestions.slice(0, limit)
       });
     } catch (err) {
       res.status(err.statusCode || 400).json({ ok: false, error: err.message });
@@ -133,10 +182,13 @@ function registerMasterRoutes(app, orchestrator) {
         } : (reservation.resume ? sourceLimits : {});
         searchUsage.setLimits(uid, key, limits);
       }
+      const metaCountry = body.locationMeta?.country && isCountryEnabled(body.locationMeta.country)
+        ? String(body.locationMeta.country).toUpperCase()
+        : '';
       const result = await startMasterSweep({
         query: body.query || body.category,
         location: body.location || body.city,
-        country: body.country || 'IN',
+        country: metaCountry || body.country || 'IN',
         subcategories: body.subcategories,
         selectedZones: body.selectedZones,
         resumeSessionId: body.resumeSessionId || body.sessionId,

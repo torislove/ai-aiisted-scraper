@@ -6,6 +6,7 @@
 
 import React, { useEffect } from 'react';
 import SinglePageLanding from '@shared/landing/SinglePageLanding';
+import MasterOmniSearchBar from '../components/MasterOmniSearchBar';
 import { apiBase, suggestSearch } from '../api';
 import { useExtension } from '../context/extensionState';
 import {
@@ -59,6 +60,19 @@ export default function LandingHome() {
       apiBase={apiBase || '/api'}
       suggestFn={suggestSearch}
       isMaster={masterActive}
+      customSearchBar={masterActive ? ({ query, setQuery, city, setCity, country, setCountry, launchCockpitSearch }) => (
+        <MasterOmniSearchBar
+          variant="aurora"
+          ctaLabel="Find leads"
+          query={query}
+          setQuery={setQuery}
+          city={city}
+          setCity={setCity}
+          country={country}
+          setCountry={setCountry}
+          onStart={(subs, payload) => launchCockpitSearch(subs, payload)}
+        />
+      ) : null}
       onOpenClientWorkspace={(nav, path) => openEdition('client', nav, path)}
       onOpenMasterWorkspace={(nav, path) => openEdition('master', nav, path)}
       onOpenPortalLogin={(role, nav, mode) => openPortalLogin(role, nav, mode)}
