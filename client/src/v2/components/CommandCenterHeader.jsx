@@ -210,15 +210,15 @@ export default function CommandCenterHeader({
           <div
             style={{
               width: '100%',
-              maxWidth: 1380,
+              maxWidth: '100%',
               margin: '0 auto',
               display: 'grid',
               gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
               alignItems: 'center',
-              gap: 12
+              gap: 10
             }}
           >
-          <div className="v2-cmd-brand" style={{ gap: 6 }}>
+          <div className="v2-cmd-brand" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap', justifySelf: 'start', minWidth: 0 }}>
             <button
               type="button"
               onClick={goBack}
@@ -349,9 +349,10 @@ export default function CommandCenterHeader({
             </LiquidButton>
           </nav>
 
-          <div className="v2-cmd-top-status">
+          <div className="v2-cmd-top-status" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'nowrap', gap: 6, justifySelf: 'end', minWidth: 0, whiteSpace: 'nowrap' }}>
             <button
               type="button"
+              className="lp-cmd-kbd"
               onClick={() => window.dispatchEvent(new Event('open-command-palette'))}
               title="Open Quick Navigation & Keyboard Shortcuts (Ctrl+K)"
               style={{
@@ -363,7 +364,6 @@ export default function CommandCenterHeader({
                 color: '#334155',
                 fontSize: 11,
                 fontWeight: 700,
-                display: 'inline-flex',
                 alignItems: 'center',
                 gap: 4,
                 cursor: 'pointer'

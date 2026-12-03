@@ -1970,14 +1970,65 @@ body .ln-nav .lx-account-menu .lx-account-head small {
   display: none !important;
 }
 .v2-cmd-top.lp-cockpit-header-classic {
+  padding: 8px 14px !important;
+  height: auto !important;
+  min-height: 54px !important;
   background: rgba(255, 255, 255, 0.96) !important;
   border-bottom: 1px solid #e2e8f0 !important;
   color: #0b1220 !important;
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04) !important;
 }
-.lp-cockpit-header-classic .v2-cmd-brand,
+@media (min-width: 768px) {
+  .v2-cmd-top.lp-cockpit-header-classic {
+    height: 60px !important;
+    min-height: 60px !important;
+    padding: 0 18px !important;
+    display: flex !important;
+    align-items: center !important;
+  }
+}
+.lp-cockpit-header-classic .v2-cmd-brand {
+  color: #0b1220 !important;
+  flex-wrap: nowrap !important;
+  white-space: nowrap !important;
+}
 .lp-cockpit-header-classic .v2-cmd-top-status {
   color: #0b1220 !important;
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 6px !important;
+  min-width: 0 !important;
+  white-space: nowrap !important;
+}
+.lp-cockpit-header-classic .lx-account-pill {
+  flex-shrink: 0 !important;
+  max-width: 210px !important;
+}
+.lp-cockpit-header-classic .lx-account-meta b {
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+}
+.lp-cmd-kbd {
+  display: inline-flex;
+}
+@media (max-width: 1460px) {
+  .lp-cmd-kbd {
+    display: none !important;
+  }
+}
+@media (max-width: 1220px) {
+  .lp-cockpit-header-classic .v2-cmd-brand button > span {
+    display: none;
+  }
+  .lp-cockpit-header-classic .is-nav-link {
+    padding: 0 8px !important;
+    font-size: 11.5px !important;
+  }
 }
 .lp-cockpit-header-classic .is-nav-link {
   color: #475569 !important;
