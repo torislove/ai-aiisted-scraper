@@ -165,23 +165,75 @@ export function CrmBrandLogo({ id = 'custom_webhook', size = 28 }) {
   const glyph = () => {
     switch (id) {
       case 'hubspot':
-        return <svg {...svgProps}><circle cx="15" cy="9" r="3" /><circle cx="6.5" cy="14.5" r="2.2" /><circle cx="16.5" cy="18" r="2" /><path d="M12.7 10.9 8.5 13.4M15.4 12v4M15 3v3" /></svg>;
+        return (
+          <svg width={s} height={s} viewBox="0 0 24 24" fill="none">
+            <circle cx="14.5" cy="10.5" r="3.4" stroke="#ff7a59" strokeWidth="2.2" />
+            <circle cx="14.5" cy="4" r="1.6" fill="#ff7a59" />
+            <circle cx="20" cy="15.5" r="1.8" fill="#ff7a59" />
+            <circle cx="7" cy="15.5" r="2.3" stroke="#ff7a59" strokeWidth="2" />
+            <path d="M14.5 5.6v1.5M12 12.6l-3 1.8M17.2 12.5l1.8 1.8" stroke="#ff7a59" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+        );
       case 'salesforce':
-        return <svg {...svgProps}><path d="M6.5 17h10.2a3.8 3.8 0 0 0 .5-7.5A4.6 4.6 0 0 0 8.8 8 4 4 0 0 0 6.5 17z" /></svg>;
+        return (
+          <svg width={s} height={s} viewBox="0 0 24 24" fill="none">
+            <path d="M6.8 17.5h10.4a3.7 3.7 0 0 0 .6-7.35A4.7 4.7 0 0 0 9.1 8.4a3.9 3.9 0 0 0-2.3 9.1Z" fill="#00a1e0" fillOpacity="0.18" stroke="#00a1e0" strokeWidth="2" strokeLinejoin="round" />
+            <path d="M9.5 13.5h5" stroke="#00a1e0" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
+        );
       case 'zoho':
-        return <svg {...svgProps}><rect x="3" y="6" width="8.5" height="12" rx="2" /><rect x="12.5" y="6" width="8.5" height="12" rx="2" /><path d="M5.5 10h3.5l-3.5 4h3.5" /></svg>;
+        return (
+          <svg width={s} height={s} viewBox="0 0 24 24" fill="none">
+            <rect x="2.5" y="7" width="4.4" height="10" rx="1.2" fill="#e42527" />
+            <rect x="7.4" y="5.5" width="4.4" height="10" rx="1.2" fill="#059669" />
+            <rect x="12.3" y="7" width="4.4" height="10" rx="1.2" fill="#0284c7" />
+            <rect x="17.2" y="5.5" width="4.4" height="10" rx="1.2" fill="#d97706" />
+          </svg>
+        );
       case 'pipedrive':
-        return <svg {...svgProps}><path d="M9 19V7.5a3.5 3.5 0 0 1 7 0V11a3.5 3.5 0 0 1-3.5 3.5H9" /></svg>;
+        return (
+          <svg width={s} height={s} viewBox="0 0 24 24" fill="none">
+            <circle cx="12" cy="12" r="9" fill="#017737" />
+            <path d="M9.5 17V8.2h3.4a2.8 2.8 0 0 1 0 5.6H9.5" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        );
       case 'freshsales':
-        return <svg {...svgProps}><path d="M12 3a9 9 0 0 1 9 9v9h-9a9 9 0 0 1 0-18z" /><path d="M9.5 14.5 12 12l2.5 2.5" /></svg>;
+        return (
+          <svg width={s} height={s} viewBox="0 0 24 24" fill="none">
+            <path d="M12 3a9 9 0 0 1 9 9v7.2a1.8 1.8 0 0 1-1.8 1.8H12a9 9 0 0 1 0-18Z" fill="#139a6e" fillOpacity="0.18" stroke="#139a6e" strokeWidth="2" />
+            <path d="M9 14.5 12 11l3 3.5" stroke="#139a6e" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        );
       case 'leadsquared':
-        return <svg {...svgProps}><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M9 9v6h5M15 8h2v2" /></svg>;
+        return (
+          <svg width={s} height={s} viewBox="0 0 24 24" fill="none">
+            <rect x="3.5" y="3.5" width="17" height="17" rx="4" fill="#0284c7" fillOpacity="0.15" stroke="#0284c7" strokeWidth="2" />
+            <path d="M8.5 8.5v7h5.5" stroke="#0284c7" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+            <rect x="14.5" y="7.5" width="2.8" height="2.8" rx="0.7" fill="#0284c7" />
+          </svg>
+        );
       case 'google_sheets':
-        return <svg {...svgProps}><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M4 9h16M4 15h16M10 9v12" /></svg>;
+        return (
+          <svg width={s} height={s} viewBox="0 0 24 24" fill="none">
+            <path d="M6 3h8l5 5v12a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 20V4.5A1.5 1.5 0 0 1 6 3Z" fill="#0f9d58" fillOpacity="0.16" stroke="#0f9d58" strokeWidth="1.9" strokeLinejoin="round" />
+            <path d="M14 3v5h5M7.5 12h9M7.5 15.5h9M11.5 12v6" stroke="#0f9d58" strokeWidth="1.7" strokeLinecap="round" />
+          </svg>
+        );
       case 'automation':
-        return <svg {...svgProps}><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg>;
+        return (
+          <svg width={s} height={s} viewBox="0 0 24 24" fill="none">
+            <path d="M13.5 2.5 4.5 14h6.8l-1 7.5 9.2-11.5h-6.8l.8-7.5Z" fill="#ff4f00" fillOpacity="0.18" stroke="#ff4f00" strokeWidth="2" strokeLinejoin="round" />
+          </svg>
+        );
       default:
-        return <svg {...svgProps}><path d="M18 16.5a3.5 3.5 0 0 1-4.8-3.2M6 16.5a3.5 3.5 0 0 0 4.8-3.2M12 7a3.5 3.5 0 1 1 0 7" /><circle cx="12" cy="5.5" r="1.5" /><circle cx="6.5" cy="17.5" r="1.5" /><circle cx="17.5" cy="17.5" r="1.5" /></svg>;
+        return (
+          <svg width={s} height={s} viewBox="0 0 24 24" fill="none">
+            <circle cx="12" cy="5.5" r="2.1" stroke="#0b1220" strokeWidth="1.9" />
+            <circle cx="6.5" cy="17.5" r="2.1" stroke="#0b1220" strokeWidth="1.9" />
+            <circle cx="17.5" cy="17.5" r="2.1" stroke="#0b1220" strokeWidth="1.9" />
+            <path d="M12 7.6v4.2m0 0-4.1 4.2m4.1-4.2 4.1 4.2" stroke="#0b1220" strokeWidth="1.9" strokeLinecap="round" />
+          </svg>
+        );
     }
   };
 

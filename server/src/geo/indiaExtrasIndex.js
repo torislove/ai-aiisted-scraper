@@ -302,10 +302,56 @@ async function getDistrictSettlementsFromIndiaExtras(districtName, stateName = '
   return { mandals, towns, villages };
 }
 
+async function getIndiaSettlementsInBbox(bounds) {
+  if (!bounds) return [];
+  const out = [];
+  const seen = new Set();
+  const shardChars = [...'abcdefghijklmnopqrstuvwxyz', '_'];
+  for (const ch of shardChars) {
+    const shard = await loadAlphaShard(ch);
+    if (!shard || !Array.isArray(shard.rows)) continue;
+    for (const row of shard.rows) {
+      if (!_inBounds(row.lat, row.lng, bounds)) continue;
+      const nk = _normAdminName(row.name);
+      if (!nk || seen.has(nk)) continue;
+      seen.add(nk);
+      const placeTag = row.fcode === 'PPLA' || row.fcode === 'PPLA2' ? 'suburb' : (row.fcode === 'PPLX' ? 'quarter' : 'neighbourhood');
+      out.push({
+        name: row.name,
+        lat: row.lat,
+        lng: row.lng,
+        placeTag,
+        source: 'in_extras',
+        weight: row.fcode === 'PPLX' ? 92 : 84
+      });
+    }
+  }
+  const pinIdx = loadPinIndex();
+  if (pinIdx && Array.isArray(pinIdx.list)) {
+    for (const row of pinIdx.list) {
+      if (!_inBounds(row.lat, row.lng, bounds)) continue;
+      const area = String(row.area || '').trim();
+      const nk = _normAdminName(area);
+      if (!nk || seen.has(nk)) continue;
+      seen.add(nk);
+      out.push({
+        name: area,
+        lat: row.lat,
+        lng: row.lng,
+        placeTag: 'neighbourhood',
+        source: 'in_pin',
+        weight: 82
+      });
+    }
+  }
+  return out;
+}
+
 module.exports = {
   lookupIndiaPin,
   lookupIndiaPinPrefix,
   lookupIndiaAlphaExact,
   lookupIndiaAlphaPrefix,
-  getDistrictSettlementsFromIndiaExtras
+  getDistrictSettlementsFromIndiaExtras,
+  getIndiaSettlementsInBbox
 };

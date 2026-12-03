@@ -231,6 +231,35 @@ export default function AdminConsole({ onLogout }) {
     }
   }, []);
 
+  const syncVault = useCallback(async () => {
+    try {
+      const res = await adminFetch('/api/admin/vault/sync-all', { method: 'POST' });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.error || 'Vault sync failed');
+      toast.success(`Synced ${json.totalFolders} folders (${json.totalLeadsSynced} leads) to Admin Vault`);
+      fetchStatic();
+    } catch (err) {
+      toast.error(err.message || 'Vault sync failed');
+    }
+  }, [fetchStatic]);
+
+  const pushFolder = useCallback(async (folder, payload) => {
+    try {
+      const res = await adminFetch('/api/admin/folders/' + encodeURIComponent(folder.id) + '/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload || {})
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.error || 'Push failed');
+      toast.success(`Pushed ${json.delivered || json.totalRequested || 0} leads (${json.targetType})`);
+      return true;
+    } catch (err) {
+      toast.error(err.message || 'Push failed');
+      return false;
+    }
+  }, []);
+
   const exportFolder = useCallback(async (folder) => {
     try {
       const res = await adminFetch('/api/folders/' + encodeURIComponent(folder.id) + '/export');
@@ -346,7 +375,7 @@ export default function AdminConsole({ onLogout }) {
                 />
               ) : null}
               {active === 'clients' ? <ClientsPanel clients={bundle.clients} loading={loading} onCreate={createClient} onResetCode={resetClientCode} onApprovePlan={approvePlanRequest} /> : null}
-              {active === 'vault' ? <VaultPanel folders={bundle.folders} loading={loading} onExport={exportFolder} /> : null}
+              {active === 'vault' ? <VaultPanel folders={bundle.folders} sweeps={sweeps} loading={loading} onExport={exportFolder} onSyncVault={syncVault} onPushFolder={pushFolder} /> : null}
               {active === 'popups' ? <PopupsControlPanel /> : null}
               {active === 'pricing' ? <PricingControlPanel /> : null}
               {active === 'extensions' ? <ExtensionsApiPanel /> : null}

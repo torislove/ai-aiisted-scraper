@@ -166,8 +166,109 @@ function pumpMatchingVaultLeads({
   return { pumpedCount: pumpedLeads.length, pumpedLeads };
 }
 
+function collectMatchingVaultLeads({
+  query,
+  city,
+  country = 'IN',
+  queriesToRun = [],
+  maxPump = 2500,
+  withinBoundsFn = null
+} = {}) {
+  if (!query || !city) return [];
+  const allVaultLeads = store.getAllVendors({ includeHidden: true });
+  if (!Array.isArray(allVaultLeads) || allVaultLeads.length === 0) return [];
+  const tokens = buildCategoryMatchTokens(query, queriesToRun);
+  const specificity = typeof classifyQuery === 'function' ? classifyQuery(query, country) : null;
+  const seen = new Set();
+  const matched = [];
+  for (let i = allVaultLeads.length - 1; i >= 0; i--) {
+    const candidate = allVaultLeads[i];
+    if (matched.length >= maxPump) break;
+    if (!candidate || !candidate.name) continue;
+    if (!cityMatches(candidate, city, country)) continue;
+    if (typeof withinBoundsFn === 'function' && !withinBoundsFn(candidate)) continue;
+    if (!matchesCategoryTree(candidate, specificity, tokens)) continue;
+    const dedupeKey = `${norm(candidate.name)}|${String(candidate.phone || '').replace(/\D/g, '').slice(-8) || norm(candidate.website || candidate.address || '')}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    matched.push({ candidate, dedupeKey });
+  }
+  return matched;
+}
+
+async function pumpMatchingVaultLeadsOrganic({
+  query,
+  city,
+  country = 'IN',
+  queriesToRun = [],
+  sessionId,
+  ownerUserId = 'default',
+  searchSandboxId = '',
+  sseAudience = {},
+  maxPump = 2500,
+  batchSize = 20,
+  intervalMs = 450,
+  signal = null,
+  withinBoundsFn = null,
+  onLeadPumped = null
+} = {}) {
+  if (!query || !city || !sessionId) return { pumpedCount: 0, pumpedLeads: [] };
+  const matched = collectMatchingVaultLeads({ query, city, country, queriesToRun, maxPump, withinBoundsFn });
+  if (matched.length === 0) return { pumpedCount: 0, pumpedLeads: [] };
+
+  const presentSubcategory = Array.isArray(queriesToRun) && queriesToRun[0] ? queriesToRun[0] : query;
+  const pumpedLeads = [];
+  for (let i = 0; i < matched.length; i += batchSize) {
+    if (signal?.aborted) break;
+    const chunk = matched.slice(i, i + batchSize);
+    for (const { candidate, dedupeKey } of chunk) {
+      if (signal?.aborted) break;
+      const clonedId = `vlt_${crypto.createHash('sha1').update(`${sessionId}|${candidate.id || dedupeKey}`).digest('hex').slice(0, 14)}`;
+      const cloned = {
+        ...candidate,
+        id: clonedId,
+        sessionId,
+        ownerUserId,
+        searchSandboxId: searchSandboxId || candidate.searchSandboxId || '',
+        searchQuery: query,
+        query,
+        subcategory: presentSubcategory,
+        matchedSubcategory: presentSubcategory,
+        userHidden: false,
+        vaultPumped: true,
+        organicServerSync: true,
+        scrapedAt: new Date().toISOString()
+      };
+      try {
+        const saved = store.saveVendor(cloned, sessionId);
+        const baseLead = (saved && saved.lead) ? saved.lead : cloned;
+        if (baseLead && baseLead.userHidden) baseLead.userHidden = false;
+        const out = {
+          ...baseLead,
+          sessionId,
+          ownerUserId,
+          searchSandboxId: searchSandboxId || baseLead.searchSandboxId || '',
+          searchQuery: query,
+          userHidden: false,
+          vaultPumped: true,
+          organicServerSync: true
+        };
+        sse.broadcastVendor(out, sessionId, sseAudience);
+        if (typeof onLeadPumped === 'function') onLeadPumped(out);
+        pumpedLeads.push(out);
+      } catch (_) {}
+    }
+    if (i + batchSize < matched.length && !signal?.aborted) {
+      await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    }
+  }
+  return { pumpedCount: pumpedLeads.length, pumpedLeads };
+}
+
 module.exports = {
   pumpMatchingVaultLeads,
+  pumpMatchingVaultLeadsOrganic,
+  collectMatchingVaultLeads,
   buildCategoryMatchTokens,
   cityMatches
 };

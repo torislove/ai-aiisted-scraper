@@ -25,7 +25,7 @@ const { parseAddress } = require('./services/addressParser');
 const HardwareSafetyEngine = require('./services/hardwareSafety');
 const { applyResourceProfile } = require('./services/concurrency');
 const { createSweepEtaTracker } = require('./services/sweepEta');
-const { pumpMatchingVaultLeads } = require('./services/vaultPrePump');
+const { pumpMatchingVaultLeadsOrganic } = require('./services/vaultPrePump');
 const folderStore = require('./folderStore');
 const store = require('./store');
 const sse = require('./sse');
@@ -340,11 +340,11 @@ class PolyglotOrchestrator {
     sse.broadcastStatus(startPayload, sessionId, sseAudience);
     sse.broadcastProgress(startPayload, sessionId, sseAudience);
 
-    // Non-blocking Wave-0 Admin Vault Pre-Pump (ZERO zone caching, ZERO zone skipping).
-    // Immediately streams matching verified leads from the permanent Admin Master Vault
-    // (exact category + umbrella/subcategory tree) while 100% of live zone-to-zone scraping runs next.
+    // Non-blocking Organic Vault Drip (ZERO zone caching, ZERO zone skipping).
+    // Paced waves stream matching already-scraped server leads organically alongside
+    // live zone-to-zone scraping without triggering maxLeads early-abort.
     try {
-      const pumped = pumpMatchingVaultLeads({
+      pumpMatchingVaultLeadsOrganic({
         query: cleanQuery,
         city: resolvedCity,
         country: cc,
@@ -353,23 +353,22 @@ class PolyglotOrchestrator {
         ownerUserId: cleanOwnerId,
         searchSandboxId,
         sseAudience,
+        signal,
         withinBoundsFn: (l) => isWithinCityBounds(l, resolvedCity, geoData),
-        onLeadPumped: (lead) => {
+        onLeadPumped: () => {
           session.leadsHarvested = (session.leadsHarvested || 0) + 1;
-          if (extractEmails && (!lead.email || !lead.phone)) {
-            try { queueLeadEnrichment(lead, sessionId, sseAudience); } catch (_) {}
-          }
         }
-      });
-      if (pumped.pumpedCount > 0) {
-        sse.broadcastProgress({
-          sessionId,
-          status: 'running',
-          vendorsFound: session.leadsHarvested,
-          vaultPumpedCount: pumped.pumpedCount,
-          message: `Pumped ${pumped.pumpedCount} verified leads from vault — live zone-to-zone sweep running across all ${zones.length} zones`
-        }, sessionId, sseAudience);
-      }
+      }).then((pumped) => {
+        if (pumped?.pumpedCount > 0 && !signal.aborted) {
+          sse.broadcastProgress({
+            sessionId,
+            status: 'running',
+            vendorsFound: session.leadsHarvested,
+            vaultPumpedCount: pumped.pumpedCount,
+            message: `Organically synced ${pumped.pumpedCount} verified leads from vault alongside live zone sweep`
+          }, sessionId, sseAudience);
+        }
+      }).catch(() => {});
     } catch (_) {
       // Never disturb the live zone-to-zone sweep
     }
@@ -720,7 +719,7 @@ class PolyglotOrchestrator {
             const isMasterMandalZone = Boolean(geoOverride?.isMaster) && zone.stage === 'mandals';
             const zoneDeadlineMs = isVillageZone
               ? 10000
-              : (isMasterCoreZone ? 18000 : (isMasterMandalZone ? 14000 : (zoneMode === 'all' ? 16000 : 12000)));
+              : (isMasterCoreZone ? 18000 : (isMasterMandalZone ? 14000 : (zoneMode === 'all' ? 22000 : 16000)));
             const zoneAbort = new AbortController();
             const zoneSignal = zoneAbort.signal;
             const onParentAbort = () => zoneAbort.abort();
@@ -730,7 +729,7 @@ class PolyglotOrchestrator {
             // Blazing Two-Tier Zone Harvest with strict per-zone deadline so progress never stalls:
             const zoneRadiusM = Math.max(2500, Math.round((zone.radiusKm || 2.2) * 1400));
             const allZoneQueries = queriesToRun && queriesToRun.length > 0 ? queriesToRun : [cleanQuery];
-            const tier1Queries = allZoneQueries.slice(0, isVillageZone ? 2 : (isMasterCoreZone ? 4 : 3));
+            const tier1Queries = allZoneQueries.slice(0, isVillageZone ? 2 : (isMasterCoreZone ? 4 : (isMasterMandalZone ? 3 : 5)));
             const tier2Queries = (!isVillageZone && (zIdx === 0 || zIdx === 4)) ? allZoneQueries.slice(3, 5) : [];
             const gmapZoneQueries = tier2Queries.length > 0 ? [...tier1Queries, ...tier2Queries] : tier1Queries;
 
@@ -762,8 +761,8 @@ class PolyglotOrchestrator {
                 baseCity: zoneBaseLoc,
                 countryCode: cc,
                 radius: Math.max(4000, zoneRadiusM),
-                maxPages: isMasterCoreZone ? 3 : 2,
-                secondaryMaxPages: 1,
+                maxPages: isMasterCoreZone ? 3 : (isVillageZone || isMasterMandalZone ? 2 : (zoneMode === 'all' ? 4 : 3)),
+                secondaryMaxPages: (!isVillageZone && !isMasterMandalZone) ? 2 : 1,
                 concurrency: gmapDirectConcurrency,
                 signal: zoneSignal,
                 onLead: (raw) => zoneOnLead(raw, raw.matchedSubcategory || tier1Queries[0] || cleanQuery)

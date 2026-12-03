@@ -13,7 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const { resolveCityBoundary, classifyCityTierLabel } = require('./osmPolygon');
 const { queryNearbyPlaces, findPlaceByName } = require('./geonamesIndex');
-const { findPlaceCoords5 } = require('./places5Index');
+const { findPlaceCoords5, getPlacesInBbox5 } = require('./places5Index');
 const { fetchQleverOsmZones, fetchOverpassWards, fetchWikipediaPlaces } = require('./externalHarvesters');
 const { buildCityZonePlan } = require('./coveragePlanner');
 const { COUNTRY_CENTROIDS } = require('./worldCountries');
@@ -22,7 +22,7 @@ const DB_DIR = process.env.STORAGE_ROOT
   ? require('path').resolve(process.env.STORAGE_ROOT, 'db')
   : path.resolve(__dirname, '../../db');
 const CACHE_FILE = path.join(DB_DIR, 'geo_cache.json');
-const GEO_CACHE_VERSION = 4;
+const GEO_CACHE_VERSION = 6;
 
 const memoryCache = new Map();
 const inFlight = new Map();
@@ -106,7 +106,7 @@ function formatModeResult(entry, zoneMode = 'smart', cached = false) {
   };
 }
 
-const { lookupIndiaPin } = require('./indiaExtrasIndex');
+const { lookupIndiaPin, getIndiaSettlementsInBbox } = require('./indiaExtrasIndex');
 
 async function resolveDynamicCity(
   location,
@@ -189,16 +189,19 @@ async function resolveDynamicCity(
     const useCuratedMetroBounds = Boolean(
       curatedBounds && (!boundary?.bounds || boundary.bounds.areaKm2 < curatedBounds.areaKm2 * 0.45)
     );
+    const fallbackPop = Number(offlineFallbackHit?.pop || 0);
+    const fallbackDeg = fallbackPop >= 1000000 ? 0.22 : (fallbackPop >= 250000 ? 0.14 : 0.08);
+    const fallbackKm = Math.round(fallbackDeg * 222);
     const bounds = useCuratedMetroBounds
       ? curatedBounds
       : boundary?.bounds || {
-          minLat: center.lat - 0.08,
-          maxLat: center.lat + 0.08,
-          minLng: center.lng - 0.08,
-          maxLng: center.lng + 0.08,
-          heightKm: 18,
-          widthKm: 18,
-          areaKm2: 320
+          minLat: center.lat - fallbackDeg,
+          maxLat: center.lat + fallbackDeg,
+          minLng: center.lng - fallbackDeg,
+          maxLng: center.lng + fallbackDeg,
+          heightKm: fallbackKm,
+          widthKm: fallbackKm,
+          areaKm2: fallbackKm * fallbackKm
         };
     const geojson = useCuratedMetroBounds ? null : boundary?.geojson || null;
 
@@ -213,22 +216,34 @@ async function resolveDynamicCity(
     let qlever = qleverRes.status === 'fulfilled' ? qleverRes.value : [];
     const gn = gnRes.status === 'fulfilled' ? gnRes.value : { wards: [], otherTowns: [] };
 
-    // Only hit secondary Overpass/Wikipedia fallbacks if QLever returned fewer than 12 places
+    // Hit secondary Overpass/Wikipedia fallbacks whenever QLever is sparse or disabled
     let fallbackPlaces = [];
-    if (qlever.length < 12) {
+    if (qlever.length < 40) {
       const [ovRes, wpRes] = await Promise.allSettled([
-        fetchOverpassWards({ bounds }, cleanCity, 3000),
-        fetchWikipediaPlaces(center.lat, center.lng, radiusKm, cleanCity, 2400)
+        fetchOverpassWards({ bounds }, cleanCity, 4000),
+        fetchWikipediaPlaces(center.lat, center.lng, radiusKm, cleanCity, 2800)
       ]);
       if (ovRes.status === 'fulfilled') fallbackPlaces.push(...ovRes.value);
       if (wpRes.status === 'fulfilled') fallbackPlaces.push(...wpRes.value);
     }
 
+    // Always merge bundled offline 5-country + all-India settlements inside city bounds
+    // so cloud/Docker deployments never miss neighbourhoods even if external OSM APIs fail.
+    const p5BboxCandidates = getPlacesInBbox5(bounds, cc).map((p) => ({
+      name: p.name,
+      lat: p.lat,
+      lng: p.lng,
+      placeTag: (p.pop || 0) >= 25000 ? 'suburb' : 'neighbourhood',
+      source: 'places5',
+      weight: 86
+    }));
+    const inBboxCandidates = cc === 'IN' ? await getIndiaSettlementsInBbox(bounds).catch(() => []) : [];
+
     const curatedCandidates = Array.isArray(curatedCity?.zones)
       ? curatedCity.zones.map((z) => ({ ...z, placeTag: 'suburb', source: 'curated', weight: 100 }))
       : [];
 
-    const candidates = [...curatedCandidates, ...qlever, ...gn.wards, ...fallbackPlaces];
+    const candidates = [...curatedCandidates, ...qlever, ...gn.wards, ...fallbackPlaces, ...p5BboxCandidates, ...inBboxCandidates];
     const { allZones, smartZones } = buildCityZonePlan({
       cityName: boundary?.displayName || curatedCity?.city || cleanCity,
       center,

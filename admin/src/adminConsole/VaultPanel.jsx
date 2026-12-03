@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Search, Download, Database, Archive, ShieldCheck, X, ChevronDown } from 'lucide-react';
+import { Search, Download, Database, Archive, ShieldCheck, X, ChevronDown, Send, RefreshCw } from 'lucide-react';
 import { PanelHeader, Pill, EmptyState } from './ConsolePrimitives';
 import { MARKETS, formatDate, formatNumber, marketFor } from './consoleData';
 
@@ -9,11 +9,40 @@ const STATUS = [
   { id: 'archived', label: 'Client-deleted' }
 ];
 
-export default function VaultPanel({ folders, loading, onExport }) {
+export default function VaultPanel({ folders, sweeps = [], loading, onExport, onSyncVault, onPushFolder }) {
   const [query, setQuery] = useState('');
   const [country, setCountry] = useState('ALL');
   const [status, setStatus] = useState('all');
   const [showAll, setShowAll] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [pushTargetFolder, setPushTargetFolder] = useState(null);
+  const [pushMode, setPushMode] = useState('session');
+  const [targetSessionId, setTargetSessionId] = useState('');
+  const [webhookUrl, setWebhookUrl] = useState('');
+  const [pushing, setPushing] = useState(false);
+
+  const handleSyncClick = async () => {
+    if (!onSyncVault || syncing) return;
+    setSyncing(true);
+    try { await onSyncVault(); } finally { setSyncing(false); }
+  };
+
+  const handlePushSubmit = async (e) => {
+    e.preventDefault();
+    if (!pushTargetFolder || !onPushFolder || pushing) return;
+    setPushing(true);
+    try {
+      const ok = await onPushFolder(pushTargetFolder, {
+        targetType: pushMode,
+        targetSessionId: pushMode === 'session' ? (targetSessionId || sweeps[0]?.sessionId || '') : undefined,
+        webhookUrl: pushMode === 'webhook' ? webhookUrl : undefined,
+        organic: true
+      });
+      if (ok) setPushTargetFolder(null);
+    } finally {
+      setPushing(false);
+    }
+  };
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -35,8 +64,15 @@ export default function VaultPanel({ folders, loading, onExport }) {
       <PanelHeader
         index={5}
         title="Data vault"
-        description="Every sweep is retained permanently — even when a client deletes the folder from their workspace."
-        action={<Pill tone="emerald"><ShieldCheck size={12} /> Immutable</Pill>}
+        description="Every sweep is retained permanently — sync all server folders or organically push leads to active sessions & webhooks."
+        action={(
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button type="button" className="ac-icon-text-btn" onClick={handleSyncClick} disabled={syncing}>
+              <RefreshCw size={12} /> {syncing ? 'Syncing…' : 'Sync All to Vault'}
+            </button>
+            <Pill tone="emerald"><ShieldCheck size={12} /> Immutable</Pill>
+          </div>
+        )}
       />
 
       <div className="ac-vault-stats">
@@ -62,6 +98,31 @@ export default function VaultPanel({ folders, loading, onExport }) {
             </select>
           </div>
         </div>
+
+        {pushTargetFolder ? (
+          <form onSubmit={handlePushSubmit} style={{ marginBottom: 12, padding: 12, borderRadius: 10, background: '#fffbeb', border: '1px solid #fde68a', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+            <strong style={{ fontSize: 12, color: '#92400e' }}>Push “{pushTargetFolder.title || pushTargetFolder.query}”:</strong>
+            <select className="ac-select" value={pushMode} onChange={(e) => setPushMode(e.target.value)}>
+              <option value="session">Organic Drip → Active Sweep Session</option>
+              <option value="webhook">Push → Custom Webhook URL</option>
+            </select>
+            {pushMode === 'session' ? (
+              sweeps.length > 0 ? (
+                <select className="ac-select" value={targetSessionId || sweeps[0]?.sessionId || ''} onChange={(e) => setTargetSessionId(e.target.value)}>
+                  {sweeps.map((s) => <option key={s.sessionId} value={s.sessionId}>{s.query || s.sessionId} ({s.city || s.location || 'live'})</option>)}
+                </select>
+              ) : (
+                <input className="ac-select" value={targetSessionId} onChange={(e) => setTargetSessionId(e.target.value)} placeholder="Target sessionId (e.g. sweep_...)" required style={{ minWidth: 210 }} />
+              )
+            ) : (
+              <input className="ac-select" value={webhookUrl} onChange={(e) => setWebhookUrl(e.target.value)} placeholder="https://your-crm-or-webhook.com/hook" required style={{ minWidth: 240 }} />
+            )}
+            <button type="submit" className="ac-icon-text-btn" disabled={pushing} style={{ background: '#0b1220', color: '#ffffff', borderColor: '#0b1220' }}>
+              <Send size={12} /> {pushing ? 'Pushing…' : 'Push Leads'}
+            </button>
+            <button type="button" className="ac-icon-text-btn" onClick={() => setPushTargetFolder(null)}>Cancel</button>
+          </form>
+        ) : null}
 
         {loading && !folders?.length ? (
           <div className="ac-skeleton-table">{Array.from({ length: 5 }, (_, i) => <i key={i} />)}</div>
@@ -92,7 +153,10 @@ export default function VaultPanel({ folders, loading, onExport }) {
                   <div className="ac-vault-number ac-col-mobile" role="cell">{formatNumber(folder.mobileCount || folder.phoneCount || 0)}</div>
                   <div className="ac-vault-number ac-col-wa" role="cell">{formatNumber(folder.whatsappCount || 0)}</div>
                   <div className="ac-col-updated ac-vault-date" role="cell">{formatDate(folder.updatedAt || folder.createdAt)}</div>
-                  <div className="ac-cell-right" role="cell">
+                  <div className="ac-cell-right" role="cell" style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+                    <button type="button" className="ac-icon-text-btn" onClick={() => { setPushTargetFolder(folder); if (!targetSessionId && sweeps[0]?.sessionId) setTargetSessionId(sweeps[0].sessionId); }} title={'Push ' + (folder.title || 'folder') + ' leads'}>
+                      <Send size={12} /> Push
+                    </button>
                     <button type="button" className="ac-icon-text-btn" onClick={() => onExport(folder)} title={'Export ' + (folder.title || 'folder') + ' as CSV'}>
                       <Download size={13} /> CSV
                     </button>

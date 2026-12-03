@@ -21,10 +21,8 @@ import { safeLeadId } from './utils/safeTypes';
 import CommandCenterHeader from './components/CommandCenterHeader';
 import CockpitMissionBar from '@shared/cockpit/CockpitMissionBar';
 import ZoneActivityHud from '@shared/cockpit/ZoneActivityHud';
-import CockpitSystemSidebar from '@shared/cockpit/CockpitSystemSidebar';
 import AdminSitePopupHost from '@shared/popups/AdminSitePopupHost';
 import LeadsTableView from './components/views/LeadsTableView';
-import { useExtension } from './context/extensionState';
 import CockpitDossierDrawer from './components/dossier/CockpitDossierDrawer';
 import MissionCompleteDrawer from './components/popups/MissionCompleteDrawer';
 import { deepEnrichBatch } from './apiMaster';
@@ -64,7 +62,6 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const autoStartRef = useRef(false);
   hasExecutedRef.current = hasExecutedSearch;
 
-  const extension = useExtension();
   const vault = useLeadsVault({ country });
   const scrapedFolders = useScrapedFolders();
   const masterZones = useMasterZones(city, country);
@@ -432,11 +429,6 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
               </div>
             )}
         </div>
-        <CockpitSystemSidebar
-          extension={extension}
-          scanning={stream.scanning}
-          isMaster
-        />
         </div>
       </main>
 

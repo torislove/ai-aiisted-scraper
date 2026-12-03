@@ -11,10 +11,8 @@ import ScrapedFoldersModal from '@shared/folders/ScrapedFoldersModal';
 import { useCityZones } from '@shared/cockpit/useCityZones';
 import CockpitMissionBar from '@shared/cockpit/CockpitMissionBar';
 import ZoneActivityHud from '@shared/cockpit/ZoneActivityHud';
-import CockpitSystemSidebar from '@shared/cockpit/CockpitSystemSidebar';
 import AdminSitePopupHost from '@shared/popups/AdminSitePopupHost';
 import StatTile from '@shared/ui/StatTile';
-import { useExtension } from './context/extensionState';
 import { safeLeadId } from './utils/safeTypes';
 import CommandCenterHeader from './components/CommandCenterHeader';
 import LeadsTableView from './components/views/LeadsTableView';
@@ -34,7 +32,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const initialCountry = (searchParams.get('country') || 'IN').toUpperCase();
   const initialQuery = searchParams.get('q') || searchParams.get('query') || '';
   const initialCity = searchParams.get('city') || '';
-  const initialZoneMode = searchParams.get('zoneMode') === 'all' ? 'all' : 'smart';
+  const initialZoneMode = searchParams.get('zoneMode') === 'smart' ? 'smart' : 'all';
   const [query, setQuery] = useState(initialQuery);
   const [city, setCity] = useState(initialCity);
   const [country, setCountry] = useState(initialCountry);
@@ -54,7 +52,6 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const scanningRef = useRef(false);
   hasExecutedRef.current = hasExecutedSearch;
 
-  const extension = useExtension();
   const vault = useLeadsVault({ country });
   const scrapedFolders = useScrapedFolders();
   const cityZones = useCityZones({ city, country, initialMode: initialZoneMode });
@@ -430,11 +427,6 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
               </div>
             )}
         </div>
-        <CockpitSystemSidebar
-          extension={extension}
-          scanning={stream.scanning}
-          isMaster={Boolean(edition.isMaster)}
-        />
         </div>
       </main>
 

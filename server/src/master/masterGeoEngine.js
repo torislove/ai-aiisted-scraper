@@ -25,6 +25,7 @@ const {
   searchAdminInPlaces5
 } = require('../geo/places5Index');
 const { lookupIndiaPin, lookupIndiaPinPrefix, getDistrictSettlementsFromIndiaExtras } = require('../geo/indiaExtrasIndex');
+const { queryNearbyPlaces } = require('../geo/geonamesIndex');
 
 const CACHE_FILE = process.env.STORAGE_ROOT
   ? path.resolve(process.env.STORAGE_ROOT, 'db/master_geo_cache.json')
@@ -485,10 +486,14 @@ async function buildDistrictPlan(districtMeta, cc, labels) {
   }));
 
   // Stage 2, Stage 3 & Stage 4: Big Cities/Towns + Mandals/Sub-Divisions + Villages
-  const osmSubdivs = await fetchQleverSubdivisions(districtBbox, resolvedCenter, 10000);
+  const [osmSubdivs, gnNearby] = await Promise.all([
+    fetchQleverSubdivisions(districtBbox, resolvedCenter, 10000),
+    queryNearbyPlaces(cc, resolvedCenter.lat, resolvedCenter.lng, cc === 'AE' ? 85 : 48, { maxWaitMs: 3200 }).catch(() => ({ wards: [], otherTowns: [] }))
+  ]);
+  const gnWards = Array.isArray(gnNearby?.wards) ? gnNearby.wards : [];
   const p5Towns = getDistrictTownsFromPlaces5(distName, stateName, cc);
   const p5Bbox = getPlacesInBbox5(districtBbox, cc);
-  const p5BboxTowns = p5Bbox.filter((x) => (x.pop || 0) >= 25000);
+  const p5BboxTowns = cc === 'IN' ? [] : p5Bbox.filter((x) => (x.pop || 0) >= 25000);
   const p5BboxVillages = p5Bbox.filter((x) => (x.pop || 0) < 25000);
   const inExtras = cc === 'IN'
     ? await getDistrictSettlementsFromIndiaExtras(distName, stateName, districtBbox)
@@ -514,12 +519,13 @@ async function buildDistrictPlan(districtMeta, cc, labels) {
   const osmTownMap = new Map(osmSubdivs.towns.map((t) => [normKey(t.name), t]));
   const inVillageMap = new Map(inExtras.villages.map((v) => [normKey(v.name), v]));
   const osmVillageMap = new Map(osmSubdivs.villages.map((v) => [normKey(v.name), v]));
+  const gnVillageMap = new Map(gnWards.map((v) => [normKey(v.name), v]));
   const nomContext = stateName ? `${stateName}, ${COUNTRY_NAMES[cc] || cc}` : `${distName}, ${COUNTRY_NAMES[cc] || cc}`;
 
   const missingTownCoords = [];
   for (const t of townNames) {
     const k = normKey(t);
-    if (osmTownMap.has(k) || p5TownMap.has(k) || inTownMap.has(k) || osmVillageMap.has(k) || inVillageMap.has(k)) continue;
+    if (osmTownMap.has(k) || p5TownMap.has(k) || inTownMap.has(k) || osmVillageMap.has(k) || inVillageMap.has(k) || gnVillageMap.has(k)) continue;
     const p5Hit = findPlaceCoords5(stateName ? `${t}, ${stateName}` : t, cc);
     if (p5Hit && insideDistrict(p5Hit.lat, p5Hit.lng)) {
       p5TownMap.set(k, p5Hit);
@@ -535,7 +541,7 @@ async function buildDistrictPlan(districtMeta, cc, labels) {
   const staticTownSet = new Set((staticDist?.towns || []).map((t) => normKey(t)));
   const resolvedTownCandidates = townNames.map((name) => {
     const k = normKey(name);
-    const pt = osmTownMap.get(k) || p5TownMap.get(k) || inTownMap.get(k) || osmVillageMap.get(k) || inVillageMap.get(k) || missingTownMap.get(k);
+    const pt = osmTownMap.get(k) || p5TownMap.get(k) || inTownMap.get(k) || osmVillageMap.get(k) || inVillageMap.get(k) || gnVillageMap.get(k) || missingTownMap.get(k);
     if (!pt || !insideDistrict(pt.lat, pt.lng)) return null;
     const isMajorCity = staticTownSet.has(k) || (pt.pop || 0) >= 25000 || pt.placeTag === 'city';
     return { name, k, pt, isMajorCity };
@@ -620,7 +626,7 @@ async function buildDistrictPlan(districtMeta, cc, labels) {
   const missingMandals = [];
   for (const m of mandalNames) {
     const k = normKey(m);
-    if (osmMandalMap.has(k) || inMandalMap.has(k) || osmVillageMap.has(k) || inVillageMap.has(k) || osmTownMap.has(k) || p5TownMap.has(k)) continue;
+    if (osmMandalMap.has(k) || inMandalMap.has(k) || osmVillageMap.has(k) || inVillageMap.has(k) || gnVillageMap.has(k) || osmTownMap.has(k) || p5TownMap.has(k)) continue;
     const p5Hit = findPlaceCoords5(stateName ? `${m}, ${stateName}` : m, cc);
     if (p5Hit && insideDistrict(p5Hit.lat, p5Hit.lng)) {
       inMandalMap.set(k, p5Hit);
@@ -637,7 +643,7 @@ async function buildDistrictPlan(districtMeta, cc, labels) {
   const mandalStageLabel = labels.stageNames?.mandals || labels.level3;
   const mandalZones = mandalNames.map((name) => {
     const k = normKey(name);
-    const pt = osmMandalMap.get(k) || inMandalMap.get(k) || osmVillageMap.get(k) || inVillageMap.get(k) || osmTownMap.get(k) || p5TownMap.get(k) || missingMandalMap.get(k);
+    const pt = osmMandalMap.get(k) || inMandalMap.get(k) || osmVillageMap.get(k) || inVillageMap.get(k) || gnVillageMap.get(k) || osmTownMap.get(k) || p5TownMap.get(k) || missingMandalMap.get(k);
     if (!pt || !insideDistrict(pt.lat, pt.lng)) return null;
     return {
       name: `${name} (${mandalUnitTag})`,
@@ -663,8 +669,12 @@ async function buildDistrictPlan(districtMeta, cc, labels) {
   for (const tz of townZones) {
     if (!nearExisting(tz, 0.9)) zones.push(tz);
   }
+  const seenMandalCenters = new Set();
   for (const mz of mandalZones) {
-    if (!nearExisting(mz, 0.35)) zones.push(mz);
+    const ck = `${normKey(mz.rawUnitName || mz.name)}`;
+    if (seenMandalCenters.has(ck)) continue;
+    seenMandalCenters.add(ck);
+    zones.push(mz);
   }
 
   // Stage 4: Villages / Gram Panchayats / Neighbourhoods inside each Mandal/Sub-Div
@@ -689,7 +699,7 @@ async function buildDistrictPlan(districtMeta, cc, labels) {
     if (nk) seenVillages.add(nk);
   }
   const villageStageLabel = labels.stageNames?.villages || labels.level4 || 'Villages / Localities';
-  for (const v of [...osmSubdivs.villages, ...inExtras.villages, ...p5BboxVillages]) {
+  for (const v of [...osmSubdivs.villages, ...inExtras.villages, ...gnWards, ...p5BboxVillages]) {
     const nk = normKey(v.name);
     if (!nk || seenVillages.has(nk)) continue;
     if (!insideDistrict(v.lat, v.lng)) continue;
@@ -724,8 +734,8 @@ async function buildDistrictPlan(districtMeta, cc, labels) {
       towns: zones.filter((z) => z.stage === 'towns').length,
       mandals: zones.filter((z) => z.stage === 'mandals').length,
       villages: zones.filter((z) => z.stage === 'villages').length,
-      unresolvedTowns: townNames.filter((name) => !osmTownMap.has(normKey(name)) && !p5TownMap.has(normKey(name)) && !missingTownMap.has(normKey(name))).length,
-      unresolvedMandals: mandalNames.filter((name) => !osmMandalMap.has(normKey(name)) && !missingMandalMap.has(normKey(name))).length,
+      unresolvedTowns: townNames.filter((name) => !osmTownMap.has(normKey(name)) && !p5TownMap.has(normKey(name)) && !inTownMap.has(normKey(name)) && !gnVillageMap.has(normKey(name)) && !missingTownMap.has(normKey(name))).length,
+      unresolvedMandals: mandalNames.filter((name) => !osmMandalMap.has(normKey(name)) && !inMandalMap.has(normKey(name)) && !osmVillageMap.has(normKey(name)) && !inVillageMap.has(normKey(name)) && !gnVillageMap.has(normKey(name)) && !missingMandalMap.has(normKey(name))).length,
       total: zones.length
     },
     zones
@@ -743,7 +753,7 @@ async function resolveMasterTerritoryAsync(rawLocation, countryCode = 'IN', { ma
   const cache = loadCache();
   // Bump when the subdivision algorithm changes so a 7-day disk cache can never
   // keep serving fake pins or truncated territories after a deploy.
-  const cacheKey = `v10:${cc}:${validation.scope}:${slugLower(validation.canonicalName)}`;
+  const cacheKey = `v12:${cc}:${validation.scope}:${slugLower(validation.canonicalName)}`;
   const cached = cache.entries[cacheKey];
   if (cached && cached.ts && Date.now() - cached.ts < 7 * 86400 * 1000 && cached.data?.zones?.length > 0) {
     return { ok: true, ...cached.data, cached: true };

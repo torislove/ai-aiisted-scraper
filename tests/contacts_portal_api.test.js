@@ -31,6 +31,10 @@ async function run() {
 
   const app = express();
   app.use(express.json());
+  app.use((req, _res, next) => {
+    req.user = { id: 'usr_contacts_test_1', email: 'contacts@test.local', role: 'user' };
+    next();
+  });
   registerShareRoutes(app);
 
   const server = http.createServer(app);

@@ -314,16 +314,19 @@ function searchAdminInPlaces5(prefix = '', countryCode = 'IN', limit = 12) {
 
 function getPlacesInBbox5(bounds, countryCode = 'IN') {
   if (!bounds) return [];
-  const { entriesByCountry } = loadPlaces5();
+  const { byCountry } = loadPlaces5();
   const cc = String(countryCode || 'IN').toUpperCase();
-  const list = entriesByCountry.get(cc) || [];
+  const cMap = byCountry.get(cc);
+  if (!cMap) return [];
   const out = [];
-  for (const item of list) {
-    if (
-      item.lat >= bounds.minLat && item.lat <= bounds.maxLat &&
-      item.lng >= bounds.minLng && item.lng <= bounds.maxLng
-    ) {
-      out.push(item);
+  for (const list of cMap.values()) {
+    for (const item of list) {
+      if (
+        item.lat >= bounds.minLat && item.lat <= bounds.maxLat &&
+        item.lng >= bounds.minLng && item.lng <= bounds.maxLng
+      ) {
+        out.push(item);
+      }
     }
   }
   out.sort((a, b) => (b.pop || 0) - (a.pop || 0));

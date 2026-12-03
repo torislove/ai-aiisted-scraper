@@ -58,7 +58,7 @@ function addOuterGapSectors(zones, { cityName, center, bounds, geojson, radiusKm
   let sectorsAdded = 0;
   for (let lat = bounds.minLat + latStep * 0.4; lat <= bounds.maxLat - latStep * 0.3; lat += latStep) {
     for (let lng = bounds.minLng + lngStep * 0.4; lng <= bounds.maxLng - lngStep * 0.3; lng += lngStep) {
-      if (sectorsAdded >= 12) break;
+      if (sectorsAdded >= 40) break;
       if (geojson && !isPointInGeoJson(lat, lng, geojson)) continue;
       const nearest = list.reduce((m, z) => Math.min(m, haversineKm(lat, lng, z.lat, z.lng)), Infinity);
       if (nearest >= radiusKm * 1.45) {
@@ -110,12 +110,12 @@ function selectSmartCoverage(allZones, center) {
   // Major metros (e.g. Hyderabad ~135 suburbs, Mumbai, Bengaluru, London): keep ALL genuine
   // municipal suburbs/wards/quarters (deduping sub-450m overlaps) without 900+ residential lanes.
   if (majorMunicipal.length >= 25) {
-    const kept = dedupeByRadius(majorMunicipal, 0.45, center, 165);
+    const kept = dedupeByRadius(majorMunicipal, 0.45, center, 320);
     for (const z of allZones) {
-      if (kept.length >= 175) break;
+      if (kept.length >= 350) break;
       if (z.source === 'curated' || MUNICIPAL_TAGS.has(z.placeTag)) continue;
-      if (kept.every((k) => haversineKm(z.lat, z.lng, k.lat, k.lng) >= 2.2)) {
-        kept.push({ ...z, radiusKm: Number((z.radiusKm || 2.2).toFixed(2)) });
+      if (kept.every((k) => haversineKm(z.lat, z.lng, k.lat, k.lng) >= 1.2)) {
+        kept.push({ ...z, radiusKm: Number((z.radiusKm || 2.0).toFixed(2)) });
       }
     }
     return kept.sort(
@@ -124,10 +124,10 @@ function selectSmartCoverage(allZones, center) {
   }
 
   // Smaller cities & towns where OSM relies on neighbourhood/locality pins
-  if (allZones.length <= 75) {
-    return dedupeByRadius(allZones, 0.35, center, 75);
+  if (allZones.length <= 120) {
+    return dedupeByRadius(allZones, 0.35, center, 120);
   }
-  return dedupeByRadius(allZones, 0.85, center, 110);
+  return dedupeByRadius(allZones, 0.65, center, 220);
 }
 
 function buildCityZonePlan({ cityName, center, bounds, geojson, candidates, otherTowns = [] }) {
@@ -160,10 +160,10 @@ function buildCityZonePlan({ cityName, center, bounds, geojson, candidates, othe
     (a, b) => haversineKm(a.lat, a.lng, center.lat, center.lng) - haversineKm(b.lat, b.lng, center.lat, center.lng)
   );
 
-  // Strip internal weight helper: smartZones = Genuine Municipal Zones (~130 for Hyderabad),
-  // allZones = Deep Grid spaced coverage (capped safely at 220 so 1,100-colony loops never happen).
+  // Uncapped allZones: preserve every clean neighbourhood/locality across giant metros
+  // (e.g. Hyderabad, Mumbai, London, Houston, Sydney, Dubai) with tight 0.35-0.45km spacing.
   const smartList = selectSmartCoverage(allClean, center);
-  const deepList = dedupeByRadius(allClean, allClean.length > 250 ? 1.15 : 0.6, center, 220);
+  const deepList = dedupeByRadius(allClean, allClean.length > 600 ? 0.35 : 0.25, center, 2500);
 
   const smartZones = smartList.map(({ weight, ...rest }) => rest);
   const allZones = deepList.map(({ weight, ...rest }) => rest);

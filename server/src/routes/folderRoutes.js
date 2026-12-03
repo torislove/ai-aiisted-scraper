@@ -7,6 +7,8 @@
 
 const folderStore = require('../folderStore');
 const store = require('../store');
+const sse = require('../sse');
+const crmService = require('../services/crmService');
 const { startMasterSweep } = require('../master/masterOrchestrator');
 const { safeContentDispositionFilename } = require('../middleware/security');
 
@@ -129,6 +131,108 @@ function registerFolderRoutes(app, orchestrator) {
       return res.status(403).json({ ok: false, error: 'This session belongs to another workspace.' });
     }
     res.json({ ok: true, session: { id: sid, vendors } });
+  });
+
+  // Admin: Sync all existing server folders & leads into the permanent Admin Vault
+  app.post('/api/admin/vault/sync-all', (req, res) => {
+    const isAdmin = req.user?.role === 'admin' || req.user?.role === 'superadmin';
+    if (!isAdmin) return res.status(403).json({ ok: false, error: 'Admin access required.' });
+    const folders = folderStore.listFolders('admin', true);
+    let totalLeadsSynced = 0;
+    for (const f of folders) {
+      const detail = folderStore.getFolderDetail(f.id);
+      const leads = Array.isArray(detail?.leads) ? detail.leads : [];
+      totalLeadsSynced += leads.length;
+      if (leads.length > 0 && typeof orchestrator?.vaultSync?.enqueueExisting === 'function') {
+        try { orchestrator.vaultSync.enqueueExisting(leads); } catch (_) {}
+      }
+    }
+    res.json({ ok: true, totalFolders: folders.length, totalLeadsSynced });
+  });
+
+  // Admin: Push leads from any Vault folder organically into an active session, saved CRM, or custom webhook
+  app.post('/api/admin/folders/:id/push', async (req, res) => {
+    try {
+      const isAdmin = req.user?.role === 'admin' || req.user?.role === 'superadmin';
+      if (!isAdmin) return res.status(403).json({ ok: false, error: 'Admin access required.' });
+      const detail = folderStore.getFolderDetail(req.params.id);
+      if (!detail) return res.status(404).json({ ok: false, error: 'Folder not found.' });
+      const leads = Array.isArray(detail.leads) ? detail.leads : [];
+      if (leads.length === 0) return res.status(400).json({ ok: false, error: 'No leads in this folder to push.' });
+
+      const body = req.body || {};
+      const targetType = String(body.targetType || (body.targetSessionId ? 'session' : (body.connectionId ? 'crm' : 'webhook'))).toLowerCase();
+
+      if (targetType === 'session') {
+        const targetSessionId = String(body.targetSessionId || '').trim();
+        if (!targetSessionId) return res.status(400).json({ ok: false, error: 'targetSessionId is required.' });
+        const organic = body.organic !== false;
+        const batchSize = Math.max(5, Math.min(50, Number(body.batchSize || 20)));
+        const intervalMs = Math.max(50, Math.min(1000, Number(body.intervalMs || 250)));
+
+        const deliverAll = async () => {
+          let delivered = 0;
+          for (let i = 0; i < leads.length; i += batchSize) {
+            const chunk = leads.slice(i, i + batchSize);
+            for (const lead of chunk) {
+              const cloned = { ...lead, sessionId: targetSessionId, organicAdminPush: true, userHidden: false };
+              const saved = store.saveVendor(cloned, targetSessionId);
+              const out = (saved && saved.lead) ? saved.lead : cloned;
+              sse.broadcastVendor(out, targetSessionId, { isMaster: Boolean(detail.folder?.isMaster), ownerUserId: out.ownerUserId || 'default' });
+              delivered += 1;
+            }
+            if (organic && i + batchSize < leads.length) {
+              await new Promise((r) => setTimeout(r, intervalMs));
+            }
+          }
+          return delivered;
+        };
+
+        if (organic && leads.length > batchSize) {
+          deliverAll().catch(() => {});
+          return res.json({ ok: true, targetType: 'session', targetSessionId, totalRequested: leads.length, delivered: Math.min(batchSize, leads.length), streaming: true });
+        }
+        const delivered = await deliverAll();
+        return res.json({ ok: true, targetType: 'session', targetSessionId, totalRequested: leads.length, delivered, streaming: false });
+      }
+
+      if (targetType === 'crm') {
+        const connectionId = String(body.connectionId || '').trim();
+        if (!connectionId) return res.status(400).json({ ok: false, error: 'connectionId is required.' });
+        const result = await crmService.pushLeads({
+          connectionId,
+          ownerUserId: req.user?.id || req.user?.uid || 'admin',
+          isAdmin: true,
+          leads,
+          meta: { query: detail.folder?.query, city: detail.folder?.city, country: detail.folder?.country, source: 'admin_vault_push' }
+        });
+        return res.json({ ok: true, targetType: 'crm', ...result });
+      }
+
+      const webhookUrl = String(body.webhookUrl || '').trim();
+      if (!webhookUrl) return res.status(400).json({ ok: false, error: 'webhookUrl is required.' });
+      const safeWebhookUrl = crmService.validateOutboundEndpoint(webhookUrl);
+      const t0 = Date.now();
+      const resp = await fetch(safeWebhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          source: 'Scraper.co.in Admin Vault',
+          folderId: detail.folder?.id,
+          title: detail.folder?.title,
+          query: detail.folder?.query,
+          city: detail.folder?.city,
+          country: detail.folder?.country,
+          totalLeads: leads.length,
+          leads
+        })
+      });
+      const latencyMs = Date.now() - t0;
+      if (!resp.ok) return res.status(502).json({ ok: false, error: `Webhook returned HTTP ${resp.status}`, httpStatus: resp.status, latencyMs });
+      return res.json({ ok: true, targetType: 'webhook', totalRequested: leads.length, delivered: leads.length, httpStatus: resp.status, latencyMs });
+    } catch (err) {
+      res.status(err.statusCode || 500).json({ ok: false, error: err.message });
+    }
   });
 }
 
