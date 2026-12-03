@@ -29,6 +29,7 @@ import { deepEnrichBatch } from './apiMaster';
 import { exportLeadsToVcf } from '../utils/whatsappCatalog';
 import { getSessions, deleteSession, deepEnrichVendor } from './api';
 import MasterOmniSearchBar from './components/MasterOmniSearchBar';
+import PromoTopBar from '@shared/search/PromoTopBar';
 import MobileBottomNav from '@shared/mobile/MobileBottomNav';
 import { openPublishContactsModal } from '@shared/ui/PublishContactsModal';
 
@@ -310,6 +311,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
         <div className="lp-cockpit-split">
         <div className="lp-cockpit-left">
           <div className="lp-cockpit-deck-classic">
+            <PromoTopBar country={country} />
             <CockpitMissionBar
               query={query} city={city} country={country}
               scanning={stream.scanning} stopping={stream.stopping}

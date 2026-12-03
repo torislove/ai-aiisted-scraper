@@ -497,6 +497,7 @@ initFolderStore();
 module.exports = {
   startFolder,
   updateFolderProgress,
+  scheduleSave,
   listFolders,
   listAllFoldersForAdmin,
   canAccessFolder,

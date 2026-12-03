@@ -1,5 +1,11 @@
 'use strict';
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const TMP_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'scraper-rigorous-e2e-'));
+process.env.STORAGE_ROOT = TMP_ROOT;
+
 const assert = require('assert');
 const http = require('http');
 
@@ -216,6 +222,7 @@ async function run() {
     console.log('5. Direct spell-corrected pass-through, qualifier-required K-12 rejection, & OSM isolation verified.');
   } finally {
     await new Promise((r) => server.close(r));
+    try { fs.rmSync(TMP_ROOT, { recursive: true, force: true }); } catch (_) {}
   }
 
   // Silence lint check for sse usage check: fail-closed audience check

@@ -24,16 +24,22 @@ function norm(s) {
   return String(s || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-function cityMatches(lead, targetCity, targetCountry) {
+function cityMatches(lead, targetCity, targetCountry, extraCities = []) {
   const cc = String(targetCountry || '').toUpperCase().trim();
   const leadCc = String(lead.country || '').toUpperCase().trim();
   if (cc && leadCc && cc !== leadCc) return false;
 
   const target = norm(targetCity);
   if (!target) return false;
-  const hay = norm(`${lead.city || ''} ${lead.address || ''} ${lead.area || ''} ${lead.ward || ''}`);
+  const hay = norm(`${lead.city || ''} ${lead.district || ''} ${lead.state || ''} ${lead.address || ''} ${lead.area || ''} ${lead.ward || ''}`);
   if (!hay) return false;
   if (hay.includes(target)) return true;
+  const cleanTarget = target.replace(/\b(district|county|region|emirate|parish|borough|shire|lga)\b/g, '').trim();
+  if (cleanTarget && cleanTarget.length >= 3 && hay.includes(cleanTarget)) return true;
+  for (const alt of extraCities || []) {
+    const na = norm(alt);
+    if (na && na.length >= 3 && hay.includes(na)) return true;
+  }
   // Handle common city aliases (e.g. Bengaluru / Bangalore, New York / NYC)
   if ((target === 'bengaluru' && hay.includes('bangalore')) || (target === 'bangalore' && hay.includes('bengaluru'))) return true;
   if ((target === 'new york' && /\b(nyc|manhattan|brooklyn|queens|bronx)\b/.test(hay))) return true;
@@ -171,6 +177,7 @@ function collectMatchingVaultLeads({
   city,
   country = 'IN',
   queriesToRun = [],
+  extraCities = [],
   maxPump = 2500,
   withinBoundsFn = null
 } = {}) {
@@ -185,8 +192,8 @@ function collectMatchingVaultLeads({
     const candidate = allVaultLeads[i];
     if (matched.length >= maxPump) break;
     if (!candidate || !candidate.name) continue;
-    if (!cityMatches(candidate, city, country)) continue;
-    if (typeof withinBoundsFn === 'function' && !withinBoundsFn(candidate)) continue;
+    const okCity = cityMatches(candidate, city, country, extraCities);
+    if (!okCity && !(typeof withinBoundsFn === 'function' && withinBoundsFn(candidate))) continue;
     if (!matchesCategoryTree(candidate, specificity, tokens)) continue;
     const dedupeKey = `${norm(candidate.name)}|${String(candidate.phone || '').replace(/\D/g, '').slice(-8) || norm(candidate.website || candidate.address || '')}`;
     if (seen.has(dedupeKey)) continue;
@@ -201,6 +208,7 @@ async function pumpMatchingVaultLeadsOrganic({
   city,
   country = 'IN',
   queriesToRun = [],
+  extraCities = [],
   sessionId,
   ownerUserId = 'default',
   searchSandboxId = '',
@@ -213,7 +221,7 @@ async function pumpMatchingVaultLeadsOrganic({
   onLeadPumped = null
 } = {}) {
   if (!query || !city || !sessionId) return { pumpedCount: 0, pumpedLeads: [] };
-  const matched = collectMatchingVaultLeads({ query, city, country, queriesToRun, maxPump, withinBoundsFn });
+  const matched = collectMatchingVaultLeads({ query, city, country, queriesToRun, extraCities, maxPump, withinBoundsFn });
   if (matched.length === 0) return { pumpedCount: 0, pumpedLeads: [] };
 
   const presentSubcategory = Array.isArray(queriesToRun) && queriesToRun[0] ? queriesToRun[0] : query;

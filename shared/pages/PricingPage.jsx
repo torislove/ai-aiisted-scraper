@@ -11,7 +11,7 @@ import SeoHead from '../seo/SeoHead';
 const MARKET_NAMES = { IN: 'India', US: 'United States', GB: 'United Kingdom', AU: 'Australia', AE: 'UAE' };
 
 const FALLBACK_PLANS = [
-  { id: 'starter', name: 'Starter (15-Day Trial)', priceKey: null, cadence: '15 days free only', scrapesLabel: '5 Client + 2 Master scrapes', extensionPolicy: { maxLanes: 4 }, points: ['5 Client + 2 Master scrapes (15 days only)', 'Client + Master unlocked together', 'Up to 4 User-RAM lanes · Auto-expires Day 15'] },
+  { id: 'starter', name: 'Free Starter', priceKey: null, cadence: '5 Client + 1 Master free', scrapesLabel: '5 Client + 1 Master scrape', extensionPolicy: { maxLanes: 4 }, points: ['5 free Client city scrapes (unlimited leads)', '1 free Master District/County scrape included', 'No 15-day time expiry · Promo codes supported'] },
   { id: 'pro', name: 'Pro Growth', priceKey: 'proMonthly', cadence: '/ month', scrapesLabel: '40 Full Scrapes / mo', popular: true, extensionPolicy: { maxLanes: 10 }, points: ['40 full city scrapes (never per lead)', 'Client + Master unlocked simultaneously', 'Email + Phone + WhatsApp + 10 lanes'] },
   { id: 'enterprise', name: 'Enterprise Master', priceKey: 'enterpriseMonthly', cadence: '/ month', scrapesLabel: '150 Full Scrapes / mo', extensionPolicy: { maxLanes: 16 }, points: ['150 full city/state scrapes (unlimited leads)', 'Client + Master (5 Sovereign Countries)', 'Developer API v1 + 16 User-RAM lanes'] },
   { id: 'premium_server', name: 'Premium Server Access', priceKey: 'premiumServerMonthly', cadence: '/ month', scrapesLabel: '500 Full Scrapes / mo', noExtensionRequired: true, extensionPolicy: { maxLanes: 24, bypassExtensionGate: true }, points: ['500 scrapes/mo — zero extension needed', 'Dedicated Server RAM · Client + Master', 'Priority multi-engine + 120 req/min API v1'] }
@@ -35,6 +35,10 @@ export default function PricingPage() {
   const [billingMode, setBillingMode] = useState(initialTab); // 'subscriptions' | 'passes' | 'scrapes' | 'api' | 'proof'
   const [annualBilling, setAnnualBilling] = useState(false);
   const [activatingTrial, setActivatingTrial] = useState(false);
+  const [promoCodeInput, setPromoCodeInput] = useState('');
+  const [appliedPromo, setAppliedPromo] = useState(() => {
+    try { return JSON.parse(sessionStorage.getItem('lp_active_promo') || 'null'); } catch (_) { return null; }
+  });
 
   const isOnboarding = searchParams.get('onboarding') === '1';
   const isUpgrade = searchParams.get('upgrade') === '1' || searchParams.get('expired') === '1';
@@ -78,8 +82,34 @@ export default function PricingPage() {
   const scrapePacks = Array.isArray(config?.pricing?.payPerScrapePacks) && config.pricing.payPerScrapePacks.length
     ? config.pricing.payPerScrapePacks
     : PAY_PER_SCRAPE_PACKS;
+  const apiPlans = Array.isArray(config?.pricing?.apiPlans) && config.pricing.apiPlans.length
+    ? config.pricing.apiPlans
+    : API_PLANS;
   const offer = config?.pricing?.offerBanner || {};
-  const discountPct = offer.enabled && Number(offer.discountPct) > 0 ? Number(offer.discountPct) : 0;
+  const activePromoForCc = appliedPromo && (!appliedPromo.country || appliedPromo.country === 'ALL' || appliedPromo.country === country)
+    ? appliedPromo
+    : null;
+  const discountPct = activePromoForCc && Number(activePromoForCc.discountPct) > 0
+    ? Number(activePromoForCc.discountPct)
+    : (offer.enabled && Number(offer.discountPct) > 0 ? Number(offer.discountPct) : 0);
+
+  const applyPromoCode = async (e) => {
+    e.preventDefault();
+    const target = promoCodeInput.trim().toUpperCase();
+    if (!target) return;
+    try {
+      const res = await fetch(`${API_URL}/promo/redeem`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: target, country })
+      });
+      const data = await res.json();
+      if (res.ok && data?.ok) {
+        setAppliedPromo(data);
+        try { sessionStorage.setItem('lp_active_promo', JSON.stringify(data)); } catch (_) {}
+      }
+    } catch (_) {}
+  };
 
   const headerRight = (
     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -175,17 +205,20 @@ export default function PricingPage() {
         path="/pricing"
       />
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10, overflow: 'hidden' }}>
-        {(isOnboarding || isUpgrade || (offer.enabled && offer.headline)) && (
+        {(isOnboarding || isUpgrade || (offer.enabled && offer.headline) || activePromoForCc) && (
           <div style={{ padding: '8px 14px', borderRadius: 10, background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', fontSize: 12.5, fontWeight: 750, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
               <Tag size={14} />
               {isUpgrade
-                ? 'Your 15-day Starter trial ended — pick any plan or pass below to continue.'
+                ? 'Your free scrapes (5 Client + 1 Master) are used — upgrade or apply a promo code below.'
                 : isOnboarding
-                  ? 'Step 2 of 2: Pick the 15-Day Free Trial or any Paid Plan below.'
-                  : offer.headline}
+                  ? 'Step 2 of 2: Start Free (5 Client + 1 Master) or pick any Paid Plan below.'
+                  : (activePromoForCc ? `Promo ${activePromoForCc.code} active (${discountPct}% off): ${activePromoForCc.headline}` : offer.headline)}
             </span>
-            {offer.couponCode && <span style={{ fontFamily: 'monospace', fontWeight: 800 }}>CODE: {offer.couponCode}</span>}
+            <form onSubmit={applyPromoCode} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <input value={promoCodeInput} onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase())} placeholder={offer.couponCode || 'PROMO CODE'} style={{ width: 110, height: 26, padding: '0 8px', borderRadius: 6, border: '1px solid #d97706', background: '#ffffff', fontSize: 11, fontFamily: 'monospace', fontWeight: 800 }} />
+              <button type="submit" style={{ height: 26, padding: '0 10px', borderRadius: 6, border: 'none', background: '#0b1220', color: '#ffffff', fontSize: 11, fontWeight: 800, cursor: 'pointer' }}>Apply</button>
+            </form>
           </div>
         )}
 
@@ -247,8 +280,9 @@ export default function PricingPage() {
                 </button>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 245px), 1fr))', gap: 14 }}>
-                {API_PLANS.map((ap) => {
-                  const amt = Number(ap.prices?.[country] ?? ap.prices?.US ?? 0);
+                {apiPlans.map((ap) => {
+                  const rawAmt = Number(ap.prices?.[country] ?? ap.prices?.US ?? 0);
+                  const amt = rawAmt > 0 && discountPct > 0 ? Math.max(1, Math.round(rawAmt * (1 - discountPct / 100))) : rawAmt;
                   return (
                     <article key={ap.id} style={{ background: '#ffffff', border: ap.popular ? '2px solid #d97706' : '1px solid #e2e8f0', borderRadius: 16, padding: 18, display: 'flex', flexDirection: 'column', gap: 9 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -260,9 +294,9 @@ export default function PricingPage() {
                         <span style={{ fontSize: 28, fontWeight: 900, color: '#0b1220' }}>{formatPlanPrice(amt, country)}</span>
                         <span style={{ fontSize: 12, color: '#64748b' }}>{ap.cadence}</span>
                       </div>
-                      <div style={{ fontSize: 12, fontWeight: 750, color: '#047857' }}>{ap.scrapesLabel}</div>
+                      <div style={{ fontSize: 12, fontWeight: 750, color: '#047857' }}>{ap.scrapesLabel || `${ap.scrapes} API Scrapes / mo`}</div>
                       <ul style={{ listStyle: 'none', padding: 0, margin: '4px 0 auto', display: 'flex', flexDirection: 'column', gap: 5 }}>
-                        {ap.points.map((pt) => (
+                        {(ap.points || ['Full Client + Master REST & SSE endpoints', 'Unlimited leads inside each scrape']).map((pt) => (
                           <li key={pt} style={{ display: 'flex', gap: 6, fontSize: 12, color: '#334155' }}>
                             <Check size={14} color="#059669" style={{ flexShrink: 0, marginTop: 2 }} /> <span>{pt}</span>
                           </li>
@@ -329,7 +363,7 @@ export default function PricingPage() {
                       onClick={() => (finalAmount === 0 ? handleStartFreeTrial() : navigate(`/signup?plan=${encodeURIComponent(plan.id)}&billing=${annualBilling ? 'annual' : 'monthly'}&country=${encodeURIComponent(country)}`))}
                       style={{ marginTop: 6, padding: '10px 14px', borderRadius: 10, border: 'none', background: plan.popular ? '#d97706' : '#0b1220', color: '#ffffff', fontSize: 13, fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
                     >
-                      <span>{finalAmount === 0 ? (activatingTrial ? 'Activating...' : 'Start 15-Day Free Trial') : `Unlock ${plan.name}`}</span>
+                      <span>{finalAmount === 0 ? (activatingTrial ? 'Activating...' : 'Start Free (5 Client + 1 Master)') : `Unlock ${plan.name}`}</span>
                       <ArrowRight size={14} />
                     </button>
                   </article>

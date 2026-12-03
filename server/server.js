@@ -526,6 +526,7 @@ app.post('/api/auth/change-password', authRateLimiter, (req, res) => {
   }
   try {
     const result = auth.changePassword(payload.uid, currentPassword, newPassword);
+    setSessionCookie(res, req, result.token);
     res.json(result);
   } catch (err) {
     res.status(400).json({ success: false, message: err.message });

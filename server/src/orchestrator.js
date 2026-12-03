@@ -344,11 +344,16 @@ class PolyglotOrchestrator {
     // Paced waves stream matching already-scraped server leads organically alongside
     // live zone-to-zone scraping without triggering maxLeads early-abort.
     try {
+      const extraCities = [
+        geoData?.hqCity,
+        ...(Array.isArray(geoData?.zones) ? geoData.zones.slice(0, 60).map((z) => z.rawUnitName || z.name) : [])
+      ].filter(Boolean);
       pumpMatchingVaultLeadsOrganic({
         query: cleanQuery,
         city: resolvedCity,
         country: cc,
         queriesToRun,
+        extraCities,
         sessionId,
         ownerUserId: cleanOwnerId,
         searchSandboxId,
@@ -833,6 +838,8 @@ class PolyglotOrchestrator {
             const eta = etaTracker.snapshot();
 
             folderStore.updateFolderProgress(sessionId, { completedZones: completedZonesCount, status: signal.aborted ? (session.targetReached ? 'complete' : 'stopped') : 'running', totalZones: zones.length });
+            folderStore.scheduleSave?.(true);
+            if (typeof store.flushAdminVaultSync === 'function') store.flushAdminVaultSync().catch(() => {});
             if (session.companionSessionId) {
               folderStore.updateFolderProgress(session.companionSessionId, { completedZones: completedZonesCount, status: signal.aborted ? (session.targetReached ? 'complete' : 'stopped') : 'running', totalZones: zones.length });
             }

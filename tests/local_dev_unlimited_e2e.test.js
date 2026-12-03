@@ -19,9 +19,9 @@ console.log('Running Local Dev Sovereign Entity vs Production Enforcement E2E te
 const searchUsage = require('../server/src/services/searchUsage');
 const sse = require('../server/src/sse');
 
-test('Local Dev (NODE_ENV=development) allows unlimited Starter sweeps & resumes with zero pricing walls', () => {
+test('Local Dev explicit bypass (ENFORCE_LOCAL_QUOTA=0) allows unlimited Starter sweeps', () => {
   process.env.NODE_ENV = 'development';
-  delete process.env.ENFORCE_LOCAL_QUOTA;
+  process.env.ENFORCE_LOCAL_QUOTA = '0';
   const uid = `usr_local_test_${Date.now()}`;
   const expiredStarter = {
     id: uid,
@@ -70,20 +70,24 @@ test('Local Dev SSE on loopback connects without auth token and streams live', (
   assert.ok(out.chunks.join('').includes('event: connected'));
 });
 
-test('Production (NODE_ENV=production) strictly enforces 15-day Starter trial & rejects unauthenticated SSE', () => {
+test('Strict quota enforces 5 Client + 1 Master scrapes (zero 15-day clock) & rejects unauthenticated SSE in production', () => {
   process.env.NODE_ENV = 'production';
-  const uid = `usr_prod_expired_${Date.now()}`;
-  const expiredStarter = {
+  delete process.env.ENFORCE_LOCAL_QUOTA;
+  const uid = `usr_prod_exhausted_${Date.now()}`;
+  const exhaustedStarter = {
     id: uid,
     role: 'user',
     plan: 'starter',
-    trialStartedAt: '2020-01-01T00:00:00.000Z',
-    trialExpiresAt: '2020-01-16T00:00:00.000Z',
-    clientSearchesRemaining: 0
+    clientSearchesRemaining: 0,
+    masterSampleSearchesRemaining: 0
   };
   assert.throws(
-    () => searchUsage.reserve(expiredStarter, { edition: 'client', idempotencyKey: `prod-exp-${Date.now()}` }),
-    (err) => err.statusCode === 403 && err.reason === 'trial_expired' && err.upgradeRequired === true
+    () => searchUsage.reserve(exhaustedStarter, { edition: 'client', idempotencyKey: `prod-exp-${Date.now()}` }),
+    (err) => err.statusCode === 403 && err.reason === 'client_searches_exhausted' && err.upgradeRequired === true
+  );
+  assert.throws(
+    () => searchUsage.reserve(exhaustedStarter, { edition: 'master', idempotencyKey: `prod-mexp-${Date.now()}` }),
+    (err) => err.statusCode === 403 && err.reason === 'master_samples_exhausted' && err.upgradeRequired === true
   );
 
   // Unauthenticated SSE in production -> strictly 401

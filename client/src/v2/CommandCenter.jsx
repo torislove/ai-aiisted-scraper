@@ -21,6 +21,7 @@ import MissionCompleteDrawer from './components/popups/MissionCompleteDrawer';
 import { exportLeadsToVcf } from '../utils/whatsappCatalog';
 import { getSessions, deleteSession, deepEnrichVendor, deepEnrichBatch, suggestSearch } from './api';
 import OmniSearchBar from '@shared/search/OmniSearchBar';
+import PromoTopBar from '@shared/search/PromoTopBar';
 import MobileBottomNav from '@shared/mobile/MobileBottomNav';
 import { openPublishContactsModal } from '@shared/ui/PublishContactsModal';
 
@@ -312,6 +313,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
         <div className="lp-cockpit-split">
         <div className="lp-cockpit-left">
           <div className="lp-cockpit-deck-classic">
+            <PromoTopBar country={country} />
             <CockpitMissionBar
               query={query} city={city} country={country}
               scanning={stream.scanning} stopping={stream.stopping}

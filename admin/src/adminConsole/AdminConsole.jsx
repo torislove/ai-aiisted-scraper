@@ -12,6 +12,7 @@ import VaultPanel from './VaultPanel';
 import PopupsControlPanel from './PopupsControlPanel';
 import PricingControlPanel from './PricingControlPanel';
 import ExtensionsApiPanel from './ExtensionsApiPanel';
+import ChangePasswordModal from './ChangePasswordModal';
 import useAdminStream from './useAdminStream';
 import ConsoleBoundary from './ConsoleBoundary';
 import { NAV_ITEMS, marketRows } from './consoleData';
@@ -35,6 +36,7 @@ export default function AdminConsole({ onLogout }) {
   const [newIds, setNewIds] = useState(() => new Set());
   const [busyCountry, setBusyCountry] = useState('');
   const [countriesLoaded, setCountriesLoaded] = useState(false);
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
 
   const mainRef = useRef(null);
   const seenRef = useRef(new Set());
@@ -321,6 +323,7 @@ export default function AdminConsole({ onLogout }) {
         counts={counts}
         user={user}
         onLogout={onLogout}
+        onChangePassword={() => setShowPasswordModal(true)}
         stream={stream}
         health={{ ramMb: stream?.hardware?.serverRamMb || telemetry?.ramMb || bundle.overview?.ramMb || bundle.overview?.metrics?.ramMb, uptime: bundle.overview?.uptime || bundle.overview?.metrics?.uptime }}
       />
@@ -333,6 +336,7 @@ export default function AdminConsole({ onLogout }) {
           onRefresh={refreshAll}
           refreshing={refreshing}
           onLogout={onLogout}
+          onChangePassword={() => setShowPasswordModal(true)}
         />
 
         {error ? (
@@ -390,6 +394,12 @@ export default function AdminConsole({ onLogout }) {
       </div>
 
       <AdminMobileNav active={active} onNavigate={navigate} counts={counts} />
+      {showPasswordModal ? (
+        <ChangePasswordModal
+          userEmail={user?.email}
+          onClose={() => setShowPasswordModal(false)}
+        />
+      ) : null}
       <Toaster position="bottom-right" toastOptions={{ style: { background: '#0b1220', color: '#ffffff', borderRadius: 10, fontSize: 12.5, fontWeight: 600 } }} />
     </div>
   );

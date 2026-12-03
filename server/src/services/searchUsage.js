@@ -109,13 +109,27 @@ const PAID_PLAN_SPECS = {
   pack_100_scrapes: { scrapes: 100, durationMs: 0 }
 };
 
+function getStarterFreeLimits() {
+  try {
+    const siteConfigStore = require('./siteConfigStore');
+    const fq = siteConfigStore.getSiteConfig()?.pricing?.freeQuota;
+    return {
+      client: Math.max(0, Math.floor(Number(fq?.clientScrapes ?? STARTER_CLIENT_SEARCHES))),
+      master: Math.max(0, Math.floor(Number(fq?.masterScrapes ?? STARTER_MASTER_SAMPLES)))
+    };
+  } catch (_) {
+    return { client: STARTER_CLIENT_SEARCHES, master: STARTER_MASTER_SAMPLES };
+  }
+}
+
 function isStrictQuotaActive() {
+  if (process.env.ENFORCE_LOCAL_QUOTA === '0') return false;
   if (process.env.NODE_ENV === 'production' || process.env.ENFORCE_LOCAL_QUOTA === '1') return true;
   try {
     const siteConfigStore = require('./siteConfigStore');
-    return Boolean(siteConfigStore.getSiteConfig()?.pricing?.strictQuotaMode);
+    return siteConfigStore.getSiteConfig()?.pricing?.strictQuotaMode !== false;
   } catch (_) {
-    return false;
+    return true;
   }
 }
 
@@ -145,9 +159,10 @@ function reserve(user, { edition = 'client', idempotencyKey = '' } = {}) {
     if (prior?.status === 'pending') {
       throw Object.assign(new Error('This search request is already being accepted.'), { statusCode: 409 });
     }
+    const freeLimits = getStarterFreeLimits();
     if (prior?.status === 'released' && prior.trial) {
       const previousField = prior.edition === 'master' ? 'master_remaining' : 'client_remaining';
-      const previousCeiling = prior.edition === 'master' ? STARTER_MASTER_SAMPLES : STARTER_CLIENT_SEARCHES;
+      const previousCeiling = prior.edition === 'master' ? freeLimits.master : freeLimits.client;
       db.prepare(`UPDATE search_allowances SET ${previousField}=MIN(?, ${previousField}+1), updated_at=? WHERE user_id=?`)
         .run(previousCeiling, now, userId);
     }
@@ -157,29 +172,26 @@ function reserve(user, { edition = 'client', idempotencyKey = '' } = {}) {
         statusCode: 403, reason: 'upgrade_required', upgradeRequired: true
       });
     }
-    if (trial && (!Number.isFinite(expires) || expires <= Date.now())) {
-      throw Object.assign(new Error('Your 15-day Starter trial has expired. Request a plan to continue.'), {
-        statusCode: 403, reason: 'trial_expired', upgradeRequired: true
-      });
-    }
 
     let remaining = null;
     if (trial) {
       const startedIso = Number.isFinite(start) ? new Date(start).toISOString() : now;
-      const expiresIso = Number.isFinite(expires) ? new Date(expires).toISOString() : now;
+      const expiresIso = Number.isFinite(expires) ? new Date(expires).toISOString() : '';
       db.prepare(`INSERT OR IGNORE INTO search_allowances
         (user_id, client_remaining, master_remaining, trial_started_at, trial_expires_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?)`)
-        .run(userId, countFromUser(user.clientSearchesRemaining, STARTER_CLIENT_SEARCHES),
-          countFromUser(user.masterSampleSearchesRemaining, STARTER_MASTER_SAMPLES), startedIso, expiresIso, now);
+        .run(userId, countFromUser(user.clientSearchesRemaining, freeLimits.client),
+          countFromUser(user.masterSampleSearchesRemaining, freeLimits.master), startedIso, expiresIso, now);
 
       const row = db.prepare('SELECT client_remaining, master_remaining FROM search_allowances WHERE user_id=?').get(userId);
       const field = lane === 'master' ? 'master_remaining' : 'client_remaining';
-      const ceiling = lane === 'master' ? STARTER_MASTER_SAMPLES : STARTER_CLIENT_SEARCHES;
-      remaining = Number.isFinite(Number(row?.[field])) ? Math.min(ceiling, Math.max(0, Math.floor(Number(row[field])))) : 0;
+      const rawRem = Number(row?.[field]);
+      remaining = Number.isFinite(rawRem) ? Math.max(0, Math.floor(rawRem)) : 0;
       if (remaining <= 0) {
         const reason = lane === 'master' ? 'master_samples_exhausted' : 'client_searches_exhausted';
-        throw Object.assign(new Error(lane === 'master' ? 'Your Starter Master sample allowance is exhausted.' : 'Your 5 Starter Client searches are used.'), {
+        throw Object.assign(new Error(lane === 'master'
+          ? `Your ${freeLimits.master} free Master scrape(s) are used. Upgrade or apply a promo code to continue.`
+          : `Your ${freeLimits.client} free Client city scrapes are used. Upgrade or apply a promo code to continue.`), {
           statusCode: 403, reason, upgradeRequired: true
         });
       }
@@ -368,4 +380,20 @@ function linkSession(userId, key, sessionId) {
   return result.changes > 0 || Boolean(findAcceptedBySession(cleanId, cleanSession));
 }
 
-module.exports = { reserve, reserveResume, getReservation, setLimits, complete, release, getUsage, findAcceptedBySession, linkSession };
+function grantBonusScrapes(userId, { clientScrapes = 0, masterScrapes = 0 } = {}) {
+  const cleanId = String(userId || '').trim();
+  if (!cleanId) return null;
+  const addC = Math.max(0, Math.floor(Number(clientScrapes) || 0));
+  const addM = Math.max(0, Math.floor(Number(masterScrapes) || 0));
+  const freeLimits = getStarterFreeLimits();
+  const now = new Date().toISOString();
+  db.prepare(`INSERT OR IGNORE INTO search_allowances
+    (user_id, client_remaining, master_remaining, trial_started_at, trial_expires_at, updated_at)
+    VALUES (?, ?, ?, ?, '', ?)`).run(cleanId, freeLimits.client, freeLimits.master, now, now);
+  db.prepare(`UPDATE search_allowances
+    SET client_remaining = client_remaining + ?, master_remaining = master_remaining + ?, updated_at = ?
+    WHERE user_id = ?`).run(addC, addM, now, cleanId);
+  return db.prepare('SELECT * FROM search_allowances WHERE user_id=?').get(cleanId);
+}
+
+module.exports = { reserve, reserveResume, getReservation, setLimits, complete, release, getUsage, findAcceptedBySession, linkSession, grantBonusScrapes };

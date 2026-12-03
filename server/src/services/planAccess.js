@@ -5,9 +5,9 @@
  * Server-side entitlement and Starter trial helpers.
  */
 
-const STARTER_TRIAL_DAYS = 15;
+const STARTER_TRIAL_DAYS = 0;
 const STARTER_CLIENT_SEARCHES = 5;
-const STARTER_MASTER_SAMPLES = 2;
+const STARTER_MASTER_SAMPLES = 1;
 const STARTER_MASTER_MAX_LEADS = 25;
 const STARTER_MASTER_MAX_DISTRICTS = 3;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -52,17 +52,13 @@ function ensureStarterTrialFields(user, now = Date.now()) {
   return changed;
 }
 
-function isStarterActive(user, now = Date.now()) {
-  if (!user || normalizePlan(user) !== 'starter') return false;
-  if (!user.trialExpiresAt) return true;
-  const expires = new Date(user.trialExpiresAt).getTime();
-  return Number.isFinite(expires) && expires > now;
+function isStarterActive(user) {
+  return Boolean(user && normalizePlan(user) === 'starter');
 }
 
-function clientSearchAllowed(user, now = Date.now()) {
+function clientSearchAllowed(user) {
   if (!user || isAdmin(user)) return { allowed: true, sample: false };
   if (normalizePlan(user) !== 'starter') return { allowed: true, sample: false };
-  if (!isStarterActive(user, now)) return { allowed: false, reason: 'trial_expired', sample: true };
   const remaining = Number(user.clientSearchesRemaining);
   const safeRemaining = Number.isFinite(remaining) ? remaining : STARTER_CLIENT_SEARCHES;
   if (safeRemaining <= 0) return { allowed: false, reason: 'client_searches_exhausted', sample: true };
@@ -76,12 +72,11 @@ function consumeClientSearch(user) {
   user.clientSearchesRemaining = Math.max(0, safeRemaining - 1);
 }
 
-function masterExecutionAllowed(user, now = Date.now()) {
+function masterExecutionAllowed(user) {
   if (!user) return { allowed: false, reason: 'unauthenticated', sample: false };
   if (isAdmin(user)) return { allowed: true, sample: false };
   if (MASTER_ENTITLEMENT_PLANS.has(normalizePlan(user))) return { allowed: true, sample: false };
   if (normalizePlan(user) === 'starter') {
-    if (!isStarterActive(user, now)) return { allowed: false, reason: 'trial_expired', sample: true };
     const remaining = Number(user.masterSampleSearchesRemaining);
     const safeRemaining = Number.isFinite(remaining) ? remaining : STARTER_MASTER_SAMPLES;
     if (safeRemaining <= 0) return { allowed: false, reason: 'master_samples_exhausted', sample: true };
@@ -106,11 +101,9 @@ function masterAccessError(result) {
   return {
     ok: false,
     success: false,
-    error: reason === 'trial_expired'
-      ? 'Your 15-day Starter trial has expired. Upgrade to Enterprise for Master execution.'
-      : reason === 'master_samples_exhausted'
-        ? 'Your Starter Master sample allowance is exhausted. Upgrade to Enterprise for more Master execution.'
-        : 'Master execution requires an Enterprise plan.',
+    error: reason === 'master_samples_exhausted'
+      ? 'Your 1 free Master scrape is used. Upgrade or apply a promo code to run more Master sweeps.'
+      : 'Master execution requires a paid plan.',
     upgradeRequired: true,
     requiredPlan: 'enterprise',
     reason

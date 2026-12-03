@@ -220,6 +220,8 @@ jobs:
           node tests/extension_policy_stealth.test.js
           node tests/share_crm_api_v1.test.js
           node tests/strict_pricing_quota.test.js
+          node tests/pricing_promos_5countries_admin.test.js
+          node tests/admin_vault_organic_push.test.js
           node tests/google_sheets_auto_open.test.js
           node tests/contacts_portal_api.test.js
 

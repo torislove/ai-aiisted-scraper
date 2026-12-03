@@ -44,25 +44,56 @@ function buildDefaultConfig() {
       }
     ],
     pricing: {
+      pricingVersion: 5,
+      strictQuotaMode: true,
+      freeQuota: { clientScrapes: 5, masterScrapes: 1 },
       offerBanner: {
-        enabled: false,
-        headline: '',
-        discountPct: 0,
-        couponCode: '',
+        enabled: true,
+        headline: 'Save 20% across India, US, UK, AU & UAE with promo WELCOME20',
+        discountPct: 20,
+        couponCode: 'WELCOME20',
         expiresAt: '',
-        ctaLabel: 'View Pricing',
+        ctaLabel: 'Apply Offer',
         ctaUrl: '/pricing'
       },
+      promoCodes: [
+        {
+          id: 'prm_welcome20',
+          code: 'WELCOME20',
+          headline: '20% Off All Plans & Packs',
+          country: 'ALL',
+          discountPct: 20,
+          bonusClientScrapes: 0,
+          bonusMasterScrapes: 0,
+          expiresAt: '',
+          active: true,
+          usedCount: 0,
+          redeemedBy: []
+        },
+        {
+          id: 'prm_boost1',
+          code: 'BOOST1',
+          headline: '+1 Bonus Client City Scrape Free',
+          country: 'ALL',
+          discountPct: 10,
+          bonusClientScrapes: 1,
+          bonusMasterScrapes: 0,
+          expiresAt: '',
+          active: true,
+          usedCount: 0,
+          redeemedBy: []
+        }
+      ],
       plans: [
         {
           id: 'starter',
-          name: 'Starter (15-Day Trial)',
-          cadence: '15 days free only',
-          blurb: 'Strictly 15-day test drive — auto-expires after 15 days',
+          name: 'Free Starter',
+          cadence: 'Free forever · 5 Client + 1 Master',
+          blurb: 'Strictly 5 free Client city scrapes + 1 free Master scrape — no 15-day timer',
           active: true,
           popular: false,
-          scrapesLabel: '5 Client + 2 Master scrapes',
-          points: ['5 Client + 2 Master scrapes (15 days only)', 'Client + Master unlocked together', 'Up to 4 User-RAM lanes · Auto-expires Day 15'],
+          scrapesLabel: '5 Client + 1 Master scrape',
+          points: ['5 free Client city scrapes (unlimited leads inside)', '1 free Master District/County scrape included', 'Upgrade anytime or redeem a 5-country promo code'],
           extensionPolicy: { maxLanes: 4, allowClient: true, allowMaster: true },
           prices: { IN: 0, US: 0, GB: 0, AU: 0, AE: 0 }
         },
@@ -171,6 +202,39 @@ function buildDefaultConfig() {
           points: ['100 full city/state scrapes (unlimited leads each)', 'Client + Master simultaneously + Developer API v1', 'Priority server compute lane · Never expires'],
           prices: { IN: 11999, US: 299, GB: 239, AU: 449, AE: 1099 }
         }
+      ],
+      apiPlans: [
+        {
+          id: 'api_builder',
+          name: 'API Builder (Client)',
+          cadence: '/ month',
+          scrapes: 50,
+          rateLimitPerMin: 30,
+          concurrentJobs: 3,
+          badge: 'CLIENT API',
+          prices: { IN: 4999, US: 69, GB: 55, AU: 105, AE: 249 }
+        },
+        {
+          id: 'api_scale',
+          name: 'API Scale (Client + Master)',
+          cadence: '/ month',
+          scrapes: 150,
+          rateLimitPerMin: 90,
+          concurrentJobs: 8,
+          badge: 'POPULAR',
+          popular: true,
+          prices: { IN: 14999, US: 199, GB: 159, AU: 299, AE: 729 }
+        },
+        {
+          id: 'api_enterprise',
+          name: 'API Enterprise Fleet',
+          cadence: '/ month',
+          scrapes: 620,
+          rateLimitPerMin: 240,
+          concurrentJobs: 20,
+          badge: 'ENTERPRISE API',
+          prices: { IN: 39999, US: 499, GB: 399, AU: 749, AE: 1849 }
+        }
       ]
     },
     extensions: {
@@ -202,31 +266,44 @@ const keyRateWindows = new Map(); // keyId -> { count, resetAt }
 function mergeWithDefaults(parsed) {
   const def = buildDefaultConfig();
   if (!parsed || typeof parsed !== 'object') return def;
-  const isV4 = Number(parsed.pricing?.pricingVersion || 0) >= 4;
-  let plans = isV4 && Array.isArray(parsed.pricing?.plans) && parsed.pricing.plans.length
+  const isV5 = Number(parsed.pricing?.pricingVersion || 0) >= 5;
+  let plans = isV5 && Array.isArray(parsed.pricing?.plans) && parsed.pricing.plans.length
     ? [...parsed.pricing.plans]
     : [...def.pricing.plans];
   const defaultPremium = def.pricing.plans.find((p) => p.id === 'premium_server');
   if (defaultPremium && !plans.some((p) => p.id === 'premium_server')) {
     plans.push(defaultPremium);
   }
-  const timePasses = isV4 && Array.isArray(parsed.pricing?.timePasses) && parsed.pricing.timePasses.length
+  const timePasses = isV5 && Array.isArray(parsed.pricing?.timePasses) && parsed.pricing.timePasses.length
     ? parsed.pricing.timePasses
     : def.pricing.timePasses;
-  const payPerScrapePacks = isV4 && Array.isArray(parsed.pricing?.payPerScrapePacks) && parsed.pricing.payPerScrapePacks.length
+  const payPerScrapePacks = isV5 && Array.isArray(parsed.pricing?.payPerScrapePacks) && parsed.pricing.payPerScrapePacks.length
     ? parsed.pricing.payPerScrapePacks
     : def.pricing.payPerScrapePacks;
+  const apiPlans = isV5 && Array.isArray(parsed.pricing?.apiPlans) && parsed.pricing.apiPlans.length
+    ? parsed.pricing.apiPlans
+    : def.pricing.apiPlans;
+  const promoCodes = Array.isArray(parsed.pricing?.promoCodes) && parsed.pricing.promoCodes.length
+    ? parsed.pricing.promoCodes
+    : def.pricing.promoCodes;
+  const freeQuota = {
+    clientScrapes: Math.max(0, Number(parsed.pricing?.freeQuota?.clientScrapes ?? def.pricing.freeQuota.clientScrapes)),
+    masterScrapes: Math.max(0, Number(parsed.pricing?.freeQuota?.masterScrapes ?? def.pricing.freeQuota.masterScrapes))
+  };
   const savedPopups = Array.isArray(parsed.popups) ? parsed.popups : [];
   const popups = savedPopups.length > 0 ? savedPopups : def.popups;
   return {
     popups,
     pricing: {
-      pricingVersion: 4,
-      strictQuotaMode: Boolean(parsed.pricing?.strictQuotaMode),
+      pricingVersion: 5,
+      strictQuotaMode: parsed.pricing?.strictQuotaMode !== undefined ? Boolean(parsed.pricing.strictQuotaMode) : true,
+      freeQuota,
       offerBanner: { ...def.pricing.offerBanner, ...(parsed.pricing?.offerBanner || {}) },
+      promoCodes,
       plans,
       timePasses,
-      payPerScrapePacks
+      payPerScrapePacks,
+      apiPlans
     },
     extensions: { ...def.extensions, ...(parsed.extensions || {}) },
     apiProgram: {
@@ -363,9 +440,44 @@ function resetPopups() {
   persistToDisk();
 }
 
+function normalizePricesObj(prices = {}) {
+  return {
+    IN: Math.max(0, Number(prices?.IN ?? 0)),
+    US: Math.max(0, Number(prices?.US ?? 0)),
+    GB: Math.max(0, Number(prices?.GB ?? 0)),
+    AU: Math.max(0, Number(prices?.AU ?? 0)),
+    AE: Math.max(0, Number(prices?.AE ?? 0))
+  };
+}
+
+function sanitizePromo(raw = {}) {
+  const code = String(raw.code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24);
+  const cc = String(raw.country || 'ALL').trim().toUpperCase();
+  const allowedCc = new Set(['ALL', 'IN', 'US', 'GB', 'AU', 'AE']);
+  return {
+    id: String(raw.id || `prm_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`),
+    code: code || `PROMO${Date.now().toString(36).slice(-4).toUpperCase()}`,
+    headline: String(raw.headline || 'Special Promo Offer').trim().slice(0, 120),
+    country: allowedCc.has(cc) ? cc : 'ALL',
+    discountPct: Math.max(0, Math.min(95, Number(raw.discountPct) || 0)),
+    bonusClientScrapes: Math.max(0, Math.min(500, Math.floor(Number(raw.bonusClientScrapes) || 0))),
+    bonusMasterScrapes: Math.max(0, Math.min(100, Math.floor(Number(raw.bonusMasterScrapes) || 0))),
+    expiresAt: String(raw.expiresAt || '').trim().slice(0, 64),
+    active: raw.active !== false,
+    usedCount: Math.max(0, Number(raw.usedCount || 0)),
+    redeemedBy: Array.isArray(raw.redeemedBy) ? raw.redeemedBy.slice(0, 500) : []
+  };
+}
+
 function updatePricing(patch = {}) {
   if (patch.strictQuotaMode !== undefined) {
     state.pricing.strictQuotaMode = Boolean(patch.strictQuotaMode);
+  }
+  if (patch.freeQuota && typeof patch.freeQuota === 'object') {
+    state.pricing.freeQuota = {
+      clientScrapes: Math.max(0, Math.floor(Number(patch.freeQuota.clientScrapes ?? 5))),
+      masterScrapes: Math.max(0, Math.floor(Number(patch.freeQuota.masterScrapes ?? 1)))
+    };
   }
   if (patch.offerBanner && typeof patch.offerBanner === 'object') {
     state.pricing.offerBanner = {
@@ -381,10 +493,12 @@ function updatePricing(patch = {}) {
   }
   if (Array.isArray(patch.plans) && patch.plans.length) {
     state.pricing.plans = patch.plans.slice(0, 8).map((pl) => ({
+      ...pl,
       id: String(pl.id || 'custom').trim().toLowerCase().slice(0, 32),
       name: String(pl.name || 'Plan').trim().slice(0, 48),
       cadence: String(pl.cadence || '/ month').trim().slice(0, 40),
       blurb: String(pl.blurb || '').trim().slice(0, 140),
+      scrapesLabel: String(pl.scrapesLabel || '').trim().slice(0, 64),
       active: pl.active !== false,
       popular: Boolean(pl.popular),
       points: Array.isArray(pl.points) ? pl.points.map((x) => String(x).trim()).filter(Boolean).slice(0, 8) : [],
@@ -393,17 +507,113 @@ function updatePricing(patch = {}) {
         allowClient: pl.extensionPolicy?.allowClient !== false,
         allowMaster: Boolean(pl.extensionPolicy?.allowMaster)
       },
-      prices: {
-        IN: Math.max(0, Number(pl.prices?.IN ?? 0)),
-        US: Math.max(0, Number(pl.prices?.US ?? 0)),
-        GB: Math.max(0, Number(pl.prices?.GB ?? 0)),
-        AU: Math.max(0, Number(pl.prices?.AU ?? 0)),
-        AE: Math.max(0, Number(pl.prices?.AE ?? 0))
-      }
+      prices: normalizePricesObj(pl.prices)
     }));
+  }
+  if (Array.isArray(patch.timePasses) && patch.timePasses.length) {
+    state.pricing.timePasses = patch.timePasses.slice(0, 8).map((tp) => ({
+      ...tp,
+      name: String(tp.name || 'Time Pass').trim().slice(0, 48),
+      scrapes: Math.max(1, Math.floor(Number(tp.scrapes || 5))),
+      prices: normalizePricesObj(tp.prices)
+    }));
+  }
+  if (Array.isArray(patch.payPerScrapePacks) && patch.payPerScrapePacks.length) {
+    state.pricing.payPerScrapePacks = patch.payPerScrapePacks.slice(0, 8).map((pk) => ({
+      ...pk,
+      name: String(pk.name || 'Scrape Pack').trim().slice(0, 48),
+      scrapes: Math.max(1, Math.floor(Number(pk.scrapes || 5))),
+      prices: normalizePricesObj(pk.prices)
+    }));
+  }
+  if (Array.isArray(patch.apiPlans) && patch.apiPlans.length) {
+    state.pricing.apiPlans = patch.apiPlans.slice(0, 8).map((ap) => ({
+      ...ap,
+      name: String(ap.name || 'API Plan').trim().slice(0, 48),
+      scrapes: Math.max(1, Math.floor(Number(ap.scrapes || 50))),
+      rateLimitPerMin: Math.max(5, Math.floor(Number(ap.rateLimitPerMin || 30))),
+      prices: normalizePricesObj(ap.prices)
+    }));
+  }
+  if (Array.isArray(patch.promoCodes)) {
+    state.pricing.promoCodes = patch.promoCodes.slice(0, 30).map(sanitizePromo);
   }
   persistToDisk();
   return state.pricing;
+}
+
+function getPromosForCountry(countryCode = 'IN') {
+  const cc = String(countryCode || 'IN').trim().toUpperCase();
+  const now = Date.now();
+  return (state.pricing?.promoCodes || [])
+    .filter((p) => {
+      if (!p || p.active === false) return false;
+      if (p.country && p.country !== 'ALL' && p.country !== cc) return false;
+      if (p.expiresAt) {
+        const exp = Date.parse(p.expiresAt);
+        if (Number.isFinite(exp) && exp <= now) return false;
+      }
+      return true;
+    })
+    .map(({ redeemedBy, ...safe }) => safe);
+}
+
+function upsertPromoCode(raw) {
+  const clean = sanitizePromo(raw);
+  const list = Array.isArray(state.pricing.promoCodes) ? [...state.pricing.promoCodes] : [];
+  const idx = list.findIndex((p) => p.id === clean.id || p.code === clean.code);
+  if (idx >= 0) list[idx] = { ...list[idx], ...clean, usedCount: list[idx].usedCount || 0, redeemedBy: list[idx].redeemedBy || [] };
+  else list.unshift(clean);
+  state.pricing.promoCodes = list.slice(0, 30);
+  persistToDisk();
+  return clean;
+}
+
+function deletePromoCode(idOrCode) {
+  const target = String(idOrCode || '').trim().toUpperCase();
+  const before = (state.pricing.promoCodes || []).length;
+  state.pricing.promoCodes = (state.pricing.promoCodes || []).filter(
+    (p) => String(p.id).toUpperCase() !== target && String(p.code).toUpperCase() !== target
+  );
+  if (state.pricing.promoCodes.length !== before) persistToDisk();
+  return state.pricing.promoCodes.length !== before;
+}
+
+function redeemPromoCode({ code, country = 'IN', userId = '' } = {}) {
+  const cleanCode = String(code || '').trim().toUpperCase();
+  const cc = String(country || 'IN').trim().toUpperCase();
+  if (!cleanCode) return { ok: false, statusCode: 400, error: 'Enter a promo code.' };
+  const promo = (state.pricing?.promoCodes || []).find((p) => String(p.code).toUpperCase() === cleanCode);
+  if (!promo || promo.active === false) {
+    return { ok: false, statusCode: 404, error: `Promo code "${cleanCode}" is invalid or inactive.` };
+  }
+  if (promo.country && promo.country !== 'ALL' && promo.country !== cc) {
+    return { ok: false, statusCode: 400, error: `Promo "${cleanCode}" is only valid for ${promo.country}.` };
+  }
+  if (promo.expiresAt && Number.isFinite(Date.parse(promo.expiresAt)) && Date.parse(promo.expiresAt) <= Date.now()) {
+    return { ok: false, statusCode: 400, error: `Promo "${cleanCode}" has expired.` };
+  }
+  const uid = String(userId || '').trim();
+  const alreadyRedeemed = Boolean(uid && Array.isArray(promo.redeemedBy) && promo.redeemedBy.includes(uid));
+  const hasBonus = Number(promo.bonusClientScrapes || 0) > 0 || Number(promo.bonusMasterScrapes || 0) > 0;
+  if (hasBonus && uid && !alreadyRedeemed) {
+    promo.redeemedBy = [...(promo.redeemedBy || []), uid].slice(-500);
+    promo.usedCount = Number(promo.usedCount || 0) + 1;
+    persistToDisk();
+  } else if (!hasBonus) {
+    promo.usedCount = Number(promo.usedCount || 0) + 1;
+    persistToDisk();
+  }
+  return {
+    ok: true,
+    code: promo.code,
+    country: promo.country,
+    headline: promo.headline,
+    discountPct: Number(promo.discountPct || 0),
+    bonusClientScrapes: alreadyRedeemed ? 0 : Number(promo.bonusClientScrapes || 0),
+    bonusMasterScrapes: alreadyRedeemed ? 0 : Number(promo.bonusMasterScrapes || 0),
+    alreadyRedeemed
+  };
 }
 
 function updateExtensions(patch = {}) {
@@ -652,6 +862,10 @@ module.exports = {
   deletePopup,
   resetPopups,
   updatePricing,
+  getPromosForCountry,
+  upsertPromoCode,
+  deletePromoCode,
+  redeemPromoCode,
   updateExtensions,
   addApiInterest,
   approveApiInterest,

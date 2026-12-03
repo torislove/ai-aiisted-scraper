@@ -1,7 +1,7 @@
 import React from 'react';
 import {
   LayoutDashboard, Radio, Globe2, Users, Database, LogOut,
-  ShieldCheck, Wifi, WifiOff, Circle, BellRing, Tag, Puzzle
+  ShieldCheck, Wifi, WifiOff, Circle, BellRing, Tag, Puzzle, KeyRound
 } from 'lucide-react';
 import { NAV_ITEMS, initials, formatUptime } from './consoleData';
 
@@ -16,7 +16,7 @@ const ICONS = {
   extensions: Puzzle
 };
 
-export default function AdminSidebar({ active, onNavigate, counts, user, onLogout, stream, health }) {
+export default function AdminSidebar({ active, onNavigate, counts, user, onLogout, onChangePassword, stream, health }) {
   const isLive = Boolean(stream?.connected);
   return (
     <aside className="ac-side">
@@ -76,9 +76,14 @@ export default function AdminSidebar({ active, onNavigate, counts, user, onLogou
           <strong>{user?.name || 'Administrator'}</strong>
           <small>{user?.email || 'admin session'}</small>
         </span>
-        <button type="button" className="ac-icon-btn" onClick={onLogout} title="Sign out" aria-label="Sign out">
-          <LogOut size={16} />
-        </button>
+        <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <button type="button" className="ac-icon-btn" onClick={onChangePassword} title="Change password" aria-label="Change password" style={{ marginLeft: 0 }}>
+            <KeyRound size={15} />
+          </button>
+          <button type="button" className="ac-icon-btn" onClick={onLogout} title="Sign out" aria-label="Sign out" style={{ marginLeft: 0 }}>
+            <LogOut size={16} />
+          </button>
+        </span>
       </div>
 
       <div className="ac-side-foot">

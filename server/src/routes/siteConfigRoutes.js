@@ -7,6 +7,7 @@
  */
 
 const siteConfigStore = require('../services/siteConfigStore');
+const searchUsage = require('../services/searchUsage');
 
 const liveEventClients = new Set();
 
@@ -33,6 +34,35 @@ function registerSiteConfigRoutes(app, { requireAdmin } = {}) {
 
   app.get('/api/public/site-config', (_req, res) => {
     res.json({ ok: true, ...siteConfigStore.getPublicSiteConfig() });
+  });
+
+  app.get('/api/public/promos', (req, res) => {
+    const country = String(req.query?.country || 'IN').trim().toUpperCase();
+    const pub = siteConfigStore.getPublicSiteConfig();
+    res.json({
+      ok: true,
+      country,
+      promos: siteConfigStore.getPromosForCountry(country),
+      offerBanner: pub.pricing?.offerBanner || null,
+      freeQuota: pub.pricing?.freeQuota || { clientScrapes: 5, masterScrapes: 1 }
+    });
+  });
+
+  app.post('/api/promo/redeem', (req, res) => {
+    const userId = String(req.user?.id || req.user?.uid || '').trim();
+    const code = String(req.body?.code || '').trim();
+    const country = String(req.body?.country || 'IN').trim().toUpperCase();
+    const out = siteConfigStore.redeemPromoCode({ code, country, userId });
+    if (!out.ok) return res.status(out.statusCode || 400).json(out);
+    if (userId && (out.bonusClientScrapes > 0 || out.bonusMasterScrapes > 0)) {
+      try {
+        searchUsage.grantBonusScrapes(userId, {
+          clientScrapes: out.bonusClientScrapes,
+          masterScrapes: out.bonusMasterScrapes
+        });
+      } catch (_) {}
+    }
+    res.json(out);
   });
 
   // Compatibility endpoint replacing legacy empty stub
@@ -139,6 +169,18 @@ function registerSiteConfigRoutes(app, { requireAdmin } = {}) {
     const pricing = siteConfigStore.updatePricing(req.body || {});
     broadcastLiveEvent('site_config_updated', { reason: 'pricing_updated', ts: Date.now() });
     res.json({ ok: true, success: true, pricing });
+  });
+
+  app.post('/api/admin/promos', adminGuard, (req, res) => {
+    const promo = siteConfigStore.upsertPromoCode(req.body || {});
+    broadcastLiveEvent('site_config_updated', { reason: 'promo_updated', ts: Date.now() });
+    res.status(201).json({ ok: true, success: true, promo, promoCodes: siteConfigStore.getSiteConfig().pricing?.promoCodes || [] });
+  });
+
+  app.delete('/api/admin/promos/:id', adminGuard, (req, res) => {
+    const deleted = siteConfigStore.deletePromoCode(req.params.id);
+    broadcastLiveEvent('site_config_updated', { reason: 'promo_deleted', ts: Date.now() });
+    res.json({ ok: true, success: true, deleted, promoCodes: siteConfigStore.getSiteConfig().pricing?.promoCodes || [] });
   });
 
   app.put('/api/admin/extensions', adminGuard, (req, res) => {

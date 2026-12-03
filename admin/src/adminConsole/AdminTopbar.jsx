@@ -1,8 +1,8 @@
 import React from 'react';
-import { RefreshCw, Clock3, LogOut } from 'lucide-react';
+import { RefreshCw, Clock3, LogOut, KeyRound } from 'lucide-react';
 import { NAV_ITEMS, formatClock } from './consoleData';
 
-export default function AdminTopbar({ active, lastSync, streamConnected, onRefresh, refreshing, onLogout }) {
+export default function AdminTopbar({ active, lastSync, streamConnected, onRefresh, refreshing, onLogout, onChangePassword }) {
   const item = NAV_ITEMS.find((entry) => entry.id === active) || NAV_ITEMS[0];
   return (
     <header className="ac-top">
@@ -27,6 +27,10 @@ export default function AdminTopbar({ active, lastSync, streamConnected, onRefre
         <button type="button" className={'ac-refresh' + (refreshing ? ' is-spinning' : '')} onClick={onRefresh} disabled={refreshing} aria-label="Refresh admin data">
           <RefreshCw size={15} />
           <span>{refreshing ? 'Refreshing' : 'Refresh'}</span>
+        </button>
+        <button type="button" className="ac-refresh" onClick={onChangePassword} aria-label="Change admin password" title="Change password">
+          <KeyRound size={15} />
+          <span>Password</span>
         </button>
         <button type="button" className="ac-top-account ac-icon-btn" onClick={onLogout} aria-label="Sign out" title="Sign out">
           <LogOut size={16} />

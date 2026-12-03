@@ -1,5 +1,11 @@
 'use strict';
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const TMP_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'scraper-audit-remediation-'));
+process.env.STORAGE_ROOT = TMP_ROOT;
+
 const assert = require('assert');
 const crypto = require('crypto');
 const http = require('http');
@@ -145,15 +151,27 @@ async function runAuditRemediationTests() {
     assert.strictEqual(resumeMissing.status, 404);
     assert.strictEqual(resumeMissing.json.ok, false);
 
-    // 7f. Logout revokes bearer token
-    const logoutRes = await httpRequest(server, 'POST', '/api/auth/logout', { headers: authHdr });
+    // 7f. Admin password change rotates token & updates session cookie
+    const cpRes = await httpRequest(server, 'POST', '/api/auth/change-password', {
+      headers: authHdr,
+      body: { currentPassword: process.env.ADMIN_PASSWORD || 'admin123', newPassword: 'Scraper@NewPass123' }
+    });
+    assert.strictEqual(cpRes.status, 200);
+    assert.strictEqual(cpRes.json.success, true);
+    assert.ok(cpRes.json.token && cpRes.json.token !== loginRes.token, 'Change-password must rotate token');
+    assert.ok(cpRes.headers['set-cookie'], 'Change-password must refresh session cookie');
+    const rotatedHdr = { Authorization: `Bearer ${cpRes.json.token}` };
+
+    // 7g. Logout revokes bearer token
+    const logoutRes = await httpRequest(server, 'POST', '/api/auth/logout', { headers: rotatedHdr });
     assert.strictEqual(logoutRes.status, 200);
-    const meAfterLogout = await httpRequest(server, 'GET', '/api/auth/me', { headers: authHdr });
+    const meAfterLogout = await httpRequest(server, 'GET', '/api/auth/me', { headers: rotatedHdr });
     assert.strictEqual(meAfterLogout.status, 401, 'Revoked token must be rejected immediately');
 
     console.log('7. Live Express HTTP security & connectivity checks passed.');
   } finally {
     await new Promise((r) => server.close(r));
+    try { fs.rmSync(TMP_ROOT, { recursive: true, force: true }); } catch (_) {}
   }
 
   console.log('🎉 ALL AUDIT REMEDIATION TESTS PASSED (100%)');
