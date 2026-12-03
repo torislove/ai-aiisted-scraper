@@ -13,6 +13,7 @@
 
 const store = require('../store');
 const { extractDeepBusinessContacts } = require('../engines/contactExtractor');
+const { rescueEmailAndWebsiteViaSerp } = require('./leadEnricher');
 const { isValidBusinessEmail, getRegistrableDomain } = require('../taxonomy/safetyFilter');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -39,6 +40,7 @@ async function backfillEmails({
   concurrency = 8,
   dryRun = false,
   emailsOnly = true,
+  discoverMissingWebsites = false,
   onProgress = () => {}
 } = {}) {
   const startedAt = Date.now();
@@ -104,6 +106,39 @@ async function backfillEmails({
   await Promise.all(Array.from({ length: Math.max(1, Math.min(Number(concurrency) || 8, 16)) }, worker));
 
   const remaining = enrichable.length - found;
+  if (discoverMissingWebsites) {
+    const noWebsiteTargets = scoped
+      .filter((l) => (!l.website || SKIP_HOSTS.test(domainOf(l))) && !isValidBusinessEmail(l.email))
+      .slice(0, cap || 200);
+    for (const lead of noWebsiteTargets) {
+      scanned += 1;
+      const before = lead.email || '';
+      try {
+        const cc = String(lead.country || country || 'IN').toUpperCase();
+        const serpHit = await rescueEmailAndWebsiteViaSerp(lead, cc);
+        if (serpHit?.website && !SKIP_HOSTS.test(domainOf({ website: serpHit.website }))) {
+          lead.website = serpHit.website;
+        }
+        if (serpHit?.email && isValidBusinessEmail(serpHit.email) && !isValidBusinessEmail(lead.email)) {
+          lead.email = serpHit.email.toLowerCase();
+          lead.emails = Array.from(new Set([...(lead.emails || []).filter(isValidBusinessEmail), lead.email]));
+        }
+        if (lead.website && !SKIP_HOSTS.test(domainOf(lead)) && !isValidBusinessEmail(lead.email)) {
+          await extractDeepBusinessContacts(lead, cc, { emailOnly: emailsOnly });
+        }
+      } catch (_) {}
+      if (isValidBusinessEmail(lead.email) && lead.email !== before) {
+        found += 1;
+        if (samples.length < 8) samples.push(`${lead.name} → ${lead.email}`);
+        if (!dryRun) {
+          try {
+            store.saveVendor(lead, lead.sessionId || (Array.isArray(lead.sessionIds) ? lead.sessionIds[0] : '') || '');
+            updated += 1;
+          } catch (_) {}
+        }
+      }
+    }
+  }
   return {
     ok: true,
     dryRun,

@@ -312,6 +312,24 @@ function searchAdminInPlaces5(prefix = '', countryCode = 'IN', limit = 12) {
   return out.slice(0, limit);
 }
 
+function getPlacesInBbox5(bounds, countryCode = 'IN') {
+  if (!bounds) return [];
+  const { entriesByCountry } = loadPlaces5();
+  const cc = String(countryCode || 'IN').toUpperCase();
+  const list = entriesByCountry.get(cc) || [];
+  const out = [];
+  for (const item of list) {
+    if (
+      item.lat >= bounds.minLat && item.lat <= bounds.maxLat &&
+      item.lng >= bounds.minLng && item.lng <= bounds.maxLng
+    ) {
+      out.push(item);
+    }
+  }
+  out.sort((a, b) => (b.pop || 0) - (a.pop || 0));
+  return out;
+}
+
 module.exports = {
   cleanAlphaNum,
   loadPlaces5,
@@ -320,6 +338,7 @@ module.exports = {
   findPlaceCoords5,
   findAdminInPlaces5,
   getDistrictTownsFromPlaces5,
+  getPlacesInBbox5,
   searchAdminInPlaces5,
   STATE_ABBREV_MAP
 };

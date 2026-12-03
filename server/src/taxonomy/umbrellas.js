@@ -11,6 +11,7 @@ const { DOCTOR_16_BY_COUNTRY } = require('./specialists');
 const {
   DENTAL_SUBS_BY_COUNTRY,
   HOTEL_SUBS_BY_COUNTRY,
+  TRAVEL_TOURISM_SUBS_BY_COUNTRY,
   AUTOMOTIVE_SUBS_BY_COUNTRY,
   SALON_SUBS_BY_COUNTRY,
   REAL_ESTATE_SUBS_BY_COUNTRY,
@@ -218,10 +219,18 @@ const UMBRELLA_REGISTRY = [
   {
     key: 'hotels',
     label: 'Hotels & Hospitality (All Tiers)',
-    matchRe: /^(?:hotels?|hospitality|accommodations?|lodging)$/i,
-    strictFilterRe: /(hotel|resort|inn|suites|lodge|serviced\s*apartment|boutique\s*stay|motel|residency)/i,
-    rejectRe: /(student\s*hostel\s*mess|railway\s*ticket\s*agent|hostel\s*mess|pg\s*mess|bus\s*stand|real\s*estate\s*agent)/i,
+    matchRe: /^(?:hotels?|hospitality|accommodations?|lodging|homestays?|resorts?)$/i,
+    strictFilterRe: /(hotel|resort|inn|suites|lodge|serviced\s*apartment|boutique\s*stay|motel|residency|homestay|guest\s*house|aparthotel|bed\s*(?:and|&)\s*breakfast|\bb&b\b)/i,
+    rejectRe: /(student\s*hostel\s*mess|(?:boys|girls|mens|womens|student)\s*hostel|\bpg\b|railway\s*ticket\s*agent|hostel\s*mess|pg\s*mess|bus\s*stand|real\s*estate\s*agent)/i,
     subcategoriesByCountry: HOTEL_SUBS_BY_COUNTRY
+  },
+  {
+    key: 'travel_tourism',
+    label: 'Travel Agencies, Tour Operators & Tourist Transport',
+    matchRe: /^(?:travel(?:ling|ing)?|travels?|travel\s*agenc(?:y|ies)|travel\s*agents?|tour\s*operators?|tours?\s*(?:and|&)\s*travels?|holiday\s*planners?|tourism)$/i,
+    strictFilterRe: /(travel|tour|tours|tourism|holiday|vacation|safari|excursion|ticketing|visa\s*consult|cab|taxi|coach|charter|shuttle|transfer|dmc|honeymoon|pilgrimage|itinerar)/i,
+    rejectRe: /(courier|parcel|cargo|packers?\s*(?:and|&)?\s*movers|freight|hospital|clinic|pharmacy|hardware|supermarket|driving\s*school)/i,
+    subcategoriesByCountry: TRAVEL_TOURISM_SUBS_BY_COUNTRY
   },
   {
     key: 'automotive',

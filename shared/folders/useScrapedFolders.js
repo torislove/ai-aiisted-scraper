@@ -9,7 +9,7 @@ import {
 import { getAuthToken } from '../utils/apiConfig';
 import { getAutoOpenGoogleSheets, launchCsvInGoogleSheets } from '../utils/googleSheetsLauncher';
 
-export function useScrapedFolders() {
+export function useScrapedFolders({ scanning = false } = {}) {
   const [folders, setFolders] = useState([]);
   const [loading, setLoading] = useState(false);
   const [activeSelection, setActiveSelection] = useState(null); // { folderId, folderTitle, subcategory, sublocation }
@@ -27,7 +27,19 @@ export function useScrapedFolders() {
 
   useEffect(() => {
     refreshFolders();
+    const onRefresh = () => { refreshFolders(); };
+    if (typeof window !== 'undefined') window.addEventListener('scraper:folders-refresh', onRefresh);
+    return () => {
+      if (typeof window !== 'undefined') window.removeEventListener('scraper:folders-refresh', onRefresh);
+    };
   }, [refreshFolders]);
+
+  useEffect(() => {
+    if (!scanning) return undefined;
+    refreshFolders();
+    const id = setInterval(() => { refreshFolders(); }, 3000);
+    return () => clearInterval(id);
+  }, [scanning, refreshFolders]);
 
   const loadFolderScope = useCallback(async (folderId, { subcategory = '', sublocation = '', segment = '', runSessionId = '' } = {}) => {
     const detail = await getFolderLeads(folderId, { subcategory, sublocation, segment, runSessionId });

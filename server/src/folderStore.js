@@ -216,6 +216,8 @@ function initFolderStore() {
             totalZones: f.totalZones, completedZones: f.completedZones,
             subcategoriesPlanned: f.subcategoriesPlanned,
             isMaster: Boolean(f.isMaster), scope: f.scope || '',
+            ownerUserId: f.ownerUserId || 'default',
+            searchSandboxId: f.searchSandboxId || '',
             status, ts: f.updatedAt || f.createdAt || Date.now()
           });
           if (restored && f.runsMeta && typeof f.runsMeta === 'object') {

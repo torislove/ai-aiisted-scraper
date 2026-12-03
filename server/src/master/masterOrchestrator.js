@@ -28,7 +28,7 @@ async function startMasterSweep({
   depth = 6,
   extractEmails = true,
   startZoneIndex = 0,
-  maxStateDistricts = 20,
+  maxStateDistricts = 0,
   ownerUserId = 'default'
 }) {
   const rawQuery = String(query || '').trim();
@@ -47,6 +47,7 @@ async function startMasterSweep({
   if (!territory.ok) {
     const err = new Error(territory.error || 'Master Fleet accepts only District or State names.');
     err.statusCode = 400;
+    err.code = territory.code || 'INVALID_MASTER_LOCATION';
     err.suggestions = territory.suggestions || [];
     throw err;
   }

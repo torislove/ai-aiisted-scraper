@@ -79,15 +79,18 @@ async function fetchText(targetUrl, timeoutMs = 3000, hops = 0) {
 
 const CONTACT_PATHS = [
   ['/contact', 1], ['/contact-us', 1], ['/about', 1],
+  ['/reservations', 1], ['/booking', 1], ['/bookings', 1], ['/enquire', 1], ['/enquiry', 1],
   ['/contactme', 2], ['/contact-me', 2], ['/contact_us', 2], ['/contactus', 2],
   ['/contactenos', 2], ['/contacto', 2], ['/contacter', 2], ['/contatto', 2],
   ['/contato', 2], ['/get-in-touch', 2], ['/reach-us', 2], ['/reach-out', 2],
   ['/nous-contacter', 2], ['/fale-conosco', 2], ['/kontakt', 2],
+  ['/concierge', 2], ['/travel-desk', 2], ['/tours', 2], ['/packages', 2], ['/tariff', 2],
   ['/about-us', 3], ['/team', 3], ['/staff', 3], ['/doctors', 3],
   ['/appointments', 3], ['/locations', 3]
 ];
-const CONTACT_LINK_RE = /contact|reach[\s_-]*(?:us|out)|get[\s_-]*in[\s_-]*touch|talk[\s_-]*to[\s_-]*us|speak[\s_-]*to[\s_-]*us|write[\s_-]*to[\s_-]*us|email[\s_-]*us|call[\s_-]*us|phone[\s_-]*us|message[\s_-]*us|send[\s_-]*(?:us[\s_-]*)?(?:a[\s_-]*)?message|(?:enquir|inquir)y|customer[\s_-]*(?:care|support|service)|support[\s_-]*us|appointment|book[\s_-]*(?:now|a)|request[\s_-]*a[\s_-]*call|find[\s_-]*us|cont[aá]ct|cont[aá]ctenos|contacto|contacter|contatto|contato|fale[\s_-]*conosco|nous[\s_-]*contacter|kontakt/i;
-const RELATED_LINK_RE = /about|team|staff|doctor|appointment|location|branch|clinic|office/i;
+const CONTACT_LINK_RE = /contact|reach[\s_-]*(?:us|out)|get[\s_-]*in[\s_-]*touch|talk[\s_-]*to[\s_-]*us|speak[\s_-]*to[\s_-]*us|write[\s_-]*to[\s_-]*us|email[\s_-]*us|call[\s_-]*us|phone[\s_-]*us|message[\s_-]*us|send[\s_-]*(?:us[\s_-]*)?(?:a[\s_-]*)?message|(?:enquir|inquir)[ye]|customer[\s_-]*(?:care|support|service)|support[\s_-]*us|appointment|book(?:ing|[\s_-]*(?:now|a))|reserv(?:ation|e)|concierge|travel[\s_-]*desk|tariff|tours?|packages?|request[\s_-]*a[\s_-]*call|find[\s_-]*us|cont[aá]ct|cont[aá]ctenos|contacto|contacter|contatto|contato|fale[\s_-]*conosco|nous[\s_-]*contacter|kontakt/i;
+const RELATED_LINK_RE = /about|team|staff|doctor|appointment|location|branch|clinic|office|tour|package|resort|hotel/i;
+const HOSPITALITY_EMAIL_PREFIX_RE = /^(?:reservations?|bookings?|frontdesk|concierge|tours?|holidays?|travel|packages?|desk|gm|info|contact|hello|sales|support|enquir(?:y|ies))@/i;
 const INTERNAL_PAGE_SKIP_RE = /\.(pdf|jpg|jpeg|png|gif|svg|css|js|zip|woff2?|ttf|ico|mp4|mp3)$/i;
 
 function discoverContactSubpages(homeHtml, baseUrl) {
@@ -265,15 +268,19 @@ function parseContactDataFromHtml(html, countryCode = 'IN') {
   }
 
   if (!decisionMaker) {
-    const dmRe = /\b(?:proprietor|founder|co-founder|owner|managing\s+director|director|ceo|principal)\s*(?::|-|–|—|\bis\b)?\s*([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,3})\b/i;
-    const dmM = strippedText.match(dmRe);
-    if (dmM && dmM[1] && dmM[1].length < 35 && !/^(about|contact|our|the|team|services|home|privacy)/i.test(dmM[1])) {
-      const titleMatch = dmM[0].match(/\b(proprietor|founder|owner|managing\s+director|director|ceo|principal)\b/i);
-      decisionMaker = {
-        name: dmM[1].trim(),
-        title: titleMatch ? titleMatch[1].toUpperCase() : 'Owner / Executive',
-        source: 'page-text'
-      };
+    const titleRe = /\b(proprietor|founder|co-founder|owner|managing\s+director|general\s+manager|front\s+office\s+manager|reservation\s+manager|hotel\s+manager|tour\s+(?:director|manager|coordinator)|travel\s+(?:consultant|manager)|director|ceo|principal)\b/ig;
+    let tm;
+    while ((tm = titleRe.exec(strippedText)) !== null) {
+      const afterTitle = strippedText.slice(tm.index + tm[0].length, tm.index + tm[0].length + 60);
+      const nameMatch = afterTitle.match(/^[ \t]*(?::|-|–|—|\bis\b)?[ \t]*([A-Z][a-z]{1,18}(?:[ \t]+[A-Z][a-z]{1,18}){1,3})\b/);
+      if (nameMatch && nameMatch[1] && nameMatch[1].length < 35 && !/^(about|contact|our|the|team|services|home|privacy|of|is|apartment|hotel|company|building)\b/i.test(nameMatch[1])) {
+        decisionMaker = {
+          name: nameMatch[1].trim(),
+          title: tm[1].toUpperCase(),
+          source: 'page-text'
+        };
+        break;
+      }
     }
   }
 
@@ -317,9 +324,14 @@ async function mergeParsedContacts(lead, parsed, countryCode) {
       if (!isValidBusinessEmail(em)) continue;
       const mx = await checkDomainMx(em);
       if (mx === false) continue;
-      checked.push({ email: em.toLowerCase(), verified: mx === true, sameDomain: Boolean(siteHost && em.toLowerCase().endsWith(siteHost)) });
+      checked.push({
+        email: em.toLowerCase(),
+        verified: mx === true,
+        sameDomain: Boolean(siteHost && em.toLowerCase().endsWith(siteHost)),
+        hospPriority: HOSPITALITY_EMAIL_PREFIX_RE.test(em)
+      });
     }
-    checked.sort((a, b) => Number(b.sameDomain) - Number(a.sameDomain) || Number(b.verified) - Number(a.verified));
+    checked.sort((a, b) => Number(b.sameDomain) - Number(a.sameDomain) || Number(b.verified) - Number(a.verified) || Number(b.hospPriority) - Number(a.hospPriority));
     const orderedEmails = checked.map((x) => x.email);
     const mergedEmails = Array.from(new Set([...(lead.emails || []).filter(isValidBusinessEmail), ...orderedEmails]));
     if (orderedEmails.length > 0 && (!lead.email || !isValidBusinessEmail(lead.email) || mergedEmails.length > (lead.emails?.length || 0))) {

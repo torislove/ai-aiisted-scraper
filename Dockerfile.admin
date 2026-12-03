@@ -11,7 +11,20 @@ COPY admin/package*.json ./admin/
 WORKDIR /workspace/admin
 RUN npm ci
 
+COPY client/src/ /workspace/client/src/
 COPY admin/ ./
+ARG VITE_API_URL=/api
+ARG VITE_BACKEND_URL=
+ARG VITE_CLIENT_URL=http://localhost:8081
+ARG VITE_MASTER_URL=http://localhost:8082
+ARG VITE_ADMIN_URL=http://localhost:8083
+ARG VITE_AUTH_REQUIRED=1
+ENV VITE_API_URL=$VITE_API_URL \
+    VITE_BACKEND_URL=$VITE_BACKEND_URL \
+    VITE_CLIENT_URL=$VITE_CLIENT_URL \
+    VITE_MASTER_URL=$VITE_MASTER_URL \
+    VITE_ADMIN_URL=$VITE_ADMIN_URL \
+    VITE_AUTH_REQUIRED=$VITE_AUTH_REQUIRED
 RUN npm run build
 
 FROM nginx:1.27-alpine

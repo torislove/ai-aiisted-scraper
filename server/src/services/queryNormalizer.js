@@ -26,7 +26,7 @@ const WORD_TYPOS = {
   electrcian: 'electricians', eletrician: 'electricians', electrcians: 'electricians', elctrician: 'electricians',
   contrator: 'contractors', contractrs: 'contractors',
   resturant: 'restaurants', resturants: 'restaurants', restaraunt: 'restaurants', restraunts: 'restaurants', restarant: 'restaurants',
-  hotls: 'hotels', htel: 'hotels', automtive: 'automotive', mechnic: 'mechanics',
+  hotls: 'hotels', htel: 'hotels', hotl: 'hotels', resrt: 'resorts', trvel: 'travel', travle: 'travel', automtive: 'automotive', mechnic: 'mechanics',
   slon: 'salons', lawer: 'lawyers', lwayer: 'lawyers', lawyrs: 'lawyers', attorny: 'attorneys', attornies: 'attorneys',
   scool: 'schools', shools: 'schools', schols: 'schools', scools: 'schools', shcool: 'schools',
   busines: 'business', bussiness: 'business', buisness: 'business', businss: 'business',

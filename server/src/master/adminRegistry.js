@@ -11,6 +11,13 @@ const COUNTRY_ADMIN_LABELS = {
     level1: 'State / UT',
     level2: 'District',
     level3: 'Mandal / Taluk & Town',
+    level4: 'Village / Gram Panchayat / Locality',
+    stageNames: {
+      hqWards: 'HQ Urban Wards',
+      towns: 'Towns / Municipalities',
+      mandals: 'Mandals / Taluks',
+      villages: 'Villages / Localities'
+    },
     scopeText: 'State / UT · District',
     exampleLevel1: 'Andhra Pradesh',
     exampleLevel2: 'Guntur District',
@@ -20,6 +27,13 @@ const COUNTRY_ADMIN_LABELS = {
     level1: 'State',
     level2: 'County / Parish / Borough',
     level3: 'Township / City / CDP',
+    level4: 'Neighbourhood / Unincorporated Place',
+    stageNames: {
+      hqWards: 'County Seat Wards',
+      towns: 'Cities / Towns',
+      mandals: 'Townships / Boroughs / CDPs',
+      villages: 'Villages / Neighbourhoods'
+    },
     scopeText: 'State · County / Parish',
     exampleLevel1: 'Texas',
     exampleLevel2: 'Harris County',
@@ -29,6 +43,13 @@ const COUNTRY_ADMIN_LABELS = {
     level1: 'Nation / Region',
     level2: 'County / Metro Borough / Unitary Authority',
     level3: 'Borough / Market Town / Parish',
+    level4: 'Village / Hamlet / Estate',
+    stageNames: {
+      hqWards: 'HQ Wards',
+      towns: 'Towns / Market Towns',
+      mandals: 'Boroughs / Civil Parishes',
+      villages: 'Villages / Hamlets / Estates'
+    },
     scopeText: 'Nation · County / Metro Borough',
     exampleLevel1: 'England',
     exampleLevel2: 'Greater Manchester',
@@ -38,6 +59,13 @@ const COUNTRY_ADMIN_LABELS = {
     level1: 'State / Territory',
     level2: 'Region / LGA / Shire',
     level3: 'Suburb / Town / Shire',
+    level4: 'Rural Locality / Neighbourhood',
+    stageNames: {
+      hqWards: 'CBD / HQ Suburbs',
+      towns: 'Regional Towns',
+      mandals: 'Suburbs / Shires',
+      villages: 'Localities / Estates'
+    },
     scopeText: 'State / Territory · Region / LGA',
     exampleLevel1: 'New South Wales',
     exampleLevel2: 'Greater Sydney',
@@ -47,6 +75,13 @@ const COUNTRY_ADMIN_LABELS = {
     level1: 'Emirate',
     level2: 'Emirate / Administrative Region',
     level3: 'Sector / Town / Community',
+    level4: 'Sub-community / Village / Free Zone',
+    stageNames: {
+      hqWards: 'HQ Sectors',
+      towns: 'Major Communities',
+      mandals: 'Districts / Sectors',
+      villages: 'Sub-communities / Villages'
+    },
     scopeText: 'Emirate · Administrative Region',
     exampleLevel1: 'Dubai',
     exampleLevel2: 'Abu Dhabi Region',
@@ -56,6 +91,13 @@ const COUNTRY_ADMIN_LABELS = {
     level1: 'Province / Territory',
     level2: 'Regional Municipality / Metro',
     level3: 'Borough / Neighbourhood / Town',
+    level4: 'Village / Hamlet / Community',
+    stageNames: {
+      hqWards: 'HQ Wards',
+      towns: 'Towns / Cities',
+      mandals: 'Boroughs / Townships',
+      villages: 'Villages / Communities'
+    },
     scopeText: 'Province · Regional Municipality',
     exampleLevel1: 'Ontario',
     exampleLevel2: 'Greater Toronto Area',
@@ -65,6 +107,13 @@ const COUNTRY_ADMIN_LABELS = {
     level1: 'Bundesland',
     level2: 'Landkreis / Bezirk',
     level3: 'Stadtteil / Ortsteil / Gemeinde',
+    level4: 'Dorf / Ortsteil / Siedlung',
+    stageNames: {
+      hqWards: 'Zentrum / Stadtteile',
+      towns: 'Städte / Gemeinden',
+      mandals: 'Bezirke / Ämter',
+      villages: 'Dörfer / Ortsteile'
+    },
     scopeText: 'Bundesland · Landkreis / Bezirk',
     exampleLevel1: 'Bavaria',
     exampleLevel2: 'Munich Region',
@@ -74,6 +123,13 @@ const COUNTRY_ADMIN_LABELS = {
     level1: 'Région',
     level2: 'Département / Métropole',
     level3: 'Arrondissement / Commune',
+    level4: 'Village / Hameau / Quartier',
+    stageNames: {
+      hqWards: 'Quartiers Centraux',
+      towns: 'Villes / Communes',
+      mandals: 'Cantons / Arrondissements',
+      villages: 'Villages / Hameaux'
+    },
     scopeText: 'Région · Département / Métropole',
     exampleLevel1: 'Île-de-France',
     exampleLevel2: 'Paris',
@@ -83,6 +139,13 @@ const COUNTRY_ADMIN_LABELS = {
     level1: 'Province',
     level2: 'County / City Council',
     level3: 'Town / Electoral Area / Suburb',
+    level4: 'Village / Townland',
+    stageNames: {
+      hqWards: 'HQ Electoral Areas',
+      towns: 'Towns',
+      mandals: 'Baronies / Suburbs',
+      villages: 'Villages / Townlands'
+    },
     scopeText: 'Province · County',
     exampleLevel1: 'Leinster',
     exampleLevel2: 'County Dublin',
@@ -92,6 +155,13 @@ const COUNTRY_ADMIN_LABELS = {
     level1: 'Region',
     level2: 'Territorial Authority / District',
     level3: 'Suburb / Town / Ward',
+    level4: 'Rural Locality / Settlement',
+    stageNames: {
+      hqWards: 'HQ Wards',
+      towns: 'Towns',
+      mandals: 'Wards / Suburbs',
+      villages: 'Localities / Settlements'
+    },
     scopeText: 'Region · District / Authority',
     exampleLevel1: 'Auckland Region',
     exampleLevel2: 'Auckland',
@@ -101,6 +171,13 @@ const COUNTRY_ADMIN_LABELS = {
     level1: 'Region',
     level2: 'Planning Area / CDC',
     level3: 'Subzone / Estate / Town',
+    level4: 'Precinct / Neighbourhood',
+    stageNames: {
+      hqWards: 'Central Subzones',
+      towns: 'New Towns',
+      mandals: 'Planning Areas / Estates',
+      villages: 'Precincts / Neighbourhoods'
+    },
     scopeText: 'Region · Planning Area',
     exampleLevel1: 'Singapore',
     exampleLevel2: 'Central Singapore',
@@ -252,7 +329,7 @@ const MASTER_ADMIN_PACK = {
       { name: 'Sharjah', aliases: [], capitalDistrict: 'Sharjah Emirate', districts: ['Sharjah Emirate'] }
     ],
     districts: {
-      'abu dhabi region': { state: 'Abu Dhabi', hq: 'Abu Dhabi', center: { lat: 24.4539, lng: 54.3773 }, towns: ['Mussafah', 'Khalifa City', 'Al Shahama', 'Bani Yas'], mandals: ['Al Reem Island', 'Al Maryah Island', 'Yas Island'] },
+      'abu dhabi region': { state: 'Abu Dhabi', hq: 'Abu Dhabi', center: { lat: 24.4539, lng: 54.3773 }, towns: ['Al Ain', 'Mussafah', 'Khalifa City', 'Al Shahama', 'Bani Yas'], mandals: ['Al Reem Island', 'Al Maryah Island', 'Yas Island'] },
       'dubai emirate': { state: 'Dubai', hq: 'Dubai', center: { lat: 25.2048, lng: 55.2708 }, towns: ['Deira', 'Business Bay', 'Al Quoz', 'Jebel Ali', 'Marina'], mandals: ['Al Barsha', 'Bur Dubai', 'Jumeirah', 'Karama'] }
     }
   },

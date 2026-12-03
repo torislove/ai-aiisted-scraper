@@ -18,6 +18,7 @@ COPY server/python/ ./
 RUN useradd --create-home --uid 1000 sidecar && chown -R sidecar:sidecar /app/python
 USER 1000
 
+ENV TLS_SIDECAR_HOST=0.0.0.0
 EXPOSE 5003
 
 HEALTHCHECK --interval=15s --timeout=4s --start-period=6s --retries=3 \

@@ -13,7 +13,8 @@ import LiquidButton from '@shared/ui/LiquidButton';
 const STAGE_STYLE = {
   hq_wards: { bg: '#fffbeb', color: '#92400e', border: 'rgba(217,119,6,0.28)', label: '1. HQ Urban Wards' },
   towns: { bg: '#ecfdf5', color: '#047857', border: 'rgba(5,150,105,0.25)', label: '2. Towns' },
-  mandals: { bg: '#f0f9ff', color: '#0369a1', border: 'rgba(2,132,199,0.24)', label: '3. Mandals / Sub-Divs' }
+  mandals: { bg: '#f0f9ff', color: '#0369a1', border: 'rgba(2,132,199,0.24)', label: '3. Mandals / Sub-Divs' },
+  villages: { bg: '#f0fdfa', color: '#0f766e', border: 'rgba(13,148,136,0.24)', label: '4. Villages / Localities' }
 };
 
 export default function MasterTerritoryExplorer({
@@ -54,7 +55,7 @@ export default function MasterTerritoryExplorer({
               </div>
               <div style={{ fontSize: 11.5, color: 'var(--lp-ink-4)' }}>
                 {territory?.counts
-                  ? `${territory.counts.districts || 1} ${labels?.level2 || 'District'}(s) · ${territory.counts.hqWards || 0} HQ Wards → ${territory.counts.towns || 0} Towns → ${territory.counts.mandals || 0} ${labels?.level3 || 'Mandals'}`
+                  ? `${territory.counts.districts || 1} ${labels?.level2 || 'District'}(s) · ${territory.counts.hqWards || 0} ${labels?.stageNames?.hqWards || 'HQ Wards'} → ${territory.counts.towns || 0} ${labels?.stageNames?.towns || 'Towns'} → ${territory.counts.mandals || 0} ${labels?.stageNames?.mandals || labels?.level3 || 'Mandals'}${territory.counts.villages ? ` → ${territory.counts.villages} ${labels?.stageNames?.villages || labels?.level4 || 'Villages'}` : ''}`
                   : 'Resolving administrative territory hierarchy…'}
               </div>
             </div>
@@ -79,7 +80,7 @@ export default function MasterTerritoryExplorer({
 
           {!loading && districts.map((dist, dIdx) => {
             const isOpenDist = expandedDistricts[dist.districtName] !== false;
-            const grouped = { hq_wards: [], towns: [], mandals: [] };
+            const grouped = { hq_wards: [], towns: [], mandals: [], villages: [] };
             for (const z of dist.zones || []) {
               if (grouped[z.stage]) grouped[z.stage].push(z);
               else grouped.mandals.push(z);
@@ -102,42 +103,86 @@ export default function MasterTerritoryExplorer({
                     </span>
                   </div>
                   <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--lp-ink-4)' }}>
-                    {dist.zones?.length || 0} Zones ({dist.counts?.hqWards || 0} HQ · {dist.counts?.towns || 0} Towns · {dist.counts?.mandals || 0} Sub-Divs)
+                    {dist.zones?.length || 0} Zones ({dist.counts?.hqWards || 0} HQ · {dist.counts?.towns || 0} Towns · {dist.counts?.mandals || 0} Sub-Divs{dist.counts?.villages ? ` · ${dist.counts.villages} Villages` : ''})
                   </span>
                 </button>
 
                 {isOpenDist && (
                   <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    {['hq_wards', 'towns', 'mandals'].map((stKey) => {
+                    {['hq_wards', 'towns', 'mandals', 'villages'].map((stKey) => {
                       const items = grouped[stKey];
                       if (!items || items.length === 0) return null;
                       const st = STAGE_STYLE[stKey];
+                      const stageHeading = stKey === 'hq_wards'
+                        ? `1. ${labels?.stageNames?.hqWards || 'HQ Urban Wards'}`
+                        : stKey === 'towns'
+                          ? `2. ${labels?.stageNames?.towns || 'Towns'}`
+                          : stKey === 'mandals'
+                            ? `3. ${labels?.stageNames?.mandals || labels?.level3 || 'Mandals'}`
+                            : `4. ${labels?.stageNames?.villages || labels?.level4 || 'Villages / Localities'}`;
                       return (
                         <div key={stKey}>
                           <div style={{ fontSize: 11, fontWeight: 800, color: st.color, marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                            {stKey === 'mandals' ? `3. ${labels?.level3 || 'Mandals'}` : st.label} ({items.length})
+                            {stageHeading} ({items.length})
                           </div>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                            {items.map((z) => {
-                              const checked = !selectedSet || selectedSet.has(z.name);
-                              return (
-                                <button
-                                  key={z.name}
-                                  type="button"
-                                  onClick={() => onToggleZone?.(z.name)}
-                                  style={{
-                                    display: 'inline-flex', alignItems: 'center', gap: 5,
-                                    padding: '4px 10px', borderRadius: 99, fontSize: 11.5, fontWeight: 600, cursor: 'pointer',
-                                    background: checked ? st.bg : '#ffffff',
-                                    color: checked ? st.color : '#94a3b8',
-                                    border: `1px solid ${checked ? st.border : 'rgba(15,23,42,0.1)'}`
-                                  }}
-                                >
-                                  <MapPin size={10} /> {z.name}
-                                </button>
-                              );
-                            })}
-                          </div>
+                          {stKey === 'villages' ? (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 260, overflowY: 'auto', paddingRight: 4 }}>
+                              {Object.entries(items.reduce((acc, z) => {
+                                const pm = z.parentMandal || 'Other';
+                                (acc[pm] = acc[pm] || []).push(z);
+                                return acc;
+                              }, {})).map(([mandalName, vList]) => (
+                                <div key={mandalName}>
+                                  <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--lp-ink-4)', marginBottom: 4 }}>
+                                    {mandalName} ({vList.length})
+                                  </div>
+                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                                    {vList.map((z) => {
+                                      const checked = !selectedSet || selectedSet.has(z.name);
+                                      return (
+                                        <button
+                                          key={`${mandalName}-${z.name}`}
+                                          type="button"
+                                          onClick={() => onToggleZone?.(z.name)}
+                                          style={{
+                                            display: 'inline-flex', alignItems: 'center', gap: 5,
+                                            padding: '3px 9px', borderRadius: 99, fontSize: 11, fontWeight: 600, cursor: 'pointer',
+                                            background: checked ? st.bg : '#ffffff',
+                                            color: checked ? st.color : '#94a3b8',
+                                            border: `1px solid ${checked ? st.border : 'rgba(15,23,42,0.1)'}`
+                                          }}
+                                        >
+                                          <MapPin size={9} /> {z.name}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                              {items.map((z) => {
+                                const checked = !selectedSet || selectedSet.has(z.name);
+                                return (
+                                  <button
+                                    key={z.name}
+                                    type="button"
+                                    onClick={() => onToggleZone?.(z.name)}
+                                    style={{
+                                      display: 'inline-flex', alignItems: 'center', gap: 5,
+                                      padding: '4px 10px', borderRadius: 99, fontSize: 11.5, fontWeight: 600, cursor: 'pointer',
+                                      background: checked ? st.bg : '#ffffff',
+                                      color: checked ? st.color : '#94a3b8',
+                                      border: `1px solid ${checked ? st.border : 'rgba(15,23,42,0.1)'}`
+                                    }}
+                                  >
+                                    <MapPin size={10} /> {z.name}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       );
                     })}

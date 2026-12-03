@@ -22,6 +22,100 @@ const { extractStreetToken, parseAddress } = require('./addressParser');
 const { lookupBusinessInJustdial } = require('../engines/justdial');
 const { lookupPlaceInGoogleMaps } = require('../engines/gmapDirect');
 const { isTlsSidecarHealthy } = require('../engines/tlsSidecar');
+const { searchSerpCards, NON_OFFICIAL_WEBSITE_HOSTS_RE } = require('../engines/serp');
+
+const SOCIAL_SITE_RE = /(?:instagram\.com|facebook\.com|linkedin\.com|youtube\.com|twitter\.com|x\.com|tiktok\.com|wikipedia\.org|wikidata\.org|reddit\.com|quora\.com)/i;
+
+function parseSerpCardsForLead(cards = [], lead = {}, country = 'IN') {
+  const cc = String(country || lead.country || 'IN').toUpperCase();
+  const out = { phones: [], emails: [] };
+  const phonesMap = new Map();
+  const emailsSet = new Set();
+
+  for (const card of cards) {
+    const url = String(card?.url || card?.rawUrl || '').trim();
+    const title = String(card?.title || '').trim();
+    const snippet = String(card?.snippet || '').trim();
+    const combined = `${title} ${snippet} ${url}`;
+    if (!bingMatchesLeadIdentity(combined, lead)) continue;
+
+    if (!out.website && /^https?:\/\//i.test(url)) {
+      try {
+        const u = new URL(url);
+        if (!NON_OFFICIAL_WEBSITE_HOSTS_RE.test(u.hostname) && !SOCIAL_SITE_RE.test(u.hostname)) {
+          out.website = u.origin;
+        }
+      } catch (_) {}
+    }
+
+    const socialHay = `${url}\n${snippet}`;
+    if (!out.instagram) {
+      const ig = socialHay.match(/https?:\/\/(?:www\.)?instagram\.com\/([a-zA-Z0-9_.-]+)/i);
+      if (ig) out.instagram = sanitizeSocialUrl(`https://instagram.com/${ig[1]}`, 'instagram') || '';
+    }
+    if (!out.facebook) {
+      const fb = socialHay.match(/https?:\/\/(?:www\.)?facebook\.com\/([a-zA-Z0-9_.-]+)/i);
+      if (fb) out.facebook = sanitizeSocialUrl(`https://facebook.com/${fb[1]}`, 'facebook') || '';
+    }
+    if (!out.linkedin) {
+      const li = socialHay.match(/https?:\/\/(?:www\.)?linkedin\.com\/((?:company|in)\/[a-zA-Z0-9_.-]+)/i);
+      if (li) out.linkedin = sanitizeSocialUrl(`https://linkedin.com/${li[1]}`, 'linkedin') || '';
+    }
+    if (!out.youtube) {
+      const yt = socialHay.match(/https?:\/\/(?:www\.)?youtube\.com\/((?:@|channel\/|c\/)[a-zA-Z0-9_.-]+)/i);
+      if (yt) out.youtube = sanitizeSocialUrl(`https://youtube.com/${yt[1]}`, 'youtube') || '';
+    }
+
+    const emailMatches = `${title} ${snippet}`.match(/[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z]{2,15}/g) || [];
+    for (const em of emailMatches) {
+      const cleanEm = em.toLowerCase();
+      if (isValidBusinessEmail(cleanEm)) emailsSet.add(cleanEm);
+    }
+
+    const phoneInfo = extractPhonesFromText(`${title} ${snippet}`, cc);
+    for (const p of [phoneInfo.mobilePhone, phoneInfo.landlinePhone, ...(phoneInfo.phones || [])].filter(Boolean)) {
+      const info = parsePhoneDetails(p, cc);
+      const d10 = info.primary ? info.primary.replace(/\D/g, '').slice(-10) : String(p).replace(/\D/g, '').slice(-10);
+      if (d10 && !BLACKLISTED_PHONES.has(d10) && !isDummyPhoneDigits(d10) && !phonesMap.has(d10)) {
+        phonesMap.set(d10, info.primary || p);
+      }
+      if (info.isMobile && !info.isVirtualProxy && !out.mobilePhone) {
+        out.mobilePhone = info.mobile || p;
+        out.isMobile = true;
+        out.whatsappAvailable = true;
+        out.whatsappLink = phoneInfo.whatsappLink || info.whatsappLink || `https://wa.me/${String(out.mobilePhone).replace(/\D/g, '')}`;
+      } else if (info.isLandline && !out.landlinePhone) {
+        out.landlinePhone = info.landline || p;
+        out.isLandline = true;
+      }
+    }
+  }
+
+  out.emails = Array.from(emailsSet);
+  out.email = out.emails[0] || '';
+  out.phones = Array.from(phonesMap.values());
+  out.phone = out.mobilePhone || out.landlinePhone || out.phones[0] || '';
+  return out;
+}
+
+async function rescueEmailAndWebsiteViaSerp(lead, country = 'IN') {
+  if (!lead?.name) return {};
+  const cc = String(country || lead.country || 'IN').toUpperCase();
+  const city = String(lead.city || lead.locality || '').trim();
+  const q = `"${lead.name}" ${city ? `"${city}"` : ''} (email OR contact OR reservations OR instagram OR facebook)`.replace(/\s+/g, ' ').trim();
+  const cards = await searchSerpCards(q, 0).catch(() => []);
+  const parsed = parseSerpCardsForLead(cards, lead, cc);
+  if (parsed.email) {
+    const mxOk = await checkDomainMx(parsed.email);
+    if (mxOk === false) {
+      parsed.email = '';
+      parsed.emails = [];
+    } else if (mxOk === true) {
+      parsed.emailVerified = true;
+    }
+  }
+  return parsed;
+}
 
 function postJson(url, payload, timeoutMs = 5500) {
   return new Promise((resolve) => {
@@ -345,7 +439,18 @@ async function huntOnlineDossier(name, locality, city, country = 'IN', website =
       whatsappLink: res.whatsappLink || parsed.whatsappLink || ''
     };
   }
-  return res;
+  const serpRes = await rescueEmailAndWebsiteViaSerp({ ...leadContext, name, city, country: cc, phone: res.phone || leadContext.phone }, cc);
+  const mergedPhones = Array.from(new Set([...(res.phones || []), ...(serpRes.phones || [])]));
+  const phone = res.mobilePhone || res.landlinePhone || res.phone || serpRes.mobilePhone || serpRes.phone || mergedPhones[0] || '';
+  return {
+    ...serpRes,
+    ...res,
+    phones: mergedPhones,
+    phone,
+    mobilePhone: res.mobilePhone || serpRes.mobilePhone || '',
+    landlinePhone: res.landlinePhone || serpRes.landlinePhone || '',
+    whatsappLink: res.whatsappLink || serpRes.whatsappLink || ''
+  };
 }
 
 function applyHuntedToLead(lead, hunted) {
@@ -569,6 +674,15 @@ function pumpPhoneRescueQueue() {
             finalizeEnrichedLead(lead, sessionId);
           }
         }
+        if (!stoppedSessions.has(sessionId)) {
+          if (lead.website && (!lead.email || !lead.instagram || !lead.facebook) && websiteQueue.length < MAX_WEB_QUEUE) {
+            websiteQueue.push(item);
+            pumpWebsiteQueue();
+          } else if ((!lead.email || !lead.instagram || !lead.facebook) && socialEnrichQueue.length < MAX_SOCIAL_QUEUE) {
+            socialEnrichQueue.push(item);
+            pumpSocialQueue();
+          }
+        }
       } catch (_) {} finally {
         activeRescueWorkers--;
         pumpPhoneRescueQueue();
@@ -589,14 +703,23 @@ function pumpSocialQueue() {
     (async () => {
       try {
         const { lead, sessionId, country } = item;
-        const missingSocialOrEmail = !lead.email || !lead.instagram || !lead.facebook;
-        if (missingSocialOrEmail && !stoppedSessions.has(sessionId) && (await isTlsSidecarHealthy())) {
-          const hunted = await postJson(`${(process.env.TLS_SIDECAR_URL || 'http://127.0.0.1:5003').replace(/\/+$/, '')}/enrich/lead`, {
-            name: lead.name, locality: lead.locality, city: lead.city, country, website: lead.website || ''
-          }, 20000);
-          if (!stoppedSessions.has(sessionId) && hunted?.success && hunted.lead && bingMatchesLeadIdentity(JSON.stringify(hunted.lead), lead) && applyHuntedToLead(lead, hunted.lead)) {
-            finalizeEnrichedLead(lead, sessionId);
+        const missingSocialOrEmail = !lead.email || !lead.website || !lead.instagram || !lead.facebook;
+        if (missingSocialOrEmail && !stoppedSessions.has(sessionId)) {
+          const hadWebsite = Boolean(lead.website);
+          const serpHunted = await rescueEmailAndWebsiteViaSerp(lead, country).catch(() => null);
+          let updated = serpHunted ? applyHuntedToLead(lead, serpHunted) : false;
+          if (!hadWebsite && lead.website && !stoppedSessions.has(sessionId)) {
+            if (await extractDeepBusinessContacts(lead, country).catch(() => false)) updated = true;
           }
+          if ((!lead.email || !lead.instagram || !lead.facebook) && !stoppedSessions.has(sessionId) && (await isTlsSidecarHealthy())) {
+            const hunted = await postJson(`${(process.env.TLS_SIDECAR_URL || 'http://127.0.0.1:5003').replace(/\/+$/, '')}/enrich/lead`, {
+              name: lead.name, locality: lead.locality, city: lead.city, country, website: lead.website || ''
+            }, 20000);
+            if (!stoppedSessions.has(sessionId) && hunted?.success && hunted.lead && bingMatchesLeadIdentity(JSON.stringify(hunted.lead), lead) && applyHuntedToLead(lead, hunted.lead)) {
+              updated = true;
+            }
+          }
+          if (updated && !stoppedSessions.has(sessionId)) finalizeEnrichedLead(lead, sessionId);
         }
       } catch (_) {} finally {
         activeSocialWorkers--;
@@ -670,6 +793,8 @@ module.exports = {
   enrichVendor,
   huntOnlineDossier,
   rescuePhoneAndBasics,
+  rescueEmailAndWebsiteViaSerp,
+  parseSerpCardsForLead,
   queueLeadEnrichment,
   drainPhoneRescue,
   drainSessionEnrichment,

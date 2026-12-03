@@ -26,7 +26,7 @@ const SERVICE_SHOP_RE = /\b(?:oil\s*change|lube|auto\s*repair|car\s*repair|body|
 const EXPLICIT_VENUE_RE = /\b(schools?|colleges?|universit(?:y|ies)|hotels?|resorts?|restaurants?|cafes?|gyms?|fitness|banquet|schule|[eé]cole)\b/i;
 
 const HEALTHCARE_SECTOR_KEYS = new Set(['hospitals', 'clinics', 'dental', 'diagnostics']);
-const SERVICE_SECTOR_KEYS = new Set(['contractors', 'lawyers', 'automotive', 'salons', 'real_estate', 'financial', 'it_software', 'logistics', 'events', 'veterinary']);
+const SERVICE_SECTOR_KEYS = new Set(['contractors', 'lawyers', 'automotive', 'salons', 'real_estate', 'financial', 'it_software', 'logistics', 'events', 'veterinary', 'travel_tourism']);
 const STORE_SECTOR_KEYS = new Set(['pharmacies', 'retail', 'kirana']);
 const VENUE_SECTOR_KEYS = new Set(['schools', 'colleges', 'restaurants', 'hotels', 'fitness']);
 const B2B_SECTOR_KEYS = new Set(['manufacturing', 'wholesale']);

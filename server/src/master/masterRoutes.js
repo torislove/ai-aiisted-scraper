@@ -127,7 +127,7 @@ function registerMasterRoutes(app, orchestrator) {
     try {
       const location = String(req.query.location || req.query.city || '').trim();
       const cc = assertCountryEnabled(req.query.country || 'IN');
-      const maxStateDistricts = Math.min(30, Math.max(1, Number(req.query.maxDistricts || 20)));
+      const maxStateDistricts = req.query.maxDistricts ? Math.min(100, Math.max(1, Number(req.query.maxDistricts))) : 0;
       const out = await resolveMasterTerritoryAsync(location, cc, { maxStateDistricts });
       res.status(out.ok ? 200 : 400).json(out);
     } catch (err) {
@@ -177,9 +177,10 @@ function registerMasterRoutes(app, orchestrator) {
         });
       }
 
-      const isResume = Boolean(body.resumeFolderId || body.resumeSessionId || body.sessionId);
+      const isResume = Boolean(body.resumeFolderId || body.resumeSessionId);
       key = String(req.get?.('Idempotency-Key') || body.idempotencyKey || '').trim();
-      if (!key && isResume) key = `master-resume:${body.resumeFolderId || body.resumeSessionId || body.sessionId}`;
+      if (!key && isResume) key = `master-resume:${body.resumeFolderId || body.resumeSessionId}`;
+      if (!key && body.sessionId) key = `master-start:${String(body.sessionId).trim().slice(0, 100)}`;
       if (!key && req.user) {
         return res.status(400).json({ ok: false, error: 'A search idempotency key is required.' });
       }

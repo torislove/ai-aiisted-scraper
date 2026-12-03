@@ -9,9 +9,22 @@ WORKDIR /workspace
 COPY shared/ ./shared/
 COPY master/package*.json ./master/
 WORKDIR /workspace/master
-RUN npm ci
+RUN npm ci && ln -s /workspace/master/node_modules /workspace/node_modules
 
+COPY client/src/ /workspace/client/src/
 COPY master/ ./
+ARG VITE_API_URL=/api
+ARG VITE_BACKEND_URL=
+ARG VITE_CLIENT_URL=http://localhost:8081
+ARG VITE_MASTER_URL=http://localhost:8082
+ARG VITE_ADMIN_URL=http://localhost:8083
+ARG VITE_AUTH_REQUIRED=1
+ENV VITE_API_URL=$VITE_API_URL \
+    VITE_BACKEND_URL=$VITE_BACKEND_URL \
+    VITE_CLIENT_URL=$VITE_CLIENT_URL \
+    VITE_MASTER_URL=$VITE_MASTER_URL \
+    VITE_ADMIN_URL=$VITE_ADMIN_URL \
+    VITE_AUTH_REQUIRED=$VITE_AUTH_REQUIRED
 RUN npm run build
 
 FROM nginx:1.27-alpine

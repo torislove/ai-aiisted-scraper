@@ -94,7 +94,10 @@ export async function resolveMasterTerritoryApi(location, country = 'IN', maxDis
 
 export async function startMasterSweepApi(payload = {}) {
   try {
-    const { data } = await masterHttp.post('/master/scrape/start', payload);
+    const idempotencyKey = payload.idempotencyKey || (payload.sessionId ? `master:${payload.sessionId}` : `master:${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+    const { data } = await masterHttp.post('/master/scrape/start', payload, {
+      headers: { 'Idempotency-Key': idempotencyKey }
+    });
     return data;
   } catch (err) {
     const data = err?.response?.data || {};
@@ -102,6 +105,11 @@ export async function startMasterSweepApi(payload = {}) {
       const e = new Error(data.error || 'Master execution requires an Enterprise plan.');
       e.upgradeRequired = true;
       e.upgradeReason = data.reason || 'upgrade_required';
+      throw e;
+    }
+    if (err?.response?.status === 403) {
+      const e = new Error(data.error || 'Master execution is not permitted for this account.');
+      e.status = 403;
       throw e;
     }
     if (err?.response?.status === 400) {

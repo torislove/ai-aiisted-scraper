@@ -715,7 +715,12 @@ class PolyglotOrchestrator {
               ...etaAtStart, zoneEtaSec: etaAtStart.zoneAvgSec, cityEtaSec: etaAtStart.etaSec, activeSubvectors: queriesToRun
             });
 
-            const zoneDeadlineMs = zoneMode === 'all' ? 16000 : 12000;
+            const isVillageZone = zone.stage === 'villages';
+            const isMasterCoreZone = Boolean(geoOverride?.isMaster) && (zone.stage === 'hq_wards' || zone.stage === 'towns');
+            const isMasterMandalZone = Boolean(geoOverride?.isMaster) && zone.stage === 'mandals';
+            const zoneDeadlineMs = isVillageZone
+              ? 10000
+              : (isMasterCoreZone ? 18000 : (isMasterMandalZone ? 14000 : (zoneMode === 'all' ? 16000 : 12000)));
             const zoneAbort = new AbortController();
             const zoneSignal = zoneAbort.signal;
             const onParentAbort = () => zoneAbort.abort();
@@ -725,8 +730,8 @@ class PolyglotOrchestrator {
             // Blazing Two-Tier Zone Harvest with strict per-zone deadline so progress never stalls:
             const zoneRadiusM = Math.max(2500, Math.round((zone.radiusKm || 2.2) * 1400));
             const allZoneQueries = queriesToRun && queriesToRun.length > 0 ? queriesToRun : [cleanQuery];
-            const tier1Queries = allZoneQueries.slice(0, 3);
-            const tier2Queries = (zIdx === 0 || zIdx === 4) ? allZoneQueries.slice(3, 5) : [];
+            const tier1Queries = allZoneQueries.slice(0, isVillageZone ? 2 : (isMasterCoreZone ? 4 : 3));
+            const tier2Queries = (!isVillageZone && (zIdx === 0 || zIdx === 4)) ? allZoneQueries.slice(3, 5) : [];
             const gmapZoneQueries = tier2Queries.length > 0 ? [...tier1Queries, ...tier2Queries] : tier1Queries;
 
             const runFastGosomWave = async () => {
@@ -737,10 +742,10 @@ class PolyglotOrchestrator {
                 baseCity: zoneBaseLoc,
                 countryCode: cc,
                 radius: zoneRadiusM,
-                depth: 4,
+                depth: isVillageZone ? 3 : 4,
                 concurrency: Math.min(8, gosomSubConcurrency + 2),
                 extractEmail: false,
-                timeoutMs: 10000,
+                timeoutMs: isVillageZone ? 8000 : 10000,
                 signal: zoneSignal
               });
               for (const lead of leads) {
@@ -757,7 +762,7 @@ class PolyglotOrchestrator {
                 baseCity: zoneBaseLoc,
                 countryCode: cc,
                 radius: Math.max(4000, zoneRadiusM),
-                maxPages: 2,
+                maxPages: isMasterCoreZone ? 3 : 2,
                 secondaryMaxPages: 1,
                 concurrency: gmapDirectConcurrency,
                 signal: zoneSignal,

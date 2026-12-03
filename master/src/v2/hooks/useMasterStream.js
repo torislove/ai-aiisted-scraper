@@ -163,6 +163,7 @@ export function useMasterStream({ onVendorReceived, onActivePoint, onSweepFinish
         if (['complete', 'completed', 'target_reached', 'stopped', 'error'].includes(String(job.status || '').toLowerCase())) {
           finalizeIfTerminal(job);
         }
+        try { window.dispatchEvent(new Event('scraper:folders-refresh')); } catch (_) {}
       } catch (_) { /* ignore transient error */ }
     };
     const timer = setInterval(syncJob, 2000);
@@ -229,6 +230,7 @@ export function useMasterStream({ onVendorReceived, onActivePoint, onSweepFinish
           maxLeads: Number(targetLeads) || 0
         }));
         try { streamRef.current?.reconnect(); } catch (_) {}
+        try { window.dispatchEvent(new Event('scraper:folders-refresh')); } catch (_) {}
       }
       return res;
     } catch (err) {

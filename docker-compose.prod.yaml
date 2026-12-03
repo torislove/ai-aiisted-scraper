@@ -42,7 +42,10 @@ services:
       - SANDBOX_USER_ID=prod_shared
       - MEMORY_LIMIT_MB=1024
       - NODE_OPTIONS=--max-old-space-size=768
-      - AUTH_REQUIRED=1
+      - AUTH_REQUIRED=${AUTH_REQUIRED:-1}
+      - ADMIN_EMAIL=${ADMIN_EMAIL:-}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:8081,http://localhost:8082,http://localhost:8083,http://127.0.0.1:8081,http://127.0.0.1:8082,http://127.0.0.1:8083,http://localhost:5173,http://localhost:5174,http://localhost:5175,http://127.0.0.1:5173,http://127.0.0.1:5174,http://127.0.0.1:5175}
       - SESSION_SECRET=${SESSION_SECRET:-scraper-production-secure-session-secret-change-me}
       - MASTER_KEY=${MASTER_KEY:-master-admin-production-key-change-me}
       # Required: generate with `openssl rand -hex 32`. Compose fails closed if unset.
@@ -80,6 +83,13 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.client
+      args:
+        VITE_API_URL: ${VITE_API_URL:-/api}
+        VITE_BACKEND_URL: ${VITE_BACKEND_URL:-}
+        VITE_CLIENT_URL: ${VITE_CLIENT_URL:-http://localhost:8081}
+        VITE_MASTER_URL: ${VITE_MASTER_URL:-http://localhost:8082}
+        VITE_ADMIN_URL: ${VITE_ADMIN_URL:-http://localhost:8083}
+        VITE_AUTH_REQUIRED: ${VITE_AUTH_REQUIRED:-1}
     container_name: scraper-client
     restart: unless-stopped
     ports:
@@ -102,6 +112,13 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.master
+      args:
+        VITE_API_URL: ${VITE_API_URL:-/api}
+        VITE_BACKEND_URL: ${VITE_BACKEND_URL:-}
+        VITE_CLIENT_URL: ${VITE_CLIENT_URL:-http://localhost:8081}
+        VITE_MASTER_URL: ${VITE_MASTER_URL:-http://localhost:8082}
+        VITE_ADMIN_URL: ${VITE_ADMIN_URL:-http://localhost:8083}
+        VITE_AUTH_REQUIRED: ${VITE_AUTH_REQUIRED:-1}
     container_name: scraper-master
     restart: unless-stopped
     ports:
@@ -124,6 +141,13 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.admin
+      args:
+        VITE_API_URL: ${VITE_API_URL:-/api}
+        VITE_BACKEND_URL: ${VITE_BACKEND_URL:-}
+        VITE_CLIENT_URL: ${VITE_CLIENT_URL:-http://localhost:8081}
+        VITE_MASTER_URL: ${VITE_MASTER_URL:-http://localhost:8082}
+        VITE_ADMIN_URL: ${VITE_ADMIN_URL:-http://localhost:8083}
+        VITE_AUTH_REQUIRED: ${VITE_AUTH_REQUIRED:-1}
     container_name: scraper-admin
     restart: unless-stopped
     ports:

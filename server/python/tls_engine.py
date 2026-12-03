@@ -677,8 +677,9 @@ class TLSEngineHandler(BaseHTTPRequestHandler):
 
 
 def run_server(port=5003):
-    server = ThreadedHTTPServer(('127.0.0.1', port), TLSEngineHandler)
-    print(f"[*] TLS Impersonation Sidecar Engine listening on http://127.0.0.1:{port}")
+    host = os.environ.get('TLS_SIDECAR_HOST', '127.0.0.1').strip() or '127.0.0.1'
+    server = ThreadedHTTPServer((host, port), TLSEngineHandler)
+    print(f"[*] TLS Impersonation Sidecar Engine listening on http://{host}:{port}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

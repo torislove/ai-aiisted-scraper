@@ -202,9 +202,110 @@ async function lookupIndiaAlphaPrefix(prefix, limit = 8) {
   return out;
 }
 
+function _normAdminName(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\b(district|dist\.?|zilla|mandal|taluk|tehsil|state)\b/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function _inBounds(lat, lng, bounds) {
+  if (!bounds || !Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  return lat >= bounds.minLat && lat <= bounds.maxLat && lng >= bounds.minLng && lng <= bounds.maxLng;
+}
+
+/**
+ * Offline district-level settlement lookup across all-India GeoNames alpha shards
+ * and PIN code centroids. Returns { mandals, towns, villages }.
+ */
+async function getDistrictSettlementsFromIndiaExtras(districtName, stateName = '', bounds = null) {
+  const targetDist = _normAdminName(districtName);
+  const targetState = _normAdminName(stateName);
+  const mandals = [];
+  const towns = [];
+  const villages = [];
+  if (!targetDist && !bounds) return { mandals, towns, villages };
+
+  const seenMandal = new Set();
+  const seenTown = new Set();
+  const seenVillage = new Set();
+
+  const matchesRow = (rowDist, rowState, lat, lng) => {
+    const nd = _normAdminName(rowDist);
+    if (targetDist && nd && (nd === targetDist || nd.includes(targetDist) || targetDist.includes(nd))) {
+      return true;
+    }
+    if (bounds && _inBounds(lat, lng, bounds)) {
+      if (!targetState) return true;
+      const ns = _normAdminName(rowState);
+      return !ns || ns === targetState || ns.includes(targetState);
+    }
+    return false;
+  };
+
+  const shardChars = [...'abcdefghijklmnopqrstuvwxyz', '_'];
+  for (const ch of shardChars) {
+    const shard = await loadAlphaShard(ch);
+    if (!shard || !Array.isArray(shard.rows)) continue;
+    for (const row of shard.rows) {
+      if (!Number.isFinite(row.lat) || !Number.isFinite(row.lng)) continue;
+      if (!matchesRow(row.district, row.state, row.lat, row.lng)) continue;
+      const nk = _normAdminName(row.name);
+      if (!nk) continue;
+      const entry = {
+        name: row.name,
+        lat: row.lat,
+        lng: row.lng,
+        fcode: row.fcode || 'PPL',
+        pop: row.pop || 0
+      };
+      if (row.fcode === 'ADM3') {
+        if (!seenMandal.has(nk)) {
+          seenMandal.add(nk);
+          mandals.push(entry);
+        }
+      } else if (row.fcode === 'PPLA' || row.fcode === 'PPLA2' || row.fcode === 'PPLA3' || (row.pop || 0) >= 20000) {
+        if (!seenTown.has(nk)) {
+          seenTown.add(nk);
+          towns.push(entry);
+        }
+      } else if (!seenVillage.has(nk)) {
+        seenVillage.add(nk);
+        villages.push(entry);
+      }
+    }
+  }
+
+  const pinIdx = loadPinIndex();
+  if (pinIdx && Array.isArray(pinIdx.list)) {
+    for (const row of pinIdx.list) {
+      if (!Number.isFinite(row.lat) || !Number.isFinite(row.lng)) continue;
+      if (!matchesRow(row.district, row.state, row.lat, row.lng)) continue;
+      const area = String(row.area || '').trim();
+      const nk = _normAdminName(area);
+      if (!nk || seenMandal.has(nk) || seenTown.has(nk) || seenVillage.has(nk)) continue;
+      seenVillage.add(nk);
+      villages.push({
+        name: area,
+        lat: row.lat,
+        lng: row.lng,
+        fcode: 'PIN',
+        pin: row.pin || '',
+        pop: 0
+      });
+    }
+  }
+
+  return { mandals, towns, villages };
+}
+
 module.exports = {
   lookupIndiaPin,
   lookupIndiaPinPrefix,
   lookupIndiaAlphaExact,
-  lookupIndiaAlphaPrefix
+  lookupIndiaAlphaPrefix,
+  getDistrictSettlementsFromIndiaExtras
 };

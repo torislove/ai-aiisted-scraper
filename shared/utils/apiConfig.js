@@ -33,7 +33,7 @@ export const sameOriginBackend =
     isDesktopShell ||
     port === '5002' ||
     !isLocalOrPrivateHost ||
-    ['', '80', '443', '8081', '8082'].includes(port)
+    ['', '80', '443', '8081', '8082', '8083'].includes(port)
   );
 
 export const DIRECT_BACKEND_URL = envBackend || (
@@ -65,8 +65,9 @@ const isNonLoopbackDevHost =
 export const SSE_STREAM_BASE = (
   isBrowser &&
   !sameOriginBackend &&
+  !isViteDev &&
   !isNonLoopbackDevHost &&
-  ['5173', '5174', '5175', '3000', '4173', '4174'].includes(port)
+  ['3000', '4173', '4174'].includes(port)
 )
   ? `${BACKEND_URL}/api`
   : API_URL;

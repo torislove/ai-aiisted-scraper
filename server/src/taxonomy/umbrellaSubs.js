@@ -37,27 +37,29 @@ const DENTAL_SUBS_BY_COUNTRY = {
 const HOTEL_SUBS_BY_COUNTRY = {
   IN: [
     'Business & Executive Hotels', 'Luxury & Heritage Palace Hotels', 'Budget Hotels & Lodges',
-    'Resorts & Hill Station Stays', 'Serviced Apartments & Extended Stays', 'Boutique Hotels'
+    'Resorts & Hill Station Stays', 'Serviced Apartments & Extended Stays', 'Boutique Hotels',
+    'Homestays & Holiday Villas'
   ],
   US: [
     'Boutique & Luxury Hotels', 'Business & Conference Hotels', 'Extended Stay Suites & Motels',
-    'Resort Hotels & Lodges', 'Airport Hotels & Inns', 'Bed & Breakfast Inns'
+    'Resort Hotels & Lodges', 'Airport Hotels & Inns', 'Bed & Breakfast Inns',
+    'Vacation Rentals & Holiday Villas'
   ],
   GB: [
     'Country House Hotels & Inns', 'Luxury & Boutique City Hotels', 'Bed & Breakfast (B&B) & Guest Houses',
-    'Serviced Apartments & Aparthotels', 'Budget & Transit Hotels'
+    'Serviced Apartments & Aparthotels', 'Budget & Transit Hotels', 'Holiday Cottages & Homestays'
   ],
   AU: [
     'City Business Hotels', 'Beachfront & Coastal Resorts', 'Boutique & Heritage Hotels',
-    'Motels & Roadside Lodges', 'Serviced Apartments & Suites'
+    'Motels & Roadside Lodges', 'Serviced Apartments & Suites', 'Holiday Villas & Homestays'
   ],
   AE: [
     '5-Star Luxury & Waterfront Hotels', 'Business & Convention Hotels', 'Desert Resorts & Heritage Retreats',
-    'Boutique & City Hotels', 'Serviced Hotel Apartments'
+    'Boutique & City Hotels', 'Serviced Hotel Apartments', 'Holiday Homes & Luxury Villas'
   ],
   default: [
     'Business & Executive Hotels', 'Luxury & Boutique Hotels', 'Budget Hotels & Lodges',
-    'Resorts & Retreat Hotels', 'Serviced Apartments & Extended Stays'
+    'Resorts & Retreat Hotels', 'Serviced Apartments & Extended Stays', 'Homestays & Guest Houses'
   ]
 };
 
@@ -473,9 +475,43 @@ const VETERINARY_SUBS_BY_COUNTRY = {
   ]
 };
 
+const TRAVEL_TOURISM_SUBS_BY_COUNTRY = {
+  IN: [
+    'Travel Agencies & Tour Operators', 'Holiday & Honeymoon Package Planners',
+    'Outstation Cab & Tempo Traveller Rentals', 'Bus & Coach Charter Services',
+    'Visa, Passport & Forex Consultants', 'Pilgrimage & Adventure Tour Operators'
+  ],
+  US: [
+    'Travel Agencies & Vacation Planners', 'Guided Tour & Sightseeing Operators',
+    'Charter Bus & Shuttle Services', 'Corporate Travel Management Companies',
+    'Cruise & Resort Travel Advisors', 'Airport Transfer & Limo Services'
+  ],
+  GB: [
+    'Travel Agents & Holiday Planners', 'UK & European Coach Tour Operators',
+    'Minibus & Coach Hire Services', 'Cruise & Luxury Travel Specialists',
+    'Airport Transfer & Chauffeur Services'
+  ],
+  AU: [
+    'Travel Agents & Holiday Planners', 'Outback, Reef & Sightseeing Tour Operators',
+    'Coach Charter & Bus Hire Services', 'Corporate Travel & Visa Specialists',
+    'Airport Shuttle & Chauffeur Transfers'
+  ],
+  AE: [
+    'Travel Agencies & Holiday Planners', 'Inbound Tour Operators & DMC Services',
+    'Desert Safari, Dhow & Sightseeing Tours', 'Luxury Chauffeur & Tourist Transport',
+    'Visa, Ticketing & Corporate Travel Desk'
+  ],
+  default: [
+    'Travel Agencies & Holiday Planners', 'Inbound & Outbound Tour Operators',
+    'Tourist Transport & Charter Services', 'Visa & Corporate Travel Consultants',
+    'Airport Transfer & Shuttle Services'
+  ]
+};
+
 module.exports = {
   DENTAL_SUBS_BY_COUNTRY,
   HOTEL_SUBS_BY_COUNTRY,
+  TRAVEL_TOURISM_SUBS_BY_COUNTRY,
   AUTOMOTIVE_SUBS_BY_COUNTRY,
   SALON_SUBS_BY_COUNTRY,
   REAL_ESTATE_SUBS_BY_COUNTRY,

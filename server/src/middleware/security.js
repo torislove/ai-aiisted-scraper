@@ -179,7 +179,8 @@ function buildCorsOptions() {
       'x-scraper-extension',
       'x-scraper-edition',
       'x-scraper-source',
-      'x-api-key'
+      'x-api-key',
+      'x-master-key'
     ],
     optionsSuccessStatus: 204
   };

@@ -16,7 +16,9 @@ const SERP_STOP_TOKENS = new Set(['store', 'stores', 'shop', 'shops', 'service',
 
 const BLOCKED_SERP_RE = /\b(porn|xnxx|xvideos|xhamster|pornhub|eporner|pornmd|erotictube|fuckedtube|iwank|porzo|rat\.xxx|suhag\s*rat|suhagraat|sex\s*videos?|hot\s*sex|xxx|rotten\s*tomatoes|wikipedia|wikimedia|wikihow|britannica|libretexts|engineering\.com|merriam-webster|dictionary\.com|coursera|udemy|edx|khanacademy|geeksforgeeks|tutorialspoint|w3schools|stackoverflow|github\.com|duckduckgo|youtube\.com|play\.google\.com|support\.google\.com|about\.youtube|cricbuzz|zhihu\.com|baidu\.com|answers\.microsoft|t\.me\/|semrush|quora\.com|reddit\.com|indeed\.|glassdoor\.|naukri\.com)\b/i;
 const ARTICLE_URL_PATH_RE = /\/(?:wiki|what-is|types-of|kinds-of|definition|glossary|blog|article|articles|news|chapter|lesson|tutorial|course-description|meaning)\b/i;
-const ENTITY_HEAD_NOUN_RE = /\b(colleges?|universit\w*|institutes?|polytechnics?|academ(?:y|ies)|schools?|hospitals?|clinics?|cent(?:er|re)s?|doctors?|dentists?|lawyers?|attorneys?|solicitors?|firms?|contractors?|plumbers?|electricians?|services?|companies|co\.|ltd|llp|llc|inc|pvt|restaurants?|hotels?|stores?|shops?|salons?|pharmacies|labs?|agencies?|studios?)\b/i;
+const ENTITY_HEAD_NOUN_RE = /\b(colleges?|universit\w*|institutes?|polytechnics?|academ(?:y|ies)|schools?|hospitals?|clinics?|cent(?:er|re)s?|doctors?|dentists?|lawyers?|attorneys?|solicitors?|firms?|contractors?|plumbers?|electricians?|services?|companies|co\.|ltd|llp|llc|inc|pvt|restaurants?|hotels?|resorts?|lodges?|homestays?|hostels?|villas?|tours?|travels?|operators?|taxis?|cabs?|shuttles?|charters?|transfers?|stores?|shops?|salons?|pharmacies|labs?|agencies?|studios?)\b/i;
+const HOTEL_TRAVEL_SERP_RE = /\b(hotels?|resorts?|lodges?|homestays?|guest\s*houses?|villas?|motels?|aparthotels?|travel\w*|tours?|tourism|holidays?|vacations?|safaris?|charters?|excursions?|taxis?|cabs?|shuttles?|bus\s*charter)\b/i;
+const NON_OFFICIAL_WEBSITE_HOSTS_RE = /justdial|indiamart|sulekha|yelp|practo|lybrate|yell\.com|yellowpages|yahoo\.com|bing\.com|tripadvisor\.|thrillophilia\.com|makemytrip\.com|goibibo\.com|booking\.com|expedia\.|agoda\.com|airbnb\.|vrbo\.|hostelworld\.|trivago\.|redbus\.|abhibus\.|viator\.com|getyourguide\.|klook\.|oyorooms\.com|yatra\.com|cleartrip\.com|easemytrip\.com|ixigo\.com/i;
 
 function unwrapSerpUrl(rawUrl) {
   const s = String(rawUrl || '').replace(/&amp;/gi, '&').trim();
@@ -257,7 +259,7 @@ function cardsToLeads(cards, category, city, country) {
 
     const hay = `${title} ${snippet} ${realUrl}`.toLowerCase();
     const baseCity = String(city || '').split(',')[0].trim();
-    const hasCatMatch = catTokens.length === 0 || catTokens.some(t => hay.includes(t));
+    const hasCatMatch = catTokens.length === 0 || catTokens.some(t => hay.includes(t)) || Boolean(puritySpec?.strictFilterRe?.test(hay));
     const hasCityMatch = !baseCity || hay.includes(baseCity.toLowerCase()) || (cityToken && hay.includes(cityToken));
     const categoryNeedsEntity = ENTITY_HEAD_NOUN_RE.test(String(category || ''));
     const resultHasEntity = ENTITY_HEAD_NOUN_RE.test(`${cleanTitle} ${snippet}`);
@@ -272,7 +274,7 @@ function cardsToLeads(cards, category, city, country) {
     let website = '';
     try {
       const u = new URL(realUrl.startsWith('//') ? 'https:' + realUrl : realUrl);
-      if (!/justdial|indiamart|sulekha|yelp|practo|lybrate|yell\.com|yellowpages|yahoo\.com|bing\.com/i.test(u.hostname)) {
+      if (!NON_OFFICIAL_WEBSITE_HOSTS_RE.test(u.hostname)) {
         website = u.origin;
       }
     } catch (_) {}
@@ -335,10 +337,27 @@ async function scrapeDeepWebSerp({
     SG: 'site:yellowpages.com.sg OR site:yelp.com.sg'
   };
   const dirSites = dirSitesByCountry[cc] || dirSitesByCountry.US;
+  const travelSitesByCountry = {
+    IN: 'site:tripadvisor.in OR site:thrillophilia.com OR site:justdial.com',
+    US: 'site:tripadvisor.com OR site:yelp.com OR site:bbb.org',
+    GB: 'site:tripadvisor.co.uk OR site:visitbritain.com OR site:freeindex.co.uk',
+    AU: 'site:tripadvisor.com.au OR site:australia.com OR site:truelocal.com.au',
+    AE: 'site:tripadvisor.ae OR site:visitdubai.com OR site:hidubai.com',
+    CA: 'site:tripadvisor.ca OR site:yelp.ca OR site:yellowpages.ca',
+    DE: 'site:tripadvisor.de OR site:gelbeseiten.de OR site:11880.com',
+    FR: 'site:tripadvisor.fr OR site:gites-de-france.com OR site:cylex-locale.fr',
+    IE: 'site:tripadvisor.ie OR site:discoverireland.ie OR site:goldenpages.ie',
+    NZ: 'site:tripadvisor.co.nz OR site:newzealand.com OR site:yellow.co.nz',
+    SG: 'site:tripadvisor.com.sg OR site:visitsingapore.com OR site:yellowpages.com.sg'
+  };
   const queries = [
     `${cleanCat} ${quotedCity} phone contact`,
     `${dirSites} ${cleanCat} ${quotedCity}`
   ];
+  if (HOTEL_TRAVEL_SERP_RE.test(cleanCat)) {
+    const travelSites = travelSitesByCountry[cc] || travelSitesByCountry.US;
+    queries.push(`${travelSites} ${cleanCat} ${quotedCity}`);
+  }
 
   await Promise.all(
     queries.map(async (query) => {
@@ -372,11 +391,27 @@ async function scrapeDeepWebSerp({
   );
 }
 
+async function searchSerpCards(query, page = 0) {
+  const [yahooHtml, ddgLiteHtml, spHtml] = await Promise.all([
+    fetchYahooPage(query, page).catch(() => ''),
+    fetchDdgLiteSerpPage(query).catch(() => ''),
+    fetchStartpagePage(query, page).catch(() => '')
+  ]);
+  const rawCards = [
+    ...parseYahooCards(yahooHtml),
+    ...parseDdgLiteCards(ddgLiteHtml),
+    ...parseStartpageCards(spHtml)
+  ];
+  return rawCards.map((c) => ({ ...c, url: unwrapSerpUrl(c.rawUrl) }));
+}
+
 module.exports = {
   scrapeDeepWebSerp,
+  searchSerpCards,
   parseBingCards,
   parseYahooCards,
   parseDdgLiteCards,
   cardsToLeads,
-  unwrapSerpUrl
+  unwrapSerpUrl,
+  NON_OFFICIAL_WEBSITE_HOSTS_RE
 };

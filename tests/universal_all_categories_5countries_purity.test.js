@@ -41,6 +41,7 @@ test('All 28 umbrellas localize across IN, US, GB, AU, AE and reject cross-secto
     ['lawyer', 'lawyers', 'lawyers', { name: 'Shardul Amarchand Law Firm', category: 'Law firm' }, { name: 'Quick Stamp & Xerox', category: 'Copy shop' }],
     ['restaurant', 'restaurants', 'restaurants', { name: 'Paradise Biryani Restaurant', category: 'Restaurant' }, { name: 'Reliance Fresh Supermarket', category: 'Supermarket' }],
     ['hotel', 'hotels', 'hotels', { name: 'Taj Krishna Hotel', category: 'Hotel' }, { name: 'Balaji Boys Hostel & PG', category: 'Hostel' }],
+    ['travel agency', 'travel agencies', 'travel_tourism', { name: 'Thomas Cook Holiday & Tour Operators', category: 'Travel agency' }, { name: 'Blue Dart Courier & Cargo', category: 'Courier service' }],
     ['auto service', 'auto services', 'automotive', { name: 'Bosche Car Service Garage', category: 'Auto repair shop' }, { name: 'Royal Oak Furniture Showroom', category: 'Furniture showroom' }],
     ['salon', 'salons', 'salons', { name: 'Lakme Beauty Salon', category: 'Beauty salon' }, { name: 'Naturals Salon Equipment Supply', category: 'Beauty supply store' }],
     ['realtor', 'realtors', 'real_estate', { name: 'Knight Frank Real Estate Advisors', category: 'Real estate agency' }, { name: 'Sri Sai Hardware', category: 'Hardware store' }],
