@@ -14,37 +14,16 @@ const path = require('path');
 const DB_DIR = path.resolve(__dirname, '../../db');
 const LEARNED_FILE = path.join(DB_DIR, 'learned_categories.json');
 
-// In-memory cache for sub-millisecond lookups
-let learnedMap = null;
-let saveTimer = null;
+// Per-process ephemeral map only — never read/cache stale learned subcategories across searches/restarts
+let learnedMap = new Map();
 
 function loadLearnedCategories() {
-  if (learnedMap) return learnedMap;
-  learnedMap = new Map();
-  try {
-    if (fs.existsSync(LEARNED_FILE)) {
-      const raw = fs.readFileSync(LEARNED_FILE, 'utf8');
-      const data = JSON.parse(raw);
-      if (Array.isArray(data)) {
-        for (const item of data) {
-          if (item && item.key) learnedMap.set(item.key.toLowerCase(), item);
-        }
-      }
-    }
-  } catch (_) { }
+  if (!learnedMap) learnedMap = new Map();
   return learnedMap;
 }
 
 function scheduleSave() {
-  if (saveTimer) return;
-  saveTimer = setTimeout(() => {
-    saveTimer = null;
-    try {
-      if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
-      const list = Array.from(learnedMap.values());
-      fs.writeFileSync(LEARNED_FILE, JSON.stringify(list, null, 2), 'utf8');
-    } catch (_) { }
-  }, 1000);
+  // Intentionally disabled: concentrate strictly on present search terms without persisting stale subcategories.
 }
 
 function toTitleCase(str = '') {
@@ -253,7 +232,6 @@ function getOrLearnCategory(rawQuery = '', countryCode = 'IN') {
 }
 
 function clearLearnedCategories() {
-  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
   learnedMap = new Map();
   try {
     if (fs.existsSync(LEARNED_FILE)) fs.unlinkSync(LEARNED_FILE);

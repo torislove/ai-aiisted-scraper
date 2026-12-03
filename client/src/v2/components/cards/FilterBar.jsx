@@ -29,6 +29,8 @@ export default function FilterBar({ filters = {}, onChange = () => {}, onReset, 
         {(textFilterOpen || currentQuery) && (
           <div className="v2-filter-search">
             <input
+              id="filter-table-query"
+              name="filterQuery"
               autoFocus
               value={currentQuery}
               onChange={event => onChange('query', event.target.value)}
@@ -129,13 +131,13 @@ export default function FilterBar({ filters = {}, onChange = () => {}, onReset, 
       </div>
 
       <div className={cx('v2-filter-selects', mobileFiltersOpen ? 'flex' : 'hidden sm:flex')}>
-        <select value={safeFilters.minRating || 0} onChange={event => onChange('minRating', Number(event.target.value))}>
+        <select id="filter-min-rating" name="minRating" aria-label="Minimum rating" value={safeFilters.minRating || 0} onChange={event => onChange('minRating', Number(event.target.value))}>
           <option value={0}>Any rating</option>
           <option value={3}>3.0★ &amp; up</option>
           <option value={4}>4.0★ &amp; up</option>
           <option value={4.5}>4.5★ &amp; up</option>
         </select>
-        <select value={safeFilters.sort || 'newest'} onChange={event => onChange('sort', event.target.value)} aria-label="Sort leads">
+        <select id="filter-sort-order" name="sortOrder" value={safeFilters.sort || 'newest'} onChange={event => onChange('sort', event.target.value)} aria-label="Sort leads">
           {LEAD_SORT_OPTIONS.map(([value, label]) => <option value={value} key={value}>{label}</option>)}
         </select>
         {hasActiveFilter && typeof onReset === 'function' && (

@@ -18,6 +18,34 @@
           "destination": "/index.html"
         },
         {
+          "source": "/s{,/**}",
+          "destination": "/index.html"
+        },
+        {
+          "source": "/l{,/**}",
+          "destination": "/index.html"
+        },
+        {
+          "source": "/contacts{,/**}",
+          "destination": "/index.html"
+        },
+        {
+          "source": "/share{,/**}",
+          "destination": "/index.html"
+        },
+        {
+          "source": "/crm{,/**}",
+          "destination": "/index.html"
+        },
+        {
+          "source": "/api-docs{,/**}",
+          "destination": "/index.html"
+        },
+        {
+          "source": "/open-csv{,/**}",
+          "destination": "/index.html"
+        },
+        {
           "source": "/login",
           "destination": "/index.html"
         },
@@ -339,6 +367,32 @@
             }
           ]
         },
+        {
+          "source": "/index.html",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache, no-store, must-revalidate"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "target": "contacts",
+      "public": "client/dist",
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ],
+      "rewrites": [
+        {
+          "source": "**",
+          "destination": "/index.html"
+        }
+      ],
+      "headers": [
         {
           "source": "/index.html",
           "headers": [

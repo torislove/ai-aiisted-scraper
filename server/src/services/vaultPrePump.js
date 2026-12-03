@@ -79,8 +79,8 @@ function matchesCategoryTree(lead, specificity, tokens) {
       return false;
     }
   }
-  // Never trust historical echoed lead.searchQuery to re-pump wrongly categorized old leads
-  const leadText = norm(`${lead.name || ''} ${lead.category || ''} ${lead.subcategory || ''}`);
+  // Never trust historical echoed searchQuery or old cached subcategory tags to re-pump wrongly categorized old leads
+  const leadText = norm(`${lead.name || ''} ${lead.category || ''}`);
   if (!leadText) return false;
   return tokens.some((t) => leadText.includes(t));
 }
@@ -123,6 +123,7 @@ function pumpMatchingVaultLeads({
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
 
+    const presentSubcategory = Array.isArray(queriesToRun) && queriesToRun[0] ? queriesToRun[0] : query;
     const clonedId = `vlt_${crypto.createHash('sha1').update(`${sessionId}|${candidate.id || dedupeKey}`).digest('hex').slice(0, 14)}`;
     const cloned = {
       ...candidate,
@@ -131,6 +132,9 @@ function pumpMatchingVaultLeads({
       ownerUserId,
       searchSandboxId: searchSandboxId || candidate.searchSandboxId || '',
       searchQuery: query,
+      query,
+      subcategory: presentSubcategory,
+      matchedSubcategory: presentSubcategory,
       userHidden: false,
       vaultPumped: true,
       scrapedAt: new Date().toISOString()

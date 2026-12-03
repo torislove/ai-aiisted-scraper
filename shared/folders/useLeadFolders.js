@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { safeLeadId, safeStr } from '../../client/src/v2/utils/safeTypes';
+import { BRAND_NAME, BRAND_URL, getAutoOpenGoogleSheets, launchCsvInGoogleSheets } from '@shared/utils/googleSheetsLauncher';
 
 const STORAGE_KEY = 'lx_lead_folders_v2';
 
@@ -84,8 +85,8 @@ export function useLeadFolders() {
       const matching = allVendors.filter((v) => idSet.has(safeLeadId(v)) || idSet.has(v.id || `${v.name}-${v.phone}`));
       if (!matching.length) return;
 
-      const headers = ['Business Name', 'Category', 'Mobile Phone', 'Landline Phone', 'Email', 'Address', 'Website'];
-      const esc = (s) => `"${safeStr(s).replace(/"/g, '""')}"`;
+      const headers = ['Business Name', 'Category', 'Mobile Phone', 'Landline Phone', 'Email', 'Address', 'Website', 'Source Platform', 'Platform Link'];
+      const esc = (s) => `"${safeStr(s).replace(/\r?\n+/g, ', ').replace(/"/g, '""')}"`;
       const rows = matching.map((v) => [
         esc(v.name || v.title),
         esc(v.category),
@@ -93,15 +94,24 @@ export function useLeadFolders() {
         esc(v.landlinePhone),
         esc(v.email || (Array.isArray(v.emails) ? v.emails[0] : '')),
         esc(v.address || v.formatted_address),
-        esc(v.website)
+        esc(v.website),
+        esc(BRAND_NAME),
+        esc(BRAND_URL)
       ]);
-      const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\r\n');
+      const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
+      const blobUrl = URL.createObjectURL(blob);
       const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
+      link.href = blobUrl;
       link.download = `${folder.name.toLowerCase().replace(/\s+/g, '_')}_leads.csv`;
+      document.body.appendChild(link);
       link.click();
-      URL.revokeObjectURL(link.href);
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+      if (getAutoOpenGoogleSheets()) {
+        const win = window.open('about:blank', '_blank');
+        void launchCsvInGoogleSheets({ csvText: csv, title: folder.name, targetWindow: win });
+      }
     },
     [folders]
   );

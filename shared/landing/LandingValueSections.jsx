@@ -4,7 +4,6 @@ import {
   PhoneCall, Search, Server, ShieldCheck, Sparkles, Users
 } from 'lucide-react';
 import LiquidButton from '../ui/LiquidButton';
-import FounderEquitySection from './FounderEquitySection';
 import BrowserExtensionStatus from './BrowserExtensionStatus';
 import PricingSection from './PricingSection';
 
@@ -195,8 +194,6 @@ export default function LandingValueSections({
         <BrowserExtensionStatus />
 
         <PricingSection />
-
-        <FounderEquitySection />
 
         <section className="lv-section" id="enterprise">
           <span className="lv-eyebrow"><ShieldCheck size={12} /> Enterprise</span>

@@ -686,20 +686,25 @@ function resolveQuerySync(rawQuery = '', countryCode = 'IN') {
     if (bestEntry) return _buildResult(bestEntry, cc);
   }
 
-  // Step 2: SQLite FTS5 trigram match — require multi-word queries to match ALL non-fluff tokens
+  // Step 2: SQLite FTS5 trigram match — normalize typos & query per-token OR/AND safely
   const db = _getSqliteDb();
   if (db && coreTerm.length >= 4) {
     try {
-      const ftsSafe = `"${coreTerm.replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim()}"`;
-      const row = ftsSafe.length > 4
-        ? db.prepare("SELECT key FROM taxonomy WHERE taxonomy MATCH ? ORDER BY rank LIMIT 1").get(ftsSafe)
-        : null;
-      if (row) {
-        const entry = MASTER_ENTRIES.find((e) => e.key === row.key);
-        if (entry) {
+      const ftsTokens = coreWords
+        .map((w) => w.replace(/[^\p{L}\p{N}]+/gu, '').trim())
+        .filter((w) => w.length >= 3);
+      if (ftsTokens.length > 0) {
+        const ftsExpr = ftsTokens.map((t) => `"${t}"`).join(' OR ');
+        const rows = db.prepare('SELECT key FROM taxonomy WHERE taxonomy MATCH ? ORDER BY rank LIMIT 5').all(ftsExpr);
+        for (const row of rows) {
+          const entry = MASTER_ENTRIES.find((e) => e.key === row.key);
+          if (!entry) continue;
           const hay = `${entry.label || ''} ${(entry.aliases || []).join(' ')} ${(entry.subvectors?.default || []).join(' ')}`.toLowerCase();
-          const allTokensPresent = coreWords.every((w) => w.length < 3 || hay.includes(w));
-          if (allTokensPresent) return _buildResult(entry, cc);
+          const allMatch = coreWords.every((w) => {
+            if (w.length < 3 || hay.includes(w)) return true;
+            return hay.split(/[^a-z0-9]+/).some((hw) => hw.length >= 4 && Math.abs(hw.length - w.length) <= 1 && (hw.startsWith(w.slice(0, 3)) || hw.endsWith(w.slice(-3))));
+          });
+          if (allMatch) return _buildResult(entry, cc);
         }
       }
     } catch (err) {

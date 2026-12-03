@@ -41,9 +41,9 @@ const SERP_SIDECAR = (process.env.TLS_SIDECAR_URL || 'http://127.0.0.1:5003').re
 let _tlsFallbackDownUntil = 0;
 
 // Bing answers a datacenter IP with HTTP 200 and a JS shell that contains no
-// result markup. Without this check the engine silently "succeeds" with 0 leads.
+// result markup. Also support Startpage + DuckDuckGo HTML fallbacks seamlessly.
 function hasSerpResults(html) {
-  return Boolean(html && (html.includes('b_algo') || html.includes('compTitle')));
+  return Boolean(html && (html.includes('b_algo') || html.includes('compTitle') || html.includes('result__a') || html.includes('w-gl__result')));
 }
 
 async function directFetchHtml(url, timeoutMs) {
@@ -106,6 +106,89 @@ async function fetchYahooPage(query, page = 0) {
   return serpSemaphore.run(() => fetchWithRetry(url, 8000));
 }
 
+async function fetchDdgSerpPage(query) {
+  const url = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
+  return serpSemaphore.run(() => fetchWithRetry(url, 7000));
+}
+
+async function fetchDdgLiteSerpPage(query) {
+  const url = `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`;
+  return serpSemaphore.run(() => fetchWithRetry(url, 7000));
+}
+
+function parseDdgLiteCards(html) {
+  const items = [];
+  if (!html || !html.includes('result-link')) return items;
+  const linkRe = /<a[^>]*href=["']([^"']+)["'][^>]*class=["']result-link["'][^>]*>([\s\S]*?)<\/a>/gi;
+  const snipRe = /<td[^>]*class=["']result-snippet["'][^>]*>([\s\S]*?)<\/td>/gi;
+  const snippets = [];
+  let sm;
+  while ((sm = snipRe.exec(html)) !== null) snippets.push(sm[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
+  let m;
+  let idx = 0;
+  while ((m = linkRe.exec(html)) !== null && idx < 40) {
+    let rawUrl = m[1].replace(/&amp;/g, '&');
+    if (/duckduckgo\.com\/l\//i.test(rawUrl) || rawUrl.includes('uddg=')) {
+      try {
+        const uddg = new URL(rawUrl.startsWith('//') ? `https:${rawUrl}` : (rawUrl.startsWith('/') ? `https://lite.duckduckgo.com${rawUrl}` : rawUrl)).searchParams.get('uddg');
+        if (uddg) rawUrl = decodeURIComponent(uddg);
+      } catch (_) {}
+    }
+    const title = m[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (title && rawUrl) items.push({ rawUrl, title, snippet: snippets[idx] || '' });
+    idx += 1;
+  }
+  return items;
+}
+
+async function fetchStartpagePage(query, page = 0) {
+  const url = `https://www.startpage.com/sp/search?query=${encodeURIComponent(query)}&page=${page + 1}`;
+  return serpSemaphore.run(() => fetchWithRetry(url, 8000));
+}
+
+function parseDdgCards(html) {
+  const items = [];
+  if (!html || !html.includes('result__a')) return items;
+  const linkRe = /<a[^>]*class=["'][^"']*\bresult__a\b[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  const snipRe = /<a[^>]*class=["'][^"']*\bresult__snippet\b[^"']*["'][^>]*>([\s\S]*?)<\/a>/gi;
+  const snippets = [];
+  let sm;
+  while ((sm = snipRe.exec(html)) !== null) snippets.push(sm[1].replace(/<[^>]+>/g, '').trim());
+  let m;
+  let idx = 0;
+  while ((m = linkRe.exec(html)) !== null && idx < 40) {
+    let rawUrl = m[1];
+    if (/duckduckgo\.com\/l\//i.test(rawUrl)) {
+      try {
+        const uddg = new URL(rawUrl.startsWith('//') ? `https:${rawUrl}` : rawUrl).searchParams.get('uddg');
+        if (uddg) rawUrl = decodeURIComponent(uddg);
+      } catch (_) {}
+    }
+    const title = m[2].replace(/<[^>]+>/g, '').trim();
+    if (title && rawUrl) items.push({ rawUrl, title, snippet: snippets[idx] || '' });
+    idx += 1;
+  }
+  return items;
+}
+
+function parseStartpageCards(html) {
+  const items = [];
+  if (!html || !html.includes('w-gl__result')) return items;
+  const blocks = html.split(/class=["'][^"']*\bw-gl__result\b[^"']*["']/i);
+  for (let i = 1; i < blocks.length; i++) {
+    const b = blocks[i].slice(0, 2200);
+    const linkMatch = b.match(/<a[^>]*class=["'][^"']*result-title[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i)
+      || b.match(/<a[^>]*href=["'](https?:\/\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
+    if (!linkMatch) continue;
+    const rawUrl = linkMatch[1];
+    const title = linkMatch[2].replace(/<[^>]+>/g, '').trim();
+    const snipMatch = b.match(/class=["'][^"']*\bw-gl__description\b[^"']*["'][^>]*>([\s\S]*?)<\/p>/i);
+    const snippet = snipMatch ? snipMatch[1].replace(/<[^>]+>/g, '').trim() : '';
+    if (title && rawUrl && !/startpage\.com/i.test(rawUrl)) items.push({ rawUrl, title, snippet });
+  }
+  return items;
+}
+
 function parseBingCards(html) {
   const items = [];
   if (!html) return items;
@@ -166,7 +249,9 @@ function cardsToLeads(cards, category, city, country) {
       .replace(/^Top\s+\d+\s+/i, '')
       .trim();
     if (!cleanTitle || cleanTitle.length < 3 || SPAM_ARTICLE_TITLE_RE.test(cleanTitle)) continue;
-    // Reject pure domain-as-title ("Engineering.com") or bare single topic word ("Engineering")
+    // Reject Bing datacenter decoy titles, directory category-index listicles ("Hospitals in <City>"), or bare domain/single topic words
+    if (/^(?:google|google india|bing|microsoft|yahoo|duckduckgo|wikipedia|search results?)$/i.test(cleanTitle)) continue;
+    if (/^(?:[a-z&\s/-]{2,45}\s+)?(?:hospitals?|clinics?|doctors?|dentists?|paint\s*(?:stores?|shops?|dealers?)?|stores?|shops?|dealers?|suppliers?|agencies|companies|services|centres?|centers?|hotels?|restaurants?|schools?|colleges?|pharmacies|chemists?|salons?|plumbers?|electricians?|contractors?)\s+(?:in|near)\s+/i.test(cleanTitle)) continue;
     if (/^[a-z0-9.-]+\.[a-z]{2,5}$/i.test(cleanTitle)) continue;
     if (cleanTitle.split(/\s+/).length === 1 && !ENTITY_HEAD_NOUN_RE.test(cleanTitle)) continue;
 
@@ -236,12 +321,20 @@ async function scrapeDeepWebSerp({
   const cc = String(country || 'IN').toUpperCase();
   // Quote city in queries to prevent geo-ambiguous Bing results (e.g. "Pune" not Lucknow)
   const quotedCity = `"${String(city || '').trim()}"`;
-  const dirSites = cc === 'IN'
-    ? 'site:indiamart.com OR site:sulekha.com OR site:tradeindia.com'
-    : (cc === 'GB') ? 'site:yell.com OR site:checkatrade.com'
-    : (cc === 'AU') ? 'site:truelocal.com.au OR site:yellowpages.com.au'
-    : (cc === 'AE') ? 'site:yellowpages-uae.com OR site:hidubai.com'
-    : 'site:yelp.com OR site:bbb.org';
+  const dirSitesByCountry = {
+    IN: 'site:indiamart.com OR site:sulekha.com OR site:tradeindia.com OR site:justdial.com',
+    US: 'site:yelp.com OR site:bbb.org OR site:yellowpages.com',
+    GB: 'site:yell.com OR site:checkatrade.com OR site:freeindex.co.uk',
+    AU: 'site:truelocal.com.au OR site:yellowpages.com.au OR site:hotfrog.com.au',
+    AE: 'site:yellowpages-uae.com OR site:hidubai.com OR site:connect.ae',
+    CA: 'site:yellowpages.ca OR site:yelp.ca OR site:bbb.org',
+    DE: 'site:11880.com OR site:gelbeseiten.de OR site:golocal.de',
+    FR: 'site:pagesjaunes.fr OR site:cylex-locale.fr',
+    IE: 'site:goldenpages.ie OR site:yelp.ie',
+    NZ: 'site:yellow.co.nz OR site:nocowboys.co.nz',
+    SG: 'site:yellowpages.com.sg OR site:yelp.com.sg'
+  };
+  const dirSites = dirSitesByCountry[cc] || dirSitesByCountry.US;
   const queries = [
     `${cleanCat} ${quotedCity} phone contact`,
     `${dirSites} ${cleanCat} ${quotedCity}`
@@ -255,9 +348,22 @@ async function scrapeDeepWebSerp({
           fetchBingPage(query, page),
           fetchYahooPage(query, page)
         ]);
-        const cards = [...parseBingCards(bingHtml), ...parseYahooCards(yahooHtml)];
-        if (cards.length === 0) break;
-        for (const lead of cardsToLeads(cards, category, city, country)) {
+        let leadsOut = cardsToLeads([...parseBingCards(bingHtml), ...parseYahooCards(yahooHtml)], category, city, country);
+        if (leadsOut.length === 0 && page === 0 && !signal?.aborted) {
+          const [ddgLiteHtml, ddgHtml, spHtml] = await Promise.all([
+            fetchDdgLiteSerpPage(query).catch(() => ''),
+            fetchDdgSerpPage(query).catch(() => ''),
+            fetchStartpagePage(query, page).catch(() => '')
+          ]);
+          const fallbackCards = [
+            ...parseDdgLiteCards(ddgLiteHtml),
+            ...parseDdgCards(ddgHtml),
+            ...parseStartpageCards(spHtml)
+          ];
+          leadsOut = cardsToLeads(fallbackCards, category, city, country);
+        }
+        if (leadsOut.length === 0) break;
+        for (const lead of leadsOut) {
           if (signal?.aborted) break;
           if (typeof onLead === 'function') onLead(lead);
         }
@@ -270,5 +376,7 @@ module.exports = {
   scrapeDeepWebSerp,
   parseBingCards,
   parseYahooCards,
+  parseDdgLiteCards,
+  cardsToLeads,
   unwrapSerpUrl
 };

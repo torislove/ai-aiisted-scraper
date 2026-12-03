@@ -7,6 +7,7 @@ import {
   deleteScrapedFolder
 } from '../utils/foldersGeoApi';
 import { getAuthToken } from '../utils/apiConfig';
+import { getAutoOpenGoogleSheets, launchCsvInGoogleSheets } from '../utils/googleSheetsLauncher';
 
 export function useScrapedFolders() {
   const [folders, setFolders] = useState([]);
@@ -48,8 +49,10 @@ export function useScrapedFolders() {
     setActiveSelection(null);
   }, []);
 
-  const exportFolderCsv = useCallback(async (folderId, { subcategory = '', sublocation = '', segment = '', runSessionId = '' } = {}) => {
+  const exportFolderCsv = useCallback(async (folderId, { subcategory = '', sublocation = '', segment = '', runSessionId = '', openSheets = null } = {}) => {
     const url = getFolderExportUrl(folderId, { subcategory, sublocation, segment, runSessionId });
+    const wantSheets = openSheets === true || (openSheets !== false && getAutoOpenGoogleSheets());
+    const win = wantSheets && typeof window !== 'undefined' ? window.open('about:blank', '_blank') : null;
     try {
       const headers = {};
       const token = getAuthToken() || (localStorage.getItem('scraper.session.v1') && JSON.parse(localStorage.getItem('scraper.session.v1'))?.token);
@@ -65,16 +68,21 @@ export function useScrapedFolders() {
         document.body.appendChild(link);
         link.click();
         link.remove();
-        URL.revokeObjectURL(blobUrl);
-        return;
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+        if (wantSheets) {
+          void launchCsvInGoogleSheets({ csvText, title: `${folderId}_leads`, authToken: token || '', targetWindow: win });
+        }
+        return csvText;
       }
     } catch (_) {}
+    if (win && !win.closed) { try { win.close(); } catch (_) {} }
     const link = document.createElement('a');
     link.href = url;
     link.target = '_blank';
     document.body.appendChild(link);
     link.click();
     link.remove();
+    return '';
   }, []);
 
   const resumeFolder = useCallback(

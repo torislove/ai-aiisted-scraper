@@ -42,7 +42,7 @@ async function scrapeSovereignRegistries({
       tasks.push(runSafe('practo', scrapePractoDoctors({ city, category, maxPages: 3, onLead, signal })));
     } else if (cc === 'US') {
       tasks.push(runSafe('nppes', scrapeUsNppesDoctors({ city, category, limit: maxResults, onLead, signal })));
-    } else if (cc === 'GB' || cc === 'AU' || cc === 'AE') {
+    } else if (cc === 'GB' || cc === 'AU' || cc === 'AE' || cc === 'CA' || cc === 'DE' || cc === 'FR' || cc === 'IE' || cc === 'NZ' || cc === 'SG') {
       tasks.push(runSafe(`intl_${cc}`, scrapeIntlPractitioners({ city, category, countryCode: cc, maxResults, onLead, signal })));
     }
   }

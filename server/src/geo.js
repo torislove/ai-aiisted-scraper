@@ -41,9 +41,19 @@ const KNOWN_CITIES = {
 
 const ACTIVE_MARKETS = ['IN', 'US', 'GB', 'AU', 'AE'];
 
+function normalizeLocSafe(rawLocation) {
+  try {
+    const { normalizeLocation } = require('./services/queryNormalizer');
+    const norm = normalizeLocation(rawLocation);
+    return norm?.value || rawLocation;
+  } catch (_) {
+    return rawLocation;
+  }
+}
+
 function resolveCityKey(rawLocation, countryCode = '') {
   if (!rawLocation) return null;
-  const rawStr = String(rawLocation).trim();
+  const rawStr = String(normalizeLocSafe(rawLocation) || rawLocation).trim();
   const firstSegment = rawStr.split(',')[0].trim();
   const firstClean = firstSegment.toLowerCase().replace(/[^a-z0-9]/g, '');
   const fullClean = rawStr.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -51,9 +61,9 @@ function resolveCityKey(rawLocation, countryCode = '') {
   const ccFilter = countryCode ? String(countryCode).toUpperCase() : '';
   const enabledSet = new Set(getEnabledCountryCodes());
 
-  // 1. Exact match on first segment (e.g. "Tenali" in "Tenali, Guntur")
+  // 1. Exact match on first segment (checks explicit ccFilter first even for secondary markets like CA/DE)
   for (const [key, conf] of Object.entries(KNOWN_CITIES)) {
-    if (!enabledSet.has(conf.country)) continue;
+    if (!ccFilter && !enabledSet.has(conf.country)) continue;
     if (ccFilter && conf.country !== ccFilter) continue;
     const cityClean = conf.city.toLowerCase().replace(/[^a-z0-9]/g, '');
     if (firstClean === key || firstClean === cityClean) return key;
@@ -61,7 +71,7 @@ function resolveCityKey(rawLocation, countryCode = '') {
 
   // 2. Exact match on full string
   for (const [key, conf] of Object.entries(KNOWN_CITIES)) {
-    if (!enabledSet.has(conf.country)) continue;
+    if (!ccFilter && !enabledSet.has(conf.country)) continue;
     if (ccFilter && conf.country !== ccFilter) continue;
     const cityClean = conf.city.toLowerCase().replace(/[^a-z0-9]/g, '');
     if (fullClean === key || fullClean === cityClean) return key;
@@ -155,6 +165,7 @@ function resolveZones(location, countryCode = 'IN', zoneMode = 'smart') {
   if (cached && cached.zones?.length > 0) {
     return {
       ...cached,
+      district: cached.district || cityData?.district || '',
       rejectTerms: cityData?.rejectTerms || cached.rejectTerms || [],
       zones: prioritizeTargetWard(cached.zones, location)
     };
@@ -164,6 +175,8 @@ function resolveZones(location, countryCode = 'IN', zoneMode = 'smart') {
   if (cityData && !cityData.isGeoNames && Array.isArray(cityData.zones) && cityData.zones.length > 0) {
     return {
       cityName: cityData.city,
+      district: cityData.district || '',
+      state: cityData.state || '',
       country: cityData.country || normCountry,
       center: cityData.center,
       bounds: cityData.bounds,
@@ -193,13 +206,14 @@ function resolveZones(location, countryCode = 'IN', zoneMode = 'smart') {
  * Merges authoritative curated landmark seeds with full municipal QLever OSM + GeoNames coverage.
  */
 async function resolveZonesAsync(location, countryCode = 'IN', { zoneMode = 'smart', lockCountry = false, locationMeta = null } = {}) {
+  const cleanInputLoc = normalizeLocSafe(location) || location;
   const metaCc = locationMeta?.country && isCountryEnabled(locationMeta.country)
     ? String(locationMeta.country).toUpperCase()
     : '';
   let normCountry = assertCountryEnabled(metaCc || countryCode || 'IN');
-  const hasExplicitSuffix = /,\s*[A-Za-z]{2,}\s*$/.test(String(location || ''));
-  const sameCountryKey = resolveCityKey(location, normCountry);
-  const globalKey = sameCountryKey || (!lockCountry && !hasExplicitSuffix ? resolveCityKey(location) : null);
+  const hasExplicitSuffix = /,\s*[A-Za-z]{2,}\s*$/.test(String(cleanInputLoc || ''));
+  const sameCountryKey = resolveCityKey(cleanInputLoc, normCountry);
+  const globalKey = sameCountryKey || (!lockCountry && !hasExplicitSuffix ? resolveCityKey(cleanInputLoc) : null);
   const matchedPack = globalKey ? KNOWN_CITIES[globalKey] : null;
   if (!sameCountryKey && matchedPack?.country && isCountryEnabled(matchedPack.country) && !lockCountry && !hasExplicitSuffix && !metaCc) {
     normCountry = matchedPack.country;
@@ -207,7 +221,7 @@ async function resolveZonesAsync(location, countryCode = 'IN', { zoneMode = 'sma
 
   const metaLat = Number(locationMeta?.lat);
   const metaLng = Number(locationMeta?.lng);
-  const gazMatch = findPlaceCoords5(location, normCountry);
+  const gazMatch = findPlaceCoords5(cleanInputLoc, normCountry);
   if (!metaCc && (!matchedPack || matchedPack.isGeoNames) && gazMatch?.country && isCountryEnabled(gazMatch.country) && hasExplicitSuffix) {
     normCountry = gazMatch.country;
   }
@@ -215,10 +229,11 @@ async function resolveZonesAsync(location, countryCode = 'IN', { zoneMode = 'sma
     ? { lat: metaLat, lng: metaLng }
     : (gazMatch ? { lat: gazMatch.lat, lng: gazMatch.lng } : null);
   const resolvedState = String(locationMeta?.state || gazMatch?.state || matchedPack?.state || '').trim();
+  const resolvedDistrict = String(locationMeta?.district || matchedPack?.district || gazMatch?.district || '').trim();
 
   // Never let a generic GeoNames centroid mask explicit pinCenter or qualified State names
   const curatedCity = matchedPack && (!matchedPack.isGeoNames || !pinCenter) ? matchedPack : null;
-  const queryCity = curatedCity?.city || String(location || '').trim();
+  const queryCity = curatedCity?.city || String(cleanInputLoc || '').trim();
   const centroid = COUNTRY_CENTROIDS[normCountry] || COUNTRY_CENTROIDS.IN;
 
   const resolved = await resolveDynamicCity(queryCity, normCountry, {
@@ -231,10 +246,11 @@ async function resolveZonesAsync(location, countryCode = 'IN', { zoneMode = 'sma
 
   return {
     ...resolved,
+    district: resolved.district || resolvedDistrict,
     state: resolved.state || resolvedState,
     country: resolved.country || normCountry,
     rejectTerms: curatedCity?.rejectTerms || [],
-    zones: prioritizeTargetWard(resolved.zones, location)
+    zones: prioritizeTargetWard(resolved.zones, cleanInputLoc)
   };
 }
 
@@ -243,7 +259,13 @@ const COUNTRY_BOUNDS = {
   US: { minLat: 18.9, maxLat: 71.5, minLng: -179.0, maxLng: -66.8 },
   GB: { minLat: 49.8, maxLat: 60.9, minLng: -8.7, maxLng: 1.8 },
   AU: { minLat: -43.7, maxLat: -10.5, minLng: 112.8, maxLng: 153.7 },
-  AE: { minLat: 22.6, maxLat: 26.2, minLng: 51.5, maxLng: 56.5 }
+  AE: { minLat: 22.6, maxLat: 26.2, minLng: 51.5, maxLng: 56.5 },
+  CA: { minLat: 41.6, maxLat: 83.2, minLng: -141.0, maxLng: -52.6 },
+  DE: { minLat: 47.2, maxLat: 55.1, minLng: 5.8, maxLng: 15.1 },
+  FR: { minLat: 41.3, maxLat: 51.1, minLng: -5.2, maxLng: 9.6 },
+  IE: { minLat: 51.4, maxLat: 55.4, minLng: -10.7, maxLng: -5.9 },
+  NZ: { minLat: -47.4, maxLat: -34.3, minLng: 166.4, maxLng: 178.6 },
+  SG: { minLat: 1.15, maxLat: 1.48, minLng: 103.6, maxLng: 104.1 }
 };
 
 const STATE_BOUNDS = {
@@ -313,9 +335,11 @@ function isWithinCityBounds(lead, targetLocation, resolvedGeo = null) {
   const rawTargetLow = String(targetLocation || '').toLowerCase().trim();
   const primaryTarget = rawTargetLow.split(',')[0].trim();
   const targetCityLower = String(conf.city || conf.cityName || rawTargetLow).toLowerCase();
+  const hasVariantMatch = targetCityLower === 'chilakaluripet' && /chilakal?ur[iu]peta?/i.test(`${addr} ${cityField}`);
   const hasPrimaryLocality = Boolean(primaryTarget && primaryTarget !== targetCityLower && (addr.includes(primaryTarget) || cityField.includes(primaryTarget)));
   const hasTargetCity = (targetCityLower && (addr.includes(targetCityLower) || cityField.includes(targetCityLower))) ||
     (rawTargetLow && (addr.includes(rawTargetLow) || cityField.includes(rawTargetLow))) ||
+    hasVariantMatch ||
     hasPrimaryLocality;
 
   if (!hasTargetCity && Array.isArray(conf.rejectTerms)) {
@@ -338,7 +362,7 @@ function isWithinCityBounds(lead, targetLocation, resolvedGeo = null) {
 
   if (hasCoords && conf.bounds && !hasPrimaryLocality) {
     const { minLat, maxLat, minLng, maxLng } = conf.bounds;
-    const pad = 0.08;
+    const pad = 0.12;
     if (lat < minLat - pad || lat > maxLat + pad || lng < minLng - pad || lng > maxLng + pad) {
       return false;
     }

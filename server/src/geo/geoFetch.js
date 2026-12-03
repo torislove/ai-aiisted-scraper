@@ -153,13 +153,54 @@ async function withPermit(limit, fn) {
   }
 }
 
+const LOCAL_CIRCUIT_OPEN_MS = 120 * 1000;
+const HOST_CIRCUIT_OPEN_MS = 5 * 60 * 1000;
+const PUBLIC_NOMINATIM = 'https://nominatim.openstreetmap.org';
+const PUBLIC_PHOTON = 'https://photon.komoot.io';
+const PUBLIC_QLEVER = 'https://qlever.cs.uni-freiburg.de/api/osm-planet';
+const hostCircuitUntil = new Map();
+const localCircuitUntil = new Map();
+const localOfflineNotified = new Set();
+
+function isHostCircuitOpen(host) {
+  const until = hostCircuitUntil.get(host) || 0;
+  if (until > Date.now()) return true;
+  if (until) hostCircuitUntil.delete(host);
+  return false;
+}
+
+function tripHostCircuit(host) {
+  if (!host || isSelfHostedUrl(`http://${host}`)) return;
+  hostCircuitUntil.set(host, Date.now() + HOST_CIRCUIT_OPEN_MS);
+}
+
+function isLocalCircuitOpen(host) {
+  const until = localCircuitUntil.get(host) || 0;
+  if (until > Date.now()) return true;
+  if (until) localCircuitUntil.delete(host);
+  return false;
+}
+
+function tripLocalCircuit(host) {
+  if (!host) return;
+  localCircuitUntil.set(host, Date.now() + LOCAL_CIRCUIT_OPEN_MS);
+}
+
+function notifyLocalOfflineOnce(host) {
+  if (!host || localOfflineNotified.has(host)) return;
+  localOfflineNotified.add(host);
+  if (localOfflineNotified.size > 50) localOfflineNotified.clear();
+  console.info(`[geo] Local Nominatim (${host}) not running — using offline gazetteer + public failover`);
+}
+
 async function geoFetch(url, options = {}) {
   const cfg = geoConfig();
   const kind = options.kind || 'generic';
+  const isExternalPublic = !isSelfHostedUrl(url);
   let gapMs = 0;
-  if (kind === 'nominatim' && !cfg.selfHostedNominatim) {
+  if (kind === 'nominatim' && (isExternalPublic || !cfg.selfHostedNominatim)) {
     gapMs = Math.max(1000, Number(process.env.NOMINATIM_PUBLIC_GAP_MS || 1100));
-  } else if (kind === 'photon' && !cfg.selfHostedPhoton) {
+  } else if (kind === 'photon' && (isExternalPublic || !cfg.selfHostedPhoton)) {
     gapMs = 250;
   }
   if (gapMs > 0) {
@@ -171,18 +212,23 @@ async function geoFetch(url, options = {}) {
     const host = hostOf(url);
     const localOnly = process.env.GEO_LOCAL_ONLY === '1' || process.env.GEO_EXTERNAL_DISABLED === '1';
     const allowPublicSlowGeo = process.env.GEO_ALLOW_PUBLIC_FALLBACK === '1';
-    const isExternalPublic = !isSelfHostedUrl(url);
-    if (isExternalPublic && (localOnly || !allowPublicSlowGeo)) {
+    if (isExternalPublic && (localOnly || (!allowPublicSlowGeo && !options.publicFallback))) {
       const skipped = new Error(`External geo host skipped in local-first mode (${host})`);
       skipped.code = 'GEO_LOCAL_FIRST_SKIP';
       throw skipped;
+    }
+    if (!isExternalPublic && isLocalCircuitOpen(host)) {
+      const offline = new Error(`Local geo host unavailable (${host})`);
+      offline.code = 'GEO_LOCAL_UNAVAILABLE';
+      throw offline;
     }
     if (isExternalPublic && isHostCircuitOpen(host)) {
       const tripped = new Error(`External geo host circuit open (${host})`);
       tripped.code = 'GEO_CIRCUIT_OPEN';
       throw tripped;
     }
-    const timeoutMs = Number(options.timeoutMs || 6000);
+    const defaultTimeout = !isExternalPublic ? 2500 : 6000;
+    const timeoutMs = Number(options.timeoutMs || defaultTimeout);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     const external = options.signal;
@@ -203,19 +249,29 @@ async function geoFetch(url, options = {}) {
         if (isExternalPublic && (response.status === 429 || response.status >= 500)) {
           tripHostCircuit(host);
         }
-        warn(tag, 'HTTP ' + response.status + ' from ' + host);
+        if (!options.quiet) warn(tag, 'HTTP ' + response.status + ' from ' + host);
         const err = new Error('HTTP ' + response.status + ' from ' + host);
         err.status = response.status;
         throw err;
       }
       return response;
     } catch (err) {
-      if (err && err.name === 'AbortError') {
-        if (isExternalPublic) tripHostCircuit(host);
-        warn(tag, 'timeout after ' + timeoutMs + 'ms (' + host + ')');
+      if (isExternalPublic) {
+        if (err && err.name === 'AbortError') {
+          tripHostCircuit(host);
+          if (!options.quiet) warn(tag, 'timeout after ' + timeoutMs + 'ms (' + host + ')');
+        } else if (!err || !err.status) {
+          tripHostCircuit(host);
+          if (!options.quiet) warn(tag, ((err && err.message) || 'network failure') + ' (' + host + ')');
+        }
       } else if (!err || !err.status) {
-        if (isExternalPublic) tripHostCircuit(host);
-        warn(tag, ((err && err.message) || 'network failure') + ' (' + host + ')');
+        tripLocalCircuit(host);
+        err.code = err.code || 'GEO_LOCAL_UNAVAILABLE';
+        if (host === '127.0.0.1:8089' || host === 'localhost:8089') {
+          notifyLocalOfflineOnce(host);
+        } else if (!options.quiet) {
+          warn(tag, ((err && err.message) || 'network failure') + ' (' + host + ')');
+        }
       }
       throw err;
     } finally {
@@ -223,21 +279,6 @@ async function geoFetch(url, options = {}) {
       if (external) external.removeEventListener('abort', onAbort);
     }
   });
-}
-
-const HOST_CIRCUIT_OPEN_MS = 5 * 60 * 1000;
-const hostCircuitUntil = new Map();
-
-function isHostCircuitOpen(host) {
-  const until = hostCircuitUntil.get(host) || 0;
-  if (until > Date.now()) return true;
-  if (until) hostCircuitUntil.delete(host);
-  return false;
-}
-
-function tripHostCircuit(host) {
-  if (!host || isSelfHostedUrl(`http://${host}`)) return;
-  hostCircuitUntil.set(host, Date.now() + HOST_CIRCUIT_OPEN_MS);
 }
 
 async function geoFetchJson(url, options = {}) {
@@ -251,9 +292,8 @@ function geoUserAgent(cfg) {
   return config.contact ? base + ' (' + config.contact + ')' : base;
 }
 
-function nominatimSearchUrl(params) {
-  const cfg = geoConfig();
-  const url = new URL(cfg.nominatim + '/search');
+function buildSearchUrl(baseUrl, params) {
+  const url = new URL(baseUrl + '/search');
   for (const [key, value] of Object.entries(params || {})) {
     if (value === undefined || value === null || value === '') continue;
     url.searchParams.set(key, String(value));
@@ -261,16 +301,133 @@ function nominatimSearchUrl(params) {
   return url.toString();
 }
 
+function nominatimSearchUrl(params) {
+  const cfg = geoConfig();
+  return buildSearchUrl(cfg.nominatim, params);
+}
+
+function photonFeaturesToNominatim(features, ccFilter = '') {
+  const allowed = ccFilter
+    ? new Set(String(ccFilter).split(',').map((c) => c.trim().toLowerCase()).filter(Boolean))
+    : null;
+  const rows = [];
+  for (const f of Array.isArray(features) ? features : []) {
+    const props = f.properties || {};
+    const coords = f.geometry?.coordinates || [];
+    const lng = Number(coords[0]);
+    const lat = Number(coords[1]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    const countryCode = String(props.countrycode || '').toLowerCase();
+    if (allowed && allowed.size > 0 && countryCode && !allowed.has(countryCode)) continue;
+    const ext = Array.isArray(props.extent) && props.extent.length === 4 ? props.extent.map(Number) : null;
+    // Photon extent is [minLng, maxLat, maxLng, minLat]
+    const boundingbox = ext && ext.every(Number.isFinite)
+      ? [String(Math.min(ext[1], ext[3])), String(Math.max(ext[1], ext[3])), String(Math.min(ext[0], ext[2])), String(Math.max(ext[0], ext[2]))]
+      : [String(lat - 0.045), String(lat + 0.045), String(lng - 0.045), String(lng + 0.045)];
+    rows.push({
+      osm_type: props.osm_type === 'R' ? 'relation' : props.osm_type === 'W' ? 'way' : 'node',
+      osm_id: Number(props.osm_id || 0),
+      type: props.osm_value || props.type || 'city',
+      addresstype: props.type || props.osm_value || 'city',
+      class: props.osm_key || 'place',
+      name: props.name || props.city || '',
+      lat: String(lat),
+      lon: String(lng),
+      importance: 0.55,
+      boundingbox,
+      address: {
+        suburb: props.district || props.locality || '',
+        city: props.city || '',
+        town: props.type === 'town' ? props.name : '',
+        village: props.type === 'village' ? props.name : '',
+        county: props.county || props.district || '',
+        state_district: props.county || props.district || '',
+        state: props.state || '',
+        country_code: countryCode
+      }
+    });
+  }
+  return rows;
+}
+
 async function nominatimSearch(params, options = {}) {
   const cfg = geoConfig();
   if (!cfg.nominatim) throw new Error('Nominatim endpoint disabled');
-  const response = await geoFetch(nominatimSearchUrl(params), {
-    timeoutMs: options.timeoutMs || 5000,
-    kind: 'nominatim',
-    tag: options.tag || 'nominatim',
-    signal: options.signal
-  });
-  return response.json();
+  const localTimeout = cfg.selfHostedNominatim ? Math.min(Number(options.timeoutMs || 2500), 2500) : (options.timeoutMs || 5000);
+  try {
+    const response = await geoFetch(buildSearchUrl(cfg.nominatim, params), {
+      timeoutMs: localTimeout,
+      kind: 'nominatim',
+      tag: options.tag || 'nominatim',
+      signal: options.signal,
+      quiet: options.quiet
+    });
+    return response.json();
+  } catch (err) {
+    const localOnly = process.env.GEO_LOCAL_ONLY === '1' || process.env.GEO_EXTERNAL_DISABLED === '1';
+    const canFailover = cfg.selfHostedNominatim && !localOnly && !options.disablePublicFallback &&
+      (err?.code === 'GEO_LOCAL_UNAVAILABLE' || !err?.status);
+    if (!canFailover) {
+      if (err?.code === 'GEO_LOCAL_UNAVAILABLE' || err?.code === 'GEO_CIRCUIT_OPEN' || err?.code === 'GEO_LOCAL_FIRST_SKIP') {
+        return [];
+      }
+      throw err;
+    }
+
+    // Failover 1: Public Photon (fast ~300ms, great for localities/towns across all countries)
+    if (!options.requirePolygon && params?.q) {
+      try {
+        const pUrl = new URL(PUBLIC_PHOTON + '/api/');
+        pUrl.searchParams.set('q', String(params.q));
+        pUrl.searchParams.set('limit', String(params.limit || 6));
+        const res = await geoFetch(pUrl.toString(), {
+          timeoutMs: 2600,
+          kind: 'photon',
+          tag: 'photon-failover',
+          signal: options.signal,
+          publicFallback: true,
+          quiet: true
+        });
+        const data = await res.json();
+        const converted = photonFeaturesToNominatim(data?.features, params.countrycodes);
+        if (converted.length > 0) return converted;
+      } catch (_) {}
+    }
+
+    // Failover 2: Polite public Nominatim (1 req/s rate limit + 5m host circuit breaker)
+    try {
+      const response = await geoFetch(buildSearchUrl(PUBLIC_NOMINATIM, params), {
+        timeoutMs: Math.max(4500, options.timeoutMs || 5000),
+        kind: 'nominatim',
+        tag: options.tag || 'nominatim-public',
+        signal: options.signal,
+        publicFallback: true,
+        quiet: true
+      });
+      return await response.json();
+    } catch (_) {
+      // Failover 3: For boundary callers, Photon extent still beats empty when Nominatim public is busy
+      if (options.requirePolygon && params?.q) {
+        try {
+          const pUrl = new URL(PUBLIC_PHOTON + '/api/');
+          pUrl.searchParams.set('q', String(params.q));
+          pUrl.searchParams.set('limit', String(params.limit || 6));
+          const res = await geoFetch(pUrl.toString(), {
+            timeoutMs: 2600,
+            kind: 'photon',
+            tag: 'photon-boundary',
+            signal: options.signal,
+            publicFallback: true,
+            quiet: true
+          });
+          const data = await res.json();
+          const converted = photonFeaturesToNominatim(data?.features, params.countrycodes);
+          if (converted.length > 0) return converted;
+        } catch (_) {}
+      }
+      return [];
+    }
+  }
 }
 
 function photonSearchUrl(query, limit = 6) {
@@ -284,29 +441,47 @@ function photonSearchUrl(query, limit = 6) {
 
 async function photonSearch(query, options = {}) {
   const cfg = geoConfig();
-  if (!cfg.photon) throw new Error('Photon endpoint disabled');
-  return geoFetchJson(photonSearchUrl(query, options.limit || 6), {
-    timeoutMs: options.timeoutMs || 2500,
-    kind: 'photon',
-    tag: options.tag || 'photon',
-    signal: options.signal
-  });
+  const localOnly = process.env.GEO_LOCAL_ONLY === '1' || process.env.GEO_EXTERNAL_DISABLED === '1';
+  const endpoint = cfg.photon || (!localOnly ? PUBLIC_PHOTON : '');
+  if (!endpoint) return { features: [] };
+  const url = new URL(endpoint + '/api/');
+  url.searchParams.set('q', String(query || ''));
+  url.searchParams.set('limit', String(options.limit || 6));
+  try {
+    return await geoFetchJson(url.toString(), {
+      timeoutMs: options.timeoutMs || 2500,
+      kind: 'photon',
+      tag: options.tag || 'photon',
+      signal: options.signal,
+      publicFallback: !localOnly,
+      quiet: true
+    });
+  } catch (_) {
+    return { features: [] };
+  }
 }
 
 async function qleverQuery(sparql, options = {}) {
   const cfg = geoConfig();
-  if (!cfg.qlever) throw new Error('QLever disabled (QLEVER_URL=off)');
-  return geoFetchJson(cfg.qlever + '?query=' + encodeURIComponent(sparql), {
+  const rawEnv = String(process.env.QLEVER_URL || '').trim();
+  const explicitOff = /^(off|none|disabled|false|0)$/i.test(rawEnv);
+  const localOnly = process.env.GEO_LOCAL_ONLY === '1' || process.env.GEO_EXTERNAL_DISABLED === '1';
+  const target = cfg.qlever || (!explicitOff && !localOnly && options.allowPublicDefault !== false ? PUBLIC_QLEVER : '');
+  if (!target) throw new Error('QLever disabled (QLEVER_URL=off)');
+  return geoFetchJson(target + '?query=' + encodeURIComponent(sparql), {
     timeoutMs: options.timeoutMs || 9000,
     kind: 'qlever',
     tag: options.tag || 'qlever',
     headers: { Accept: 'application/sparql-results+json' },
-    signal: options.signal
+    signal: options.signal,
+    publicFallback: !localOnly,
+    quiet: options.quiet
   });
 }
 
 async function overpassQuery(ql, options = {}) {
   const cfg = geoConfig();
+  const localOnly = process.env.GEO_LOCAL_ONLY === '1' || process.env.GEO_EXTERNAL_DISABLED === '1';
   let lastError = null;
   for (const base of cfg.overpass) {
     const url = base.includes('/api/interpreter') ? base : base + '/api/interpreter';
@@ -318,7 +493,9 @@ async function overpassQuery(ql, options = {}) {
         timeoutMs: options.timeoutMs || 14000,
         kind: 'overpass',
         tag: options.tag || 'overpass',
-        signal: options.signal
+        signal: options.signal,
+        publicFallback: !localOnly,
+        quiet: options.quiet
       });
       return await response.json();
     } catch (err) {

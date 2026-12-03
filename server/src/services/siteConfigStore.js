@@ -222,6 +222,7 @@ function mergeWithDefaults(parsed) {
     popups,
     pricing: {
       pricingVersion: 4,
+      strictQuotaMode: Boolean(parsed.pricing?.strictQuotaMode),
       offerBanner: { ...def.pricing.offerBanner, ...(parsed.pricing?.offerBanner || {}) },
       plans,
       timePasses,
@@ -363,6 +364,9 @@ function resetPopups() {
 }
 
 function updatePricing(patch = {}) {
+  if (patch.strictQuotaMode !== undefined) {
+    state.pricing.strictQuotaMode = Boolean(patch.strictQuotaMode);
+  }
   if (patch.offerBanner && typeof patch.offerBanner === 'object') {
     state.pricing.offerBanner = {
       ...state.pricing.offerBanner,
@@ -413,6 +417,12 @@ function updateExtensions(patch = {}) {
   return state.extensions;
 }
 
+function normalizeEditionScope(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'client' || s === 'master' || s === 'both') return s;
+  return 'both';
+}
+
 function addApiInterest(raw = {}) {
   const name = String(raw.name || '').trim().slice(0, 80);
   const email = String(raw.email || '').trim().toLowerCase().slice(0, 120);
@@ -426,7 +436,11 @@ function addApiInterest(raw = {}) {
     company: String(raw.company || '').trim().slice(0, 100),
     useCase: String(raw.useCase || '').trim().slice(0, 400),
     expectedVolume: String(raw.expectedVolume || '').trim().slice(0, 64),
+    editionScope: normalizeEditionScope(raw.editionScope || raw.edition),
     status: 'new',
+    issuedKeyId: '',
+    keyPrefix: '',
+    approvedAt: '',
     createdAt: new Date().toISOString()
   };
   state.apiProgram.interestRequests.unshift(entry);
@@ -435,12 +449,24 @@ function addApiInterest(raw = {}) {
   return entry;
 }
 
-function createApiKey({ label = 'Developer Key', ownerEmail = '', rateLimitPerMin = 30 } = {}) {
+function createApiKey({
+  label = 'Developer Key',
+  ownerEmail = '',
+  ownerUserId = '',
+  editionScope = 'both',
+  requestId = '',
+  createdBy = 'admin',
+  rateLimitPerMin = 30
+} = {}) {
   const rawSecret = `sk_live_${crypto.randomBytes(24).toString('hex')}`;
   const record = {
     id: `key_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
     label: String(label || 'Developer Key').trim().slice(0, 64),
     ownerEmail: String(ownerEmail || '').trim().toLowerCase().slice(0, 120),
+    ownerUserId: String(ownerUserId || '').trim().slice(0, 120),
+    editionScope: normalizeEditionScope(editionScope),
+    requestId: String(requestId || '').trim().slice(0, 80),
+    createdBy: createdBy === 'self' ? 'self' : 'admin',
     keyPrefix: rawSecret.slice(0, 16),
     keyHash: sha256(rawSecret),
     rateLimitPerMin: Math.max(5, Math.min(600, Number(rateLimitPerMin) || 30)),
@@ -454,6 +480,63 @@ function createApiKey({ label = 'Developer Key', ownerEmail = '', rateLimitPerMi
   persistToDisk();
   const { keyHash, ...safe } = record;
   return { rawKey: rawSecret, record: safe };
+}
+
+function approveApiInterest({ requestId, rateLimitPerMin, editionScope } = {}) {
+  const item = state.apiProgram.interestRequests.find((r) => r.id === String(requestId || ''));
+  if (!item) {
+    throw Object.assign(new Error('Developer API request not found.'), { statusCode: 404 });
+  }
+  const vol = String(item.expectedVolume || '');
+  const inferredLimit = rateLimitPerMin || (vol.includes('250k') ? 120 : vol.includes('50k') ? 60 : 30);
+  const resolvedScope = normalizeEditionScope(editionScope || item.editionScope || 'both');
+  const issued = createApiKey({
+    label: item.company ? `${item.company} (${item.name})` : item.name,
+    ownerEmail: item.email,
+    editionScope: resolvedScope,
+    requestId: item.id,
+    createdBy: 'admin',
+    rateLimitPerMin: inferredLimit
+  });
+  item.status = 'approved';
+  item.editionScope = resolvedScope;
+  item.issuedKeyId = issued.record.id;
+  item.keyPrefix = issued.record.keyPrefix;
+  item.approvedAt = new Date().toISOString();
+  persistToDisk();
+  return { ok: true, request: item, rawKey: issued.rawKey, record: issued.record };
+}
+
+function rejectApiInterest(requestId) {
+  const item = state.apiProgram.interestRequests.find((r) => r.id === String(requestId || ''));
+  if (!item) return false;
+  item.status = 'rejected';
+  persistToDisk();
+  return true;
+}
+
+function listWorkspaceApiKeys(ownerUserId = '', ownerEmail = '') {
+  const uid = String(ownerUserId || '').trim();
+  const email = String(ownerEmail || '').trim().toLowerCase();
+  return (state.apiProgram.apiKeys || [])
+    .filter((k) => {
+      if (uid && k.ownerUserId && k.ownerUserId === uid) return true;
+      if (email && k.ownerEmail && k.ownerEmail === email) return true;
+      return false;
+    })
+    .map(({ keyHash, ...safe }) => safe);
+}
+
+function revokeWorkspaceApiKey(id, ownerUserId = '', ownerEmail = '', isAdmin = false) {
+  const key = state.apiProgram.apiKeys.find((k) => k.id === String(id));
+  if (!key) return { ok: false, statusCode: 404, error: 'API key not found.' };
+  const uid = String(ownerUserId || '').trim();
+  const email = String(ownerEmail || '').trim().toLowerCase();
+  const owned = isAdmin || (uid && key.ownerUserId === uid) || (email && key.ownerEmail === email);
+  if (!owned) return { ok: false, statusCode: 403, error: 'This API key belongs to another workspace.' };
+  key.active = false;
+  persistToDisk();
+  return { ok: true, revoked: true };
 }
 
 function revokeApiKey(id) {
@@ -513,7 +596,11 @@ module.exports = {
   updatePricing,
   updateExtensions,
   addApiInterest,
+  approveApiInterest,
+  rejectApiInterest,
   createApiKey,
+  listWorkspaceApiKeys,
+  revokeWorkspaceApiKey,
   revokeApiKey,
   verifyApiKey,
   getPlanExtensionPolicy,

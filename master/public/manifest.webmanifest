@@ -1,14 +1,14 @@
 {
   "id": "/?edition=master",
-  "name": "Scraper.co.in Master — Territory Fleet Command",
+  "name": "Scraper.co.in Master — Territory Lead Command",
   "short_name": "Scraper Master",
-  "description": "Territory Fleet Command across districts, mandals, states & 5 sovereign markets with instant exports.",
+  "description": "Exhaustive multi-zone territory lead discovery across districts, states, and 5 countries with CSV sharing and CRM sync.",
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
-  "background_color": "#05070c",
-  "theme_color": "#05070c",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
   "orientation": "any",
   "categories": ["business", "productivity"],
   "icons": [
@@ -55,6 +55,20 @@
       "short_name": "Folders",
       "url": "/folders",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Developer API",
+      "short_name": "API",
+      "url": "/api-docs",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ],
+  "file_handlers": [
+    {
+      "action": "/open-csv",
+      "accept": {
+        "text/csv": [".csv"]
+      }
     }
   ]
 }

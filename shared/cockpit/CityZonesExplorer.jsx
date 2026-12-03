@@ -168,6 +168,9 @@ export default function CityZonesExplorer({
               <div style={{ flex: '1 1 240px', display: 'flex', alignItems: 'center', gap: 8, padding: '7px 11px', borderRadius: 10, background: '#ffffff', border: '1px solid rgba(15, 23, 42, 0.12)' }}>
                 <Search size={14} color="#64748b" />
                 <input
+                  id="city-zones-search"
+                  name="zoneFilter"
+                  aria-label="Filter city zones"
                   type="text"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}

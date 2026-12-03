@@ -80,6 +80,8 @@ class PolyglotOrchestrator {
 
     session.abortController.abort();
     session.status = 'stopped';
+    session.stopReason = 'user_stopped';
+    session.activeWorkers = {};
     abortSessionEnrichment(session.id);
     folderStore.updateFolderProgress(session.id, {
       completedZones: session.completedSteps,
@@ -96,10 +98,12 @@ class PolyglotOrchestrator {
     sse.broadcastProgress({
       sessionId: session.id,
       status: 'stopped',
+      stopReason: 'user_stopped',
       message: 'Sweep paused by user',
       stoppedAtZoneIndex: session.completedSteps,
       overallCompletedMandals: session.completedSteps,
       totalMandalsAcrossAll: session.totalSteps,
+      activeWorkers: [],
       vendorsFound: session.leadsHarvested
     }, session.id);
 
@@ -122,6 +126,9 @@ class PolyglotOrchestrator {
     geoOverride = null,
     locationMeta = null,
     leadFilters = {},
+    webhookUrl = '',
+    webhookSecret = '',
+    crmConnectionId = '',
     ownerUserId = 'default'
   }) {
     const rawQuery = String(query || '').trim();
@@ -218,6 +225,7 @@ class PolyglotOrchestrator {
     }
 
     const specificity = classifyQuery(cleanQuery, cc);
+    const isLeafMode = specificity?.expansionMode === 'leaf';
     const defaultSubvectors = getSubvectorsForQuery(cleanQuery, cc);
     const activeSubvectors =
       Array.isArray(subcategories) && subcategories.length > 0
@@ -226,10 +234,10 @@ class PolyglotOrchestrator {
 
     const expandedPhrases = expandCompoundSearchPhrases(cleanQuery);
     const queriesToRun = Array.from(new Set(
-      [
-        ...expandedPhrases,
-        ...activeSubvectors
-      ].map((s) => String(s || '').trim()).filter(Boolean)
+      (isLeafMode && (!Array.isArray(subcategories) || subcategories.length === 0)
+        ? [cleanQuery, ...expandedPhrases]
+        : [...expandedPhrases, ...activeSubvectors]
+      ).map((s) => String(s || '').trim()).filter(Boolean)
     ));
     const safetyProfile = HardwareSafetyEngine.getProfile();
     applyResourceProfile(safetyProfile);
@@ -259,12 +267,16 @@ class PolyglotOrchestrator {
       completedSteps: initialZIdx,
       leadsHarvested: safeResumeSid ? store.getVendorsBySession(safeResumeSid).length : 0,
       verifiedLeadsHarvested: 0,
+      maxLeads: Number(maxLeads) || 0,
+      targetReached: false,
+      stopReason: '',
       subcategoriesCount: queriesToRun.length,
       zoneMode: geoData.mode || zoneMode,
       hardwareTier: safetyProfile.tier,
       zoneConcurrency,
       engineCounts: {},
       activeWorkers: {},
+      recentZones: [],
       abortController
     };
     this.activeSessions.set(sessionId, session);
@@ -319,6 +331,7 @@ class PolyglotOrchestrator {
       sessionId, status: 'running', query: cleanQuery, location: resolvedCity, country: cc,
       totalMandalsAcrossAll: zones.length, overallCompletedMandals: initialZIdx,
       vendorsFound: session.leadsHarvested, subcatTotal: queriesToRun.length, zoneConcurrency,
+      maxLeads: session.maxLeads,
       companionSessionId: session.companionSessionId || null,
       hardwareTier: safetyProfile.tier, zones,
       ...etaTracker.snapshot(),
@@ -368,6 +381,7 @@ class PolyglotOrchestrator {
     const dropCounts = { invalid: 0, closed: 0, outOfBounds: 0, purity: 0, domainMismatch: 0, relevance: 0, error: 0, duplicate: 0, filtered: 0 };
 
     const resolveCanonicalSubcategory = (targetLead, spec, qClean, mSub) => {
+      if (spec?.expansionMode === 'leaf') return qClean;
       let current = String(mSub || targetLead.matchedSubcategory || targetLead.subcategory || '').trim();
       current = current.replace(/\s+(?:Centers?|Companies|Services|Specialists|Agencies)$/i, '').trim();
       const isBare = !current || current.toLowerCase() === qClean.toLowerCase() || current.toLowerCase() === String(spec?.key || '').toLowerCase()
@@ -499,11 +513,11 @@ class PolyglotOrchestrator {
         return false;
       }
 
-      const saveResult = store.saveVendor(lead, sessionId);
+      const saveResult = store.saveVendor(lead, sessionId, { specificity });
       if (session.companionSessionId) {
         const isInd = lead.entityType === 'individual' || lead.entityType === 'doctor';
         if ((isInd && session.companionIsIndividual) || (!isInd && !session.companionIsIndividual)) {
-          store.saveVendor(lead, session.companionSessionId);
+          store.saveVendor(lead, session.companionSessionId, { specificity });
         }
       }
       if (saveResult && saveResult.isNewForSession) {
@@ -517,6 +531,11 @@ class PolyglotOrchestrator {
         if (targetLead.phone || targetLead.mobilePhone || /maps|gmap|justdial|yellowpages/i.test(srcForVerify)) {
           session.verifiedLeadsHarvested++;
         }
+        if (maxLeads > 0 && session.verifiedLeadsHarvested >= maxLeads && !session.targetReached) {
+          session.targetReached = true;
+          session.stopReason = 'target_reached';
+          if (!signal.aborted) abortController.abort();
+        }
         if (muted) return true;
         const sessLeads = store.getVendorsBySession(sessionId);
         let phonesFound = 0, mobilesFound = 0, landlinesFound = 0, emailsFound = 0;
@@ -529,8 +548,9 @@ class PolyglotOrchestrator {
         sse.broadcastProgress({
           sessionId, status: 'running', currentZone: targetLead.zone,
           overallCompletedMandals: session.completedSteps, totalMandalsAcrossAll: zones.length,
-          vendorsFound: session.leadsHarvested, phonesFound, mobilesFound, landlinesFound, emailsFound,
-          engineCounts: session.engineCounts
+          vendorsFound: session.leadsHarvested, verifiedLeadsFound: session.verifiedLeadsHarvested,
+          maxLeads: session.maxLeads, phonesFound, mobilesFound, landlinesFound, emailsFound,
+          engineCounts: session.engineCounts, activeWorkers: Object.values(session.activeWorkers)
         }, sessionId, sseAudience);
         queueLeadEnrichment(targetLead, sessionId, cc);
         return true;
@@ -567,17 +587,19 @@ class PolyglotOrchestrator {
         const primarySplit = cleanPhrases.length > 1 ? cleanPhrases[1] : (cleanPhrases[0] || cleanQuery);
         const wave0City = geoData?.isMaster && geoData?.hqCity ? geoData.hqCity : resolvedCity;
         const cityCenterZone = { name: wave0City, lat: geoData.center?.lat || zones[0]?.lat || 0, lng: geoData.center?.lng || zones[0]?.lng || 0, radiusKm: 12 };
-        // Wave-0 Instant City Burst: City-Wide Gosom + Direct Maps + OSM Commercial POIs + Directories + Web SERP + Social Dorks at t=0
+        // Wave-0 Lightweight City Burst: Runs directories, SERP, registries & primary 2 Maps/Gosom city seeds
+        // without blocking zone-worker semaphores so all zones blaze from t=0.
         const wave0Promise = Promise.allSettled([
           runGosomZoneBatch({
-            queries: queriesToRun.slice(0, 6),
+            queries: queriesToRun.slice(0, 2),
             zone: cityCenterZone,
             baseCity: wave0City,
             countryCode: cc,
             radius: 18000,
-            depth: 16,
+            depth: 8,
             concurrency: gosomSubConcurrency,
             extractEmail: false,
+            timeoutMs: 18000,
             signal
           }).then(async (cityLeads) => {
             for (const l of cityLeads) {
@@ -586,12 +608,13 @@ class PolyglotOrchestrator {
             }
           }),
           scrapeDirectGoogleMapsBatch({
-            queries: queriesToRun.slice(0, 16),
+            queries: queriesToRun.slice(0, 3),
             zone: cityCenterZone,
             baseCity: wave0City,
             countryCode: cc,
             radius: 18000,
-            maxPages: 6,
+            maxPages: 3,
+            secondaryMaxPages: 2,
             concurrency: gmapDirectConcurrency,
             signal,
             onLead: (raw) => safeOnLead(raw, raw.locality || wave0City, raw.matchedSubcategory || primarySplit)
@@ -602,6 +625,7 @@ class PolyglotOrchestrator {
             category: primarySplit,
             subcategories: queriesToRun,
             city: wave0City,
+            district: geoData?.district || '',
             zones,
             bounds: geoData.bounds || null,
             intentType: specificity.intentType || 'service',
@@ -650,83 +674,140 @@ class PolyglotOrchestrator {
             await HardwareSafetyEngine.enforceSafetyPause();
             const etaAtStart = etaTracker.snapshot();
 
+            let zoneLeadsHarvested = 0;
+            const zoneOnLead = async (raw, mSub) => {
+              const saved = await safeOnLead(raw, zone.name, mSub, zone);
+              if (saved) {
+                zoneLeadsHarvested += 1;
+                if (session.activeWorkers[workerId]) {
+                  session.activeWorkers[workerId].leadsInZone = zoneLeadsHarvested;
+                }
+              }
+              return saved;
+            };
+
             const emitPoint = (ptData) => {
               if (ptData?.name) session.currentZone = ptData.name;
-              session.activeWorkers[workerId] = { workerId, name: zone.name, zoneIndex: zIdx + 1, activeSubcategory: ptData.activeSubcategory };
-              sse.broadcastActivePoint({ ...ptData, activeWorkers: Object.values(session.activeWorkers), completedZones: completedZonesCount }, sessionId, sseAudience);
+              session.activeWorkers[workerId] = {
+                workerId,
+                name: zone.name,
+                zoneIndex: zIdx + 1,
+                totalZones: zones.length,
+                activeSubcategory: ptData.activeSubcategory,
+                stage: ptData.stage || 'Scanning',
+                leadsInZone: zoneLeadsHarvested,
+                startedAt: zoneStart
+              };
+              sse.broadcastActivePoint({
+                ...ptData,
+                activeWorkers: Object.values(session.activeWorkers),
+                recentZones: session.recentZones,
+                completedZones: completedZonesCount,
+                totalZones: zones.length
+              }, sessionId, sseAudience);
             };
 
             emitPoint({
               workerId, name: zone.name, lat: zone.lat, lng: zone.lng, city: resolvedCity,
               zoneIndex: zIdx + 1, totalZones: zones.length, subcatIndex: 1, subcatTotal: queriesToRun.length,
               activeSubcategory: queriesToRun[0],
-              stage: `Zone ${zIdx + 1}/${zones.length}: ${zone.name} (${queriesToRun.length} sub-cats · Worker ${workerId + 1})`,
+              stage: `Zone ${zIdx + 1}/${zones.length}: ${zone.name} · Blitzing Maps & Directories`,
               ...etaAtStart, zoneEtaSec: etaAtStart.zoneAvgSec, cityEtaSec: etaAtStart.etaSec, activeSubvectors: queriesToRun
             });
 
-            // Deep Zone Harvest across all subcategories (Commit 153e38a Parity):
-            // Runs all active subcategories in every single zone across Gosom, Direct Google Maps, Justdial/Directories & OSM POIs
+            const zoneDeadlineMs = zoneMode === 'all' ? 16000 : 12000;
+            const zoneAbort = new AbortController();
+            const zoneSignal = zoneAbort.signal;
+            const onParentAbort = () => zoneAbort.abort();
+            if (signal.aborted) zoneAbort.abort();
+            else signal.addEventListener('abort', onParentAbort, { once: true });
+
+            // Blazing Two-Tier Zone Harvest with strict per-zone deadline so progress never stalls:
             const zoneRadiusM = Math.max(2500, Math.round((zone.radiusKm || 2.2) * 1400));
             const allZoneQueries = queriesToRun && queriesToRun.length > 0 ? queriesToRun : [cleanQuery];
+            const tier1Queries = allZoneQueries.slice(0, 3);
+            const tier2Queries = (zIdx === 0 || zIdx === 4) ? allZoneQueries.slice(3, 5) : [];
+            const gmapZoneQueries = tier2Queries.length > 0 ? [...tier1Queries, ...tier2Queries] : tier1Queries;
 
             const runFastGosomWave = async () => {
-              if (signal.aborted || allZoneQueries.length === 0) return;
+              if (zoneSignal.aborted || tier1Queries.length === 0) return;
               const leads = await runGosomZoneBatch({
-                queries: allZoneQueries,
+                queries: tier1Queries,
                 zone,
                 baseCity: zoneBaseLoc,
                 countryCode: cc,
                 radius: zoneRadiusM,
-                depth: 6,
-                concurrency: Math.min(6, gosomSubConcurrency),
+                depth: 4,
+                concurrency: Math.min(8, gosomSubConcurrency + 2),
                 extractEmail: false,
-                signal
+                timeoutMs: 10000,
+                signal: zoneSignal
               });
               for (const lead of leads) {
-                if (signal.aborted) break;
-                await safeOnLead(lead, zone.name, lead.matchedSubcategory || allZoneQueries[0] || cleanQuery, zone);
+                if (zoneSignal.aborted) break;
+                await zoneOnLead(lead, lead.matchedSubcategory || tier1Queries[0] || cleanQuery);
               }
             };
 
             const zoneTasks = [
               runFastGosomWave(),
               scrapeDirectGoogleMapsBatch({
-                queries: allZoneQueries,
+                queries: gmapZoneQueries,
                 zone,
                 baseCity: zoneBaseLoc,
                 countryCode: cc,
                 radius: Math.max(4000, zoneRadiusM),
-                maxPages: 6,
-                secondaryMaxPages: 3,
+                maxPages: 2,
+                secondaryMaxPages: 1,
                 concurrency: gmapDirectConcurrency,
-                signal,
-                onLead: (raw) => safeOnLead(raw, zone.name, raw.matchedSubcategory || allZoneQueries[0] || cleanQuery, zone)
+                signal: zoneSignal,
+                onLead: (raw) => zoneOnLead(raw, raw.matchedSubcategory || tier1Queries[0] || cleanQuery)
               }),
               scrapeSovereignSingleZone({
                 country: cc,
                 ownerUserId: cleanOwnerId,
-                category: allZoneQueries[0] || cleanQuery,
+                category: tier1Queries[0] || cleanQuery,
                 city: zoneBaseLoc,
+                district: geoData?.district || '',
                 zoneName: zone.name,
                 zone,
                 zoneIndex: zIdx,
                 intentType: specificity.intentType || 'service',
-                subcategories: allZoneQueries,
-                signal,
-                onLead: (raw) => safeOnLead(raw, zone.name, raw.matchedSubcategory || allZoneQueries[0] || cleanQuery, zone)
-              }),
-              scrapeSocialDorks({
-                category: allZoneQueries[0] || cleanQuery,
-                location: `${zone.name}, ${zoneBaseLoc}`,
-                countryCode: cc,
-                signal,
-                onLead: (raw) => safeOnLead(raw, zone.name, allZoneQueries[0] || cleanQuery, zone)
+                subcategories: tier1Queries,
+                signal: zoneSignal,
+                onLead: (raw) => zoneOnLead(raw, raw.matchedSubcategory || tier1Queries[0] || cleanQuery)
               })
             ];
 
-            await Promise.allSettled(zoneTasks);
-            delete session.activeWorkers[workerId];
-            if (signal.aborted) break;
+            if (zIdx < 5) {
+              zoneTasks.push(
+                scrapeSocialDorks({
+                  category: tier1Queries[0] || cleanQuery,
+                  location: `${zone.name}, ${zoneBaseLoc}`,
+                  countryCode: cc,
+                  signal: zoneSignal,
+                  onLead: (raw) => zoneOnLead(raw, tier1Queries[0] || cleanQuery)
+                }).catch(() => null)
+              );
+            }
+
+            let zoneTimer;
+            try {
+              await Promise.race([
+                Promise.allSettled(zoneTasks),
+                new Promise((resolve) => {
+                  zoneTimer = setTimeout(() => {
+                    zoneAbort.abort();
+                    resolve();
+                  }, zoneDeadlineMs);
+                })
+              ]);
+            } finally {
+              clearTimeout(zoneTimer);
+              signal.removeEventListener('abort', onParentAbort);
+              delete session.activeWorkers[workerId];
+            }
+            if (signal.aborted && !session.targetReached) break;
 
             // Proactive memory compaction every 4 zones to guarantee flat 220-400 MB RAM
             if (completedZonesCount % 4 === 0) {
@@ -740,22 +821,29 @@ class PolyglotOrchestrator {
             etaTracker.finish(`zone_${zIdx}`, zoneDurSec);
             completedZonesCount += 1;
             session.completedSteps = completedZonesCount;
+            session.recentZones = [
+              { name: zone.name, zoneIndex: zIdx + 1, leads: zoneLeadsHarvested, durationSec: zoneDurSec, completedAt: Date.now() },
+              ...(Array.isArray(session.recentZones) ? session.recentZones : [])
+            ].slice(0, 12);
 
             const eta = etaTracker.snapshot();
 
-            folderStore.updateFolderProgress(sessionId, { completedZones: completedZonesCount, status: signal.aborted ? 'stopped' : 'running', totalZones: zones.length });
+            folderStore.updateFolderProgress(sessionId, { completedZones: completedZonesCount, status: signal.aborted ? (session.targetReached ? 'complete' : 'stopped') : 'running', totalZones: zones.length });
             if (session.companionSessionId) {
-              folderStore.updateFolderProgress(session.companionSessionId, { completedZones: completedZonesCount, status: signal.aborted ? 'stopped' : 'running', totalZones: zones.length });
+              folderStore.updateFolderProgress(session.companionSessionId, { completedZones: completedZonesCount, status: signal.aborted ? (session.targetReached ? 'complete' : 'stopped') : 'running', totalZones: zones.length });
             }
             if (!signal.aborted) {
               sse.broadcastProgress({
                 sessionId, status: 'running', currentZone: zone.name,
                 overallCompletedMandals: completedZonesCount, totalMandalsAcrossAll: zones.length,
-                vendorsFound: session.leadsHarvested,
+                vendorsFound: session.leadsHarvested, verifiedLeadsFound: session.verifiedLeadsHarvested,
+                maxLeads: session.maxLeads,
                 zoneEtaSec: eta.zoneAvgSec, cityEtaSec: eta.etaSec,
                 etaLowSec: eta.etaLowSec, etaHighSec: eta.etaHighSec,
                 etaConfidence: eta.etaConfidence, etaBasis: eta.etaBasis,
                 etaUpdatedAt: eta.etaUpdatedAt, activeZones: eta.activeZones,
+                activeWorkers: Object.values(session.activeWorkers),
+                recentZones: session.recentZones,
                 lastZoneDurationSec: zoneDurSec
               }, sessionId, sseAudience);
             }
@@ -764,25 +852,35 @@ class PolyglotOrchestrator {
 
         const workers = Array.from({ length: zoneConcurrency }, (_, idx) => runSingleZoneWorker(idx));
         await Promise.allSettled(workers);
-        // Ensure in-flight Wave-0 burst and ALL lead enrichment queues (phones, websites, socials) drain cleanly before completing
-        if (!signal.aborted) {
+        session.activeWorkers = {};
+        const isTargetStop = Boolean(session.targetReached);
+
+        // Drain Wave-0 and lead enrichment quickly so completion UI responds without hanging.
+        if (!signal.aborted || isTargetStop) {
           let wave0Timer;
           await Promise.race([
             wave0Promise,
-            new Promise((r) => { wave0Timer = setTimeout(r, 10000); })
+            new Promise((r) => { wave0Timer = setTimeout(r, isTargetStop ? 1500 : 5000); })
           ]);
           clearTimeout(wave0Timer);
-          sse.broadcastProgress({
-            sessionId, status: 'enriching',
-            overallCompletedMandals: session.completedSteps, totalMandalsAcrossAll: zones.length,
-            vendorsFound: session.leadsHarvested, cityEtaSec: 0, etaSec: 0,
-            etaConfidence: 'done', etaBasis: 'enrichment',
-            message: 'Harvest complete. Draining deep contact & social dossier enrichment...'
-          }, sessionId, sseAudience);
-          await drainSessionEnrichment(sessionId, 25000);
+          if (!isTargetStop) {
+            sse.broadcastProgress({
+              sessionId, status: 'enriching',
+              overallCompletedMandals: session.completedSteps, totalMandalsAcrossAll: zones.length,
+              vendorsFound: session.leadsHarvested, activeWorkers: [], recentZones: session.recentZones,
+              cityEtaSec: 0, etaSec: 0, etaConfidence: 'done', etaBasis: 'enrichment',
+              message: 'Zones complete. Finalizing contact enrichment...'
+            }, sessionId, sseAudience);
+          }
+          await drainSessionEnrichment(sessionId, isTargetStop ? 2000 : 6000);
         }
 
-        session.status = signal.aborted ? 'stopped' : 'complete';
+        const wasUserStopped = signal.aborted && !isTargetStop;
+        session.status = wasUserStopped ? 'stopped' : 'complete';
+        session.stopReason = isTargetStop ? 'target_reached' : (wasUserStopped ? (session.stopReason || 'user_stopped') : 'completed');
+        if (!wasUserStopped && !isTargetStop) {
+          session.completedSteps = zones.length;
+        }
         store.compactJournal();
         folderStore.updateFolderProgress(sessionId, { completedZones: session.completedSteps, status: session.status, totalZones: zones.length });
         if (session.companionSessionId) {
@@ -790,11 +888,36 @@ class PolyglotOrchestrator {
         }
         sse.broadcastProgress({
           sessionId, status: session.status, serverConfirmed: true,
+          autoStopped: isTargetStop, stopReason: session.stopReason,
           overallCompletedMandals: session.completedSteps, totalMandalsAcrossAll: zones.length,
-          vendorsFound: session.leadsHarvested, engineCounts: session.engineCounts,
+          vendorsFound: session.leadsHarvested, verifiedLeadsFound: session.verifiedLeadsHarvested,
+          maxLeads: session.maxLeads, engineCounts: session.engineCounts,
+          activeWorkers: [], recentZones: session.recentZones,
           cityEtaSec: 0, etaSec: 0, etaConfidence: 'done', etaBasis: 'complete',
-          message: `Sweep ${session.status === 'stopped' ? 'paused' : 'completed'}: ${session.leadsHarvested} leads across ${session.completedSteps}/${zones.length} zones.`
+          message: isTargetStop
+            ? `Auto-stopped at target: ${session.verifiedLeadsHarvested} verified leads across ${session.completedSteps}/${zones.length} zones.`
+            : `Sweep ${session.status === 'stopped' ? 'paused' : 'completed'}: ${session.leadsHarvested} leads across ${session.completedSteps}/${zones.length} zones.`
         }, sessionId, sseAudience);
+
+        if (session.status === 'complete') {
+          try {
+            const crmService = require('./services/crmService');
+            const finalLeads = store.getVendorsBySession(sessionId);
+            if (finalLeads.length > 0) {
+              const autoConns = crmService.listConnections(cleanOwnerId, false).filter((c) => c.autoSync || (crmConnectionId && c.id === crmConnectionId));
+              for (const c of autoConns) {
+                crmService.pushLeads({ connectionId: c.id, ownerUserId: cleanOwnerId, leads: finalLeads, meta: { query: cleanQuery, city: resolvedCity, country: cc } }).catch(() => {});
+              }
+              if (webhookUrl) {
+                const payload = { event: 'sweep.completed', jobId: sessionId, query: cleanQuery, city: resolvedCity, country: cc, count: finalLeads.length, leads: finalLeads.slice(0, 500) };
+                const { body, signature } = crmService.signWebhookPayload(payload, webhookSecret);
+                const hdrs = { 'Content-Type': 'application/json' };
+                if (signature) hdrs['X-Scraper-Signature'] = signature;
+                fetch(webhookUrl, { method: 'POST', headers: hdrs, body }).catch(() => {});
+              }
+            }
+          } catch (_) {}
+        }
       } catch (fatalErr) {
         session.status = 'error';
         folderStore.updateFolderProgress(sessionId, { status: 'error', totalZones: zones.length });

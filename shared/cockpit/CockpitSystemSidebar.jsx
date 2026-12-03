@@ -59,18 +59,18 @@ export default function CockpitSystemSidebar({
   }
 
   return (
-    <aside className="lp-cockpit-right lp-hud-aurora" aria-label="PC Hardware and Live Task Manager">
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingBottom: 10, borderBottom: '1px solid rgba(255,255,255,0.09)' }}>
+    <aside className="lp-cockpit-right" aria-label="PC Hardware and Live Task Manager">
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingBottom: 10, borderBottom: '1px solid #e2e8f0' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0 }}>
-          <Browser3DEmblem browserSlug={browserSlug} browserName={browserName} statusTone={statusTone} size={52} />
+          <Browser3DEmblem browserSlug={browserSlug} browserName={browserName} statusTone={statusTone} size={50} />
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 10, fontWeight: 850, letterSpacing: '0.07em', textTransform: 'uppercase', color: isMaster ? '#fbbf24' : '#34d399' }}>
+            <div style={{ fontSize: 10, fontWeight: 850, letterSpacing: '0.07em', textTransform: 'uppercase', color: isMaster ? '#b45309' : '#047857' }}>
               {isMaster ? 'Master Cockpit Node' : 'Client Cockpit Node'}
             </div>
-            <div style={{ fontSize: 13.5, fontWeight: 800, color: '#f8fafc', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <div style={{ fontSize: 13.5, fontWeight: 800, color: '#0b1220', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {browserName}
             </div>
-            <div style={{ fontSize: 10.5, fontWeight: 650, color: installed && connected ? '#6ee7b7' : '#cbd5e1' }}>
+            <div style={{ fontSize: 10.5, fontWeight: 700, color: installed && connected ? '#047857' : '#475569' }}>
               {installed && connected
                 ? `Extension v${extension.version || '3.3.1'} · Paired`
                 : installed
@@ -89,9 +89,9 @@ export default function CockpitSystemSidebar({
             width: 28,
             height: 28,
             borderRadius: 8,
-            border: '1px solid rgba(255,255,255,0.12)',
-            background: 'rgba(255,255,255,0.06)',
-            color: '#94a3b8',
+            border: '1px solid #cbd5e1',
+            background: '#f8fafc',
+            color: '#475569',
             display: 'grid',
             placeItems: 'center',
             cursor: 'pointer',
@@ -104,30 +104,30 @@ export default function CockpitSystemSidebar({
 
       {/* Detected PC Configuration */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7 }}>
-        <div style={{ padding: '7px 9px', borderRadius: 10, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)' }}>
-          <div style={{ fontSize: 9.5, fontWeight: 800, color: '#94a3b8', display: 'flex', alignItems: 'center', gap: 4 }}>
-            <HardDrive size={10} color="#38bdf8" /> MEMORY
+        <div style={{ padding: '7px 9px', borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+          <div style={{ fontSize: 9.5, fontWeight: 800, color: '#64748b', display: 'flex', alignItems: 'center', gap: 4 }}>
+            <HardDrive size={10} color="#0284c7" /> MEMORY
           </div>
-          <div className="lp-tabular" style={{ fontSize: 12.5, fontWeight: 800, color: '#f8fafc', marginTop: 2 }}>
+          <div className="lp-tabular" style={{ fontSize: 12.5, fontWeight: 800, color: '#0b1220', marginTop: 2 }}>
             {ramGb} GB RAM
           </div>
         </div>
 
-        <div style={{ padding: '7px 9px', borderRadius: 10, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)' }}>
-          <div style={{ fontSize: 9.5, fontWeight: 800, color: '#94a3b8', display: 'flex', alignItems: 'center', gap: 4 }}>
-            <Monitor size={10} color="#fbbf24" /> SYSTEM
+        <div style={{ padding: '7px 9px', borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+          <div style={{ fontSize: 9.5, fontWeight: 800, color: '#64748b', display: 'flex', alignItems: 'center', gap: 4 }}>
+            <Monitor size={10} color="#d97706" /> SYSTEM
           </div>
-          <div style={{ fontSize: 12.5, fontWeight: 800, color: '#f8fafc', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          <div style={{ fontSize: 12.5, fontWeight: 800, color: '#0b1220', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {osLabel}
           </div>
         </div>
 
-        <div style={{ gridColumn: '1 / -1', padding: '7px 9px', borderRadius: 10, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <div style={{ gridColumn: '1 / -1', padding: '7px 9px', borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 9.5, fontWeight: 800, color: '#94a3b8', display: 'flex', alignItems: 'center', gap: 4 }}>
-              <Cpu size={10} color="#34d399" /> PC CONFIGURATION
+            <div style={{ fontSize: 9.5, fontWeight: 800, color: '#64748b', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <Cpu size={10} color="#059669" /> PC CONFIGURATION
             </div>
-            <div style={{ fontSize: 11, fontWeight: 700, color: '#e2e8f0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginTop: 2 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: '#0b1220', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginTop: 2 }}>
               {cpuModel} · {gpuLabel}
             </div>
           </div>

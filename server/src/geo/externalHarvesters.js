@@ -44,9 +44,16 @@ function isCleanPlaceName(name, cityName = '') {
 }
 
 function parseWktPoint(wkt) {
-  const m = String(wkt || '').match(/POINT\(\s*([-\d.]+)\s+([-\d.]+)\s*\)/i);
-  if (!m) return null;
-  return { lng: Number(m[1]), lat: Number(m[2]) };
+  const s = String(wkt || '');
+  const m = s.match(/POINT\(\s*([-\d.]+)\s+([-\d.]+)\s*\)/i);
+  if (m) return { lng: Number(m[1]), lat: Number(m[2]) };
+  const firstPair = s.match(/([-\d.]+)\s+([-\d.]+)/);
+  if (firstPair) {
+    const lng = Number(firstPair[1]);
+    const lat = Number(firstPair[2]);
+    if (Number.isFinite(lat) && Number.isFinite(lng)) return { lng, lat };
+  }
+  return null;
 }
 
 async function fetchQleverOsmZones(bounds, cityName = '', timeoutMs = 4500) {
@@ -60,11 +67,13 @@ SELECT DISTINCT ?name ?place ?geom WHERE {
   VALUES ?place { "suburb" "quarter" "neighbourhood" "borough" "ward" "locality" }
   ?osm osmkey:name ?name .
   ?osm geo:hasGeometry/geo:asWKT ?geom .
-  FILTER(geof:sfIntersects(?geom, "POLYGON((${w} ${s}, ${e} ${s}, ${e} ${n}, ${w} ${n}, ${w} ${s}))"^^geo:wktLiteral))
+  BIND(geof:latitude(?geom) AS ?lat)
+  BIND(geof:longitude(?geom) AS ?lon)
+  FILTER(?lat >= ${s} && ?lat <= ${n} && ?lon >= ${w} && ?lon <= ${e})
 } LIMIT 3000`;
 
   try {
-    const data = await qleverQuery(sparql, { timeoutMs, tag: 'qlever-zones' });
+    const data = await qleverQuery(sparql, { timeoutMs, tag: 'qlever-zones', quiet: true });
     const out = [];
     for (const row of data?.results?.bindings || []) {
       const name = cleanPlaceLabel(row.name?.value);

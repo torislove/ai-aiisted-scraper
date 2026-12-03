@@ -10,14 +10,14 @@ export const EDGE_STORE_URL = 'https://microsoftedge.microsoft.com/addons/detail
 export const BROWSERS = {
   chrome: {
     id: 'chrome',
-    name: 'Google Chrome',
+    name: 'Google Chrome & Android',
     short: 'Chrome',
     mark: 'chrome',
     engine: 'Chromium',
-    storeName: 'Chrome Web Store',
+    storeName: 'Built-In Browser RAM Engine',
     storeUrl: '',
     availability: 'direct',
-    note: 'Cockpit works directly. Extension listing is not published yet.'
+    note: 'Chrome extension not required — runs directly on your Desktop & Android device RAM via Web Workers.'
   },
   firefox: {
     id: 'firefox',
@@ -25,10 +25,10 @@ export const BROWSERS = {
     short: 'Firefox',
     mark: 'firefox',
     engine: 'Gecko',
-    storeName: 'Firefox Add-ons',
+    storeName: 'Firefox Add-ons (or Direct Engine)',
     storeUrl: '',
     availability: 'direct',
-    note: 'Cockpit works directly. Extension listing is not published yet.'
+    note: 'Works directly on Firefox using your Browser RAM Engine; AMO add-on optional when linked in Admin.'
   },
   edge: {
     id: 'edge',

@@ -14,8 +14,9 @@
 const { photonSearch, nominatimSearch, geoConfig } = require('./geoFetch');
 const { loadCachedCountry } = require('./geonamesIndex');
 const { isCountryEnabled, getEnabledCountryCodes } = require('../countryRegistry');
-const { lookupPlaces5Exact, lookupPlaces5Prefix, loadPlaces5, cleanAlphaNum } = require('./places5Index');
+const { lookupPlaces5Exact, lookupPlaces5Prefix, loadPlaces5, cleanAlphaNum, findAdminInPlaces5, searchAdminInPlaces5 } = require('./places5Index');
 const { foldGeoWords, resolveStateQualifier } = require('./geoCanonical');
+const { MASTER_ADMIN_PACK } = require('../master/adminRegistry');
 const {
   lookupIndiaPin,
   lookupIndiaPinPrefix,
@@ -107,9 +108,13 @@ const CURATED_HOMONYMS = {
 
 // Key Indian District Centroids for instant coordinate classification
 const IN_DISTRICT_CENTROIDS = [
+  { name: 'Palnadu District', state: 'Andhra Pradesh', lat: 16.2360, lng: 80.0490, parent: 'Narasaraopet' },
+  { name: 'Bapatla District', state: 'Andhra Pradesh', lat: 15.9044, lng: 80.4675, parent: 'Bapatla' },
   { name: 'Guntur District', state: 'Andhra Pradesh', lat: 16.3067, lng: 80.4365, parent: 'Guntur' },
   { name: 'Visakhapatnam District', state: 'Andhra Pradesh', lat: 17.7231, lng: 83.3013, parent: 'Visakhapatnam' },
   { name: 'NTR District', state: 'Andhra Pradesh', lat: 16.5062, lng: 80.6480, parent: 'Vijayawada' },
+  { name: 'Eluru District', state: 'Andhra Pradesh', lat: 16.7107, lng: 81.0952, parent: 'Eluru' },
+  { name: 'Prakasam District', state: 'Andhra Pradesh', lat: 15.5057, lng: 80.0499, parent: 'Ongole' },
   { name: 'Khammam District', state: 'Telangana', lat: 17.2473, lng: 80.1514, parent: 'Khammam' },
   { name: 'Hyderabad District', state: 'Telangana', lat: 17.3850, lng: 78.4867, parent: 'Hyderabad' },
   { name: 'Warangal District', state: 'Telangana', lat: 17.9689, lng: 79.5941, parent: 'Warangal' },
@@ -369,6 +374,38 @@ function matchesQualifier(place, qualifier) {
   return Boolean(expanded && hay.includes(expanded));
 }
 
+// AP 2022 reorganized districts override legacy GeoNames/Nominatim pre-2022 district fields
+const AP_REORG_DISTRICTS = new Map([
+  ['chilakaluripet', 'Palnadu District'], ['narasaraopet', 'Palnadu District'], ['sattenapalle', 'Palnadu District'],
+  ['macherla', 'Palnadu District'], ['vinukonda', 'Palnadu District'], ['piduguralla', 'Palnadu District'],
+  ['gurazala', 'Palnadu District'], ['dachepalli', 'Palnadu District'], ['amaravathi', 'Palnadu District'],
+  ['purushothapatnam', 'Palnadu District'], ['edlapadu', 'Palnadu District'], ['nadendla', 'Palnadu District'],
+  ['nekarikallu', 'Palnadu District'], ['rompicherla', 'Palnadu District'], ['karempudi', 'Palnadu District'],
+  ['bapatla', 'Bapatla District'], ['chirala', 'Bapatla District'], ['repalle', 'Bapatla District'],
+  ['addanki', 'Bapatla District'], ['parchur', 'Bapatla District'], ['martur', 'Bapatla District'],
+  ['vijayawada', 'NTR District'], ['jaggaiahpeta', 'NTR District'], ['nandigama', 'NTR District'], ['tiruvuru', 'NTR District'],
+  ['tirupati', 'Tirupati District'], ['srikalahasti', 'Tirupati District'], ['gudur', 'Tirupati District'], ['sullurpeta', 'Tirupati District'],
+  ['kakinada', 'Kakinada District'], ['pithapuram', 'Kakinada District'], ['samalkot', 'Kakinada District'], ['tuni', 'Kakinada District'],
+  ['eluru', 'Eluru District'], ['jangareddygudem', 'Eluru District'], ['nuzvid', 'Eluru District']
+]);
+
+function applyReorgDistrictOverride(item) {
+  if (!item || String(item.country || '').toUpperCase() !== 'IN') return item;
+  const k = cleanAlphaNum(item.name);
+  const reorg = AP_REORG_DISTRICTS.get(k);
+  if (reorg && /andhra\s*pradesh/i.test(String(item.state || 'Andhra Pradesh'))) {
+    const shortD = reorg.replace(/\s+District$/i, '');
+    return {
+      ...item,
+      district: reorg,
+      state: item.state || 'Andhra Pradesh',
+      badge: `${shortD} · Andhra Pradesh`,
+      label: item.mandal ? `${item.name} (${item.mandal}, ${reorg})` : `${item.name} (${reorg}, Andhra Pradesh)`
+    };
+  }
+  return item;
+}
+
 function buildCandidateFromGeo(m, targetCc, fallbackDistInfo) {
   const cc = String(targetCc || 'IN').toUpperCase();
   const fallbackCountry = COUNTRY_NAMES[cc] || cc;
@@ -376,14 +413,16 @@ function buildCandidateFromGeo(m, targetCc, fallbackDistInfo) {
   const rawName = String(m.name || '').trim();
   const displayName = cc === 'IN' ? rawName.normalize('NFD').replace(/[\u0300-\u036f]/g, '') : rawName;
   const stateName = m.state || (fallbackDistInfo ? fallbackDistInfo.state : fallbackCountry);
-  const districtName = hasRealState ? (m.district || '') : (fallbackDistInfo ? fallbackDistInfo.name : '');
+  let districtName = hasRealState ? (m.district || '') : (fallbackDistInfo ? fallbackDistInfo.name : '');
+  const reorg = cc === 'IN' && /andhra\s*pradesh/i.test(stateName) ? AP_REORG_DISTRICTS.get(cleanAlphaNum(displayName)) : '';
+  if (reorg) districtName = reorg;
   const parentCity = hasRealState ? displayName : (fallbackDistInfo ? fallbackDistInfo.parent : displayName);
   const shortDist = districtName ? districtName.replace(/\s+(District|County|Borough|Parish|Council)$/i, '') : '';
   const badge = hasRealState
     ? (shortDist && shortDist !== stateName ? `${shortDist} · ${stateName}` : `${stateName} · ${cc}`)
     : (fallbackDistInfo ? `${parentCity} · ${stateName}` : fallbackCountry);
   const label = stateName && !displayName.toLowerCase().includes(stateName.toLowerCase())
-    ? `${displayName}, ${stateName}`
+    ? `${displayName}${reorg ? ` (${reorg})` : ''}, ${stateName}`
     : `${displayName} (${fallbackCountry})`;
   return {
     name: displayName,
@@ -464,14 +503,17 @@ async function disambiguateLocation(rawLocation = '', countryCode = 'IN', { allo
 
   const enabled = isCountryEnabled(cc)
     ? [cc, ...getEnabledCountryCodes().filter((c) => c !== cc)]
-    : getEnabledCountryCodes();
+    : [cc, ...getEnabledCountryCodes().filter((c) => c !== cc)];
+  const isAdminKeyword = /\b(?:district|county|parish|borough|shire|state|region|emirate|mandal)\b/i.test(primaryRaw);
+  const all11Order = Array.from(new Set([...enabled, 'CA', 'DE', 'FR', 'IE', 'NZ', 'SG']));
   const results = [];
   const seenKey = new Set();
-  const pushUnique = (item) => {
+  const pushUnique = (rawItem) => {
+    const item = applyReorgDistrictOverride(rawItem);
     const k = `${item.name}:${item.mandal || item.state || item.district}:${item.country}`.toLowerCase();
     if (seenKey.has(k)) return false;
     seenKey.add(k);
-    results.push(item);
+    results.push({ ...item, countryDisabled: !isCountryEnabled(item.country || cc) });
     return true;
   };
 
@@ -518,15 +560,79 @@ async function disambiguateLocation(rawLocation = '', countryCode = 'IN', { allo
     if (results.length > 0) return results.slice(0, 10);
   }
 
-  // 2. Instant check against Local Curated City & Zone Packs (activeCountry first, then cross-country)
-  for (const market of enabled) {
+  // 1a. Exact major curated city check across all 11 countries BEFORE district HQ/county substring scans (stops Berlin -> Coos County NH)
+  const exactPackHit = !isAdminKeyword;
+  for (const market of all11Order) {
+    if (!exactPackHit) break;
+    const cityMap = getCuratedCitiesMap(market);
+    const matches = cityMap.get(clean) || [];
+    if (matches.length > 0 && matches.some((m) => cleanAlphaNum(m.name) === clean)) {
+      for (const m of matches) {
+        if (qualifier && !matchesQualifier(m, qualifier)) continue;
+        pushUnique({ ...m, isDisambiguated: true });
+      }
+      if (results.length > 0 && (market === cc || !qualifier)) break;
+    }
+  }
+
+  // 1b. Curated & Master District / State matches (e.g. Palnadu District, Bapatla District, Harris County)
+  const rawAdminQuery = String(primaryRaw || '').trim();
+  const qFold = foldGeoWords(rawAdminQuery);
+  if (results.length === 0) {
+    for (const market of enabled) {
+      const pack = MASTER_ADMIN_PACK[market];
+      if (pack?.districts) {
+        for (const [dKey, info] of Object.entries(pack.districts)) {
+          const dNorm = dKey.replace(/\b(district|county|region|emirate|area)\b/g, '').trim();
+          if (qFold === dKey || qFold === dNorm || (qFold.length >= 4 && dKey.startsWith(qFold))) {
+            const niceDist = dKey.replace(/\b([a-z])/g, (_, ch) => ch.toUpperCase());
+            pushUnique({
+              name: niceDist,
+              parentCity: info.hq || niceDist,
+              district: niceDist,
+              state: info.state || '',
+              country: market,
+              lat: info.center?.lat,
+              lng: info.center?.lng,
+              pop: 2000000,
+              scope: 'district',
+              badge: `${info.state || market} · ${market}`,
+              isDisambiguated: true,
+              label: `${niceDist}, ${info.state || market}`
+            });
+          }
+        }
+      }
+      const adm = findAdminInPlaces5(rawAdminQuery, market);
+      if (adm && adm.coordinates && (!qualifier || foldGeoWords(adm.stateName).includes(foldGeoWords(qualifier)))) {
+        const distName = adm.districtName || adm.name;
+        pushUnique({
+          name: distName,
+          parentCity: adm.hqCity || distName,
+          district: distName,
+          state: adm.stateName || '',
+          country: market,
+          lat: adm.coordinates.lat,
+          lng: adm.coordinates.lng,
+          pop: 1500000,
+          scope: 'district',
+          badge: `${adm.stateName || market} · ${market}`,
+          isDisambiguated: true,
+          label: `${distName}${adm.stateName ? `, ${adm.stateName}` : ''}`
+        });
+      }
+    }
+  }
+
+  // 2. Instant check against Local Curated City & Zone Packs across ALL 11 nations (stops Toronto->AU & Berlin->US hijacks)
+  for (const market of all11Order) {
     const cityMap = getCuratedCitiesMap(market);
     const curatedCityMatches = cityMap.get(clean) || cityMap.get(fullClean) || [];
     for (const m of curatedCityMatches) {
       if (qualifier && !matchesQualifier(m, qualifier)) continue;
       pushUnique({ ...m, isDisambiguated: true });
     }
-    if (market === cc && results.length > 0) break;
+    if (results.length > 0 && (market === cc || curatedCityMatches.some((m) => cleanAlphaNum(m.name) === clean))) break;
   }
 
   // 3. Query Committed 5-Country Places5 Index first (<0.1ms across all 5 countries), then deep geonames if still 0

@@ -67,12 +67,22 @@ export default function PricingControlPanel() {
       <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 16, padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
           <strong style={{ fontSize: 15, display: 'inline-flex', alignItems: 'center', gap: 7, color: '#0f172a' }}>
-            <Tag size={16} color="#d97706" /> Global Offer &amp; Discount Banner
+            <Tag size={16} color="#d97706" /> Global Offer, Strict Billing &amp; Discount Banner
           </strong>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 750 }}>
-            <input type="checkbox" checked={Boolean(offer.enabled)} onChange={(e) => updateOffer('enabled', e.target.checked)} />
-            Active on /pricing
-          </label>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 750, color: pricing.strictQuotaMode ? '#b91c1c' : '#047857' }}>
+              <input
+                type="checkbox"
+                checked={Boolean(pricing.strictQuotaMode)}
+                onChange={(e) => setPricing((prev) => ({ ...prev, strictQuotaMode: e.target.checked }))}
+              />
+              Strict Per-Scrape Billing Enforcement
+            </label>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 750 }}>
+              <input type="checkbox" checked={Boolean(offer.enabled)} onChange={(e) => updateOffer('enabled', e.target.checked)} />
+              Offer Banner Active on /pricing
+            </label>
+          </div>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
           <input value={offer.headline || ''} onChange={(e) => updateOffer('headline', e.target.value)} placeholder="Offer headline (e.g., Launch Week 30% Off)" style={{ padding: '9px 11px', borderRadius: 9, border: '1px solid #cbd5e1', fontSize: 13 }} />

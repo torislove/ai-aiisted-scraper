@@ -56,12 +56,12 @@ const serpSemaphore = createSemaphore(2);
 const osmSemaphore = createSemaphore(1);
 
 function applyResourceProfile(profile = {}) {
-  gosomSemaphore.setLimit(profile.gosomConcurrency || 1);
-  gmapRpcSemaphore.setLimit(profile.gmapDirectConcurrency || 1);
-  rescueRpcSemaphore.setLimit(profile.huntWorkers || 1);
-  justdialSemaphore.setLimit(Math.max(1, Math.min(4, Number(profile.directoryConcurrency) || 1)));
-  serpSemaphore.setLimit(Math.max(1, Math.min(4, Number(profile.directoryConcurrency) || 1)));
-  osmSemaphore.setLimit(Math.max(1, Math.min(2, Number(profile.directoryConcurrency) || 1)));
+  gosomSemaphore.setLimit(Math.max(2, Number(profile.gosomConcurrency) || 2));
+  gmapRpcSemaphore.setLimit(Math.max(2, Number(profile.gmapDirectConcurrency) || 2));
+  rescueRpcSemaphore.setLimit(Math.max(1, Number(profile.huntWorkers) || 1));
+  justdialSemaphore.setLimit(Math.max(2, Math.min(5, Number(profile.directoryConcurrency) || 2)));
+  serpSemaphore.setLimit(Math.max(2, Math.min(5, Number(profile.directoryConcurrency) || 2)));
+  osmSemaphore.setLimit(Math.max(1, Math.min(3, Number(profile.directoryConcurrency) || 1)));
 }
 
 const localHttpAgent = new http.Agent({ keepAlive: true, maxSockets: 64, maxFreeSockets: 32 });

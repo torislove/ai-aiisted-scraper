@@ -10,6 +10,7 @@
 const os = require('os');
 const fs = require('fs');
 const path = require('path');
+const { spawn, execFileSync } = require('child_process');
 const express = require('express');
 const cors = require('cors');
 const sse = require('./src/sse');
@@ -202,14 +203,14 @@ const { registerMasterRoutes } = require('./src/master/masterRoutes');
 const { registerExtensionRoutes } = require('./src/routes/extensionRoutes');
 
 // Protect operational & data routes cleanly before sub-routers mount
-app.use([
+    app.use([
   '/api/scrape/start', '/api/sweep/start', '/api/scrape/omni', '/api/scrape/auto',
   '/api/scrape/jobs', '/api/auto', '/api/omni', '/api/start',
   '/api/scrape/stop', '/api/sweep/stop', '/api/stop', '/api/scrape/resume',
   '/api/scrape/extension-sync-offline',
   '/api/scrape/zone-plan', '/api/scrape/client-ingest',
   '/api/master/scrape',
-  '/api/folders', '/api/vendors', '/api/leads', '/api/export', '/api/sessions',
+  '/api/folders', '/api/shares', '/api/crm', '/api/workspace/api-keys', '/api/vendors', '/api/leads', '/api/export', '/api/sessions',
   '/api/deep-profile/vendor',
   '/api/logs/stream', '/api/live/stream', '/api/scrape/stream', '/api/sweep/stream'
 ], requireAuth);
@@ -219,6 +220,9 @@ registerFolderRoutes(app, orchestrator);
 registerGeoRoutes(app);
 registerMasterRoutes(app, orchestrator);
 registerExtensionRoutes(app);
+require('./src/routes/shareRoutes').registerShareRoutes(app);
+require('./src/routes/crmRoutes').registerCrmRoutes(app);
+require('./src/routes/googleSheetsRoutes').registerGoogleSheetsRoutes(app);
 
 app.get('/api/health', async (req, res) => {
   let healthy = true;
@@ -257,6 +261,13 @@ app.get('/api/diagnostics/selftest', requireAdmin, async (req, res) => {
   const checks = [
     { id: 'gosom', ok: Boolean(health.engines?.gosom?.ok), label: 'Native Google Maps engine', detail: health.labels?.gosom || 'unknown' },
     { id: 'tlsSidecar', ok: Boolean(health.engines?.tlsSidecar?.ok), label: 'TLS directory sidecar', detail: health.labels?.tlsSidecar || 'unknown' },
+    { id: 'gmapDirect', ok: Boolean(health.engines?.gmapDirect?.ok), label: 'Google Maps Direct RPC', detail: health.labels?.gmapDirect || 'unknown' },
+    { id: 'justdial', ok: Boolean(health.engines?.justdial?.ok), label: 'JustDial mobile JSON + free-text', detail: health.labels?.justdial || 'ready' },
+    { id: 'sulekha', ok: Boolean(health.engines?.sulekha?.ok), label: 'Sulekha India directory', detail: health.labels?.sulekha || 'unknown' },
+    { id: 'directories', ok: Boolean(health.engines?.directories?.ok), label: '11-Nation YellowPages / Local directories', detail: health.labels?.directories || 'unknown' },
+    { id: 'osmPoi', ok: Boolean(health.engines?.osmPoi?.ok), label: 'OSM Commercial POIs (QLever + Overpass)', detail: health.labels?.osmPoi || 'ready' },
+    { id: 'serp', ok: Boolean(health.engines?.serp?.ok), label: 'Deep Web SERP + Social Dorks', detail: health.labels?.serp || 'ready' },
+    { id: 'registries', ok: Boolean(health.engines?.registries?.ok), label: 'Sovereign Practitioner & Angel Registries', detail: health.labels?.registries || 'ready' },
     { id: 'lightpanda', ok: health.engines?.lightpanda?.ok !== false, label: 'Lightpanda renderer', detail: health.labels?.lightpanda || 'optional' },
     {
       id: 'geocoder',
@@ -753,6 +764,81 @@ app.post('/api/scrape/jobs/stop-all', handleStopScrape);
 app.post('/api/scrape/stop', handleStopScrape);
 app.post('/api/sweep/stop', handleStopScrape);
 app.post('/api/stop', handleStopScrape);
+
+const handleGetScrapeJob = (req, res) => {
+  const sid = String(req.params?.sessionId || req.query?.sessionId || '').trim();
+  const uid = requesterId(req);
+  const isAdmin = hasAdminRole(req);
+  const formatSession = (s) => {
+    const totalZones = Math.max(1, Number(s.totalSteps || s.totalZones || 1));
+    const completedZones = Math.min(totalZones, Math.max(0, Number(s.completedSteps ?? s.completedZones ?? 0)));
+    const elapsedSec = Math.max(0, Math.round((Date.now() - (s.startTime || Date.now())) / 1000));
+    const activeWorkers = s.activeWorkers ? Object.values(s.activeWorkers) : [];
+    const avgPerZone = completedZones > 0 ? elapsedSec / completedZones : 4;
+    const etaSec = s.status === 'running' ? Math.max(0, Math.round(Math.max(0, totalZones - completedZones) * avgPerZone)) : 0;
+    return {
+      ok: true,
+      sessionId: s.id,
+      status: s.status,
+      autoStopped: Boolean(s.targetReached),
+      stopReason: s.stopReason || '',
+      query: s.query,
+      location: s.location,
+      country: s.country || 'IN',
+      currentZone: s.currentZone || activeWorkers[0]?.name || '',
+      overallCompletedMandals: completedZones,
+      totalMandalsAcrossAll: totalZones,
+      completedZones,
+      totalZones,
+      vendorsFound: Number(s.leadsHarvested || 0),
+      verifiedLeadsFound: Number(s.verifiedLeadsHarvested || 0),
+      maxLeads: Number(s.maxLeads || 0),
+      activeWorkers,
+      recentZones: Array.isArray(s.recentZones) ? s.recentZones : [],
+      engineCounts: s.engineCounts || {},
+      elapsedSec,
+      cityEtaSec: etaSec
+    };
+  };
+
+  if (sid) {
+    const s = orchestrator.activeSessions.get(sid);
+    if (s) {
+      if (!isAdmin && String(s.ownerUserId || 'default') !== String(uid)) {
+        return res.status(403).json({ ok: false, error: 'Forbidden' });
+      }
+      return res.json(formatSession(s));
+    }
+    const f = folderStore.getFolderDetail(sid)?.folder;
+    if (f) {
+      if (!folderStore.canAccessFolder(f, uid, isAdmin)) {
+        return res.status(403).json({ ok: false, error: 'Forbidden' });
+      }
+      return res.json({
+        ok: true,
+        sessionId: sid,
+        status: f.status === 'completed' ? 'complete' : (f.status || 'complete'),
+        query: f.query,
+        location: f.city,
+        country: f.country || 'IN',
+        overallCompletedMandals: Number(f.completedZones || 0),
+        totalMandalsAcrossAll: Number(f.totalZones || 0),
+        completedZones: Number(f.completedZones || 0),
+        totalZones: Number(f.totalZones || 0),
+        vendorsFound: Number(f.totalLeads || 0),
+        activeWorkers: []
+      });
+    }
+    return res.status(404).json({ ok: false, error: 'Job not found' });
+  }
+
+  const jobs = Array.from(orchestrator.activeSessions.values())
+    .filter((s) => isAdmin || String(s.ownerUserId || 'default') === String(uid))
+    .map(formatSession);
+  return res.json({ ok: true, jobs });
+};
+
+app.get(['/api/scrape/jobs', '/api/scrape/jobs/:sessionId'], handleGetScrapeJob);
 
 app.post('/api/scrape/resume', async (req, res) => {
   try {
@@ -1508,7 +1594,7 @@ const { registerSiteConfigRoutes } = require('./src/routes/siteConfigRoutes');
 const { registerDeveloperApiRoutes } = require('./src/routes/developerApiRoutes');
 
 registerSiteConfigRoutes(app, { requireAdmin });
-registerDeveloperApiRoutes(app, { orchestrator, store, geo });
+registerDeveloperApiRoutes(app, { orchestrator, store, geo, suggestFn: searchSuggest.suggest });
 app.get('/api/admin/trends/categories', (req, res) => res.json({ ok: true, success: true, trends: [] }));
 
 // Compatibility Stubs
@@ -1540,19 +1626,70 @@ app.get('/api/deep-profile/fields', (req, res) => res.json({ fields: ['name', 'p
 app.get('/api/deep-profile/estimate', (req, res) => res.json({ ok: true, estimate: 200, timeSec: 15 }));
 app.get('/api/deep-profile/estimate/deep', (req, res) => res.json({ ok: true, estimate: 200, timeSec: 15 }));
 
+// Auto-boot Python TLS Sidecar (:5003) if standalone server starts without external sidecar
+let _spawnedSidecar = null;
+function autoBootLocalSidecar(sidecarUrl) {
+  if (_spawnedSidecar || process.env.NO_AUTOSPAWN_SIDECAR === '1') return;
+  let u;
+  try { u = new URL(sidecarUrl); } catch (_) { return; }
+  if (!['127.0.0.1', 'localhost'].includes(u.hostname)) return;
+  const scriptPath = path.resolve(__dirname, 'python', 'tls_engine.py');
+  if (!fs.existsSync(scriptPath)) return;
+  const portArg = String(u.port || '5003');
+  const candidates = process.platform === 'win32'
+    ? [
+      { cmd: path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python311', 'python.exe'), args: [] },
+      { cmd: 'py', args: ['-3.11'] },
+      { cmd: 'py', args: ['-3'] },
+      { cmd: 'python', args: [] }
+    ]
+    : [{ cmd: 'python3', args: [] }, { cmd: 'python', args: [] }];
+  let chosen = candidates[candidates.length - 1];
+  for (const c of candidates) {
+    try {
+      if (c.cmd.includes(path.sep) && !fs.existsSync(c.cmd)) continue;
+      execFileSync(c.cmd, [...c.args, '-c', 'import primp, curl_cffi'], { stdio: 'ignore', windowsHide: true, timeout: 3000 });
+      chosen = c;
+      break;
+    } catch (_) { }
+  }
+  try {
+    const child = spawn(chosen.cmd, [...chosen.args, scriptPath, portArg], {
+      cwd: path.resolve(__dirname, '..'),
+      stdio: 'ignore',
+      shell: false,
+      windowsHide: true
+    });
+    _spawnedSidecar = child;
+    child.on('exit', () => { if (_spawnedSidecar === child) _spawnedSidecar = null; });
+    console.log(`[Server] Auto-started Python TLS Sidecar on ${sidecarUrl}`);
+    const killSidecar = () => { if (_spawnedSidecar && !_spawnedSidecar.killed) { try { _spawnedSidecar.kill('SIGTERM'); } catch (_) { } } };
+    process.once('SIGINT', killSidecar);
+    process.once('SIGTERM', killSidecar);
+    if (process.platform === 'win32') process.once('SIGBREAK', killSidecar);
+    process.once('exit', killSidecar);
+  } catch (err) {
+    console.warn('[Server] Could not auto-start TLS Sidecar:', err?.message || err);
+  }
+}
+
+app.ensureSidecarRunning = function ensureSidecarRunning() {
+  const sidecarUrl = process.env.TLS_SIDECAR_URL || 'http://127.0.0.1:5003';
+  return fetch(`${sidecarUrl}/health`)
+    .then((r) => r.json())
+    .then((data) => {
+      console.log(`[Server] TLS Sidecar verified on ${sidecarUrl}:`, data?.status || 'ok');
+    })
+    .catch(() => {
+      autoBootLocalSidecar(sidecarUrl);
+    });
+};
+
 // Start server if executed directly
 if (require.main === module) {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`[Server] Clean Polyglot Server listening on http://localhost:${PORT}`);
-    const sidecarUrl = process.env.TLS_SIDECAR_URL || 'http://127.0.0.1:5003';
-    fetch(`${sidecarUrl}/health`)
-      .then(r => r.json())
-      .then(data => {
-        console.log(`[Server] TLS Sidecar verified on ${sidecarUrl}:`, data?.status || 'ok');
-      })
-      .catch(err => {
-        console.warn(`[Server] TLS Sidecar not reachable on ${sidecarUrl} (${err.message}) - fallback engines active`);
-      });
+    app.ensureSidecarRunning();
   });
 }
 

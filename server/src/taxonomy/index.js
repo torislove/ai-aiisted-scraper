@@ -70,11 +70,14 @@ function getSubvectorsForQuery(query, countryCode = 'IN') {
     return commodity.subvectors;
   }
 
-  // 2. Collect Country Sector Matches & Specificity Subvectors Together (never starve one with the other)
+  // 2. Collect Country Sector Matches & Specificity Subvectors Together (respecting explicit leaf queries)
   const specificity = classifyQuery(qClean, code);
   const specSubs = (specificity?.mode !== 'direct_passthrough' && Array.isArray(specificity?.subvectors) && specificity.subvectors.length > 0)
     ? specificity.subvectors
     : [];
+  if (specificity?.expansionMode === 'leaf' && specSubs.length > 0) {
+    return specSubs;
+  }
   if (specificity?.isParticular && specSubs.length > 0) {
     return specSubs;
   }
@@ -108,7 +111,7 @@ function getSubvectorsForQuery(query, countryCode = 'IN') {
   if (countryData?.colloquials) {
     for (const [key, synonyms] of Object.entries(countryData.colloquials)) {
       if (qLower.includes(key) || synonyms.some(s => qLower.includes(s.toLowerCase()))) {
-        return synonyms.map(s => `${s} in this locality`);
+        return synonyms;
       }
     }
   }

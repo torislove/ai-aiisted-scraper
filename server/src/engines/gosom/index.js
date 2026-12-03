@@ -61,7 +61,7 @@ async function runGosomBatchInputs({
   concurrency = 6,
   extractEmail = true,
   signal,
-  timeoutMs = 34000,
+  timeoutMs = 20000,
   log = console.log
 }) {
   if (signal?.aborted || !inputLines.length || !fs.existsSync(BINARY_PATH)) return [];
@@ -105,24 +105,39 @@ async function runGosomBatchInputs({
         try { fs.unlinkSync(inputPath); } catch (_) {}
       };
 
+      let stdoutChunks = [];
+      let stderrOutput = '';
+      proc.stdout.on('data', (d) => { stdoutChunks.push(d); });
+      proc.stderr.on('data', (d) => { stderrOutput += d.toString(); });
+
+      const flushPartialStdout = () => {
+        try {
+          const rawContent = Buffer.concat(stdoutChunks).toString('utf8').trim();
+          return extractJsonArrays(rawContent);
+        } catch (_) {
+          return [];
+        }
+      };
+
       const killTimer = setTimeout(() => {
         try { proc.kill('SIGKILL'); } catch (_) {}
         cleanup();
-        if (!resolved) { resolved = true; resolve([]); }
+        if (!resolved) {
+          resolved = true;
+          resolve(flushPartialStdout());
+        }
       }, timeoutMs);
 
       const onAbort = () => {
         clearTimeout(killTimer);
         try { proc.kill('SIGKILL'); } catch (_) {}
         cleanup();
-        if (!resolved) { resolved = true; resolve([]); }
+        if (!resolved) {
+          resolved = true;
+          resolve(flushPartialStdout());
+        }
       };
       if (signal) signal.addEventListener('abort', onAbort, { once: true });
-
-      let stdoutChunks = [];
-      let stderrOutput = '';
-      proc.stdout.on('data', (d) => { stdoutChunks.push(d); });
-      proc.stderr.on('data', (d) => { stderrOutput += d.toString(); });
 
       proc.on('error', (err) => {
         clearTimeout(killTimer);
@@ -154,9 +169,11 @@ async function runGosomBatchInputs({
 
 async function runGosomSingleZone(opts) {
   const { category, zone, baseCity } = opts;
-  const hasCity = zone.name.toLowerCase().includes(baseCity.toLowerCase());
-  const queryStr = hasCity ? `${category} in ${zone.name}` : `${category} in ${zone.name}, ${baseCity}`;
-  return runGosomBatchInputs({ ...opts, inputLines: [queryStr], concurrency: 2 });
+  const safeBaseCity = String(baseCity || zone?.name || '').trim();
+  const safeZoneName = String(zone?.name || safeBaseCity || '').trim();
+  const hasCity = !safeBaseCity || safeZoneName.toLowerCase().includes(safeBaseCity.toLowerCase());
+  const queryStr = hasCity ? `${category} in ${safeZoneName}` : `${category} in ${safeZoneName}, ${safeBaseCity}`;
+  return runGosomBatchInputs({ ...opts, baseCity: safeBaseCity, inputLines: [queryStr], concurrency: 2 });
 }
 
 async function runGosomZoneBatch({
@@ -171,14 +188,16 @@ async function runGosomZoneBatch({
   signal,
   log = () => {}
 }) {
-  const hasCity = zone.name.toLowerCase().includes(baseCity.toLowerCase());
+  const safeBaseCity = String(baseCity || zone?.name || '').trim();
+  const safeZoneName = String(zone?.name || safeBaseCity || '').trim();
+  const hasCity = !safeBaseCity || safeZoneName.toLowerCase().includes(safeBaseCity.toLowerCase());
   const lineToQuery = new Map();
   const inputLines = [];
 
   for (const q of queries) {
     const cleanQ = String(q || '').trim();
     if (!cleanQ) continue;
-    const line = hasCity ? `${cleanQ} in ${zone.name}` : `${cleanQ} in ${zone.name}, ${baseCity}`;
+    const line = hasCity ? `${cleanQ} in ${safeZoneName}` : `${cleanQ} in ${safeZoneName}, ${safeBaseCity}`;
     if (!lineToQuery.has(line)) {
       lineToQuery.set(line, cleanQ);
       inputLines.push(line);
@@ -200,7 +219,7 @@ async function runGosomZoneBatch({
   const normalized = [];
   for (const r of rawRecords) {
     const matchedQuery = lineToQuery.get(r.input_id) || r.category || queries[0] || '';
-    const lead = normalizeGosomPlace(r, zone, baseCity, countryCode, matchedQuery);
+    const lead = normalizeGosomPlace(r, zone, safeBaseCity, countryCode, matchedQuery);
     if (lead) {
       lead.matchedSubcategory = matchedQuery;
       normalized.push(lead);

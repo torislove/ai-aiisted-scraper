@@ -13,11 +13,13 @@ const { scrapeYellowpagesTls, scrapeDirectoryTls } = require('../tlsSidecar');
 const { scrapeOsmCommercialPois } = require('../osmPoi');
 const { scrapeDeepWebSerp } = require('../serp');
 const { scrapeSulekha } = require('../sulekha');
+const { scrapeIndiaMartDirectory } = require('./indiaMart');
 
 async function scrapeSovereignSingleZone({
   country = 'IN',
   category,
   city,
+  district = '',
   zoneName,
   zone = null,
   zoneIndex = 0,
@@ -34,8 +36,13 @@ async function scrapeSovereignSingleZone({
 
   if (cc === 'IN') {
     const jdSubcats = Array.from(new Set([category, ...(subcategories || [])].filter(Boolean)));
-    tasks.push(scrapeJustdialSingleZone({ category, city, zoneName, zone, zoneIndex, subcategories: jdSubcats, onLead, signal, ownerUserId }).catch(() => null));
-    tasks.push(scrapeDeepWebSerp({ category, city: fullLoc, country: cc, maxPages: 2, onLead, signal }).catch(() => null));
+    tasks.push(scrapeJustdialSingleZone({ category, city, district, zoneName, zone, zoneIndex, subcategories: jdSubcats, onLead, signal, ownerUserId }).catch(() => null));
+    if (zoneIndex < 4) {
+      tasks.push(scrapeSulekha({ category, city: fullLoc, maxPages: 2, onLead, signal }).catch(() => null));
+    }
+    if (zoneIndex < 6) {
+      tasks.push(scrapeDeepWebSerp({ category, city: fullLoc, country: cc, maxPages: 1, onLead, signal }).catch(() => null));
+    }
   } else if (cc === 'US' || cc === 'CA') {
     const queries = Array.from(new Set([category, ...(subcategories || [])].filter(Boolean))).slice(0, 4);
     for (const q of queries) {
@@ -43,10 +50,10 @@ async function scrapeSovereignSingleZone({
     }
     tasks.push(scrapeDeepWebSerp({ category, city: fullLoc, country: cc, maxPages: 2, onLead, signal }).catch(() => null));
   } else {
-    // Sovereign Directories & SERP across GB, AU, AE (plus any admin-enabled market) in every zone
+    // Sovereign Directories & SERP across GB, AU, AE + secondary markets (DE, FR, IE, NZ, SG) in every zone
     const intlQueries = Array.from(new Set([category, ...(subcategories || [])].filter(Boolean))).slice(0, 4);
     for (const q of intlQueries) {
-      if (cc === 'GB' || cc === 'AU' || cc === 'AE') {
+      if (cc === 'GB' || cc === 'AU' || cc === 'AE' || cc === 'DE' || cc === 'FR' || cc === 'IE' || cc === 'NZ' || cc === 'SG') {
         tasks.push(scrapeDirectoryTls({ category: q, city: fullLoc, country: cc, maxPages: 2, signal, onLead, log }).catch(() => null));
       }
       tasks.push(scrapeDirectoryTls({ category: q, city: fullLoc, country: cc, engine: 'bing_local', maxPages: 2, signal, onLead, log }).catch(() => null));
@@ -68,6 +75,7 @@ async function scrapeSovereignDirectory({
   category,
   subcategories = [],
   city,
+  district = '',
   zones = [],
   bounds = null,
   intentType = 'service',
@@ -81,20 +89,19 @@ async function scrapeSovereignDirectory({
 
   // Always launch QLever OSM Commercial POIs immediately across all 11 nations (~500ms, $0)
   const poiPromise = scrapeOsmCommercialPois({ category, city, country: cc, intentType, bounds, onLead, signal }).catch(() => null);
-  const serpBurst = topQueries.slice(0, 5).map((q) =>
-    scrapeDeepWebSerp({ category: q, city, country: cc, maxPages: 3, onLead, signal }).catch(() => null)
+  const serpBurst = topQueries.slice(0, 3).map((q) =>
+    scrapeDeepWebSerp({ category: q, city, country: cc, maxPages: 2, onLead, signal }).catch(() => null)
   );
 
   if (cc === 'IN') {
     await Promise.allSettled([
       poiPromise,
       ...serpBurst,
+      scrapeIndiaMartDirectory({ category, subcategories: topQueries, city, district, onLead, signal }).catch(() => null),
       ...topQueries.slice(0, 3).map((q) =>
         scrapeSulekha({ category: q, city, maxPages: 5, onLead, signal }).catch(() => null)
       ),
-      ...topQueries.slice(0, 10).map((q) =>
-        scrapeJustdialTurbo({ category: q, city, zones: zones.slice(0, 24), onLead, signal, ownerUserId }).catch(() => null)
-      )
+      scrapeJustdialTurbo({ category, city, district, subcategories: topQueries, zones: zones.slice(0, 24), onLead, signal, ownerUserId }).catch(() => null)
     ]);
     return { success: true };
   }
@@ -110,7 +117,7 @@ async function scrapeSovereignDirectory({
     return { success: true };
   }
 
-  if (cc === 'GB' || cc === 'AU' || cc === 'AE') {
+  if (cc === 'GB' || cc === 'AU' || cc === 'AE' || cc === 'DE' || cc === 'FR' || cc === 'IE' || cc === 'NZ' || cc === 'SG') {
     await Promise.allSettled([
       poiPromise,
       ...serpBurst,

@@ -1,11 +1,33 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React from 'react';
+import { motion } from 'framer-motion';
+import { Link } from 'react-router-dom';
+import {
+  Crosshair,
+  FolderOpen,
+  Share2,
+  Plug,
+  Code2,
+  CreditCard,
+  Puzzle,
+  Sparkles,
+  Info
+} from 'lucide-react';
 import OmniSearchBar from '../search/OmniSearchBar';
 import HeroBrandLockup from '../ui/HeroBrandLockup';
 import AuroraMarketRail from './AuroraMarketRail';
 import QueryBubbles3D from './QueryBubbles3D';
 import './auroraLanding.css';
 
-const LandingGlobe = React.lazy(() => import('../three/LandingGlobe'));
+const LAUNCHPAD_TILES = [
+  { to: '/command', label: 'Lead Cockpit', desc: 'Watch zones scrape live & export contacts', icon: Crosshair, accent: '#b45309', bg: '#fffbeb' },
+  { to: '/folders', label: 'Saved Folders', desc: 'Open past city scrapes & download CSV', icon: FolderOpen, accent: '#047857', bg: '#ecfdf5' },
+  { to: '/share', label: 'Share Contacts', desc: 'Share CSV links using your own domain', icon: Share2, accent: '#b45309', bg: '#fffbeb' },
+  { to: '/crm', label: 'CRM & Webhooks', desc: 'Sync leads to HubSpot, Zoho, Sheets & n8n', icon: Plug, accent: '#0f766e', bg: '#f0fdfa' },
+  { to: '/api-docs', label: 'Developer API', desc: 'Generate Client/Master keys & test API', icon: Code2, accent: '#1d4ed8', bg: '#eff6ff' },
+  { to: '/pricing', label: 'Pricing & Plans', desc: 'Pay per scrape — unlimited contacts inside', icon: CreditCard, accent: '#334155', bg: '#f8fafc' },
+  { to: '/extensions', label: 'Browser Extension', desc: 'Connect Chrome, Edge, or Firefox lanes', icon: Puzzle, accent: '#0369a1', bg: '#f0f9ff' },
+  { to: '/why-us', label: 'Why LocIntel', desc: 'Speed, coverage & cost comparison', icon: Sparkles, accent: '#334155', bg: '#f8fafc' }
+];
 
 export default function AuroraLandingHero({
   edition = 'client',
@@ -18,113 +40,47 @@ export default function AuroraLandingHero({
   suggestFn,
   onSearch,
   onPickSuggestion,
-  customSearchBar = null
+  customSearchBar = null,
+  onOpenOverview
 }) {
-  const heroRef = useRef(null);
-  const rafRef = useRef(0);
-  const [showGlobe, setShowGlobe] = useState(false);
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
-    const w = window;
-    let id;
-    if (typeof w.requestIdleCallback === 'function') {
-      id = w.requestIdleCallback(() => setShowGlobe(true), { timeout: 350 });
-      return () => w.cancelIdleCallback?.(id);
-    }
-    id = window.setTimeout(() => setShowGlobe(true), 120);
-    return () => window.clearTimeout(id);
-  }, []);
-
-  const onPointerMove = useCallback((event) => {
-    if (event.pointerType === 'touch') return;
-    if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const x = event.clientX;
-    const y = event.clientY;
-    cancelAnimationFrame(rafRef.current);
-    rafRef.current = requestAnimationFrame(() => {
-      const el = heroRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      const px = (x - rect.left) / Math.max(1, rect.width);
-      const py = (y - rect.top) / Math.max(1, rect.height);
-      el.style.setProperty('--mx', `${(px * 100).toFixed(2)}%`);
-      el.style.setProperty('--my', `${(py * 100).toFixed(2)}%`);
-      el.style.setProperty('--tilt-x', `${((0.5 - py) * 2.6).toFixed(2)}deg`);
-      el.style.setProperty('--tilt-y', `${((px - 0.5) * 2.6).toFixed(2)}deg`);
-    });
-  }, []);
-
-  const onPointerLeave = useCallback(() => {
-    cancelAnimationFrame(rafRef.current);
-    const el = heroRef.current;
-    if (!el) return;
-    el.style.setProperty('--mx', '50%');
-    el.style.setProperty('--my', '38%');
-    el.style.setProperty('--tilt-x', '0deg');
-    el.style.setProperty('--tilt-y', '0deg');
-  }, []);
-
   return (
-    <section
-      ref={heroRef}
-      id="overview"
-      className="aurora"
-      onPointerMove={onPointerMove}
-      onPointerLeave={onPointerLeave}
-    >
+    <section id="overview" className="aurora aurora--classic">
       <div className="aurora__bg" aria-hidden="true">
-        {showGlobe && (
-          <div style={{ position: 'absolute', inset: 0, opacity: 0.75, pointerEvents: 'none' }}>
-            <React.Suspense fallback={null}>
-              <LandingGlobe country={country} />
-            </React.Suspense>
-          </div>
-        )}
-        <span className="aurora__spotlight" />
-        <span className="aurora__blob aurora__blob--a" />
-        <span className="aurora__blob aurora__blob--b" />
-        <span className="aurora__blob aurora__blob--c" />
-        <span className="aurora__beam" />
         <span className="aurora__grid" />
-        <span className="aurora__dust" />
-        <span className="aurora__noise" />
-        <span className="aurora__orb aurora__orb--one" />
-        <span className="aurora__orb aurora__orb--two" />
-        <span className="aurora__orb aurora__orb--three" />
       </div>
 
-      <QueryBubbles3D variant="stage" activeCountry={country} onPick={onPickSuggestion} />
-
-      <div className="aurora__content">
-        <div className="aurora__brand">
-          <HeroBrandLockup theme="dark" />
+      <motion.div
+        className="aurora__content"
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+      >
+        <div className="aurora__brand" style={{ marginBottom: 2 }}>
+          <HeroBrandLockup theme="light" />
         </div>
 
         <div className="aurora__eyebrow">
           <span className="aurora__pulse" />
-          Sovereign lead intelligence
+          Live Local Business Contacts &amp; Leads
         </div>
 
         <h1 className="aurora__title">
           One search.
-          <span>Every market.</span>
+          <span>Every local contact.</span>
         </h1>
 
         <p className="aurora__sub">
-          Find a business, a category or a market — and get the verified contacts behind it.
+          Find verified business phone numbers, emails, and addresses zone by zone — share CSVs on your domain or sync straight to any CRM.
         </p>
 
-        <p className="aurora__mobile-caption">Sovereign lead intelligence · 5 markets</p>
-
-        <div className="aurora__mobile-label">Search 5 sovereign markets</div>
+        <p className="aurora__mobile-caption">Live business contacts · 5 countries</p>
+        <div className="aurora__mobile-label">Search across 5 countries</div>
 
         <div className="aurora__search">
           {customSearchBar || (
             <OmniSearchBar
               edition={edition}
-              variant="aurora"
+              variant="hero"
               query={query}
               setQuery={setQuery}
               city={city}
@@ -140,10 +96,83 @@ export default function AuroraLandingHero({
 
         <QueryBubbles3D variant="rail" activeCountry={country} onPick={onPickSuggestion} />
 
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 14, fontSize: 11.5, color: '#475569', marginTop: 2 }}>
+          <span><strong>1.</strong> Type trade &amp; city</span>
+          <span style={{ color: '#cbd5e1' }}>·</span>
+          <span><strong>2.</strong> Watch zone-by-zone extraction</span>
+          <span style={{ color: '#cbd5e1' }}>·</span>
+          <span><strong>3.</strong> Share CSV link, use API keys, or sync CRM</span>
+          <span style={{ color: '#cbd5e1' }}>·</span>
+          <span>Press <kbd style={{ fontSize: 10, padding: '1px 5px', borderRadius: 4, border: '1px solid #cbd5e1', background: '#ffffff' }}>⌘K</kbd> anywhere</span>
+        </div>
+
         <div className="aurora__proof">
           <AuroraMarketRail country={country} setCountry={setCountry} />
         </div>
-      </div>
+
+        <div className="lp-launchpad-grid" aria-label="Workspace tools">
+          {LAUNCHPAD_TILES.map((tile) => {
+            const Icon = tile.icon;
+            return (
+              <Link
+                key={tile.to}
+                to={tile.to === '/command' ? `/command?country=${encodeURIComponent(country)}` : tile.to}
+                className="lp-launchpad-card"
+              >
+                <span
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: 9,
+                    background: tile.bg,
+                    color: tile.accent,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                    border: '1px solid rgba(15,23,42,0.06)'
+                  }}
+                >
+                  <Icon size={16} />
+                </span>
+                <span style={{ minWidth: 0 }}>
+                  <span style={{ display: 'block', fontSize: 13, fontWeight: 800, color: '#0b1220', lineHeight: 1.25 }}>
+                    {tile.label}
+                  </span>
+                  <span style={{ display: 'block', fontSize: 11.5, color: '#475569', lineHeight: 1.35, marginTop: 2 }}>
+                    {tile.desc}
+                  </span>
+                </span>
+              </Link>
+            );
+          })}
+        </div>
+
+        {onOpenOverview && (
+          <div style={{ marginTop: 6, display: 'flex', justifyContent: 'center' }}>
+            <button
+              type="button"
+              onClick={onOpenOverview}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '6px 14px',
+                borderRadius: 999,
+                border: '1px solid #cbd5e1',
+                background: '#ffffff',
+                color: '#334155',
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: 'pointer'
+              }}
+            >
+              <Info size={13} />
+              How Coverage &amp; Editions Work
+            </button>
+          </div>
+        )}
+      </motion.div>
     </section>
   );
 }

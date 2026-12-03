@@ -1,12 +1,11 @@
 /**
  * shared/landing/SinglePageLanding.jsx
- * Cinematic search-first landing. The search bar is the hero; the value
- * sections explain outcomes without exposing internal zone/subcategory mechanics.
+ * Single-screen workspace launchpad with classic search hero and modal overview drawer.
  */
 
 import React, { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getCountryByCode } from '../data/countries';
+import { X } from 'lucide-react';
 import AuroraLandingHero from './AuroraLandingHero';
 import LandingValueSections from './LandingValueSections';
 
@@ -24,9 +23,8 @@ export default function SinglePageLanding({
   const [country, setCountry] = useState('IN');
   const [query, setQuery] = useState('');
   const [city, setCity] = useState('');
+  const [showOverview, setShowOverview] = useState(false);
 
-  // A suggestion bubble is a complete, professional query — fill every field,
-  // then hand focus back to the search pod so the user can press Enter.
   const pickSuggestion = useCallback((item) => {
     if (!item) return;
     if (item.code) setCountry(item.code);
@@ -89,7 +87,7 @@ export default function SinglePageLanding({
     : customSearchBar;
 
   return (
-    <div className="lp-landing-dark">
+    <div className="lp-landing-classic">
       <AuroraLandingHero
         edition={isMaster ? 'master' : 'client'}
         country={country}
@@ -102,15 +100,58 @@ export default function SinglePageLanding({
         onSearch={launchCockpitSearch}
         onPickSuggestion={pickSuggestion}
         customSearchBar={searchBar}
+        onOpenOverview={() => setShowOverview(true)}
       />
 
-      <LandingValueSections
-        country={country}
-        freeTrialDays={7}
-        onOpenClient={() => onOpenClientWorkspace?.(navigate, `/command?country=${country}`)}
-        onOpenMaster={() => onOpenMasterWorkspace?.(navigate, `/command?country=${country}`)}
-        onSignIn={(role) => onOpenPortalLogin?.(role, navigate, 'signin')}
-      />
+      {showOverview && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Platform overview"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 80,
+            background: 'rgba(15, 23, 42, 0.52)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16
+          }}
+        >
+          <div
+            style={{
+              width: 'min(1080px, 100%)',
+              maxHeight: '88dvh',
+              overflowY: 'auto',
+              background: '#ffffff',
+              borderRadius: 16,
+              border: '1px solid #cbd5e1',
+              boxShadow: '0 24px 60px rgba(15, 23, 42, 0.28)',
+              position: 'relative'
+            }}
+          >
+            <div style={{ position: 'sticky', top: 0, zIndex: 5, display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 18px', background: '#ffffff', borderBottom: '1px solid #e2e8f0' }}>
+              <strong style={{ fontSize: 14, color: '#0b1220' }}>LocIntel Architecture &amp; Coverage</strong>
+              <button
+                type="button"
+                onClick={() => setShowOverview(false)}
+                aria-label="Close overview"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#f8fafc', color: '#0f172a', fontWeight: 700, fontSize: 12, cursor: 'pointer' }}
+              >
+                <X size={14} /> Close
+              </button>
+            </div>
+            <LandingValueSections
+              country={country}
+              freeTrialDays={7}
+              onOpenClient={() => { setShowOverview(false); onOpenClientWorkspace?.(navigate, `/command?country=${country}`); }}
+              onOpenMaster={() => { setShowOverview(false); onOpenMasterWorkspace?.(navigate, `/command?country=${country}`); }}
+              onSignIn={(role) => { setShowOverview(false); onOpenPortalLogin?.(role, navigate, 'signin'); }}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

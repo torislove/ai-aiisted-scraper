@@ -24,9 +24,23 @@ const ExtensionsPage = lazyRetry(() => import('@shared/pages/ExtensionsPage'));
 const ApiDocsPage = lazyRetry(() => import('@shared/pages/ApiDocsPage'));
 const CommandCenter = lazyRetry(() => import('./v2/CommandCenter'));
 const FoldersVaultPage = lazyRetry(() => import('@shared/pages/FoldersVaultPage'));
+const ShareHubPage = lazyRetry(() => import('@shared/pages/ShareHubPage'));
+const CrmIntegrationsPage = lazyRetry(() => import('@shared/pages/CrmIntegrationsPage'));
+const PublicShareView = lazyRetry(() => import('@shared/pages/PublicShareView'));
+const ContactsPortalHome = lazyRetry(() => import('@shared/pages/ContactsPortalHome'));
+const CsvQuickViewerPage = lazyRetry(() => import('@shared/pages/CsvQuickViewerPage'));
+const GoogleSheetsToastHost = lazyRetry(() => import('@shared/ui/GoogleSheetsToastHost'));
+const PublishContactsModal = lazyRetry(() => import('@shared/ui/PublishContactsModal'));
 const LoginV2 = lazyRetry(() => import('./v2/LoginV2'));
+const CommandPalette = lazyRetry(() => import('./v2/components/CommandPalette'));
 const SeoLandingPage = lazyRetry(() => import('./pages/SeoLandingPage'));
 const DirectoryPage = lazyRetry(() => import('./pages/DirectoryPage'));
+
+function GlobalPaletteHost() {
+  const location = useLocation();
+  if (location.pathname === '/command') return null;
+  return <CommandPalette />;
+}
 
 function PageLoader() {
   return (
@@ -35,7 +49,7 @@ function PageLoader() {
         minHeight: '100dvh',
         display: 'grid',
         placeItems: 'center',
-        background: '#05070c'
+        background: '#ffffff'
       }}
       aria-busy="true"
       aria-label="Loading"
@@ -239,21 +253,30 @@ export default function App() {
       <ExtensionProvider>
         <EditionSwitchHost />
         <Suspense fallback={<PageLoader />}>
+          <GlobalPaletteHost />
+          <GoogleSheetsToastHost />
+          <PublishContactsModal />
           <Routes>
             <Route path="/" element={<LandingLayout />}>
               <Route index element={<LandingHome />} />
-              <Route path="why-us" element={<WhyUsPage />} />
-              <Route path="pricing" element={<PricingPage />} />
-              <Route path="extensions" element={<ExtensionsPage />} />
-              <Route path="api-docs" element={<ApiDocsPage />} />
               <Route path="solutions" element={<Navigate to="/#how-it-works" replace />} />
               <Route path="architecture" element={<Navigate to="/#how-it-works" replace />} />
               <Route path="global-coverage" element={<Navigate to="/#markets" replace />} />
               <Route path="hardware" element={<Navigate to="/#how-it-works" replace />} />
               <Route path="story" element={<Navigate to="/#compliance" replace />} />
             </Route>
+            <Route path="/why-us" element={<WhyUsPage />} />
+            <Route path="/pricing" element={<PricingPage />} />
+            <Route path="/extensions" element={<ExtensionsPage />} />
+            <Route path="/api-docs" element={<ApiDocsPage />} />
+            <Route path="/s/:token" element={<PublicShareView />} />
+            <Route path="/l/:slug" element={<PublicShareView />} />
+            <Route path="/contacts" element={<ContactsPortalHome />} />
+            <Route path="/open-csv" element={<CsvQuickViewerPage />} />
             <Route path="/command" element={<RequireAuth><CommandCenter /></RequireAuth>} />
             <Route path="/folders" element={<RequireAuth><FoldersVaultPage /></RequireAuth>} />
+            <Route path="/share" element={<RequireAuth><ShareHubPage /></RequireAuth>} />
+            <Route path="/crm" element={<RequireAuth><CrmIntegrationsPage /></RequireAuth>} />
             <Route path="/login" element={<LoginV2 initialMode="signin" />} />
             <Route path="/signup" element={<LoginV2 initialMode="signup" />} />
             <Route path="/forgot-password" element={<LoginV2 initialMode="reset" />} />

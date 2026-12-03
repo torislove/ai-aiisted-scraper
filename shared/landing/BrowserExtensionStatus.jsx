@@ -65,7 +65,7 @@ export default function BrowserExtensionStatus() {
                 Install for Microsoft Edge
               </a>
             ) : comingSoon ? (
-              <p style={{ margin: 0, color: '#cbd5e1', fontSize: 14 }}>
+              <p style={{ margin: 0, color: '#475569', fontSize: 14 }}>
                 {browser?.name || 'This browser'} support is coming soon. Use Microsoft Edge to install today.
               </p>
             ) : (

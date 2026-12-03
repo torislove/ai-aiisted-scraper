@@ -97,35 +97,35 @@ export default function CockpitTaskManager({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <span style={{ fontSize: 10.5, fontWeight: 850, letterSpacing: '0.07em', textTransform: 'uppercase', color: '#94a3b8', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-          <Activity size={12} color="#34d399" /> Live Task Manager
+        <span style={{ fontSize: 10.5, fontWeight: 850, letterSpacing: '0.07em', textTransform: 'uppercase', color: '#475569', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+          <Activity size={12} color="#059669" /> Live Task Manager
         </span>
-        <span className="lp-tabular" style={{ fontSize: 10.5, fontWeight: 800, color: policyAllowed ? '#6ee7b7' : '#fda4af' }}>
+        <span className="lp-tabular" style={{ fontSize: 10.5, fontWeight: 800, color: policyAllowed ? '#047857' : '#be123c' }}>
           {activeCount}/{maxLanes} Lanes Active
         </span>
       </div>
 
       {/* Live CPU & RAM Telemetry Bars */}
-      <div style={{ padding: '9px 10px', borderRadius: 11, background: 'rgba(15, 23, 42, 0.56)', border: '1px solid rgba(255,255,255,0.09)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ padding: '9px 10px', borderRadius: 11, background: '#f8fafc', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, fontWeight: 700, color: '#e2e8f0', marginBottom: 4 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, fontWeight: 700, color: '#0b1220', marginBottom: 4 }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              <Cpu size={11} color="#fbbf24" /> CPU Load ({hardware.cpuCores || 8} Cores)
+              <Cpu size={11} color="#d97706" /> CPU Load ({hardware.cpuCores || 8} Cores)
             </span>
-            <span className="lp-tabular" style={{ color: liveCpuPct > 80 ? '#fbbf24' : '#34d399' }}>{liveCpuPct}%</span>
+            <span className="lp-tabular" style={{ color: liveCpuPct > 80 ? '#b45309' : '#047857' }}>{liveCpuPct}%</span>
           </div>
           {renderSparkBars(cpuHistory)}
         </div>
 
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, fontWeight: 700, color: '#e2e8f0', marginBottom: 4 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, fontWeight: 700, color: '#0b1220', marginBottom: 4 }}>
             <span>System RAM Usage</span>
-            <span className="lp-tabular" style={{ color: '#93c5fd' }}>{usedRam} / {totalRam} GB ({ramPct}%)</span>
+            <span className="lp-tabular" style={{ color: '#0369a1' }}>{usedRam} / {totalRam} GB ({ramPct}%)</span>
           </div>
-          <div style={{ height: 6, borderRadius: 999, background: 'rgba(255,255,255,0.09)', overflow: 'hidden' }}>
+          <div style={{ height: 6, borderRadius: 999, background: '#e2e8f0', overflow: 'hidden' }}>
             <div style={{ width: `${ramPct}%`, height: '100%', borderRadius: 999, background: 'linear-gradient(90deg, #0ea5e9, #10b981)', transition: 'width 0.35s ease' }} />
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: '#94a3b8', marginTop: 4 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: '#64748b', marginTop: 4 }}>
             <span>{freeRam} GB Available</span>
             <span>{heapMb > 0 ? `Tab Heap ${heapMb} MB` : `${transferLabel} Synced`}</span>
           </div>
@@ -133,33 +133,33 @@ export default function CockpitTaskManager({
       </div>
 
       {/* Worker Lanes Process Table */}
-      <div style={{ borderRadius: 11, background: 'rgba(15, 23, 42, 0.45)', border: '1px solid rgba(255,255,255,0.08)', overflow: 'hidden' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8, padding: '6px 10px', borderBottom: '1px solid rgba(255,255,255,0.07)', fontSize: 9.5, fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+      <div style={{ borderRadius: 11, background: '#ffffff', border: '1px solid #e2e8f0', overflow: 'hidden' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8, padding: '6px 10px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc', fontSize: 9.5, fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
           <span>Worker Slot</span>
           <span>Status</span>
           <span>Rate</span>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           {laneRows.map((row) => (
-            <div key={row.id} style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8, padding: '5px 10px', fontSize: 11, borderBottom: '1px solid rgba(255,255,255,0.04)', alignItems: 'center' }}>
-              <span className="lp-tabular" style={{ fontWeight: 700, color: '#e2e8f0' }}>{row.id}</span>
-              <span style={{ fontSize: 10.5, fontWeight: 750, color: row.tone }}>{row.state}</span>
-              <span className="lp-tabular" style={{ fontSize: 10.5, fontWeight: 700, color: '#cbd5e1', minWidth: 36, textAlign: 'right' }}>{row.rate}</span>
+            <div key={row.id} style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8, padding: '5px 10px', fontSize: 11, borderBottom: '1px solid #f1f5f9', alignItems: 'center' }}>
+              <span className="lp-tabular" style={{ fontWeight: 700, color: '#0b1220' }}>{row.id}</span>
+              <span style={{ fontSize: 10.5, fontWeight: 750, color: row.state === 'Running' ? '#047857' : row.state === 'Policy Hold' ? '#be123c' : '#64748b' }}>{row.state}</span>
+              <span className="lp-tabular" style={{ fontSize: 10.5, fontWeight: 700, color: '#334155', minWidth: 36, textAlign: 'right' }}>{row.rate}</span>
             </div>
           ))}
         </div>
       </div>
 
       {/* Server Policy Adoption Pill */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '7px 10px', borderRadius: 10, background: policyAllowed ? 'rgba(16, 185, 129, 0.12)' : 'rgba(225, 29, 72, 0.14)', border: `1px solid ${policyAllowed ? 'rgba(52, 211, 153, 0.28)' : 'rgba(251, 113, 133, 0.35)'}` }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '7px 10px', borderRadius: 10, background: policyAllowed ? '#ecfdf5' : '#fef2f2', border: `1px solid ${policyAllowed ? '#a7f3d0' : '#fecaca'}` }}>
         {policyAllowed
-          ? <ShieldCheck size={14} color="#34d399" style={{ flexShrink: 0 }} />
-          : <PauseCircle size={14} color="#fb7185" style={{ flexShrink: 0 }} />}
+          ? <ShieldCheck size={14} color="#047857" style={{ flexShrink: 0 }} />
+          : <PauseCircle size={14} color="#dc2626" style={{ flexShrink: 0 }} />}
         <div style={{ minWidth: 0, fontSize: 10.5, lineHeight: 1.35 }}>
-          <div style={{ fontWeight: 800, color: policyAllowed ? '#a7f3d0' : '#fecdd3' }}>
+          <div style={{ fontWeight: 800, color: policyAllowed ? '#065f46' : '#991b1b' }}>
             {policyAllowed ? 'Server Policy Active' : 'Paused by Server Policy'}
           </div>
-          <div style={{ color: '#94a3b8', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          <div style={{ color: '#475569', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {policyAllowed
               ? `${installed && connected ? 'Extension Synced' : 'Browser Mode'} · Up to ${maxLanes} User-RAM Lanes`
               : (policy?.pausedReason || 'Execution throttled by server')}

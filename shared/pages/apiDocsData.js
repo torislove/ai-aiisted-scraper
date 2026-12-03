@@ -1,137 +1,185 @@
 export const API_ENDPOINTS = [
   {
     id: 'health',
+    group: 'Health & Discovery',
     method: 'GET',
     path: '/api/v1/health',
-    desc: 'Verify API key status, per-minute rate limit, and live usage count.',
-    params: 'Header: x-api-key: sk_live_... (or Authorization: Bearer sk_live_...)',
+    desc: 'Verify API key status, rate-limit quota, capabilities, and usage.',
+    params: 'Headers: x-api-key: sk_live_... (or Authorization: Bearer sk_live_...)',
     response: `{
   "ok": true,
   "service": "scraper-developer-api",
   "version": "v1",
-  "keyPrefix": "sk_live_a1b2c3d4",
-  "rateLimitPerMin": 30,
-  "usageCount": 14,
-  "timestamp": "2026-12-01T09:25:00.000Z"
+  "rateLimitPerMin": 60,
+  "capabilities": ["search", "zones", "suggest", "csv-vcf-export", "branded-shares", "crm-push", "sse-stream"]
+}`
+  },
+  {
+    id: 'suggest',
+    group: 'Health & Discovery',
+    method: 'GET',
+    path: '/api/v1/suggest?q=paint+store+in+chilakaluripet&country=IN',
+    desc: 'Resolve typo corrections, sovereign country mismatches, and subvectors.',
+    params: 'Query params: q (required), country (default IN)',
+    response: `{
+  "ok": true,
+  "query": "paint store in Chilakaluripet",
+  "parsedCategory": "Paint Stores & Dealers",
+  "parsedCity": "Chilakaluripet",
+  "suggestions": []
 }`
   },
   {
     id: 'zones',
+    group: 'Health & Discovery',
     method: 'GET',
-    path: '/api/v1/zones?city=Hyderabad&country=IN&zoneMode=smart',
-    desc: 'Retrieve genuine municipal zones/wards for any supported market.',
-    params: 'city (required), country (default: IN), zoneMode (smart | all, default: smart)',
+    path: '/api/v1/zones?city=Chilakaluripet&country=IN&zoneMode=smart',
+    desc: 'Retrieve exact micro-zones/wards + district metadata for any city.',
+    params: 'city (required), country (default IN), zoneMode (smart | all)',
     response: `{
   "ok": true,
-  "city": "Hyderabad",
+  "city": "Chilakaluripet",
+  "district": "Palnadu District",
   "country": "IN",
-  "zoneMode": "smart",
-  "count": 48,
-  "zones": [
-    { "name": "Banjara Hills", "lat": 17.4156, "lng": 78.4347 },
-    { "name": "Jubilee Hills", "lat": 17.4326, "lng": 78.4071 }
-  ]
+  "count": 29
 }`
   },
   {
     id: 'search',
+    group: 'Sweeps & Control',
     method: 'POST',
     path: '/api/v1/search',
-    desc: 'Start an asynchronous multi-zone extraction & contact-enrichment job.',
-    params: 'JSON body: { query* , city* , country ("IN"), zoneMode ("smart"|"all"), maxLeads (0..1000, default 200) }',
+    desc: 'Launch an async multi-zone sweep with auto-stop limit & optional webhook / CRM push.',
+    params: 'Body: { query*, city*, country, zoneMode, maxLeads, webhookUrl, webhookSecret, crmConnectionId }',
     response: `{
   "ok": true,
   "jobId": "sweep_m8x9k2a1",
   "status": "running",
-  "query": "Hospitals",
-  "city": "Hyderabad",
-  "country": "IN",
+  "totalZones": 29,
+  "maxLeads": 200,
   "pollUrl": "/api/v1/jobs/sweep_m8x9k2a1",
+  "exportCsvUrl": "/api/v1/jobs/sweep_m8x9k2a1/export?format=csv",
   "streamUrl": "/api/v1/stream/sweep_m8x9k2a1"
 }`
   },
   {
-    id: 'job',
+    id: 'jobs',
+    group: 'Sweeps & Control',
     method: 'GET',
-    path: '/api/v1/jobs/:jobId',
-    desc: 'Poll zone progress and all normalized JSON leads harvested so far.',
-    params: 'Path: jobId (returned by POST /api/v1/search)',
+    path: '/api/v1/jobs',
+    desc: 'List all active and completed API jobs with live completedZones progress.',
+    params: 'Header: x-api-key',
+    response: `{
+  "ok": true,
+  "count": 1,
+  "jobs": [{ "jobId": "sweep_m8x9k2a1", "status": "complete", "completedZones": 29, "totalZones": 29, "leadsHarvested": 48 }]
+}`
+  },
+  {
+    id: 'job',
+    group: 'Sweeps & Control',
+    method: 'GET',
+    path: '/api/v1/jobs/:jobId?phonesOnly=1&limit=100&offset=0',
+    desc: 'Poll live zone progress, active workers, and paginated normalized JSON leads.',
+    params: 'Path: jobId · Query: limit, offset, phonesOnly=1, verifiedOnly=1',
     response: `{
   "ok": true,
   "jobId": "sweep_m8x9k2a1",
   "status": "running",
   "completedZones": 12,
-  "totalZones": 48,
-  "count": 146,
-  "leads": [
-    {
-      "id": "lead_9f8e7d6c",
-      "name": "Care Hospitals Banjara Hills",
-      "category": "Hospital",
-      "phone": "+91 40 6165 6565",
-      "mobilePhone": "+91 98480 00000",
-      "mobileVerified": "Yes",
-      "whatsappLink": "https://wa.me/919848000000",
-      "email": "info@carehospitals.com",
-      "emailVerified": true,
-      "website": "https://www.carehospitals.com",
-      "city": "Hyderabad",
-      "country": "IN"
-    }
-  ]
+  "totalZones": 29,
+  "currentZone": "Pandaripuram",
+  "leads": [{ "name": "Jc Paints", "mobilePhone": "+91 99594 37819", "zone": "Pandaripuram", "district": "Palnadu District" }]
 }`
   },
   {
+    id: 'stop',
+    group: 'Sweeps & Control',
+    method: 'POST',
+    path: '/api/v1/jobs/:jobId/stop',
+    desc: 'Pause/stop an active API sweep immediately and preserve harvested leads.',
+    params: 'Path: jobId',
+    response: `{ "ok": true, "status": "stopped", "stoppedAtZoneIndex": 12 }`
+  },
+  {
+    id: 'export',
+    group: 'Exports & Shares',
+    method: 'GET',
+    path: '/api/v1/jobs/:jobId/export?format=csv',
+    desc: 'Download UTF-8 BOM CSV, multi-contact vCard (.vcf), or raw JSON.',
+    params: 'Query: format=csv | vcf | json',
+    response: `Name,Category,Ward,Phone,Mobile,WhatsApp,Email,Website,Address,City,Country`
+  },
+  {
+    id: 'shares',
+    group: 'Exports & Shares',
+    method: 'POST',
+    path: '/api/v1/shares',
+    desc: 'Generate a branded custom-domain portal link & direct CSV download URL.',
+    params: 'Body: { jobId, title, customDomain, passcode, expiresInHours }',
+    response: `{ "ok": true, "share": { "shareUrl": "https://leads.yourdomain.com/s/abc", "csvUrl": "https://leads.yourdomain.com/api/public/shares/abc/export?format=csv" } }`
+  },
+  {
+    id: 'crm-push',
+    group: 'CRM & Streaming',
+    method: 'POST',
+    path: '/api/v1/crm/push',
+    desc: 'Push any job or folder leads directly into a saved HubSpot/Zoho/Webhook CRM connection.',
+    params: 'Body: { connectionId*, jobId | folderId }',
+    response: `{ "ok": true, "totalRequested": 48, "totalDelivered": 48, "httpStatus": 200 }`
+  },
+  {
     id: 'stream',
+    group: 'CRM & Streaming',
     method: 'GET',
     path: '/api/v1/stream/:jobId',
-    desc: 'Subscribe to real-time SSE events (connected, lead, done) as records arrive.',
-    params: 'Path: jobId · Content-Type: text/event-stream (emits every 2s until complete)',
-    response: `event: connected
-data: {"jobId":"sweep_m8x9k2a1","ts":1796116400000}
-
-event: lead
-data: {"id":"lead_9f8e7d6c","name":"Care Hospitals Banjara Hills","phone":"+91 40 6165 6565"}
-
-event: done
-data: {"jobId":"sweep_m8x9k2a1","status":"completed","count":146}`
+    desc: 'Real-time Server-Sent Events stream emitting connected, lead, and done frames.',
+    params: 'Content-Type: text/event-stream',
+    response: `event: lead\ndata: {"name":"Jc Paints","mobilePhone":"+91 99594 37819"}\n\nevent: done\ndata: {"status":"complete"}`
   }
 ];
 
 export const API_PRICING_TIERS = [
-  {
-    name: 'Enterprise Master',
-    scrapes: '150 Full Scrapes / mo',
-    apiSpec: 'Developer API v1 + 16 RAM Lanes',
-    prices: '₹9,999 · $179 · £139 · A$269 · AED 649'
-  },
-  {
-    name: 'Premium Server Access',
-    scrapes: '500 Full Scrapes / mo',
-    apiSpec: '120 req/min API v1 + Dedicated Server RAM',
-    prices: '₹19,999 · $349 · £279 · A$529 · AED 1,299'
-  },
-  {
-    name: '100 Agency Scrapes Pack',
-    scrapes: '100 Full Scrapes (Never Expires)',
-    apiSpec: 'Developer API v1 + Priority Compute',
-    prices: '₹11,999 · $299 · £239 · A$449 · AED 1,099'
-  }
+  { name: 'Pro Developer', quota: '30 req/min', concurrency: '2 jobs', note: 'REST + CSV + Share API' },
+  { name: 'Enterprise API', quota: '120 req/min', concurrency: '10 jobs', note: 'SSE Streaming + CRM Sync + HMAC Webhooks' }
 ];
 
 export const API_ERRORS = [
-  { code: '400', title: 'Bad Request', detail: 'Missing required query/city parameter or disabled country code.' },
-  { code: '401', title: 'Unauthorized', detail: 'Missing, invalid, or revoked x-api-key header.' },
-  { code: '429', title: 'Rate Limited', detail: 'Per-minute key rate limit exceeded (configurable 5–600 req/min).' },
-  { code: '503', title: 'Unavailable', detail: 'Search orchestrator temporarily unavailable or restarting.' }
+  { code: '401', meaning: 'Missing or invalid x-api-key header' },
+  { code: '400', meaning: 'Invalid country or missing query/city parameter' },
+  { code: '429', meaning: 'Rate limit exceeded — honor X-RateLimit-Limit' }
 ];
 
-export function buildApiSnippet(lang, base) {
+export function buildApiSnippet(lang, baseOrigin = 'https://api.scraper.co.in') {
+  const origin = String(baseOrigin || 'https://api.scraper.co.in').replace(/\/+$/, '');
+  if (lang === 'node') {
+    return `const res = await fetch('${origin}/api/v1/search', {
+  method: 'POST',
+  headers: { 'x-api-key': 'sk_live_YOUR_KEY', 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    query: 'paint store',
+    city: 'Chilakaluripet',
+    country: 'IN',
+    maxLeads: 100,
+    webhookUrl: 'https://crm.yourdomain.com/hooks/leads',
+    webhookSecret: 'whsec_your_secret'
+  })
+});
+console.log(await res.json());`;
+  }
   if (lang === 'python') {
-    return `import requests\n\nresp = requests.post(\n    "${base}/api/v1/search",\n    headers={"x-api-key": "sk_live_YOUR_KEY"},\n    json={"query": "Hospitals", "city": "Hyderabad", "country": "IN", "maxLeads": 200}\n)\njob = resp.json()\nprint(job["jobId"], job["pollUrl"])`;
+    return `import requests
+r = requests.post('${origin}/api/v1/search', headers={'x-api-key': 'sk_live_YOUR_KEY'}, json={
+    'query': 'paint store',
+    'city': 'Chilakaluripet',
+    'country': 'IN',
+    'maxLeads': 100
+})
+job = r.json()
+csv_bytes = requests.get(f"${origin}{job['exportCsvUrl']}", headers={'x-api-key': 'sk_live_YOUR_KEY'}).content`;
   }
-  if (lang === 'javascript') {
-    return `const res = await fetch("${base}/api/v1/search", {\n  method: "POST",\n  headers: { "Content-Type": "application/json", "x-api-key": "sk_live_YOUR_KEY" },\n  body: JSON.stringify({ query: "Hospitals", city: "Hyderabad", country: "IN", maxLeads: 200 })\n});\nconst job = await res.json();\nconsole.log(job.jobId, job.streamUrl);`;
-  }
-  return `curl -X POST "${base}/api/v1/search" \\\n  -H "Content-Type: application/json" \\\n  -H "x-api-key: sk_live_YOUR_KEY" \\\n  -d '{"query":"Hospitals","city":"Hyderabad","country":"IN","zoneMode":"smart","maxLeads":200}'`;
+  return `curl -X POST "${origin}/api/v1/search" \\
+  -H "x-api-key: sk_live_YOUR_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"query":"paint store","city":"Chilakaluripet","country":"IN","maxLeads":100}'`;
 }

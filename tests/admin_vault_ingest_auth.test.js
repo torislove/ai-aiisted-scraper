@@ -58,7 +58,7 @@ async function run() {
   } finally {
     await new Promise((resolve) => server.close(resolve));
     store.resetLeads({ forcePermanentDelete: true });
-    fs.rmSync(storage, { recursive: true, force: true });
+    try { fs.rmSync(storage, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch (_) {}
   }
 }
 

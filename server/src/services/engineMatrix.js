@@ -203,8 +203,13 @@ function validateMatrix() {
   return report;
 }
 
+const SECONDARY_MARKETS = Object.freeze(['CA', 'DE', 'FR', 'IE', 'NZ', 'SG']);
+const ALL_11_MARKETS = Object.freeze([...MARKETS, ...SECONDARY_MARKETS]);
+
 module.exports = {
   MARKETS,
+  SECONDARY_MARKETS,
+  ALL_11_MARKETS,
   LAYERS,
   ENGINES,
   REQUIRED_BY_MARKET,

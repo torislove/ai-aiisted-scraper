@@ -415,6 +415,7 @@ function applyHuntedToLead(lead, hunted) {
   for (const k of ['instagram', 'facebook', 'linkedin', 'twitter', 'youtube', 'mapsLink']) {
     if (hunted[k] && !lead[k]) { lead[k] = hunted[k]; changed = true; }
   }
+  if (hunted.decisionMaker && !lead.decisionMaker) { lead.decisionMaker = hunted.decisionMaker; changed = true; }
   if (hunted.mapsLink && !lead.googleMapsUrl) { lead.googleMapsUrl = hunted.mapsLink; changed = true; }
   if (hunted.rating && !lead.rating) { lead.rating = hunted.rating; changed = true; }
   if (hunted.reviewsCount && !lead.reviewsCount) { lead.reviewsCount = hunted.reviewsCount; changed = true; }
@@ -495,9 +496,9 @@ function getWorkerLimits() {
 }
 
 const MAX_WEB_QUEUE = 20000;
-const MAX_ZERO_PHONE_QUEUE = 400;
-const MAX_UPGRADE_PHONE_QUEUE = 200;
-const MAX_SOCIAL_QUEUE = 200;
+const MAX_ZERO_PHONE_QUEUE = 1200;
+const MAX_UPGRADE_PHONE_QUEUE = 800;
+const MAX_SOCIAL_QUEUE = 800;
 
 function getEnricherStats() {
   return {
@@ -578,9 +579,9 @@ function pumpPhoneRescueQueue() {
 }
 
 function pumpSocialQueue() {
-  if (zeroPhoneRescueQueue.length > 0 || phoneRescueQueue.length > 150) return;
+  if (zeroPhoneRescueQueue.length > 400) return;
   const { maxSocial } = getWorkerLimits();
-  const limit = phoneRescueQueue.length > 25 ? Math.min(4, maxSocial) : maxSocial;
+  const limit = phoneRescueQueue.length > 100 ? Math.min(4, maxSocial) : maxSocial;
   while (activeSocialWorkers < limit && socialEnrichQueue.length > 0) {
     const item = socialEnrichQueue.shift();
     if (!item || stoppedSessions.has(item.sessionId)) continue;

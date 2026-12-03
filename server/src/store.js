@@ -304,6 +304,11 @@ function projectLeadForSession(lead, sessionId) {
   const meta = lead.sessionMeta && lead.sessionMeta[sessionId];
   if (!meta) return { ...lead, sessionId };
   const projected = { ...lead, sessionId };
+  const queryChanged = Boolean(meta.query && lead.query && meta.query.toLowerCase() !== String(lead.query).toLowerCase());
+  if (queryChanged && meta.subcategory === undefined) {
+    projected.subcategory = '';
+    projected.matchedSubcategory = '';
+  }
   for (const field of ['query', 'searchCategory', 'category', 'subcategory', 'matchedSubcategory', 'searchZone', 'relevanceScore', 'suppressed']) {
     if (meta[field] !== undefined) projected[field] = meta[field];
   }
@@ -413,6 +418,7 @@ function mergeIntoExisting(existing, incoming) {
   if (!existing.instagram && incoming.instagram) { existing.instagram = incoming.instagram; enriched = true; }
   if (!existing.facebook && incoming.facebook) { existing.facebook = incoming.facebook; enriched = true; }
   if (!existing.linkedin && incoming.linkedin) { existing.linkedin = incoming.linkedin; enriched = true; }
+  if (!existing.decisionMaker && incoming.decisionMaker) { existing.decisionMaker = incoming.decisionMaker; enriched = true; }
   if (!existing.youtube && incoming.youtube) { existing.youtube = incoming.youtube; enriched = true; }
   if (!existing.twitter && incoming.twitter) { existing.twitter = incoming.twitter; enriched = true; }
   const existingRank = trustRank(existing.source);
@@ -745,7 +751,13 @@ function saveVendor(arg1, arg2, arg3, arg4) {
   sanitizeStoredLead(lead);
 
   if (lead.query || lead.searchCategory) {
-    const relScore = computeRelevanceScore(lead);
+    let scoreCtx = {};
+    try {
+      const { classifyQuery } = require('./taxonomy/classifier');
+      const spec = options.specificity || classifyQuery(lead.query || lead.searchCategory, lead.country || 'IN');
+      if (spec) scoreCtx = { strictFilterRe: spec.strictFilterRe, rejectRe: spec.rejectRe, rejectCategoryRe: spec.rejectCategoryRe };
+    } catch (_) { }
+    const relScore = computeRelevanceScore(lead, scoreCtx);
     lead.relevanceScore = relScore;
     // Persist everything that passed the domain purity gate; ranking happens at
     // read/stream time. Only clearly off-domain records (score < 20) are muted.
@@ -851,7 +863,8 @@ function buildCsvForLeads(leads = []) {
     'Photo', 'Logo',
     'Address', 'Area', 'City', 'State', 'Postal Code', 'Country',
     'Rating', 'ReviewsCount', 'Quality Score', 'Relevance Score', 'Source Count', 'Sources Found',
-    'Instagram', 'Facebook', 'LinkedIn', 'YouTube', 'MapsLink', 'Source'
+    'Instagram', 'Facebook', 'LinkedIn', 'YouTube', 'MapsLink', 'Source',
+    'Source Platform', 'Platform Link'
   ];
   const rows = [headers.join(',')];
   for (const l of leads) {
@@ -890,7 +903,9 @@ function buildCsvForLeads(leads = []) {
       escape(l.mapsLink || l.googleMapsUrl || (l.placeId
         ? `https://www.google.com/maps/place/?q=place_id:${l.placeId}`
         : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([l.name, l.locality || l.zone, l.city].filter(Boolean).join(', '))}`)),
-      escape(sourcesList.join(' | '))
+      escape(sourcesList.join(' | ')),
+      escape('Scraper.co.in'),
+      escape('https://scraper.co.in')
     ].join(','));
   }
   return rows.join('\r\n');
@@ -1026,7 +1041,7 @@ function findExistingLeadsForSearch({ city, query = '', umbrellaKey = '', countr
       const { classifyQuery, passesUniversalPurityGate } = require('./taxonomy/classifier');
       puritySpec = classifyQuery(query || umbrellaKey, country || 'IN');
       purityGate = passesUniversalPurityGate;
-    } catch (_) {}
+    } catch (_) { }
   }
 
   // Use city inverted index to avoid scanning unrelated cities
@@ -1038,31 +1053,34 @@ function findExistingLeadsForSearch({ city, query = '', umbrellaKey = '', countr
   }
 
   const results = [];
+  const seenLeadIds = new Set();
   for (const id of candidateIds) {
     const lead = leadsById.get(id);
-    if (!lead) continue;
+    if (!lead || !lead.id || seenLeadIds.has(lead.id)) continue;
     const leadCat = String(lead.category || '').toLowerCase();
-    const leadSub = String(lead.matchedSubcategory || lead.subcategory || '').toLowerCase();
+    const leadName = String(lead.name || '').toLowerCase();
 
     if (purityGate && puritySpec) {
       if (!purityGate(lead, puritySpec)) continue;
     }
 
+    // Never match historical leads by stale cached subcategory tags from earlier searches;
+    // rely strictly on intrinsic business category/name + present query purity gate.
     const qHasModifier = cleanQ.includes(' ');
     let matched = false;
-    if (cleanU && cleanU.length >= 3 && ((leadCat && leadCat.includes(cleanU)) || (leadSub && leadSub.includes(cleanU)))) {
+    if (cleanU && cleanU.length >= 3 && ((leadCat && leadCat.includes(cleanU)) || (leadName && leadName.includes(cleanU)))) {
       matched = true;
     } else if (cleanQ && cleanQ.length >= 3 && (
       (leadCat && leadCat.includes(cleanQ)) ||
-      (leadSub && leadSub.includes(cleanQ)) ||
-      (!qHasModifier && leadCat && leadCat.length >= 4 && cleanQ.includes(leadCat)) ||
-      (!qHasModifier && leadSub && leadSub.length >= 4 && cleanQ.includes(leadSub))
+      (leadName && leadName.includes(cleanQ)) ||
+      (!qHasModifier && leadCat && leadCat.length >= 4 && cleanQ.includes(leadCat))
     )) {
       matched = true;
     } else if (purityGate && puritySpec) {
       matched = true;
     }
     if (matched) {
+      seenLeadIds.add(lead.id);
       results.push(lead);
     }
   }

@@ -88,7 +88,7 @@ function passesUniversalPurityGate(leadOrName, specificityOrCategory, ...rest) {
     }
     if (specificity.rejectCategoryRe && rawCat && specificity.rejectCategoryRe.test(rawCat)) return false;
     if (specificity.rejectCategorySoftRe && rawCat && specificity.rejectCategorySoftRe.test(rawCat) && !specificity.strictFilterRe.test(nameWithoutLandmark)) return false;
-    if (/\b(?:hospital|nursing\s*home|clinic|dental|eye\s*care|diagnostic|pathology)\b/i.test(nameWithoutLandmark) && !/\b(?:computer|laptop|store|shop)\b/i.test(nameWithoutLandmark)) return false;
+    if (specificity.key !== 'medical_pharma_products' && !specificity.strictFilterRe?.test(nameWithoutLandmark) && /\b(?:hospital|nursing\s*home|clinic|dental|eye\s*care|diagnostic|pathology)\b/i.test(nameWithoutLandmark) && !/\b(?:computer|laptop|store|shop)\b/i.test(nameWithoutLandmark)) return false;
   }
 
   // Strict domain reject rule: if specificity defines rejectRe, block immediately on match
@@ -177,9 +177,9 @@ function passesUniversalPurityGate(leadOrName, specificityOrCategory, ...rest) {
     for (const u of UMBRELLA_REGISTRY) {
       if (u.key === specificity.key) continue;
       const medicalPair = new Set(['hospitals', 'clinics', 'dental']);
-      if (medicalPair.has(specificity.key) && medicalPair.has(u.key)) continue;
-      // Preserve medical specialty searches ONLY when searching medical and Maps returns Hospital/Clinic container category
-      if (medicalPair.has(specificity.key) && medicalPair.has(u.key) && PRIMARY_STRUCTURED_SOURCES.has(lead.source) && CONTAINER_CATEGORY_RE.test(rawCat)) {
+      if (medicalPair.has(specificity.key) && medicalPair.has(u.key)) {
+        // Preserve Hospital/Clinic/Dental overlap ONLY on medical/healthcare searches when container categories match
+        if (PRIMARY_STRUCTURED_SOURCES.has(lead.source) && CONTAINER_CATEGORY_RE.test(rawCat)) continue;
         continue;
       }
       const isRetailOrB2bCategory = u.key === 'retail' || u.key === 'wholesale' || u.key === 'manufacturing';
@@ -750,10 +750,11 @@ function classifyQuery(query, countryCode = 'IN') {
       isGeneric: false,
       isParticular: true,
       isProductQuery: true,
+      isLeafQuery: Boolean(mp.isLeafQuery),
       intentType: 'store',
       businessModelLabel: 'Product Store / Showroom',
-      mode: 'product_store_purity',
-      expansionMode: 'expanded',
+      mode: mp.isLeafQuery ? 'direct_leaf' : 'product_store_purity',
+      expansionMode: mp.isLeafQuery ? 'leaf' : 'expanded',
       label: mp.label,
       categoryFamily: 'retail_store',
       countryCode: code,

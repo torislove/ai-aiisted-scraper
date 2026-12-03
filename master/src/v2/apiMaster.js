@@ -124,6 +124,12 @@ export async function stopMasterSweepApi(sessionId = '') {
   }
 }
 
+export async function getMasterJobStatus(sessionId = '') {
+  if (!sessionId) return null;
+  const { data } = await masterHttp.get(`/scrape/jobs/${encodeURIComponent(sessionId)}`);
+  return data;
+}
+
 export async function deepEnrichBatch(vendorIds = [], sessionId = '') {
   const { data } = await masterHttp.post('/leads/deep-enrich-batch', { vendorIds, sessionId });
   return data;

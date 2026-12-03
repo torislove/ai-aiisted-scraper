@@ -38,6 +38,9 @@ process.on('uncaughtException', (err) => {
 const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`[CleanServer] Polyglot Ultra-Low RAM Server running on http://localhost:${PORT}`);
   console.log(`[CleanServer] Memory footprint: ${Math.round(process.memoryUsage().rss / (1024 * 1024))} MB RAM`);
+  if (typeof app.ensureSidecarRunning === 'function') {
+    app.ensureSidecarRunning();
+  }
 });
 
 server.on('clientError', (err, socket) => {

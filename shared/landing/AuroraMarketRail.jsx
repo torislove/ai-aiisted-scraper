@@ -21,7 +21,7 @@ const COMPACT = {
 
 export default function AuroraMarketRail({ country = 'IN', setCountry, disabled = false }) {
   return (
-    <div className="amr" aria-label="Five sovereign markets">
+    <div className="amr" aria-label="Supported countries">
       <div className="amr__grid" role="group">
         {COUNTRIES.map((c) => {
           const active = c.code === country;
@@ -51,7 +51,7 @@ export default function AuroraMarketRail({ country = 'IN', setCountry, disabled 
 
       <div className="amr__note">
         <Globe2 size={12} />
-        Live in 5 sovereign markets · more markets unlock from the Admin panel
+        Supported across 5 countries · extra regions configurable in Admin
       </div>
     </div>
   );

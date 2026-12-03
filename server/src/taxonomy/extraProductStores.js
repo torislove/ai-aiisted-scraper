@@ -42,24 +42,24 @@ const EXTRA_PRODUCT_STORES = [
     }
   },
   {
-    key: 'clothing_apparel_stores',
-    matchRe: /\b(clothing|clothes|apparel|garments?|sarees?|saris?|lehengas?|kurtas?|abayas?|thobes?|hijabs?|bridal\s*wear|fashion\s*(?:stores?|shops?|boutiques?)|boutiques?|shoes|footwear|sneakers?|menswear|womenswear|ethnic\s*wear)\b/i,
-    label: 'Clothing, Saree, Apparel & Footwear Stores',
-    strictFilterRe: /\b(cloth\w*|apparel|garments?|fashions?|boutiques?|sarees?|saris?|lehengas?|abayas?|thobes?|hijabs?|ethnics?|bridal\s*wear|menswear|womenswear|tailors?|textiles?|shoes?|footwears?|sneakers?|silks?|handlooms?|kalamandir|pothys|zara|h&m|uniqlo|nike|adidas)\b/i,
-    rejectCategoryRe: new RegExp(`\\b(${COMMON_STORE_NOISE_CAT}|electronics?\\s*store|hardware\\s*store|furniture\\s*store|jewel\w*)\\b`, 'i'),
-    rejectRe: /\b(computer|laptop|mobile\s*phone|smartphone|appliance|furniture|supermarket|grocery|hospital|clinic|pharmacy|hardware|paint|tile|jewel|gold\s*bullion)\b/i,
+    key: 'florist_flower_products',
+    matchRe: /\b(florists?|flower\s*(?:shops?|stores?|markets?|boutiques?|deliver(?:y|ies))|floral\s*(?:boutiques?|shops?|studios?)|bouquets?|blumenladen|fleuristes?)\b/i,
+    label: 'Florists & Flower Shops',
+    strictFilterRe: /\b(florists?|flowers?|bouquets?|florals?|garlands?|blumen\w*|fleurist\w*|ferns\s*n\s*petals|interflora)\b/i,
+    rejectCategoryRe: new RegExp(`\\b(${COMMON_STORE_NOISE_CAT}|plant\\s*nursery|garden\\s*cent(?:er|re)|restaurants?|hotels?)\\b`, 'i'),
+    rejectRe: /\b(computer|laptop|mobile|hospital|clinic|pharmacy|hardware|paint|supermarket|restaurant|auto|flour\s*mill)\b/i,
     byCountry: {
-      IN: ['Saree & Ethnic Wear Showrooms', 'Readymade Garments & Apparel Stores', 'Designer Fashion Boutiques', 'Footwear & Shoe Showrooms'],
-      US: ['Apparel & Clothing Stores', 'Fashion Boutiques & Designer Wear', 'Shoe & Sneaker Retailers', 'Menswear & Bridal Boutiques'],
-      GB: ['Fashion Boutiques & Clothing Shops', 'Menswear & Tailoring Stores', 'Shoe Shops & Footwear Retailers'],
-      AU: ['Fashion & Apparel Boutiques', 'Clothing & Surfwear Stores', 'Footwear & Shoe Retailers'],
-      AE: ['Luxury Fashion & Abaya Boutiques', 'Textiles, Suits & Tailoring Stores', 'Designer Footwear & Leather Stores'],
-      default: ['Clothing & Apparel Stores', 'Designer Fashion Boutiques', 'Footwear & Shoe Showrooms']
+      IN: ['Florists & Fresh Flower Boutiques', 'Wedding Garland & Floral Decor Shops', 'Same-Day Bouquet & Flower Delivery'],
+      US: ['Florists & Flower Shops', 'Wedding Floral Designers', 'Same-Day Bouquet Delivery Shops'],
+      GB: ['Independent Florists & Flower Shops', 'Bespoke Wedding Florists', 'Covent & High Street Florists'],
+      AU: ['Florists & Botanical Studios', 'Same-Day Flower Delivery Studios', 'Wedding Floral Designers'],
+      AE: ['Luxury Flower Boutiques', 'Roses, Bouquet & Event Florists', 'Same-Day Floral Delivery'],
+      default: ['Florists & Flower Shops', 'Fresh Bouquet Boutiques', 'Wedding & Event Florists']
     }
   },
   {
     key: 'bakery_cake_products',
-    matchRe: /\b(baker(?:y|ies)|cake\s*(?:shops?|stores?|houses?)|pastry\s*shops?|confectioner(?:y|ies)|p[aâ]tisseries?|boulangeries?|b[aä]ckerei(?:en)?|konditorei(?:en)?|sweet\s*shops?|mithai)\b/i,
+    matchRe: /\b(baker(?:y|ies)|cake\s*(?:shops?|stores?|houses?|boutiques?)|pastry\s*shops?|confectioner(?:y|ies)|p[aâ]tisseries?|boulangeries?|b[aä]ckerei(?:en)?|konditorei(?:en)?|sweet\s*shops?|mithai)\b/i,
     label: 'Bakeries, Cake Shops & Patisseries',
     strictFilterRe: /\b(baker(?:y|ies)|cakes?|pastr(?:y|ies)|confection\w*|patisser\w*|boulanger\w*|b[aä]ckerei\w*|konditorei\w*|mithai|sweet\s*(?:shop|shops|stall|stalls|mart|house)|desserts?|cupcakes?|donuts?|karachi\s*bakery)\b/i,
     rejectCategoryRe: new RegExp(`\\b(restaurants?|hotels?|bars?|pubs?|${COMMON_STORE_NOISE_CAT})\\b`, 'i'),
@@ -76,19 +76,19 @@ const EXTRA_PRODUCT_STORES = [
     }
   },
   {
-    key: 'florist_flower_products',
-    matchRe: /\b(florists?|flower\s*(?:shops?|stores?|markets?|boutiques?|deliver(?:y|ies))|bouquets?|blumenladen|fleuristes?)\b/i,
-    label: 'Florists & Flower Shops',
-    strictFilterRe: /\b(florists?|flowers?|bouquets?|florals?|garlands?|blumen\w*|fleurist\w*|ferns\s*n\s*petals|interflora)\b/i,
-    rejectCategoryRe: new RegExp(`\\b(${COMMON_STORE_NOISE_CAT}|plant\\s*nursery|garden\\s*cent(?:er|re)|restaurants?|hotels?)\\b`, 'i'),
-    rejectRe: /\b(computer|laptop|mobile|hospital|clinic|pharmacy|hardware|paint|supermarket|restaurant|auto|flour\s*mill)\b/i,
+    key: 'clothing_apparel_stores',
+    matchRe: /\b(clothing|clothes|apparel|garments?|sarees?|saris?|lehengas?|kurtas?|abayas?|thobes?|hijabs?|bridal\s*wear|fashion\s*(?:stores?|shops?|boutiques?)|boutiques?|shoes|footwear|sneakers?|menswear|womenswear|ethnic\s*wear)\b/i,
+    label: 'Clothing, Saree, Apparel & Footwear Stores',
+    strictFilterRe: /\b(cloth\w*|apparel|garments?|fashions?|boutiques?|sarees?|saris?|lehengas?|abayas?|thobes?|hijabs?|ethnics?|bridal\s*wear|menswear|womenswear|tailors?|textiles?|shoes?|footwears?|sneakers?|silks?|handlooms?|kalamandir|pothys|zara|h&m|uniqlo|nike|adidas)\b/i,
+    rejectCategoryRe: new RegExp(`\\b(${COMMON_STORE_NOISE_CAT}|electronics?\\s*store|hardware\\s*store|furniture\\s*store|jewel\w*)\\b`, 'i'),
+    rejectRe: /\b(computer|laptop|mobile\s*phone|smartphone|appliance|furniture|supermarket|grocery|hospital|clinic|pharmacy|hardware|paint|tile|jewel|gold\s*bullion)\b/i,
     byCountry: {
-      IN: ['Florists & Fresh Flower Boutiques', 'Wedding Garland & Floral Decor Shops', 'Same-Day Bouquet & Flower Delivery'],
-      US: ['Florists & Flower Shops', 'Wedding Floral Designers', 'Same-Day Bouquet Delivery Shops'],
-      GB: ['Independent Florists & Flower Shops', 'Bespoke Wedding Florists', 'Covent & High Street Florists'],
-      AU: ['Florists & Botanical Studios', 'Same-Day Flower Delivery Studios', 'Wedding Floral Designers'],
-      AE: ['Luxury Flower Boutiques', 'Roses, Bouquet & Event Florists', 'Same-Day Floral Delivery'],
-      default: ['Florists & Flower Shops', 'Fresh Bouquet Boutiques', 'Wedding & Event Florists']
+      IN: ['Saree & Ethnic Wear Showrooms', 'Readymade Garments & Apparel Stores', 'Designer Fashion Boutiques', 'Footwear & Shoe Showrooms'],
+      US: ['Apparel & Clothing Stores', 'Fashion Boutiques & Designer Wear', 'Shoe & Sneaker Retailers', 'Menswear & Bridal Boutiques'],
+      GB: ['Fashion Boutiques & Clothing Shops', 'Menswear & Tailoring Stores', 'Shoe Shops & Footwear Retailers'],
+      AU: ['Fashion & Apparel Boutiques', 'Clothing & Surfwear Stores', 'Footwear & Shoe Retailers'],
+      AE: ['Luxury Fashion & Abaya Boutiques', 'Textiles, Suits & Tailoring Stores', 'Designer Footwear & Leather Stores'],
+      default: ['Clothing & Apparel Stores', 'Designer Fashion Boutiques', 'Footwear & Shoe Showrooms']
     }
   },
   {

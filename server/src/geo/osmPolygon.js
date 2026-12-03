@@ -51,20 +51,23 @@ function clampNodeBbox(lat, lng, rawBbox, type, importance = 0) {
   return bboxMetrics([lat - capDeg, lat + capDeg, lng - capDeg * 1.1, lng + capDeg * 1.1]);
 }
 
-function scoreNominatimHit(hit) {
+function scoreNominatimHit(hit, allowAdminDistrict = false) {
   const type = String(hit?.addresstype || hit?.type || '').toLowerCase();
-  if (type === 'state' || type === 'country' || type === 'state_district' || type === 'county') return -100;
+  if (type === 'state' || type === 'country') return -100;
+  if (!allowAdminDistrict && (type === 'state_district' || type === 'county')) return -100;
   const bb = Array.isArray(hit?.boundingbox) ? hit.boundingbox.map(Number) : null;
-  if (!bb || bb.length !== 4) return -50;
+  if (!bb || bb.length !== 4 || !bb.every(Number.isFinite)) return -50;
   const latSpan = Math.abs(bb[1] - bb[0]);
   const lngSpan = Math.abs(bb[3] - bb[2]);
-  if (latSpan > 0.9 || lngSpan > 0.9) return -40;
+  const maxSpan = allowAdminDistrict ? 2.2 : 0.9;
+  if (latSpan > maxSpan || lngSpan > maxSpan) return -40;
 
   let score = Number(hit.importance || 0.2) * 10;
   const geoType = hit?.geojson?.type;
   if (hit.osm_type === 'relation' && (geoType === 'Polygon' || geoType === 'MultiPolygon')) score += 45;
   else if (hit.osm_type === 'way' && geoType === 'Polygon') score += 25;
   if (['city', 'municipality', 'local_authority', 'town'].includes(type)) score += 25;
+  if (allowAdminDistrict && (type === 'state_district' || type === 'county')) score += 18;
   if (!URBAN_TYPES.has(type) && hit.class !== 'boundary' && hit.class !== 'place') score -= 15;
   return score;
 }
@@ -99,8 +102,18 @@ function isPointInGeoJson(lat, lng, geojson) {
   return true;
 }
 
+const BOUNDARY_CACHE = new Map();
+const BOUNDARY_TTL_MS = 15 * 60 * 1000;
+
 async function resolveCityBoundary(city, countryCode = 'IN') {
   const cc = String(countryCode || 'IN').toLowerCase();
+  const isDistrictQuery = /\b(district|county|parish|shire)\b/i.test(String(city || ''));
+  const cacheKey = `${cc}:${String(city || '').trim().toLowerCase()}`;
+  const isCustomLocal = Boolean(process.env.NOMINATIM_URL && /127\.0\.0\.1:\d+/.test(process.env.NOMINATIM_URL) && !/:8089$/.test(process.env.NOMINATIM_URL));
+  if (!isCustomLocal) {
+    const cached = BOUNDARY_CACHE.get(cacheKey);
+    if (cached && cached.exp > Date.now()) return cached.val;
+  }
   try {
     const hits = await nominatimSearch({
       format: 'jsonv2',
@@ -109,15 +122,19 @@ async function resolveCityBoundary(city, countryCode = 'IN') {
       polygon_geojson: 1,
       polygon_threshold: '0.006',
       limit: 6
-    }, { timeoutMs: 5000, tag: 'nominatim-boundary' });
-    if (!Array.isArray(hits) || hits.length === 0) return null;
+    }, { timeoutMs: 5000, tag: 'nominatim-boundary', requirePolygon: true });
+    if (!Array.isArray(hits) || hits.length === 0) {
+      if (!isCustomLocal) BOUNDARY_CACHE.set(cacheKey, { val: null, exp: Date.now() + 3 * 60 * 1000 });
+      return null;
+    }
 
     const ranked = hits
-      .map((h) => ({ hit: h, score: scoreNominatimHit(h) }))
+      .map((h) => ({ hit: h, score: scoreNominatimHit(h, isDistrictQuery) }))
       .sort((a, b) => b.score - a.score);
     const best = ranked[0]?.score > -30 ? ranked[0].hit : hits[0];
     const lat = Number(best.lat);
     const lng = Number(best.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || !Array.isArray(best.boundingbox)) return null;
     const addrt = String(best.addresstype || best.type || '').toLowerCase();
     const importance = Number(best.importance || 0);
     const isPoly = best.geojson?.type === 'Polygon' || best.geojson?.type === 'MultiPolygon';
@@ -125,7 +142,7 @@ async function resolveCityBoundary(city, countryCode = 'IN') {
       ? bboxMetrics(best.boundingbox)
       : clampNodeBbox(lat, lng, best.boundingbox, addrt, importance);
 
-    return {
+    const out = {
       source: 'nominatim',
       displayName: best.name || city,
       osmType: best.osm_type,
@@ -134,6 +151,11 @@ async function resolveCityBoundary(city, countryCode = 'IN') {
       bounds,
       geojson: isPoly ? best.geojson : null
     };
+    if (!isCustomLocal) {
+      if (BOUNDARY_CACHE.size > 400) BOUNDARY_CACHE.clear();
+      BOUNDARY_CACHE.set(cacheKey, { val: out, exp: Date.now() + BOUNDARY_TTL_MS });
+    }
+    return out;
   } catch (_) {
     return null;
   }

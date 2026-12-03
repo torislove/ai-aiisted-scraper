@@ -61,39 +61,79 @@ async function fetchSidecarHtml(url, timeoutSec = 8) {
   }
 }
 
-// DuckDuckGo rate-limits its HTML endpoint after a few queries. Without this
-// breaker every zone worker waits on the 6 s timeout; with it, social dorks
-// become a fast no-op until the block lifts (10 min).
+// Short cooldown on DDG 429/challenge (45s instead of 10m), with direct + Startpage + Yahoo failover
 let ddgBlockedUntil = 0;
 let ddgProbe = null;
 
-// The three platforms run in parallel, so a single shared probe prevents three
-// simultaneous 4 s DDG timeouts per zone when the endpoint is rate-limited.
+async function directFetchSocialHtml(url, timeoutMs = 4500) {
+  try {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8' },
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    if (!res.ok) return '';
+    return await res.text();
+  } catch (_) {
+    return '';
+  }
+}
+
 async function ddgSearchHtml(url) {
   if (Date.now() < ddgBlockedUntil) return '';
   if (ddgProbe) return ddgProbe;
-  ddgProbe = fetchSidecarHtml(url, 3)
-    .then((html) => {
-      if (!html || !html.includes('result__a')) ddgBlockedUntil = Date.now() + 10 * 60 * 1000;
-      return html;
-    })
-    .finally(() => { ddgProbe = null; });
+  ddgProbe = (async () => {
+    let html = await fetchSidecarHtml(url, 4);
+    if (!html || !html.includes('result__a')) {
+      html = await directFetchSocialHtml(url, 4500);
+    }
+    if (!html || !html.includes('result__a')) ddgBlockedUntil = Date.now() + 45 * 1000;
+    return html || '';
+  })().finally(() => { ddgProbe = null; });
   return ddgProbe;
 }
 
 async function searchSocialEngineHtml(query) {
   return serpSemaphore.run(async () => {
-    // DDG only: Bing answers site: queries from datacenter IPs with unrelated
-    // cards (wallpapers for a site:instagram.com query), so it is not a usable
-    // fallback here — lead enrichment covers profile discovery instead.
+    const ddgLiteUrl = `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`;
+    const ddgLiteHtml = await fetchSidecarHtml(ddgLiteUrl, 4) || await directFetchSocialHtml(ddgLiteUrl, 4500);
+    if (ddgLiteHtml && ddgLiteHtml.includes('result-link')) return ddgLiteHtml;
     const ddgUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
-    return ddgSearchHtml(ddgUrl);
+    const ddgHtml = await ddgSearchHtml(ddgUrl);
+    if (ddgHtml && ddgHtml.includes('result__a')) return ddgHtml;
+    const spUrl = `https://www.startpage.com/sp/search?query=${encodeURIComponent(query)}`;
+    const spHtml = await fetchSidecarHtml(spUrl, 4) || await directFetchSocialHtml(spUrl, 4500);
+    if (spHtml && spHtml.includes('w-gl__result')) return spHtml;
+    const yahooUrl = `https://search.yahoo.com/search?p=${encodeURIComponent(query)}`;
+    return (await fetchSidecarHtml(yahooUrl, 4)) || (await directFetchSocialHtml(yahooUrl, 4500));
   });
 }
 
 function parseSocialCards(html) {
   const results = [];
   if (!html) return results;
+
+  if (html.includes('result-link')) {
+    const linkRe = /<a[^>]*href=["']([^"']+)["'][^>]*class=["']result-link["'][^>]*>([\s\S]*?)<\/a>/gi;
+    const snipRe = /<td[^>]*class=["']result-snippet["'][^>]*>([\s\S]*?)<\/td>/gi;
+    const snippets = [];
+    let sm;
+    while ((sm = snipRe.exec(html)) !== null) snippets.push(sm[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
+    let m;
+    let idx = 0;
+    while ((m = linkRe.exec(html)) !== null && idx < 30) {
+      let url = unwrapSerpUrl(m[1].replace(/&amp;/g, '&'));
+      if (url.includes('uddg=')) {
+        try {
+          const u = new URL(url.startsWith('//') ? `https:${url}` : (url.startsWith('/') ? `https://lite.duckduckgo.com${url}` : url)).searchParams.get('uddg');
+          if (u) url = decodeURIComponent(u);
+        } catch (_) {}
+      }
+      const title = m[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      if (title && url && /^https?:\/\//i.test(url)) results.push({ title, url, snippet: snippets[idx] || '' });
+      idx += 1;
+    }
+    if (results.length > 0) return results;
+  }
 
   if (html.includes('b_algo')) {
     const bingBlocks = html.split(/<li\s+class=["']b_algo["']/i);
@@ -145,6 +185,22 @@ function parseSocialCards(html) {
         });
       }
     }
+  }
+  if (html.includes('w-gl__result')) {
+    const blocks = html.split(/class=["'][^"']*\bw-gl__result\b[^"']*["']/i);
+    for (let i = 1; i < blocks.length; i++) {
+      const b = blocks[i].slice(0, 2000);
+      const linkMatch = b.match(/<a[^>]*href=["'](https?:\/\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
+      const snipMatch = b.match(/class=["'][^"']*\bw-gl__description\b[^"']*["'][^>]*>([\s\S]*?)<\/p>/i);
+      if (linkMatch) {
+        results.push({
+          rawUrl: linkMatch[1],
+          title: linkMatch[2].replace(/<[^>]+>/g, '').trim(),
+          snippet: snipMatch ? snipMatch[1].replace(/<[^>]+>/g, '').trim() : ''
+        });
+      }
+    }
+    return results;
   }
   return results;
 }

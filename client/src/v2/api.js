@@ -196,6 +196,12 @@ export async function getScrapeJobs() {
   return data;
 }
 
+export async function getScrapeJobStatus(sessionId) {
+  if (!sessionId) return null;
+  const { data } = await client.get(`/scrape/jobs/${encodeURIComponent(sessionId)}`);
+  return data;
+}
+
 export async function startOmni(payload) {
   const { data } = await client.post('/scrape/omni', payload);
   return data;

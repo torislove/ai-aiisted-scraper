@@ -259,6 +259,24 @@ const AUTHORITATIVE_ANGEL_ECOSYSTEMS = {
       entityType: 'establishment',
       practitionerTitle: 'Sovereign Tech Ecosystem'
     }
+  ],
+  CA: [
+    { name: 'Maple Leaf Angels', city: 'Toronto', locality: 'Downtown Toronto', address: 'Toronto, ON, Canada', phone: '+1 416 593 1111', email: 'info@mapleleafangels.com', website: 'https://mapleleafangels.com', category: 'Angel investor network', entityType: 'establishment', practitionerTitle: 'Canadian Angel Group' }
+  ],
+  DE: [
+    { name: 'BAND Business Angels Deutschland', city: 'Berlin', locality: 'Mitte', address: 'Berlin, Germany', phone: '+49 201 8941560', email: 'band@business-angels.de', website: 'https://www.business-angels.de', category: 'Angel investor network', entityType: 'establishment', practitionerTitle: 'German Angel Network' }
+  ],
+  FR: [
+    { name: 'France Angels', city: 'Paris', locality: 'Paris', address: 'Paris, France', phone: '+33 1 40 20 99 00', email: 'contact@franceangels.org', website: 'https://www.franceangels.org', category: 'Angel investor federation', entityType: 'establishment', practitionerTitle: 'French Angel Network' }
+  ],
+  IE: [
+    { name: 'Halo Business Angel Network (HBAN)', city: 'Dublin', locality: 'Dublin', address: 'Dublin, Ireland', phone: '+353 1 669 8500', email: 'info@hban.org', website: 'https://www.hban.org', category: 'Angel investor network', entityType: 'establishment', practitionerTitle: 'All-Island Angel Network' }
+  ],
+  NZ: [
+    { name: 'Angel Association New Zealand', city: 'Auckland', locality: 'Auckland CBD', address: 'Auckland, New Zealand', phone: '+64 4 470 8490', email: 'info@angelassociation.co.nz', website: 'https://www.angelassociation.co.nz', category: 'Angel investor network', entityType: 'establishment', practitionerTitle: 'NZ Angel Association' }
+  ],
+  SG: [
+    { name: 'BANSEA Business Angel Network', city: 'Singapore', locality: 'Central Singapore', address: 'Singapore', phone: '+65 6535 1234', email: 'info@bansea.org', website: 'https://www.bansea.org', category: 'Angel investor network', entityType: 'establishment', practitionerTitle: 'ASEAN Angel Network' }
   ]
 };
 

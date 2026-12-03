@@ -42,6 +42,13 @@ db.exec(`
     PRIMARY KEY (user_id, session_id),
     FOREIGN KEY (user_id, idempotency_key) REFERENCES search_reservations(user_id, idempotency_key)
   );
+  CREATE TABLE IF NOT EXISTS plan_quotas (
+    user_id TEXT PRIMARY KEY,
+    plan_id TEXT NOT NULL,
+    remaining_scrapes INTEGER NOT NULL,
+    expires_at TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS search_resume_requests (
     user_id TEXT NOT NULL,
     source_session_id TEXT NOT NULL,
@@ -87,17 +94,32 @@ function countFromUser(value, fallback) {
   return Number.isFinite(count) ? Math.min(fallback, Math.max(0, Math.floor(count))) : fallback;
 }
 
-const PAID_PLANS = new Set([
-  'hourly',
-  'sprint_5h',
-  'weekly',
-  'pro',
-  'enterprise',
-  'premium_server',
-  'pack_5_scrapes',
-  'pack_20_scrapes',
-  'pack_100_scrapes'
-]);
+const PAID_PLAN_SPECS = {
+  hourly: { scrapes: 5, durationMs: 3600_000 },
+  pass_1h: { scrapes: 5, durationMs: 3600_000 },
+  sprint_5h: { scrapes: 20, durationMs: 5 * 3600_000 },
+  pass_5h: { scrapes: 20, durationMs: 5 * 3600_000 },
+  weekly: { scrapes: 80, durationMs: 7 * 86400_000 },
+  pass_1w: { scrapes: 80, durationMs: 7 * 86400_000 },
+  pro: { scrapes: 40, durationMs: 30 * 86400_000 },
+  enterprise: { scrapes: 150, durationMs: 30 * 86400_000 },
+  premium_server: { scrapes: 500, durationMs: 30 * 86400_000 },
+  pack_5_scrapes: { scrapes: 5, durationMs: 0 },
+  pack_20_scrapes: { scrapes: 20, durationMs: 0 },
+  pack_100_scrapes: { scrapes: 100, durationMs: 0 }
+};
+
+function isStrictQuotaActive() {
+  if (process.env.NODE_ENV === 'production' || process.env.ENFORCE_LOCAL_QUOTA === '1') return true;
+  try {
+    const siteConfigStore = require('./siteConfigStore');
+    return Boolean(siteConfigStore.getSiteConfig()?.pricing?.strictQuotaMode);
+  } catch (_) {
+    return false;
+  }
+}
+
+const PAID_PLANS = new Set(Object.keys(PAID_PLAN_SPECS));
 
 function reserve(user, { edition = 'client', idempotencyKey = '' } = {}) {
   const userId = String(user?.id || user?.uid || '').trim();
@@ -109,9 +131,10 @@ function reserve(user, { edition = 'client', idempotencyKey = '' } = {}) {
   const now = new Date().toISOString();
   const plan = String(user.plan || 'starter').toLowerCase();
   const admin = user.role === 'admin' || user.role === 'superadmin';
-  const localDevUnlimited = process.env.NODE_ENV !== 'production' && process.env.ENFORCE_LOCAL_QUOTA !== '1';
+  const localDevUnlimited = !isStrictQuotaActive();
   const paid = PAID_PLANS.has(plan) || localDevUnlimited;
   const trial = !admin && !paid;
+  const strictPaid = !admin && !localDevUnlimited && PAID_PLANS.has(plan);
   const allowance = db.prepare('SELECT * FROM search_allowances WHERE user_id=?').get(userId);
   const start = Date.parse(user.trialStartedAt || allowance?.trial_started_at || now);
   const expires = Date.parse(user.trialExpiresAt || allowance?.trial_expires_at || (Number.isFinite(start) ? start + 15 * 86400000 : NaN));
@@ -152,7 +175,8 @@ function reserve(user, { edition = 'client', idempotencyKey = '' } = {}) {
 
       const row = db.prepare('SELECT client_remaining, master_remaining FROM search_allowances WHERE user_id=?').get(userId);
       const field = lane === 'master' ? 'master_remaining' : 'client_remaining';
-      remaining = countFromUser(row?.[field], 0);
+      const ceiling = lane === 'master' ? STARTER_MASTER_SAMPLES : STARTER_CLIENT_SEARCHES;
+      remaining = Number.isFinite(Number(row?.[field])) ? Math.min(ceiling, Math.max(0, Math.floor(Number(row[field])))) : 0;
       if (remaining <= 0) {
         const reason = lane === 'master' ? 'master_samples_exhausted' : 'client_searches_exhausted';
         throw Object.assign(new Error(lane === 'master' ? 'Your Starter Master sample allowance is exhausted.' : 'Your 5 Starter Client searches are used.'), {
@@ -160,6 +184,32 @@ function reserve(user, { edition = 'client', idempotencyKey = '' } = {}) {
         });
       }
       db.prepare(`UPDATE search_allowances SET ${field}=?, updated_at=? WHERE user_id=?`).run(remaining - 1, now, userId);
+    } else if (strictPaid) {
+      const spec = PAID_PLAN_SPECS[plan];
+      const existing = db.prepare('SELECT * FROM plan_quotas WHERE user_id=?').get(userId);
+      const defaultExp = spec.durationMs > 0 ? new Date(Date.now() + spec.durationMs).toISOString() : '';
+      let qRow = existing;
+      if (!qRow || qRow.plan_id !== plan) {
+        const initRem = Number.isFinite(Number(user.scrapesRemaining)) ? Math.max(0, Number(user.scrapesRemaining)) : spec.scrapes;
+        const initExp = user.planExpiresAt || defaultExp;
+        db.prepare(`INSERT INTO plan_quotas(user_id, plan_id, remaining_scrapes, expires_at, updated_at)
+          VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(user_id) DO UPDATE SET plan_id=excluded.plan_id, remaining_scrapes=excluded.remaining_scrapes, expires_at=excluded.expires_at, updated_at=excluded.updated_at`)
+          .run(userId, plan, initRem, initExp, now);
+        qRow = db.prepare('SELECT * FROM plan_quotas WHERE user_id=?').get(userId);
+      }
+      if (qRow.expires_at && Date.parse(qRow.expires_at) <= Date.now()) {
+        throw Object.assign(new Error(`Your ${plan.replace(/_/g, ' ')} window has expired. Renew or upgrade your plan to continue.`), {
+          statusCode: 403, reason: 'plan_expired', upgradeRequired: true
+        });
+      }
+      remaining = Math.max(0, Number(qRow.remaining_scrapes || 0));
+      if (remaining <= 0) {
+        throw Object.assign(new Error(`You have used all ${spec.scrapes} scrapes in your ${plan.replace(/_/g, ' ')} allowance.`), {
+          statusCode: 403, reason: 'plan_scrapes_exhausted', upgradeRequired: true
+        });
+      }
+      db.prepare('UPDATE plan_quotas SET remaining_scrapes=?, updated_at=? WHERE user_id=?').run(remaining - 1, now, userId);
     }
 
     db.prepare(`INSERT INTO search_reservations
@@ -186,7 +236,7 @@ function reserveResume(user, { edition = 'client', idempotencyKey = '', sourceSe
   if (!key || !sourceId) throw Object.assign(new Error('A source sweep and idempotency key are required to resume.'), { statusCode: 400 });
   const plan = String(user?.plan || 'starter').toLowerCase();
   const admin = user?.role === 'admin' || user?.role === 'superadmin';
-  const localDevUnlimited = process.env.NODE_ENV !== 'production' && process.env.ENFORCE_LOCAL_QUOTA !== '1';
+  const localDevUnlimited = !isStrictQuotaActive();
   const bypassStrictResume = admin || PAID_PLANS.has(plan) || localDevUnlimited;
   const source = findAcceptedBySession(userId, sourceId, lane) || (bypassStrictResume ? { trial: false, limits: {} } : null);
   if (!source) throw Object.assign(new Error('Only a previously accepted sweep in this workspace can be resumed.'), { statusCode: 403 });
@@ -268,6 +318,9 @@ function release(userId, key) {
       const ceiling = row.edition === 'master' ? STARTER_MASTER_SAMPLES : STARTER_CLIENT_SEARCHES;
       db.prepare(`UPDATE search_allowances SET ${field}=MIN(?, ${field}+1), updated_at=? WHERE user_id=?`)
         .run(ceiling, new Date().toISOString(), cleanId);
+    } else {
+      db.prepare('UPDATE plan_quotas SET remaining_scrapes=remaining_scrapes+1, updated_at=? WHERE user_id=?')
+        .run(new Date().toISOString(), cleanId);
     }
     db.prepare("UPDATE search_reservations SET status='released', updated_at=? WHERE user_id=? AND idempotency_key=?")
       .run(new Date().toISOString(), cleanId, cleanKey);

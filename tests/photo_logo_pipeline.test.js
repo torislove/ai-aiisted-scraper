@@ -17,9 +17,9 @@ console.log('--- Running Photo & Logo Pipeline Tests ---');
   };
   const lead1 = normalizeLead(rawWithPhoto, 'gmap_direct_rpc');
   assert.strictEqual(lead1.photo, rawWithPhoto.photo, 'Photo URL should match raw photo');
-  assert.ok(lead1.logo.includes('google.com/s2/favicons?domain=sentinicityhospital.com'), 'Logo should use Google S2 favicon for domain');
+  assert.strictEqual(lead1.logo, rawWithPhoto.photo, 'Logo should avoid external Google S2 proxy and fall back cleanly to venue photo');
   assert.ok(lead1.photos.includes(rawWithPhoto.photo), 'Photos array should contain primary photo');
-  console.log('✓ Test 1 Passed: Contract normalized photo and generated Google S2 favicon logo.');
+  console.log('✓ Test 1 Passed: Contract normalized photo and authentic fallback logo.');
 }
 
 // 2. Contract Fallback when no website is provided

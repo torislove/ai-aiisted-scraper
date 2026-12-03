@@ -27,6 +27,24 @@ const REGISTRY_DOMAINS_BY_COUNTRY = {
   AE: [
     { host: 'okadoc.com', source: 'ae_okadoc_registry', label: 'DHA / MoHAP Practitioner AE' },
     { host: 'medarabia.com', source: 'ae_medarabia_registry', label: 'UAE Medical Directory' }
+  ],
+  CA: [
+    { host: 'ratemds.com', source: 'ca_ratemds_registry', label: 'CPSO / RateMDs CA Practitioner' }
+  ],
+  DE: [
+    { host: 'jameda.de', source: 'de_jameda_registry', label: 'Jameda DE Arztverzeichnis' }
+  ],
+  FR: [
+    { host: 'doctolib.fr', source: 'fr_doctolib_registry', label: 'Doctolib FR Praticien' }
+  ],
+  IE: [
+    { host: 'whatclinic.com', source: 'ie_whatclinic_registry', label: 'WhatClinic IE Practitioner' }
+  ],
+  NZ: [
+    { host: 'healthpoint.co.nz', source: 'nz_healthpoint_registry', label: 'Healthpoint NZ Practitioner' }
+  ],
+  SG: [
+    { host: 'healthhub.sg', source: 'sg_healthhub_registry', label: 'HealthHub SG Specialist' }
   ]
 };
 
@@ -63,25 +81,49 @@ async function scrapeIntlPractitioners({
   for (const reg of sources) {
     if (signal?.aborted || collected.length >= maxResults) break;
     const q = `site:${reg.host} "${category}" "${cleanCity}"`;
-    const searchUrl = `https://www.bing.com/search?q=${encodeURIComponent(q)}&count=15`;
+    const urls = [
+      `https://www.bing.com/search?q=${encodeURIComponent(q)}&count=15`,
+      `https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`
+    ];
 
     try {
-      const res = await fetch(searchUrl, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
-          'Accept': 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
-          'Accept-Language': 'en-US,en;q=0.9'
-        },
-        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(5500)]) : AbortSignal.timeout(5500)
-      });
-
-      if (!res.ok) {
-        console.warn(`[IntlRegistry:${cc}] HTTP ${res.status} for ${reg.host}`);
-        continue;
+      let html = '';
+      for (const searchUrl of urls) {
+        if (signal?.aborted) break;
+        const sidecarBase = (process.env.TLS_SIDECAR_URL || 'http://127.0.0.1:5003').replace(/\/+$/, '');
+        try {
+          const sRes = await fetch(`${sidecarBase}/fetch`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url: searchUrl, timeout: 6, unwrap: true }),
+            signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(7500)]) : AbortSignal.timeout(7500)
+          });
+          if (sRes.ok) {
+            const j = await sRes.json();
+            if (j?.text && (j.text.includes('b_algo') || j.text.includes('result__a'))) {
+              html = j.text;
+              break;
+            }
+          }
+        } catch (_) {}
+        const res = await fetch(searchUrl, {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
+            'Accept': 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
+            'Accept-Language': 'en-US,en;q=0.9'
+          },
+          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(5500)]) : AbortSignal.timeout(5500)
+        }).catch(() => null);
+        if (res && res.ok) {
+          const txt = await res.text();
+          if (txt && (txt.includes('b_algo') || txt.includes('result__a'))) {
+            html = txt;
+            break;
+          }
+        }
       }
-
-      const html = await res.text();
-      const blocks = html.split(/<li class="b_algo"[^>]*>/i);
+      if (!html) continue;
+      const blocks = html.includes('b_algo') ? html.split(/<li class="b_algo"[^>]*>/i) : html.split(/result__body/i);
       for (let i = 1; i < blocks.length && collected.length < maxResults; i++) {
         if (signal?.aborted) break;
         const block = blocks[i];

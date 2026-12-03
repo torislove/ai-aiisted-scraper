@@ -77,7 +77,7 @@ function LeadTableRow({
       <td style={{ width: 44, padding: '12px 10px', verticalAlign: 'middle' }} onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
           <GripVertical size={12} color="#94a3b8" style={{ cursor: 'grab', flexShrink: 0 }} title="Drag onto a folder" />
-          <input type="checkbox" checked={selected} onChange={onToggleSelect} aria-label={`Select ${cleanTitle}`} />
+          <input id={`lead-row-cb-${rowKey}`} name="selectedLead" type="checkbox" checked={selected} onChange={onToggleSelect} aria-label={`Select ${cleanTitle}`} />
         </div>
       </td>
 
@@ -98,6 +98,9 @@ function LeadTableRow({
               <MapPin size={11} color="#d97706" style={{ flexShrink: 0 }} />
               <span>{leadAddress}</span>
               {vendor.locality && <em>{vendor.locality}</em>}
+              {vendor.zone && String(vendor.zone).toLowerCase() !== String(vendor.locality || '').toLowerCase() && (
+                <em title="Scraped Zone">{vendor.zone}</em>
+              )}
               {vendor.district && <em>{vendor.district}</em>}
               {distKm != null && distKm <= 500 && <em>{distKm} km</em>}
             </div>

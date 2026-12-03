@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createLiveStream } from '../liveStream';
-import { streamUrl, fallbackStreamUrl, getHealth, startAuto, stopAllScrapes, setActiveStreamSessionId, getActiveStreamSessionId } from '../api';
+import { streamUrl, fallbackStreamUrl, getHealth, getScrapeJobStatus, startAuto, stopAllScrapes, setActiveStreamSessionId, getActiveStreamSessionId } from '../api';
 
 /**
  * useSweepStream.js
@@ -34,8 +34,11 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
 
   const finalizeIfTerminal = useCallback((payload) => {
     const st = String(payload?.status || '').toLowerCase();
-    if (st !== 'stopped' && st !== 'complete' && st !== 'completed' && st !== 'error') return;
+    if (st !== 'stopped' && st !== 'complete' && st !== 'completed' && st !== 'target_reached' && st !== 'error') return;
     setScanning(false);
+    setStopping(false);
+    stoppingRef.current = false;
+    setActivePoint((prev) => (prev ? { ...prev, activeWorkers: [] } : null));
     const doneKey = `${payload?.sessionId || 'active'}:${st}`;
     if (lastDoneKeyRef.current === doneKey) return;
     lastDoneKeyRef.current = doneKey;
@@ -81,6 +84,7 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
       es.addEventListener('session_expired', (e) => {
         try {
           const info = JSON.parse(e.data || '{}');
+          if (startPendingRef.current) return;
           if (!info.sessionId || activeSessionIdRef.current === String(info.sessionId)) {
             activeSessionIdRef.current = '';
             setActiveStreamSessionId('');
@@ -157,12 +161,61 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
     };
   }, [checkServerHealth, finalizeIfTerminal]);
 
-  // Start new sweep (passes optional subcategories, zoneMode, and custom selectedZones)
-  const startSweep = useCallback(async ({ query, city, country = 'IN', strategy = 'smart', zoneMode = 'smart', selectedZones, subcategories, fastSweep = true, sessionName = '', startZoneIndex = 0, locationMeta, sessionId, resumeSessionId, resumeFolderId }) => {
+  // Authoritative 2s status reconciliation poll while scanning so zone progress & auto-stop never stall on missed SSE
+  useEffect(() => {
+    if (!scanning) return undefined;
+    let cancelled = false;
+    const syncJob = async () => {
+      const sid = activeSessionIdRef.current;
+      if (!sid || startPendingRef.current) return;
+      try {
+        const job = await getScrapeJobStatus(sid);
+        if (cancelled || !mountedRef.current || !job?.ok) return;
+        setSweepProgress((prev) => ({ ...prev, ...job }));
+        if (job.currentZone || (Array.isArray(job.activeWorkers) && job.activeWorkers.length > 0)) {
+          const w0 = job.activeWorkers?.[0];
+          setActivePoint((prev) => ({
+            ...(prev || {}),
+            name: w0?.name || job.currentZone || prev?.name || '',
+            zoneIndex: w0?.zoneIndex || prev?.zoneIndex || 0,
+            totalZones: job.totalMandalsAcrossAll || prev?.totalZones || 0,
+            completedZones: job.overallCompletedMandals ?? prev?.completedZones ?? 0,
+            stage: w0?.stage || prev?.stage || '',
+            activeWorkers: job.activeWorkers || [],
+            recentZones: job.recentZones || prev?.recentZones || [],
+            cityEtaSec: job.cityEtaSec
+          }));
+        }
+        if (['complete', 'completed', 'target_reached', 'stopped', 'error'].includes(String(job.status || '').toLowerCase())) {
+          finalizeIfTerminal(job);
+        }
+      } catch (_) { /* transient network error */ }
+    };
+    const timer = setInterval(syncJob, 2000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [scanning, finalizeIfTerminal]);
+
+  // Start new sweep (passes optional subcategories, zoneMode, targetLeads, and custom selectedZones)
+  const startSweep = useCallback(async ({ query, city, country = 'IN', strategy = 'smart', zoneMode = 'smart', selectedZones, subcategories, targetLeads = 0, fastSweep = true, sessionName = '', startZoneIndex = 0, locationMeta, sessionId, resumeSessionId, resumeFolderId }) => {
     try {
       lastDoneKeyRef.current = '';
       startPendingRef.current = true;
       setScanning(true);
+      setStopping(false);
+      setActivePoint(null);
+      setSweepProgress({
+        current: Number(startZoneIndex || 0),
+        total: 0,
+        overallCompletedMandals: Number(startZoneIndex || 0),
+        totalMandalsAcrossAll: 0,
+        maxLeads: Number(targetLeads) || 0,
+        vendorsFound: 0,
+        recentZones: [],
+        speed: '0/min'
+      });
       const requestedSessionId = sessionId || resumeSessionId;
       if (requestedSessionId) {
         activeSessionIdRef.current = String(requestedSessionId);
@@ -171,7 +224,6 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
         activeSessionIdRef.current = '';
         setActiveStreamSessionId('');
       }
-      try { streamRef.current?.reconnect(); } catch (_) {}
       const generatedRequestId = sessionId || [Date.now(), Math.random().toString(36).slice(2, 10)].join('-');
       const resumeSourceId = resumeFolderId || resumeSessionId;
       const idempotencyKey = resumeSourceId
@@ -185,6 +237,7 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
         zoneMode,
         selectedZones: Array.isArray(selectedZones) && selectedZones.length > 0 ? selectedZones : undefined,
         subcategories: Array.isArray(subcategories) && subcategories.length > 0 ? subcategories : undefined,
+        targetLeads: Number(targetLeads) > 0 ? Number(targetLeads) : 0,
         fastSweep,
         startZoneIndex: Number(startZoneIndex || 0),
         name: sessionName || `${query} in ${city}`,
@@ -201,9 +254,17 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
         const sid = res.sessionId || res.runId;
         activeSessionIdRef.current = String(sid);
         setActiveStreamSessionId(sid);
-        if (sid !== sessionId) {
-          try { streamRef.current?.reconnect(); } catch (_) {}
-        }
+        setSweepProgress((prev) => ({
+          ...prev,
+          sessionId: sid,
+          status: 'running',
+          overallCompletedMandals: Number(startZoneIndex || 0),
+          totalMandalsAcrossAll: Number(res.totalZones || prev.totalMandalsAcrossAll || 0),
+          currentZone: res.zones?.[Number(startZoneIndex || 0)]?.name || prev.currentZone || '',
+          zones: Array.isArray(res.zones) ? res.zones : prev.zones,
+          maxLeads: Number(targetLeads) || 0
+        }));
+        try { streamRef.current?.reconnect(); } catch (_) {}
       }
       return res;
     } catch (err) {
@@ -241,13 +302,13 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
       }
       const result = await stopAllScrapes(sessionId || '');
       if (result?.ok === false) throw new Error(result.error || 'The server could not stop this sweep.');
-      setScanning(false);
+      finalizeIfTerminal({ sessionId: sessionId || result?.sessionId, status: result?.status || 'stopped', serverConfirmed: true });
       return result;
     } finally {
       stoppingRef.current = false;
       setStopping(false);
     }
-  }, [currentRun]);
+  }, [currentRun, finalizeIfTerminal]);
 
   return {
     sseStatus,

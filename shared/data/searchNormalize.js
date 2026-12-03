@@ -50,6 +50,7 @@ export const STATIC_WORD_TYPOS = {
   softwre: 'software companies', softwere: 'software companies', jewellry: 'jewellery', jwellery: 'jewellery', furinture: 'furniture',
   turmaric: 'turmeric', termaric: 'turmeric', tumeric: 'turmeric', turmairc: 'turmeric', paspu: 'pasupu', mirchi: 'chilli',
   chemcal: 'chemical', chemcals: 'chemicals', waterproffing: 'waterproofing', waterprofing: 'waterproofing',
+  oaint: 'paint', oaints: 'paints', pamt: 'paint', paintr: 'painters', florsit: 'florists', cafs: 'cafes', baks: 'banks',
   // Indian colloquials (single-word forms only — multi-word handled by CANONICAL_CATEGORIES)
   kirana: 'kirana', kirna: 'kirana', krana: 'kirana', kiryana: 'kirana',
   netralayam: 'eye hospitals', netralayas: 'eye hospitals',
@@ -76,7 +77,8 @@ export const STATIC_WORD_TYPOS = {
 };
 
 export const CITY_ALIASES = {
-  teanli: 'Tenali', tenali: 'Tenali', chilakaluripet: 'Chilakaluripet', chilakaluripeta: 'Chilakaluripet', chlkpet: 'Chilakaluripet',
+  teanli: 'Tenali', tenali: 'Tenali', chilakaluripet: 'Chilakaluripet', chilakaluripeta: 'Chilakaluripet', chilakluripet: 'Chilakaluripet', chilakluriper: 'Chilakaluripet', chilaklutipet: 'Chilakaluripet', chlkpet: 'Chilakaluripet',
+  palnadu: 'Palnadu District', paalnadu: 'Palnadu District', palanadu: 'Palnadu District', palnad: 'Palnadu District', narasaraopet: 'Narasaraopet', narsaraopet: 'Narasaraopet', sattenapalle: 'Sattenapalle', bapatla: 'Bapatla', bapatl: 'Bapatla',
   hyderbad: 'Hyderabad', hydrabad: 'Hyderabad', hyderabd: 'Hyderabad', hyd: 'Hyderabad', secunderbad: 'Secunderabad',
   vijaywada: 'Vijayawada', vijayawad: 'Vijayawada', vijaywda: 'Vijayawada',
   visakapatnam: 'Visakhapatnam', vishakapatnam: 'Visakhapatnam', vizag: 'Visakhapatnam',
@@ -107,7 +109,7 @@ const CANONICAL_CATEGORIES = [
   'software', 'digital marketing', 'logistics', 'packers and movers', 'warehousing',
   'fitness', 'gyms', 'yoga', 'events', 'wedding planners', 'photographers', 'catering',
   'veterinary', 'pet clinics', 'physiotherapy', 'pest control', 'interior design', 'architects', 'solar',
-  'turmeric', 'spices', 'mills', 'flour mills', 'chilli', 'paint', 'waterproofing', 'chemicals',
+  'turmeric', 'spices', 'mills', 'flour mills', 'chilli', 'paint', 'paints', 'paint store', 'paint stores', 'painters', 'waterproofing', 'chemicals', 'florists', 'cafes', 'banks', 'insurance', 'ayurveda', 'coaching', 'architects', 'hospital', 'clinic', 'doctor', 'dentist', 'school', 'college', 'pharmacy', 'chemist', 'supermarket', 'grocery', 'hardware', 'salon', 'gym', 'restaurant', 'hotel', 'lawyer', 'accountant', 'plumber', 'electrician',
   // Investment, Venture Capital & Financial categories
   'investors', 'investor', 'angel investors', 'angel investor', 'venture capital', 'private equity', 'seed funds', 'seed capital', 'family offices', 'wealth management', 'startup investors',
   // Individual medical & healthcare specialists
@@ -126,7 +128,7 @@ const CANONICAL_CATEGORIES = [
 export const ALL_KNOWN_CITIES = Array.from(
   new Set(
     COUNTRIES.flatMap((c) => c.cities || []).concat([
-      'Tenali', 'Chilakaluripet', 'Bapatla', 'Narasaraopet', 'Ongole', 'Machilipatnam', 'Gudivada',
+      'Tenali', 'Chilakaluripet', 'Palnadu', 'Palnadu District', 'Bapatla', 'Bapatla District', 'Narasaraopet', 'Sattenapalle', 'Macherla', 'Vinukonda', 'Piduguralla', 'Ongole', 'Machilipatnam', 'Gudivada', 'Toronto', 'Berlin', 'Paris', 'Dublin', 'Auckland', 'Singapore', 'Munich', 'Vancouver', 'Montreal', 'Calgary',
       'Texas', 'California', 'Florida', 'Illinois', 'Georgia', 'Washington', 'Arizona', 'Colorado', 'Massachusetts',
       'Andhra Pradesh', 'Telangana', 'Maharashtra', 'Karnataka', 'Tamil Nadu', 'Gujarat', 'Rajasthan', 'Kerala',
       'England', 'Scotland', 'Greater London', 'Greater Manchester', 'New South Wales', 'Victoria', 'Queensland',
@@ -176,7 +178,7 @@ const PROTECTED_MODIFIERS = new Set([
   'physician', 'physicians', 'pediatrician', 'pediatricians', 'photographer', 'photographers', 'photography', 'advocate', 'advocates',
   'lawyer', 'lawyers', 'attorney', 'attorneys', 'cpa', 'architect', 'space', 'spaces', 'working', 'coworking', 'hospital', 'hospitals', 'clinic', 'clinics', 'school', 'schools', 'college', 'colleges', 'mall', 'malls', 'hall', 'halls', 'stall', 'stalls', 'mill', 'mills', 'car', 'cars', 'auto', 'autos', 'tire', 'tires', 'tyre', 'tyres', 'tile', 'tiles', 'pipe', 'pipes', 'wire', 'wires', 'coat', 'paint', 'paints', 'roof', 'gate', 'gates', 'lock', 'locks', 'tool', 'tools', 'hotel', 'hotels', 'spice', 'spices', 'food', 'foods', 'shoe', 'shoes', 'part', 'parts', 'gear', 'gears', 'lamp', 'lamps', 'pump', 'pumps', 'fan', 'fans', 'tax', 'taxes', 'law', 'laws', 'bar', 'bars', 'inn', 'inns',
   'orthodontist', 'orthodontists', 'speciality', 'specialty', 'multispeciality', 'business', 'driving', 'culinary', 'aviation',
-  'robotics', 'acting', 'music', 'dance', 'swimming', 'martial', 'coding', 'language', 'labs', 'academy', 'academies', 'cloud', 'kitchen', 'kitchens', 'event', 'planner', 'planners', 'medical', 'supply', 'supplies', 'equipment', 'wedding', 'weddings', 'bridal', 'tiffin', 'xerox', 'maids', 'chiller', 'physio', 'tradie', 'tradies', 'sparkie', 'sparkies', 'chippy', 'chippie', 'chippies', 'conveyancer', 'conveyancers', 'chemist', 'chemists', 'glazier', 'glaziers', 'locksmith', 'locksmiths', 'roofer', 'roofers', 'towing', 'bail', 'bonds', 'dumpster', 'skip', 'strata', 'ndis', 'amer', 'tasheel', 'golden', 'visa', 'baqala', 'freezone', 'abaya', 'oud', 'souk', 'yacht', 'lube', 'oil', 'change', 'fitter', 'fitters', 'sweep', 'sweeps', 'drilling', 'borewell', 'arborist', 'lopping', 'podiatrist', 'chiropodist', 'caravan', 'scaffolding', 'airbnb'
+  'robotics', 'acting', 'music', 'dance', 'swimming', 'martial', 'coding', 'language', 'labs', 'academy', 'academies', 'cloud', 'kitchen', 'kitchens', 'event', 'planner', 'planners', 'medical', 'supply', 'supplies', 'equipment', 'wedding', 'weddings', 'bridal', 'tiffin', 'xerox', 'maids', 'chiller', 'physio', 'tradie', 'tradies', 'sparkie', 'sparkies', 'chippy', 'chippie', 'chippies', 'conveyancer', 'conveyancers', 'chemist', 'chemists', 'glazier', 'glaziers', 'locksmith', 'locksmiths', 'roofer', 'roofers', 'towing', 'bail', 'bonds', 'dumpster', 'skip', 'strata', 'ndis', 'amer', 'tasheel', 'golden', 'visa', 'baqala', 'freezone', 'abaya', 'oud', 'souk', 'yacht', 'lube', 'oil', 'change', 'fitter', 'fitters', 'sweep', 'sweeps', 'drilling', 'borewell', 'arborist', 'lopping', 'podiatrist', 'chiropodist', 'caravan', 'scaffolding', 'airbnb', 'care', 'gold', 'loan', 'loans'
 ]);
 
 function fuzzyMatchWord(token, candidates) {
@@ -191,12 +193,12 @@ function fuzzyMatchWord(token, candidates) {
     const candLow = cand.toLowerCase();
     const sameFirst = clean[0] === candLow[0] ? 0 : 1;
     const d = damerauLevenshtein(clean, candLow);
-    if (d > maxDist || (sameFirst !== 0 && clean.length <= 6)) continue;
+    if (d > maxDist || (sameFirst !== 0 && (d > 1 || clean.length !== candLow.length))) continue;
     let prefixLen = 0;
     while (prefixLen < clean.length && prefixLen < candLow.length && clean[prefixLen] === candLow[prefixLen]) prefixLen++;
-    const effectiveMax = clean.length >= 7 && prefixLen >= 2 ? 2 : 1;
-    if (d <= effectiveMax && sameFirst === 0) {
-      const score = d * 10 - prefixLen;
+    const effectiveMax = clean.length >= 7 && (prefixLen >= 2 || (d <= 2 && sameFirst === 0)) ? 2 : 1;
+    if (d <= effectiveMax) {
+      const score = d * 10 + sameFirst * 4 - prefixLen;
       if (score < bestScore) { bestScore = score; best = cand; }
     }
   }
@@ -307,11 +309,11 @@ export function strictParseSearchIntent(rawInput, currentCity = '') {
   text = text.replace(/\b(?:open\s+now|24\s*hours?|24\s*\/\s*7|near\s+me|with\s+phone\s*(?:number|no)?)\b/gi, ' ').replace(/\s+/g, ' ').trim();
   if (!text) return { q: '', c: '', rawQ: '', rawC: '', didCorrect: false, directives };
 
-  // 1. Strip sovereign country suffix if present (Main 5 + toggleable codes)
-  const delimCC = text.match(/(?:,\s*|\s*[·•|–—]\s*|\s+-\s+|\(\s*)(IN|US|GB|AU|AE|UK|UAE)\b/i);
-  const endCC = text.match(/[\s,]+(IN|US|GB|AU|AE|UK|UAE)$/i);
+  // 1. Strip sovereign country suffix if present (all 11 countries)
+  const delimCC = text.match(/(?:,\s*|\s*[·•|–—]\s*|\s+-\s+|\(\s*)(IN|US|GB|AU|AE|CA|DE|FR|IE|NZ|SG|UK|UAE)\b/i);
+  const endCC = text.match(/[\s,]+(IN|US|GB|AU|AE|CA|DE|FR|IE|NZ|SG|UK|UAE)$/i);
   const ccMatch = delimCC || endCC;
-  if (ccMatch) {
+  if (ccMatch && (ccMatch[1].toUpperCase() !== 'CA' || /\b(?:toronto|vancouver|montreal|calgary|ottawa|edmonton|canada)\b/i.test(text))) {
     text = text.replace(new RegExp(`(?:,\\s*|\\s*[·•|–—]\\s*|\\s+-\\s+|\\(\\s*)${ccMatch[1]}\\b`, 'ig'), ' ')
       .replace(new RegExp(`[\\s,]+${ccMatch[1]}$`, 'ig'), ' ').trim();
   }
@@ -348,6 +350,7 @@ export function strictParseSearchIntent(rawInput, currentCity = '') {
         let matched = false;
         for (let take = Math.min(3, parts.length - 1); take >= 1; take--) {
           const tail = parts.slice(-take).join(' ');
+          if (/^(?:on|in|at|near|for|of|by|to|from)\s+/i.test(tail)) continue;
           const norm = normalizeCityName(tail);
           if (norm.changed || ALL_KNOWN_CITIES.some((c) => c.toLowerCase() === norm.value.toLowerCase())) {
             rawQ = parts.slice(0, -take).join(' ');

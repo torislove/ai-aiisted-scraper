@@ -294,6 +294,7 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
                       <span className="login-input-icon"><User size={15} /></span>
                       <input
                         id="auth-name"
+                        name="name"
                         type="text"
                         className="login-input"
                         placeholder="e.g. Manoj Kumar"
@@ -309,6 +310,7 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
                       <span className="login-input-icon"><Building2 size={15} /></span>
                       <input
                         id="auth-company"
+                        name="company"
                         type="text"
                         className="login-input"
                         placeholder="Your business or agency"
@@ -327,6 +329,7 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
                   <span className="login-input-icon"><Mail size={15} /></span>
                   <input
                     id="auth-email"
+                    name="email"
                     type={isMaster ? 'text' : 'email'}
                     className="login-input"
                     placeholder={isMaster ? 'admin' : 'you@company.com'}
@@ -344,6 +347,7 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
                     <span className="login-input-icon"><KeyRound size={15} /></span>
                     <input
                       id="auth-code"
+                      name="resetCode"
                       type="text"
                       inputMode="numeric"
                       maxLength={6}
@@ -365,6 +369,7 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
                     <span className="login-input-icon"><LockKeyhole size={15} /></span>
                     <input
                       id="auth-password"
+                      name="password"
                       type={showPassword ? 'text' : 'password'}
                       className="login-input"
                       placeholder={mode === 'signin' ? 'Enter your password' : 'At least 8 characters (letters + numbers)'}
@@ -399,6 +404,8 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
                 <div className="login-row-between">
                   <label className="login-remember">
                     <input
+                      id="auth-remember"
+                      name="remember"
                       type="checkbox"
                       checked={remember}
                       onChange={e => setRemember(e.target.checked)}

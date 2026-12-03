@@ -36,10 +36,12 @@ SELECT DISTINCT ?name ?place ?geom WHERE {
   VALUES ?place { "city" "town" "village" "hamlet" "municipality" "suburb" "neighbourhood" "quarter" }
   ?osm osmkey:name ?name .
   ?osm geo:hasGeometry/geo:asWKT ?geom .
-  FILTER(geof:sfIntersects(?geom, "POLYGON((${w} ${s}, ${e} ${s}, ${e} ${n}, ${w} ${n}, ${w} ${s}))"^^geo:wktLiteral))
+  BIND(geof:latitude(?geom) AS ?lat)
+  BIND(geof:longitude(?geom) AS ?lon)
+  FILTER(?lat >= ${s} && ?lat <= ${n} && ?lon >= ${w} && ?lon <= ${e})
 } LIMIT 300`;
   try {
-    const data = await qleverQuery(sparql, { timeoutMs, tag: 'qlever-master' });
+    const data = await qleverQuery(sparql, { timeoutMs, tag: 'qlever-master', quiet: true });
     const towns = [];
     const mandals = [];
     for (const row of data?.results?.bindings || []) {

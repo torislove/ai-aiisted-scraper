@@ -123,7 +123,12 @@ function addClient(req, res, opts = {}) {
         }
       } else {
         const leads = store.getVendorsBySession(sessionId);
-        if (leads.length === 0 || leads.some((l) => String(l.ownerUserId || '') !== String(viewerId))) {
+        const sweepTsMatch = /^sweep_(\d+)_/i.exec(sessionId);
+        const isFreshStartupSession = Boolean(sweepTsMatch && (Date.now() - Number(sweepTsMatch[1])) < 30000);
+        if (leads.length > 0 && leads.some((l) => String(l.ownerUserId || '') !== String(viewerId))) {
+          expiredSessionId = sessionId;
+          sessionId = null;
+        } else if (leads.length === 0 && !isFreshStartupSession) {
           expiredSessionId = sessionId;
           sessionId = null;
         }

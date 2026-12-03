@@ -95,7 +95,11 @@ function attachSessionToFolder({ folderId, sessionId, query, city, country, tota
   const planned = Array.isArray(subcategoriesPlanned) ? subcategoriesPlanned.filter(Boolean) : [];
   if (existing) {
     if (sessionId && !existing.sessionIds.includes(sessionId)) existing.sessionIds.push(sessionId);
-    existing.subcategoriesPlanned = Array.from(new Set([...(existing.subcategoriesPlanned || []), ...planned]));
+    if (planned.length > 0 && status === 'running') {
+      existing.subcategoriesPlanned = Array.from(new Set(planned));
+    } else if (planned.length > 0) {
+      existing.subcategoriesPlanned = Array.from(new Set([...(existing.subcategoriesPlanned || []), ...planned]));
+    }
     existing.totalZones = Math.max(existing.totalZones || 1, Number(totalZones || 1));
     existing.completedZones = Math.max(existing.completedZones || 0, Number(completedZones || 0));
     if (isMaster) existing.isMaster = true;

@@ -29,13 +29,12 @@ import CockpitDossierDrawer from './components/dossier/CockpitDossierDrawer';
 import MissionCompleteDrawer from './components/popups/MissionCompleteDrawer';
 import { deepEnrichBatch } from './apiMaster';
 import { exportLeadsToVcf } from '../utils/whatsappCatalog';
-import { useUiTheme } from '@shared/ui/uiTheme';
 import { getSessions, deleteSession, deepEnrichVendor } from './api';
 import MasterOmniSearchBar from './components/MasterOmniSearchBar';
 import MobileBottomNav from '@shared/mobile/MobileBottomNav';
+import { openPublishContactsModal } from '@shared/ui/PublishContactsModal';
 
 export default function CommandCenter({ edition = EDITION_CONFIG }) {
-  const { isAurora } = useUiTheme();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialCountry = (searchParams.get('country') || 'IN').toUpperCase();
@@ -45,6 +44,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const [query, setQuery] = useState(initialQuery);
   const [city, setCity] = useState(initialCity);
   const [country, setCountry] = useState(initialCountry);
+  const [targetLeads, setTargetLeads] = useState(0);
   const [activeTab, setActiveTab] = useState('leads');
   const [enrichingVendor, setEnrichingVendor] = useState(false);
   const [hasExecutedSearch, setHasExecutedSearch] = useState(!IS_DESKTOP || Boolean(initialQuery && initialCity));
@@ -192,6 +192,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
         country: ccRun,
         selectedZones: chosenZones,
         subcategories: subs,
+        targetLeads: Number(overrideParams.targetLeads ?? targetLeads) || 0,
         locationMeta: overrideParams.locationMeta,
         sessionId: clientSid
       });
@@ -207,7 +208,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       }
       toast.error(err?.message || 'Master Fleet accepts only District or State searches.');
     }
-  }, [query, city, country, masterZones, stream, vault, scrapedFolders]);
+  }, [query, city, country, targetLeads, masterZones, stream, vault, scrapedFolders]);
 
   const handleStopSweep = useCallback(async () => {
     try {
@@ -228,6 +229,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
         query, location: city, country,
         selectedZones: masterZones.selectedZoneNames || undefined,
         subcategories: activeSubcategories,
+        targetLeads: Number(targetLeads) || 0,
         startZoneIndex: nextZoneIdx,
         resumeSessionId: activeSessionIdRef.current || undefined
       });
@@ -236,7 +238,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
     } catch (err) {
       toast.error(err?.message || 'Failed to resume Master sweep.');
     }
-  }, [query, city, country, masterZones, activeSubcategories, stream]);
+  }, [query, city, country, targetLeads, masterZones, activeSubcategories, stream]);
 
   useEffect(() => {
     if (autoStartRef.current || searchParams.get('autoStart') !== '1') return;
@@ -291,7 +293,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const isHeroMode = false;
 
   return (
-    <div className={`lp-canvas-bg lp-cockpit-shell ${isAurora ? 'lp-cockpit--pearl' : 'lp-cockpit--aurora'}`}>
+    <div className="lp-canvas-bg lp-cockpit-shell lp-cockpit--classic">
       <CommandCenterHeader
         navigate={navigate} activeTab={activeTab} setActiveTab={setActiveTab}
         effectiveRuns={scrapedFolders.folders.length ? scrapedFolders.folders : sessions}
@@ -310,16 +312,18 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       <main className="lp-cockpit-main lp-cockpit-main--master">
         <div className="lp-cockpit-split">
         <div className="lp-cockpit-left">
-          <div className={isAurora ? 'lp-cockpit-deck-pearl' : 'lp-cockpit-deck-aurora'}>
+          <div className="lp-cockpit-deck-classic">
             <CockpitMissionBar
               query={query} city={city} country={country}
               scanning={stream.scanning} stopping={stream.stopping}
+              targetLeads={targetLeads} onChangeTargetLeads={setTargetLeads}
               searchOpen={cockpitSearchOpen} onToggleSearch={() => setCockpitSearchOpen((v) => !v)}
               onNewSearch={handleNewSearch} onStopSweep={handleStopSweep}
               onExportCsv={() => vault.exportCsv(`${query}_${city}_leads.csv`)} isMaster
+              onPublishPage={() => openPublishContactsModal({ query, city, country, sessionId: activeSessionIdRef.current, leads: vault.filteredVendors })}
               searchBarSlot={
                 <MasterOmniSearchBar
-                  variant={isAurora ? 'pearl' : 'aurora'} query={query} setQuery={setQuery} city={city} setCity={setCity}
+                  variant="inline" query={query} setQuery={setQuery} city={city} setCity={setCity}
                   country={country} setCountry={setCountry} scanning={stream.scanning} onStop={handleStopSweep}
                   onStart={(subs, payload) => { setCockpitSearchOpen(false); handleStartSweep(subs, undefined, payload); }}
                 />
@@ -484,7 +488,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
         onClose={() => setMissionCompleteRun(null)}
       />
       <MobileBottomNav
-        mode="cockpit" tone={isAurora ? 'pearl' : 'dark'} activeTab={activeTab} leadsCount={vault.metrics.total}
+        mode="cockpit" tone="light" activeTab={activeTab} leadsCount={vault.metrics.total}
         onSelectTab={setActiveTab} onOpenFolders={() => setIsFoldersModalOpen(true)}
         onFocusSearch={() => { setCockpitSearchOpen(true); window.setTimeout(() => window.dispatchEvent(new Event('scraper:focus-search')), 60); }}
       />

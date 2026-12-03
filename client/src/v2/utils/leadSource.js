@@ -8,6 +8,12 @@
  */
 
 import { getAllDisplayPhones, resolveLeadCountry } from '../../utils/phoneClassify.js';
+import {
+  BRAND_NAME,
+  BRAND_URL,
+  getAutoOpenGoogleSheets,
+  launchCsvInGoogleSheets
+} from '@shared/utils/googleSheetsLauncher';
 
 const SOURCE_MAP = {
   'google-places': { key: 'google', label: 'Google Maps', short: 'Google Maps', tone: 'google' },
@@ -118,7 +124,7 @@ export function listLeadSources(leads) {
 }
 
 function csvCell(value) {
-  const text = value == null ? '' : String(value);
+  const text = String(value ?? '').replace(/\s*\r?\n+\s*/g, ', ').replace(/,\s*,+/g, ',').replace(/\t+/g, ' ').trim();
   return `"${text.replace(/"/g, '""')}"`;
 }
 
@@ -183,7 +189,8 @@ export function buildLeadCsv(leads, { city = '' } = {}) {
     'WhatsApp Link', 'Secondary / STD Phone', 'Email', 'All Emails', 'Website',
     'Instagram', 'Facebook', 'LinkedIn', 'YouTube',
     'Zone / Ward', 'Area', 'Address', 'City', 'State', 'Pincode', 'Country',
-    'Rating', 'Reviews', 'Google Maps Link', 'Scrape Source', 'Search Folder', 'CRM Stage'
+    'Rating', 'Reviews', 'Google Maps Link', 'Scrape Source', 'Search Folder', 'CRM Stage',
+    'Source Platform', 'Platform Link'
   ];
   const seenExport = new Set();
   const deduped = [];
@@ -303,13 +310,15 @@ export function buildLeadCsv(leads, { city = '' } = {}) {
         : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([lead.name, area, cityVal].filter(Boolean).join(', '))}`),
       source.label,
       lead.sessionId || '',
-      lead.crmStage || 'new'
+      lead.crmStage || 'new',
+      BRAND_NAME,
+      BRAND_URL
     ].map(csvCell).join(',');
   });
   return [headers.map(csvCell).join(','), ...rows].join('\r\n');
 }
 
-/** Trigger a browser download of the CSV built above. */
+/** Trigger a browser download of the CSV built above + optional Google Sheets auto-open. */
 export function downloadLeadCsv(leads, filename = `leads_${Date.now()}.csv`, options = {}) {
   const list = Array.isArray(leads) ? leads : [];
   if (!list.length) return false;
@@ -318,10 +327,23 @@ export function downloadLeadCsv(leads, filename = `leads_${Date.now()}.csv`, opt
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = filename.endsWith('.csv') ? filename : `${filename}.csv`;
+  const finalName = filename.endsWith('.csv') ? filename : `${filename}.csv`;
+  link.download = finalName;
   document.body.appendChild(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+  const shouldOpenSheets = options.openSheets === true
+    || (options.skipAutoSheets !== true && getAutoOpenGoogleSheets());
+  if (shouldOpenSheets && typeof window !== 'undefined') {
+    const win = window.open('about:blank', '_blank');
+    void launchCsvInGoogleSheets({
+      csvText: csv,
+      title: finalName.replace(/\.csv$/i, ''),
+      authToken: options.authToken || '',
+      targetWindow: win
+    });
+  }
   return true;
 }

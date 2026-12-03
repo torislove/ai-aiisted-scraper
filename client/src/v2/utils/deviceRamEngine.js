@@ -6,6 +6,7 @@
 
 import { isMobileDevice, getMobileRamProfile } from '@shared/utils/deviceDetect';
 import { spillLeadsToVault } from '@shared/utils/idbLeadVault';
+import { createBrowserRamPool, readBrowserMemoryTelemetry } from '@shared/utils/browserRamWorker';
 import { detectUserBrowser } from './browserDetect';
 import {
   EXTENSION_DOWNLOAD_URL,
@@ -125,9 +126,13 @@ export function detectDeviceHardware() {
 
   const mobileProfile = getMobileRamProfile({ ramGb, cpuCores, parallelZones });
 
+  const telemetry = readBrowserMemoryTelemetry();
   return {
     ramGb,
     freeRamGb: Number((ramGb * 0.52).toFixed(1)),
+    heapUsedMb: telemetry.heapUsedMb,
+    workerThreads: telemetry.workerThreads,
+    isAndroid: telemetry.isAndroid,
     cpuCores,
     cpuModel: '',
     cpuLoadPct: 0,
@@ -153,8 +158,10 @@ export async function enforceBoundedLeadMemory(leads = [], folderKey = 'default'
   return { activeLeads, spilledCount: saved || overflow.length };
 }
 
-export function startBrowserRamAssist() {
-  return () => {};
+export function startBrowserRamAssist(onStats) {
+  const pool = createBrowserRamPool();
+  onStats?.({ active: pool.active, ...pool.stats });
+  return () => pool.destroy();
 }
 
 export function startLocalDeviceRamEngine({

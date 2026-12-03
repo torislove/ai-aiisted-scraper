@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  Award, Compass, Globe2, Laptop, Layers, LogIn, MapPin,
+  Compass, Globe2, Laptop, Layers, LogIn, MapPin, Share2, Webhook, Code2, FolderOpen, CreditCard, Puzzle, Sparkles, Keyboard,
   RefreshCw, Rocket, Search, Server, X
 } from 'lucide-react';
 import {
@@ -59,39 +59,87 @@ export default function CommandPalette({ workspaceActions = null }) {
     const list = [
       {
         id: 'nav-home',
-        group: 'Platform Overview',
-        label: 'Overview — Live Demo & Portals',
+        group: 'Single-Screen Workspace',
+        label: 'Home Launchpad — Search & Workspace Tiles',
         hint: '/',
         icon: Compass,
         run: () => navigate('/')
       },
       {
-        id: 'nav-arch',
-        group: 'Platform Overview',
-        label: 'How It Works — Client & Master Pipeline',
-        hint: '/architecture',
-        icon: Layers,
-        run: () => navigate('/architecture')
+        id: 'nav-cockpit',
+        group: 'Single-Screen Workspace',
+        label: 'Lead Cockpit — Zone-by-Zone Live Scraper',
+        hint: '/command',
+        icon: Rocket,
+        run: () => navigate('/command')
       },
       {
-        id: 'nav-global',
-        group: 'Platform Overview',
-        label: '11 Sovereign Markets & Local Dialing',
-        hint: '/global-coverage',
-        icon: Globe2,
-        run: () => navigate('/global-coverage')
+        id: 'nav-folders',
+        group: 'Single-Screen Workspace',
+        label: 'Scraped Folders Vault — CSV & History',
+        hint: '/folders',
+        icon: FolderOpen,
+        run: () => navigate('/folders')
       },
       {
-        id: 'nav-story',
-        group: 'Platform Overview',
-        label: 'About, Founder & Open-Web Compliance',
-        hint: '/story',
-        icon: Award,
-        run: () => navigate('/story')
+        id: 'nav-share',
+        group: 'Single-Screen Workspace',
+        label: 'Share Contacts & Custom Domain CSV Links',
+        hint: '/share',
+        icon: Share2,
+        run: () => navigate('/share')
+      },
+      {
+        id: 'nav-crm',
+        group: 'Single-Screen Workspace',
+        label: 'CRM & Webhooks — HubSpot, Zoho, Sheets, n8n',
+        hint: '/crm',
+        icon: Webhook,
+        run: () => navigate('/crm')
+      },
+      {
+        id: 'nav-apidocs',
+        group: 'Single-Screen Workspace',
+        label: 'Developer API (v1) — Keys, Playground & Docs',
+        hint: '/api-docs',
+        icon: Code2,
+        run: () => navigate('/api-docs')
+      },
+      {
+        id: 'nav-pricing',
+        group: 'Single-Screen Workspace',
+        label: 'Pricing & Plans — Client + Master',
+        hint: '/pricing',
+        icon: CreditCard,
+        run: () => navigate('/pricing')
+      },
+      {
+        id: 'nav-ext',
+        group: 'Single-Screen Workspace',
+        label: 'Chrome / Edge / Firefox Accelerator',
+        hint: '/extensions',
+        icon: Puzzle,
+        run: () => navigate('/extensions')
+      },
+      {
+        id: 'nav-why',
+        group: 'Single-Screen Workspace',
+        label: 'Why LocIntel — Benchmarks & Speed',
+        hint: '/why-us',
+        icon: Sparkles,
+        run: () => navigate('/why-us')
+      },
+      {
+        id: 'shortcut-focus',
+        group: 'Keyboard Shortcuts',
+        label: 'Press "/" anywhere to jump to Search input',
+        hint: '/ key',
+        icon: Keyboard,
+        run: () => window.dispatchEvent(new CustomEvent('scraper:focus-search'))
       },
       {
         id: 'ed-client',
-        group: 'Editions & Workspaces',
+        group: 'Editions & Portals',
         label: `Run Client Workspace${!masterActive ? ' (Current)' : ''}`,
         hint: 'scraper.co.in',
         icon: Laptop,
@@ -102,7 +150,7 @@ export default function CommandPalette({ workspaceActions = null }) {
       },
       {
         id: 'ed-master',
-        group: 'Editions & Workspaces',
+        group: 'Editions & Portals',
         label: `Run Master Fleet Command${masterActive ? ' (Current)' : ''}`,
         hint: 'master.scraper.co.in',
         icon: Server,
@@ -114,18 +162,10 @@ export default function CommandPalette({ workspaceActions = null }) {
       {
         id: 'ed-login-client',
         group: 'Sign-In Routes',
-        label: 'Client Sign In / Free Trial',
+        label: 'Sign In / Free Trial / Account Keys',
         hint: '/login',
         icon: LogIn,
-        run: () => openPortalLogin('client', navigate, 'signin')
-      },
-      {
-        id: 'ed-login-master',
-        group: 'Sign-In Routes',
-        label: 'Master Fleet Sign In',
-        hint: 'master/login',
-        icon: LogIn,
-        run: () => openPortalLogin('master', navigate, 'signin')
+        run: () => openPortalLogin(masterActive ? 'master' : 'client', navigate, 'signin')
       }
     ];
 
@@ -175,7 +215,7 @@ export default function CommandPalette({ workspaceActions = null }) {
     for (const m of MARKETS) {
       list.push({
         id: `mkt-${m.code}`,
-        group: '5 Sovereign Markets',
+        group: 'Supported Countries',
         label: `[${m.icon}] ${m.label}`,
         hint: `/command?country=${m.code}`,
         icon: Globe2,
@@ -392,6 +432,11 @@ export default function CommandPalette({ workspaceActions = null }) {
                   );
                 })
               )}
+            </div>
+
+            <div style={{ padding: '8px 16px', borderTop: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, fontSize: 11, color: '#475569' }}>
+              <span><strong>↑ ↓</strong> Move · <strong>Enter</strong> Open · <strong>Esc</strong> Close</span>
+              <span>Global shortcut: <code>Ctrl+K</code> / <code>⌘K</code></span>
             </div>
           </motion.div>
         </motion.div>

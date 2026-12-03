@@ -8,10 +8,11 @@
 module.exports = {
   guntur: {
     city: 'Guntur',
+    district: 'Guntur District',
     state: 'Andhra Pradesh',
     country: 'IN',
     center: { lat: 16.3067, lng: 80.4365 },
-    bounds: { minLat: 16.22, maxLat: 16.38, minLng: 80.36, maxLng: 80.52 },
+    bounds: { minLat: 16.18, maxLat: 16.43, minLng: 80.32, maxLng: 80.56 },
     rejectTerms: ['mumbai', 'maharashtra', 'mangalagiri', 'tenali', 'vijayawada', 'hyderabad', 'bengaluru', 'chennai', 'delhi'],
     zones: [
       { name: 'Brodipet', lat: 16.3075, lng: 80.4350, radiusKm: 1.5 },
@@ -36,6 +37,7 @@ module.exports = {
 
   tenali: {
     city: 'Tenali',
+    district: 'Guntur District',
     state: 'Andhra Pradesh',
     country: 'IN',
     center: { lat: 16.2430, lng: 80.6400 },
@@ -54,6 +56,7 @@ module.exports = {
 
   chilakaluripet: {
     city: 'Chilakaluripet',
+    district: 'Palnadu District',
     state: 'Andhra Pradesh',
     country: 'IN',
     center: { lat: 16.0892, lng: 80.1672 },
@@ -68,6 +71,56 @@ module.exports = {
       { name: 'RTC Bus Stand Area', lat: 16.0905, lng: 80.1665, radiusKm: 1.5 },
       { name: 'Ganapathi Nagar', lat: 16.0950, lng: 80.1700, radiusKm: 1.5 },
       { name: 'Purushothapatnam Road', lat: 16.0929, lng: 80.1550, radiusKm: 2.0 }
+    ]
+  },
+
+  narasaraopet: {
+    city: 'Narasaraopet',
+    district: 'Palnadu District',
+    state: 'Andhra Pradesh',
+    country: 'IN',
+    center: { lat: 16.2360, lng: 80.0490 },
+    bounds: { minLat: 16.18, maxLat: 16.29, minLng: 79.99, maxLng: 80.11 },
+    rejectTerms: ['mumbai', 'hyderabad', 'delhi', 'bangalore'],
+    zones: [
+      { name: 'Palnadu Bus Stand Road', lat: 16.2355, lng: 80.0495, radiusKm: 1.5 },
+      { name: 'Arundelpet Narasaraopet', lat: 16.2380, lng: 80.0520, radiusKm: 1.5 },
+      { name: 'Prakash Nagar', lat: 16.2320, lng: 80.0460, radiusKm: 1.5 },
+      { name: 'Kotappakonda Road', lat: 16.2280, lng: 80.0440, radiusKm: 2.0 },
+      { name: 'Vinukonda Road', lat: 16.2340, lng: 80.0390, radiusKm: 2.0 },
+      { name: 'Guntur Road', lat: 16.2420, lng: 80.0620, radiusKm: 2.0 }
+    ]
+  },
+
+  sattenapalle: {
+    city: 'Sattenapalle',
+    district: 'Palnadu District',
+    state: 'Andhra Pradesh',
+    country: 'IN',
+    center: { lat: 16.3962, lng: 80.1497 },
+    bounds: { minLat: 16.35, maxLat: 16.44, minLng: 80.10, maxLng: 80.20 },
+    rejectTerms: ['mumbai', 'hyderabad', 'delhi', 'bangalore'],
+    zones: [
+      { name: 'Main Bazar Sattenapalle', lat: 16.3962, lng: 80.1497, radiusKm: 1.5 },
+      { name: 'Amaravathi Road Sattenapalle', lat: 16.4010, lng: 80.1530, radiusKm: 1.5 },
+      { name: 'Narasaraopet Road', lat: 16.3900, lng: 80.1440, radiusKm: 2.0 },
+      { name: 'Railway Station Area', lat: 16.3990, lng: 80.1560, radiusKm: 1.5 }
+    ]
+  },
+
+  bapatla: {
+    city: 'Bapatla',
+    district: 'Bapatla District',
+    state: 'Andhra Pradesh',
+    country: 'IN',
+    center: { lat: 15.9044, lng: 80.4675 },
+    bounds: { minLat: 15.86, maxLat: 15.95, minLng: 80.42, maxLng: 80.52 },
+    rejectTerms: ['mumbai', 'hyderabad', 'delhi', 'bangalore'],
+    zones: [
+      { name: 'Car Shed Area Bapatla', lat: 15.9044, lng: 80.4675, radiusKm: 1.5 },
+      { name: 'GBC Road Bapatla', lat: 15.9020, lng: 80.4710, radiusKm: 1.5 },
+      { name: 'Suryalanka Road', lat: 15.8950, lng: 80.4750, radiusKm: 2.0 },
+      { name: 'Chirala Road Bapatla', lat: 15.8990, lng: 80.4590, radiusKm: 2.0 }
     ]
   },
 

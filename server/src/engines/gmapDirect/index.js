@@ -144,7 +144,7 @@ async function scrapeDirectGoogleMapsBatch({
           radius,
           country: cc,
           maxPages: pagesForQuery
-        }, 24000);
+        }, 11000);
       });
 
       for (const raw of res?.leads || []) {

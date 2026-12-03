@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Copy, Contact, FileSpreadsheet, X, CheckSquare, Folder, Sparkles } from 'lucide-react';
+import { Copy, Contact, FileSpreadsheet, X, CheckSquare, Folder, Sparkles, Share2, Plug } from 'lucide-react';
 
 export default function FloatingActionDock({
   selectedCount = 0,
@@ -8,6 +8,8 @@ export default function FloatingActionDock({
   onCopyMobiles,
   onExportVcf,
   onExportCsv,
+  onShareSelected,
+  onPushCrmSelected,
   onSaveToFolder,
   onDeepEnrichSelected
 }) {
@@ -89,6 +91,32 @@ export default function FloatingActionDock({
               >
                 <FileSpreadsheet size={13} />
                 <span>Export CSV</span>
+              </button>
+            )}
+
+            {onShareSelected && (
+              <button
+                type="button"
+                className="v2-dock-btn"
+                style={{ background: '#fffbeb', color: '#b45309', border: '1px solid rgba(217, 119, 6, 0.35)' }}
+                onClick={onShareSelected}
+                title="Create custom-domain share link & hosted CSV"
+              >
+                <Share2 size={13} />
+                <span>Share Link</span>
+              </button>
+            )}
+
+            {onPushCrmSelected && (
+              <button
+                type="button"
+                className="v2-dock-btn"
+                style={{ background: '#0f172a', color: '#ffffff', border: 'none' }}
+                onClick={onPushCrmSelected}
+                title="Push selected leads to connected CRM or Webhook"
+              >
+                <Plug size={13} />
+                <span>Push CRM</span>
               </button>
             )}
 

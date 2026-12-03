@@ -1756,3 +1756,275 @@
   }
   .lv-founder__btn { transition: none; }
 }
+
+
+/* ============================================================================
+   CLASSIC WHITE PRECISION LANDING (Single Clean Executive Theme)
+   ============================================================================ */
+.lp-landing-classic {
+  background: #ffffff;
+  color: #0b1220;
+  min-height: 100dvh;
+}
+.lp-landing-classic .ln-nav {
+  background: rgba(255, 255, 255, 0.96);
+  border-bottom: 1px solid #e2e8f0;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+.lp-landing-classic .ln-link,
+.lp-landing-classic .ln-link--quiet {
+  color: #475569;
+}
+.lp-landing-classic .ln-link:hover,
+.lp-landing-classic .ln-link.is-active {
+  background: #f1f5f9;
+  color: #0b1220;
+}
+.lp-landing-classic .ln-icon {
+  color: #334155;
+  border-color: #e2e8f0;
+}
+.lp-landing-classic .ln-health.is-healthy {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
+}
+.lp-landing-classic .ln-health.is-offline {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+}
+.lp-landing-classic .ln-folder {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #0b1220;
+}
+.lp-landing-classic .aurora--classic {
+  min-height: calc(100dvh - 60px);
+  padding: 28px 24px 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+}
+.lp-landing-classic .aurora--classic .aurora__content {
+  max-width: 1080px;
+  gap: 8px;
+}
+.lp-landing-classic .aurora--classic .aurora__title {
+  font-size: clamp(28px, 3.8vw, 46px);
+  line-height: 1.06;
+  margin-bottom: 4px;
+}
+.lp-landing-classic .aurora--classic .aurora__sub {
+  margin-bottom: 6px;
+  font-size: 14px;
+}
+.lp-launchpad-grid {
+  width: 100%;
+  max-width: 1080px;
+  margin: 12px auto 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.lp-launchpad-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 13px 14px;
+  border-radius: 13px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #0b1220;
+  text-decoration: none;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 2px 10px -4px rgba(15, 23, 42, 0.08);
+  transition: border-color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+}
+.lp-launchpad-card:hover {
+  border-color: #d97706;
+  transform: translateY(-2px);
+  box-shadow: 0 10px 22px -12px rgba(217, 119, 6, 0.35);
+}
+@media (max-width: 820px) {
+  .lp-launchpad-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.lp-landing-classic .aurora--classic .aurora__search {
+  max-width: 880px;
+  width: 100%;
+}
+.lp-landing-classic .aurora--classic .os-pod {
+  background: #ffffff !important;
+  border: 1.5px solid #cbd5e1 !important;
+  border-radius: 16px !important;
+  box-shadow: 0 12px 32px -16px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.04) !important;
+  backdrop-filter: none !important;
+}
+.lp-landing-classic .aurora--classic .os-pod::before,
+.lp-landing-classic .aurora--classic .os-pod::after {
+  display: none !important;
+}
+.lp-landing-classic .aurora--classic .os-pod:focus-within {
+  border-color: #d97706 !important;
+  box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.14), 0 14px 34px -16px rgba(15, 23, 42, 0.18) !important;
+}
+.lp-landing-classic .aurora--classic .os-divider {
+  background: #e2e8f0 !important;
+}
+.lp-landing-classic .aurora--classic .os-country,
+.lp-landing-classic .aurora--classic .os-country__code,
+.lp-landing-classic .aurora--classic .os-country__chev,
+.lp-landing-classic .aurora--classic .os-input__icon,
+.lp-landing-classic .aurora--classic .os-mobile-field__text {
+  color: #334155 !important;
+}
+.lp-landing-classic .aurora--classic .os-input {
+  color: #0b1220 !important;
+  -webkit-text-fill-color: #0b1220 !important;
+  font-size: 15px !important;
+  font-weight: 550 !important;
+}
+.lp-landing-classic .aurora--classic .os-input::placeholder {
+  color: #64748b !important;
+  -webkit-text-fill-color: #64748b !important;
+  opacity: 1 !important;
+}
+.lp-landing-classic .aurora--classic .os-kbd {
+  border-color: #cbd5e1 !important;
+  background: #f8fafc !important;
+  color: #475569 !important;
+}
+.lp-landing-classic .aurora--classic .os-clear {
+  color: #64748b !important;
+}
+.lp-landing-classic .aurora--classic .lp-btn--primary {
+  background: linear-gradient(135deg, #d97706 0%, #b45309 100%) !important;
+  color: #ffffff !important;
+  border-color: #b45309 !important;
+  box-shadow: 0 4px 12px -4px rgba(180, 83, 9, 0.5) !important;
+}
+.lp-landing-classic .aurora__grid {
+  background-image:
+    linear-gradient(rgba(15, 23, 42, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(15, 23, 42, 0.035) 1px, transparent 1px);
+  opacity: 0.7;
+  animation: none;
+}
+.lp-landing-classic .aurora__search::before,
+.lp-landing-classic .aurora__search::after,
+.lp-landing-classic .aurora__content::before {
+  display: none;
+}
+.lp-landing-classic .aurora__search {
+  transform: none;
+  animation: none;
+}
+.lp-landing-classic .aurora__eyebrow {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  backdrop-filter: none;
+  animation: none;
+}
+.lp-landing-classic .aurora__pulse {
+  background: #059669;
+  box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.14);
+}
+.lp-landing-classic .aurora__title {
+  color: #0b1220;
+  animation: none;
+}
+.lp-landing-classic .aurora__title span {
+  background: linear-gradient(95deg, #b45309 0%, #d97706 45%, #059669 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.lp-landing-classic .aurora__sub,
+.lp-landing-classic .aurora__mobile-caption {
+  color: #475569;
+  animation: none;
+}
+.lp-landing-classic .aurora__mobile-label {
+  color: #64748b;
+}
+.lp-landing-classic .qb3d--rail .qb3d__bubble {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  color: #334155;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+  backdrop-filter: none;
+  animation: none;
+}
+.lp-landing-classic .qb3d--rail .qb3d__bubble:hover {
+  border-color: #d97706;
+  color: #0b1220;
+}
+.lp-landing-classic .amr__card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  color: #334155;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+  backdrop-filter: none;
+}
+.lp-landing-classic .amr__card:hover {
+  border-color: #cbd5e1;
+  color: #0b1220;
+}
+.lp-landing-classic .amr__card.is-active {
+  background: #fffbeb;
+  border-color: #d97706;
+  color: #0b1220;
+  box-shadow: 0 4px 12px -4px rgba(217, 119, 6, 0.25);
+}
+.lp-landing-classic .lv-wrap {
+  padding: 64px 24px 56px;
+  background: #ffffff;
+  border-top: 1px solid #e2e8f0;
+}
+.lp-landing-classic .lv-eyebrow { color: #b45309; }
+.lp-landing-classic .lv-title { color: #0b1220; }
+.lp-landing-classic .lv-sub { color: #475569; }
+.lp-landing-classic .lv-stats {
+  background: #e2e8f0;
+  border: 1px solid #e2e8f0;
+}
+.lp-landing-classic .lv-stat { background: #f8fafc; }
+.lp-landing-classic .lv-stat__value { color: #0b1220; }
+.lp-landing-classic .lv-stat__value span { color: #b45309; }
+.lp-landing-classic .lv-card,
+.lp-landing-classic .lv-edition,
+.lp-landing-classic .lv-step {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 4px 14px -8px rgba(15, 23, 42, 0.08);
+}
+.lp-landing-classic .lv-card h3,
+.lp-landing-classic .lv-edition h3,
+.lp-landing-classic .lv-step h3 { color: #0b1220; }
+.lp-landing-classic .lv-card p,
+.lp-landing-classic .lv-edition p,
+.lp-landing-classic .lv-step p,
+.lp-landing-classic .lv-edition__list li,
+.lp-landing-classic .lv-editions__note { color: #475569; }
+.lp-landing-classic .lv-icon,
+.lp-landing-classic .lv-edition__icon {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #b45309;
+}
+.lp-landing-classic .lv-cta {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+.lp-landing-classic .lv-cta h2 { color: #0b1220; }
+.lp-landing-classic .lv-cta p { color: #475569; }
+.lp-landing-classic .lv-foot {
+  border-top: 1px solid #e2e8f0;
+  color: #64748b;
+}
+.lp-landing-classic .lv-foot a { color: #334155; }

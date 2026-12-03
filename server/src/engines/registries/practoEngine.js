@@ -106,6 +106,44 @@ function parseJsonLdDoctors(html, { city, category }) {
   return results;
 }
 
+async function fetchPractoHtml(url, signal) {
+  try {
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': USER_AGENT,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9'
+      },
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(5500)]) : AbortSignal.timeout(5500)
+    });
+    if (res.ok) {
+      const txt = await res.text();
+      if (txt && (txt.includes('listing-doctor-card') || txt.includes('application/ld+json'))) return txt;
+    }
+  } catch (_) {}
+
+  // TLS sidecar fallback when Cloudflare blocks direct Node TLS fingerprint
+  try {
+    const sidecarUrl = (process.env.TLS_SIDECAR_URL || 'http://127.0.0.1:5003').replace(/\/+$/, '');
+    const sRes = await fetch(`${sidecarUrl}/fetch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url, timeout: 7 }),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(8500)]) : AbortSignal.timeout(8500)
+    });
+    if (sRes.ok) {
+      const data = await sRes.json();
+      return data?.text || data?.html || '';
+    }
+  } catch (_) {}
+  return '';
+}
+
+const PRACTO_PARENT_HUB = {
+  chilakaluripet: 'guntur', narasaraopet: 'guntur', sattenapalle: 'guntur',
+  tenali: 'guntur', bapatla: 'guntur', mangalagiri: 'vijayawada'
+};
+
 async function scrapePractoDoctors({
   city = 'Hyderabad',
   category = 'doctors',
@@ -113,38 +151,32 @@ async function scrapePractoDoctors({
   onLead,
   signal
 }) {
-  const cleanCity = String(city || 'Hyderabad').split(',')[0].trim().toLowerCase().replace(/\s+/g, '-');
+  const rawBaseCity = String(city || 'Hyderabad').split(',')[0].trim();
+  const cleanCitySlug = rawBaseCity.toLowerCase().replace(/\s+/g, '-');
   const specialtySlug = resolvePractoSlug(category);
   const puritySpec = classifyQuery(category, 'IN');
   const collected = [];
   const seenNames = new Set();
+  const cityHubs = PRACTO_PARENT_HUB[rawBaseCity.toLowerCase()]
+    ? [cleanCitySlug, PRACTO_PARENT_HUB[rawBaseCity.toLowerCase()]]
+    : [cleanCitySlug];
 
-  for (let page = 1; page <= maxPages; page++) {
-    if (signal?.aborted) break;
-    const url = page === 1
-      ? `https://www.practo.com/${cleanCity}/${specialtySlug}`
-      : `https://www.practo.com/${cleanCity}/${specialtySlug}?page=${page}`;
+  for (const hubSlug of cityHubs) {
+    if (signal?.aborted || collected.length >= 10) break;
+    for (let page = 1; page <= maxPages; page++) {
+      if (signal?.aborted) break;
+      const url = page === 1
+        ? `https://www.practo.com/${hubSlug}/${specialtySlug}`
+        : `https://www.practo.com/${hubSlug}/${specialtySlug}?page=${page}`;
 
-    try {
-      const res = await fetch(url, {
-        headers: {
-          'User-Agent': USER_AGENT,
-          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-          'Accept-Language': 'en-US,en;q=0.9'
-        },
-        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(6500)]) : AbortSignal.timeout(6500)
-      });
+      try {
+        const html = await fetchPractoHtml(url, signal);
+        if (!html) break;
+        const cards = html.split(/class="[^"]*listing-doctor-card[^"]*"/i);
 
-      if (!res.ok) {
-        console.warn(`[Practo] HTTP ${res.status} for ${url}`);
-        break;
-      }
-      const html = await res.text();
-      const cards = html.split(/class="[^"]*listing-doctor-card[^"]*"/i);
-
-      if (cards.length <= 1) {
-        // Fallback: parse structured JSON-LD physician/dentist schema blocks
-        const jsonLdItems = parseJsonLdDoctors(html, { city, category });
+        if (cards.length <= 1) {
+          // Fallback: parse structured JSON-LD physician/dentist schema blocks
+          const jsonLdItems = parseJsonLdDoctors(html, { city: rawBaseCity, category });
         for (const raw of jsonLdItems) {
           if (signal?.aborted) break;
           const k = raw.name.toLowerCase();
@@ -225,6 +257,7 @@ async function scrapePractoDoctors({
         console.warn(`[Practo] Scrape error on ${url}:`, err?.message || err);
       }
       break;
+    }
     }
   }
 

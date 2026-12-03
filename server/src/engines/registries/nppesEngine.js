@@ -16,9 +16,10 @@ const { classifyQuery, passesUniversalPurityGate } = require('../../taxonomy/cla
 const US_STATE_BY_CITY = {
   dallas: 'TX', houston: 'TX', austin: 'TX', sanantonio: 'TX', fortworth: 'TX', plano: 'TX', frisco: 'TX', irving: 'TX', arlington: 'TX',
   newyork: 'NY', nyc: 'NY', buffalo: 'NY', albany: 'NY',
-  losangeles: 'CA', sanfrancisco: 'CA', sandiego: 'CA', sanjose: 'CA', sacramento: 'CA',
-  chicago: 'IL', miami: 'FL', orlando: 'FL', tampa: 'FL', atlanta: 'GA', seattle: 'WA', boston: 'MA',
-  phoenix: 'AZ', denver: 'CO', philadelphia: 'PA', detroit: 'MI'
+  losangeles: 'CA', sanfrancisco: 'CA', sandiego: 'CA', sanjose: 'CA', sacramento: 'CA', fresno: 'CA', oakland: 'CA',
+  chicago: 'IL', miami: 'FL', orlando: 'FL', tampa: 'FL', jacksonville: 'FL', atlanta: 'GA', seattle: 'WA', boston: 'MA',
+  phoenix: 'AZ', denver: 'CO', philadelphia: 'PA', detroit: 'MI', troy: 'MI', charlotte: 'NC', raleigh: 'NC', nashville: 'TN',
+  lasvegas: 'NV', portland: 'OR', baltimore: 'MD', columbus: 'OH', indianapolis: 'IN', milwaukee: 'WI', minneapolis: 'MN', neworleans: 'LA'
 };
 
 const TAXONOMY_MAP = {

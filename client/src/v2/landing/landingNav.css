@@ -4,23 +4,34 @@
   position: sticky;
   top: 0;
   z-index: 60;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 16px;
   min-height: 60px;
-  padding: 0 24px;
-  background: rgba(5, 8, 14, 0.72);
-  backdrop-filter: blur(22px) saturate(150%);
-  -webkit-backdrop-filter: blur(22px) saturate(150%);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 0 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.97);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.ln-nav__inner {
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .ln-nav--mobile {
-  grid-template-columns: auto 1fr;
-  gap: 10px;
   padding: 0 12px;
   min-height: 60px;
+}
+
+.ln-nav--mobile .ln-nav__inner {
+  gap: 10px;
 }
 
 .ln-nav--mobile .ln-logo {
@@ -73,6 +84,7 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
+  justify-self: start;
 }
 
 .ln-logo {
@@ -86,10 +98,14 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  margin: 0 auto;
   gap: 2px;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
+  padding: 4px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .ln-links::-webkit-scrollbar {
@@ -100,32 +116,35 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 34px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 7px;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 8px;
   background: transparent;
-  color: #cbd5e1;
+  color: #475569;
   font-family: var(--lp-font-sans, "Inter", system-ui, sans-serif);
   font-size: 12.5px;
-  font-weight: 550;
+  font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 90ms ease, color 90ms ease;
+  transition: background 110ms ease, color 110ms ease, border-color 110ms ease;
 }
 
 .ln-link:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: #ffffff;
+  background: #ffffff;
+  color: #0b1220;
 }
 
 .ln-link.is-active {
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.1);
+  color: #0b1220;
+  background: #ffffff;
+  border-color: #cbd5e1;
+  font-weight: 750;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
 }
 
 .ln-link--quiet {
-  color: #cbd5e1;
+  color: #475569;
 }
 
 .ln-actions {
@@ -133,6 +152,18 @@
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+}
+
+.ln-kbd-btn {
+  display: inline-flex;
+}
+
+@media (max-width: 1559px) {
+  .ln-health__label,
+  .ln-kbd-btn,
+  .ln-install-label {
+    display: none;
+  }
 }
 
 .ln-icon {
@@ -143,60 +174,46 @@
   height: 34px;
   min-width: 34px;
   padding: 0 8px;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  background: transparent;
-  color: #cbd5e1;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  background: #ffffff;
+  color: #0b1220;
   cursor: pointer;
   transition: background 90ms ease, border-color 90ms ease, color 90ms ease;
   flex-shrink: 0;
 }
 
 .ln-icon:hover {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.14);
-  color: #ffffff;
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #0b1220;
 }
 
 .ln-icon--kbd {
-  border-color: rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.04);
+  border-color: #e2e8f0;
+  background: #ffffff;
 }
 
 .ln-icon kbd {
   font-family: var(--lp-font-mono, monospace);
   font-size: 10px;
   font-weight: 600;
-  color: #94a3b8;
+  color: #475569;
 }
 
 /* Sign in is real liquid glass, not a flat white chip: the shared button
    supplies the sheen + specular sweep, this only tints it for the dark rail. */
 .ln-nav .lp-btn--primary {
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.99) 0%, rgba(241, 245, 249, 0.92) 100%);
-  border-color: rgba(255, 255, 255, 0.72);
-  color: #0b1220;
-  backdrop-filter: blur(14px) saturate(170%);
-  -webkit-backdrop-filter: blur(14px) saturate(170%);
-  box-shadow:
-    inset 0 1px 0 #ffffff,
-    inset 0 -1px 0 rgba(15, 23, 42, 0.1),
-    0 1px 0 rgba(255, 255, 255, 0.18),
-    0 8px 20px -9px rgba(0, 0, 0, 0.65),
-    0 0 0 1px rgba(251, 191, 36, 0.16);
+  background: #0b1220;
+  border-color: #0b1220;
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
 }
 
 .ln-nav .lp-btn--primary:hover {
-  background:
-    linear-gradient(180deg, #ffffff 0%, #fffbeb 100%);
-  border-color: rgba(251, 191, 36, 0.58);
-  color: #0b1220;
-  box-shadow:
-    inset 0 1px 0 #ffffff,
-    inset 0 -1px 0 rgba(180, 83, 9, 0.12),
-    0 12px 26px -10px rgba(0, 0, 0, 0.7),
-    0 0 0 1px rgba(251, 191, 36, 0.3);
+  background: #1e293b;
+  border-color: #1e293b;
+  color: #ffffff;
 }
 
 .ln-scrim {
@@ -217,18 +234,14 @@
   right: 10px;
   z-index: 62;
   width: min(312px, calc(100vw - 20px));
-  padding: 8px;
+  padding: 10px;
   display: flex;
   flex-direction: column;
   gap: 8px;
   border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(8, 12, 20, 0.97);
-  box-shadow:
-    0 30px 70px -20px rgba(0, 0, 0, 0.9),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(26px) saturate(160%);
-  -webkit-backdrop-filter: blur(26px) saturate(160%);
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  box-shadow: 0 20px 50px -15px rgba(15, 23, 42, 0.22);
   transform-origin: top right;
   animation: ln-menu-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -242,20 +255,21 @@
 .ln-mobile-link {
   min-height: 44px;
   padding: 0 12px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.04);
-  color: #cbd5e1;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  background: #f8fafc;
+  color: #0b1220;
   font-size: 12.5px;
-  font-weight: 550;
+  font-weight: 600;
   text-align: left;
   cursor: pointer;
 }
 
 .ln-mobile-link.is-active {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.18);
-  color: #ffffff;
+  background: #fffbeb;
+  border-color: #d97706;
+  color: #0b1220;
+  font-weight: 750;
 }
 
 .ln-mobile-row {
@@ -281,12 +295,12 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid #e2e8f0;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.04);
-  color: #cbd5e1;
+  background: #f8fafc;
+  color: #0b1220;
   font-size: 12px;
-  font-weight: 550;
+  font-weight: 600;
   cursor: pointer;
 }
 
@@ -303,8 +317,8 @@
 }
 
 .ln-mobile-action:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: #ffffff;
+  background: #f1f5f9;
+  color: #0b1220;
 }
 
 @media (max-width: 1180px) {
@@ -373,30 +387,31 @@
   .ln-folder span { display: none; }
 }
 
-/* Desktop header architecture: crisp 3-track CSS Grid so center nav links
-   can NEVER collide with the right action cluster at any desktop width. */
+/* Desktop header architecture: symmetric 1fr-auto-1fr grid on .ln-nav__inner
+   so .ln-links always sits dead-center directly above the hero searchbar at every viewport >= 1024px. */
 .ln-health {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 10px;
+  height: 30px;
+  padding: 0 9px;
   border-radius: 999px;
   font-size: 11px;
-  font-weight: 750;
+  font-weight: 700;
   white-space: nowrap;
   flex-shrink: 0;
 }
 
 .ln-health.is-healthy {
-  background: rgba(56, 189, 248, 0.12);
-  border: 1px solid rgba(56, 189, 248, 0.34);
-  color: #7dd3fc;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
 }
 
 .ln-health.is-offline {
-  background: rgba(239, 68, 68, 0.16);
-  border: 1px solid rgba(239, 68, 68, 0.45);
-  color: #fca5a5;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
 }
 
 .ln-health__dot {
@@ -404,43 +419,53 @@
   height: 7px;
   border-radius: 50%;
   background: currentColor;
-  box-shadow: 0 0 8px currentColor;
+  box-shadow: 0 0 6px currentColor;
 }
 
 .ln-install-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 32px;
-  padding: 0 10px;
+  height: 30px;
+  padding: 0 9px;
   border-radius: 999px;
-  border: 1px solid rgba(52, 211, 153, 0.38);
-  background: rgba(16, 185, 129, 0.14);
-  color: #6ee7b7;
+  border: 1px solid #a7f3d0;
+  background: #ecfdf5;
+  color: #047857;
   font-size: 11px;
-  font-weight: 750;
+  font-weight: 700;
   white-space: nowrap;
   cursor: pointer;
   transition: background 150ms ease, border-color 150ms ease;
 }
 
 .ln-install-btn:hover {
-  background: rgba(16, 185, 129, 0.24);
-  border-color: rgba(52, 211, 153, 0.6);
-  color: #ecfdf5;
+  background: #d1fae5;
+  border-color: #34d399;
+  color: #065f46;
 }
 
 @media (min-width: 1024px) {
   .ln-nav {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    display: flex;
     align-items: center;
-    gap: 14px;
+    justify-content: center;
     padding: 0 clamp(14px, 2vw, 24px);
+  }
+
+  .ln-nav__inner {
+    width: 100%;
+    max-width: 100%;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
   }
 
   .ln-brand {
     justify-self: start;
+    min-width: 0;
   }
 
   .ln-links {
@@ -448,10 +473,10 @@
     transform: none;
     justify-self: center;
     justify-content: center;
+    margin: 0;
     width: auto;
     max-width: 100%;
-    gap: clamp(2px, 0.45vw, 8px);
-    overflow: hidden;
+    gap: 2px;
   }
 
   .ln-nav .ln-actions {
@@ -460,80 +485,48 @@
     justify-self: end;
     display: flex;
     align-items: center;
-    gap: 7px;
-    padding-left: 12px;
-    border-left: 1px solid rgba(255, 255, 255, 0.1);
+    justify-content: flex-end;
+    gap: 6px;
   }
 
   .ln-nav .ln-actions > * { align-self: center; }
 }
 
-@media (min-width: 1024px) and (max-width: 1299px) {
-  .ln-nav { padding: 0 14px; gap: 10px; }
-  .ln-link { padding: 0 6px; font-size: 11.5px; }
-  .ln-folder span, .ln-health__label { display: none; }
-  .ln-health { padding: 6px 8px; }
-  .ln-folder { padding: 0 8px; }
+@media (min-width: 1024px) and (max-width: 1200px) {
+  .ln-nav { padding: 0 12px; }
+  .ln-nav__inner { gap: 8px; }
+  .ln-link { padding: 0 6px; font-size: 11px; }
+  .ln-health { padding: 0 7px; }
+  .ln-install-btn { padding: 0 7px; }
+  .ln-nav .ln-actions { gap: 4px; }
+  .ln-nav .lp-btn--primary { padding: 0 9px; font-size: 11px; }
+  .ln-brand button span { display: none; }
+  .lx-account-meta small { display: none; }
 }
 
-@media (min-width: 1300px) and (max-width: 1499px) {
-  .ln-link { padding: 0 7px; font-size: 12px; }
-  .ln-icon--kbd { display: none; }
-}
-
-@media (min-width: 1500px) {
-  .ln-icon--kbd { display: inline-flex; }
+@media (min-width: 1201px) and (max-width: 1439px) {
+  .ln-link { padding: 0 8px; font-size: 12px; }
+  .ln-health { padding: 0 8px; }
+  .ln-install-btn { padding: 0 8px; }
 }
 
 @media (max-width: 1023px) {
   .ln-links { display: none; }
-  .ln-icon--kbd { display: none; }
 }
 
-/* Liquid-glass Sign in: translucent ice over the dark rail, with a bright
-   top bevel, a soft inner pool and a slow specular sweep. */
 .ln-nav .lp-btn--primary {
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.14) 46%, rgba(255, 255, 255, 0.07) 100%);
-  border-color: rgba(255, 255, 255, 0.42);
-  color: #ffffff;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.82),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.28),
-    inset 0 0 22px rgba(255, 255, 255, 0.1),
-    0 10px 26px -12px rgba(0, 0, 0, 0.85),
-    0 0 0 1px rgba(251, 191, 36, 0.16);
+  background: #0b1220 !important;
+  border-color: #0b1220 !important;
+  color: #ffffff !important;
+  font-weight: 700;
+  text-shadow: none;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
 }
 
 .ln-nav .lp-btn--primary:hover {
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(255, 251, 235, 0.9) 100%);
-  border-color: rgba(251, 191, 36, 0.66);
-  color: #0b1220;
-  text-shadow: none;
-  box-shadow:
-    inset 0 1px 0 #ffffff,
-    inset 0 -1px 0 rgba(180, 83, 9, 0.14),
-    0 14px 30px -12px rgba(0, 0, 0, 0.8),
-    0 0 0 1px rgba(251, 191, 36, 0.34);
-}
-
-.ln-nav .lp-btn--primary::after {
-  width: 44%;
-  background: linear-gradient(100deg, transparent 0%, rgba(255, 255, 255, 0.72) 50%, transparent 100%);
-  animation: ln-glass-sheen 9s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-
-@keyframes ln-glass-sheen {
-  0%, 58% { left: -60%; }
-  84%, 100% { left: 132%; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ln-nav .lp-btn--primary::after { animation: none; }
+  background: #1e293b !important;
+  border-color: #1e293b !important;
+  color: #ffffff !important;
 }
 
 

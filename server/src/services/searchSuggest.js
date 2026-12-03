@@ -11,7 +11,7 @@ const { resolveNaics, resolveCommodity, resolveNiche, getSubvectorsForQuery } = 
 const { classifyQuery } = require('../taxonomy/classifier');
 const { resolveUmbrella } = require('../taxonomy/umbrellas');
 const { resolveQuerySync } = require('../taxonomy/universalBrain');
-const { normalizeScrapeIntent, disambiguateEntity } = require('./queryNormalizer');
+const { normalizeScrapeIntent, normalizeLocation, disambiguateEntity } = require('./queryNormalizer');
 const { KNOWN_CITIES } = require('../geo');
 const { disambiguateLocation } = require('../geo/locationDisambiguator');
 const { isCountryEnabled } = require('../countryRegistry');
@@ -22,13 +22,24 @@ const COUNTRY_FLAGS = {
   US: { name: 'United States', flag: '🇺🇸' },
   GB: { name: 'United Kingdom', flag: '🇬🇧' },
   AU: { name: 'Australia', flag: '🇦🇺' },
-  AE: { name: 'United Arab Emirates', flag: '🇦🇪' }
+  AE: { name: 'United Arab Emirates', flag: '🇦🇪' },
+  CA: { name: 'Canada', flag: '🇨🇦' },
+  DE: { name: 'Germany', flag: '🇩🇪' },
+  FR: { name: 'France', flag: '🇫🇷' },
+  IE: { name: 'Ireland', flag: '🇮🇪' },
+  NZ: { name: 'New Zealand', flag: '🇳🇿' },
+  SG: { name: 'Singapore', flag: '🇸🇬' }
 };
 
-// Authoritative 5-country places for instant country auto-switch + full disambiguated City/State labels
+// Authoritative 11-country places for instant country auto-switch + full disambiguated City/State labels
 const SOVEREIGN_PLACES = [
   { name: 'Guntur', label: 'Guntur City', country: 'IN', state: 'Andhra Pradesh', district: 'Guntur District' },
   { name: 'Tenali', label: 'Tenali', country: 'IN', state: 'Andhra Pradesh', district: 'Guntur District' },
+  { name: 'Chilakaluripet', label: 'Chilakaluripet', country: 'IN', state: 'Andhra Pradesh', district: 'Palnadu District' },
+  { name: 'Palnadu District', label: 'Palnadu District', country: 'IN', state: 'Andhra Pradesh', district: 'Palnadu District' },
+  { name: 'Narasaraopet', label: 'Narasaraopet', country: 'IN', state: 'Andhra Pradesh', district: 'Palnadu District' },
+  { name: 'Sattenapalle', label: 'Sattenapalle', country: 'IN', state: 'Andhra Pradesh', district: 'Palnadu District' },
+  { name: 'Bapatla', label: 'Bapatla', country: 'IN', state: 'Andhra Pradesh', district: 'Bapatla District' },
   { name: 'Vijayawada', label: 'Vijayawada City', country: 'IN', state: 'Andhra Pradesh', district: 'NTR District' },
   { name: 'Visakhapatnam', label: 'Visakhapatnam City', country: 'IN', state: 'Andhra Pradesh', district: 'Visakhapatnam District' },
   { name: 'Tirupati', label: 'Tirupati City', country: 'IN', state: 'Andhra Pradesh', district: 'Tirupati District' },
@@ -98,7 +109,17 @@ const SOVEREIGN_PLACES = [
   { name: 'Camden', label: 'Camden, London', city: 'London', parentCity: 'London', locality: 'Camden', country: 'GB', state: 'Greater London', district: 'Inner London' },
   { name: 'Bondi', label: 'Bondi, Sydney', city: 'Sydney', parentCity: 'Sydney', locality: 'Bondi', country: 'AU', state: 'New South Wales', district: 'Waverley Council' },
   { name: 'Deira', label: 'Deira, Dubai', city: 'Dubai', parentCity: 'Dubai', locality: 'Deira', country: 'AE', state: 'Dubai Emirate', district: 'Dubai Creek' },
-  { name: 'Business Bay', label: 'Business Bay, Dubai', city: 'Dubai', parentCity: 'Dubai', locality: 'Business Bay', country: 'AE', state: 'Dubai Emirate', district: 'Downtown Dubai' }
+  { name: 'Business Bay', label: 'Business Bay, Dubai', city: 'Dubai', parentCity: 'Dubai', locality: 'Business Bay', country: 'AE', state: 'Dubai Emirate', district: 'Downtown Dubai' },
+
+  { name: 'Toronto', label: 'Toronto', country: 'CA', state: 'Ontario', district: 'Greater Toronto Area' },
+  { name: 'Vancouver', label: 'Vancouver', country: 'CA', state: 'British Columbia', district: 'Metro Vancouver' },
+  { name: 'Montreal', label: 'Montreal', country: 'CA', state: 'Quebec', district: 'Greater Montreal' },
+  { name: 'Berlin', label: 'Berlin', country: 'DE', state: 'Berlin', district: 'Berlin' },
+  { name: 'Munich', label: 'Munich', country: 'DE', state: 'Bavaria', district: 'Munich Region' },
+  { name: 'Paris', label: 'Paris', country: 'FR', state: 'Île-de-France', district: 'Paris' },
+  { name: 'Dublin', label: 'Dublin', country: 'IE', state: 'Leinster', district: 'County Dublin' },
+  { name: 'Auckland', label: 'Auckland', country: 'NZ', state: 'Auckland Region', district: 'Auckland' },
+  { name: 'Singapore', label: 'Singapore', country: 'SG', state: 'Singapore', district: 'Central Singapore' }
 ];
 
 function extractPowerDirectives(rawQuery) {
@@ -218,13 +239,14 @@ async function suggest(input = {}, countryFallback = 'IN') {
   const naics = (brainHit || isDirectPassthrough) ? null : resolveNaics(categoryPart);
   const commodity = resolveCommodity(categoryPart);
   const niche = resolveNiche(categoryPart);
-  let subvectors = isDirectPassthrough
+  const isLeafMode = classification?.expansionMode === 'leaf';
+  let subvectors = (isDirectPassthrough || isLeafMode)
     ? [categoryPart]
     : (brainHit?.subvectors?.length ? brainHit.subvectors : getSubvectorsForQuery(categoryPart, effectiveCountry));
 
   const titleCaseFallback = categoryPart.replace(/\b([a-z])/g, (_, ch) => ch.toUpperCase());
   const suggestions = [];
-  let primaryLabel = isDirectPassthrough
+  let primaryLabel = (isDirectPassthrough || isLeafMode)
     ? titleCaseFallback
     : (brainHit?.label || umbrella?.label || umbrella?.key || commodity?.label || niche?.label || titleCaseFallback);
 
@@ -232,7 +254,8 @@ async function suggest(input = {}, countryFallback = 'IN') {
   // Note: direct_passthrough means an unknown phrase (e.g. a bare Indian town/mandal/village/PIN);
   // it must NOT suppress location disambiguation.
   const hasKnownCategoryHit = Boolean(brainHit || umbrella || commodity || niche);
-  const targetLoc = input?.skipGeo ? '' : (disambigLocRaw || ((!norm.correctedLocation && (!hasKnownCategoryHit || /^\d{3,6}$/.test(categoryPart))) ? categoryPart : ''));
+  const normalizedBareLoc = (!locationPart && !hasKnownCategoryHit) ? (normalizeLocation(categoryPart).value || categoryPart) : '';
+  const targetLoc = input?.skipGeo ? '' : (disambigLocRaw || ((!norm.correctedLocation && (!hasKnownCategoryHit || /^\d{3,6}$/.test(categoryPart))) ? normalizedBareLoc : ''));
   const disambiguated = targetLoc.length >= 2
     ? await disambiguateLocation(targetLoc, effectiveCountry, { allowSlowNetwork: Boolean(locationPart) })
     : [];
@@ -251,7 +274,9 @@ async function suggest(input = {}, countryFallback = 'IN') {
     if (!isDirectPassthrough) {
       brainHit = resolveQuerySync(categoryPart, effectiveCountry);
       umbrella = resolveUmbrella(categoryPart, effectiveCountry);
-      subvectors = brainHit?.subvectors?.length ? brainHit.subvectors : getSubvectorsForQuery(categoryPart, effectiveCountry);
+      subvectors = classification?.expansionMode === 'leaf'
+        ? [categoryPart]
+        : (brainHit?.subvectors?.length ? brainHit.subvectors : getSubvectorsForQuery(categoryPart, effectiveCountry));
       primaryLabel = brainHit?.label || umbrella?.label || umbrella?.key || commodity?.label || niche?.label || titleCaseFallback;
     }
   }
@@ -276,7 +301,8 @@ async function suggest(input = {}, countryFallback = 'IN') {
         country: dCountry,
         coordinates: { lat: d.lat, lng: d.lng },
         isDisambiguated: true,
-        autoSwitchCountry: dCountry !== activeCountry,
+        countryDisabled: Boolean(d.countryDisabled),
+        autoSwitchCountry: Boolean(!d.countryDisabled && dCountry !== activeCountry),
         naics
       });
     }
@@ -292,11 +318,17 @@ async function suggest(input = {}, countryFallback = 'IN') {
         : (matchedPlace.label || matchedPlace.name))
     : locationPart;
   const purePlaceMatch = !locationPart && (SOVEREIGN_PLACES.find((p) => p.name.toLowerCase() === String(categoryPart || '').toLowerCase()) || disambiguated.length > 0);
+  const foreignPlaceMatched = Boolean(
+    matchedPlace && matchedPlace.country !== activeCountry && !isCountryEnabled(matchedPlace.country)
+  ) || Boolean(
+    !mismatch && disambiguated.length > 0 && disambiguated[0]?.country && disambiguated[0].country !== activeCountry
+  );
   const entityInfo = disambiguateEntity(categoryPart || cleanedQuery);
   const entityLabel = entityInfo.isIndividual ? 'Individual Practitioner' : 'Business Establishment';
 
   // 1. Direct matched parsed intent with full City + State + Country context
-  if (!purePlaceMatch && suggestions.length < 4) {
+  // Suppress synthetic activeCountry fallback row when the city clearly belongs to another sovereign country.
+  if (!purePlaceMatch && !foreignPlaceMatched && suggestions.length < 4) {
     const directText = fullDisplayLoc ? `${primaryLabel} in ${fullDisplayLoc}` : primaryLabel;
     suggestions.push({
       type: locationPart ? 'location' : 'intent',
@@ -321,6 +353,9 @@ async function suggest(input = {}, countryFallback = 'IN') {
   const locLower = String(locationPart || cleanedQuery || '').toLowerCase();
   if (locLower.length >= 2 && suggestions.length < 8) {
     for (const place of SOVEREIGN_PLACES) {
+      if (!isCountryEnabled(place.country) && place.country !== effectiveCountry && (!foreignPlaceMatched || disambiguated[0]?.country !== place.country)) {
+        continue;
+      }
       if (place.name.toLowerCase().startsWith(locLower) || place.state.toLowerCase().startsWith(locLower) || place.label.toLowerCase().includes(locLower)) {
         const qHead = (locationPart && !purePlaceMatch) ? primaryLabel : 'Businesses';
         suggestions.push({
@@ -337,8 +372,8 @@ async function suggest(input = {}, countryFallback = 'IN') {
     }
   }
 
-  // 3. Localized Subcategories with full location context (skip for bare cities or direct engine pass-through queries)
-  if (!purePlaceMatch && !isDirectPassthrough && suggestions.length < 8) {
+  // 3. Localized Subcategories with full location context (skip for bare cities, direct pass-through, or explicit leaf queries)
+  if (!purePlaceMatch && !isDirectPassthrough && classification?.expansionMode !== 'leaf' && suggestions.length < 8) {
     for (const sub of subvectors.slice(0, 5)) {
       if (sub.toLowerCase() !== primaryLabel.toLowerCase()) {
         const countryName = COUNTRY_FLAGS[effectiveCountry]?.name || effectiveCountry;
@@ -389,6 +424,16 @@ async function suggest(input = {}, countryFallback = 'IN') {
     } catch (_) { }
   }
 
+  const uniqueSuggestions = [];
+  const seenSugText = new Set();
+  for (const item of suggestions) {
+    const k = String(item?.text || '').trim().toLowerCase();
+    if (!k || seenSugText.has(k)) continue;
+    seenSugText.add(k);
+    uniqueSuggestions.push(item);
+    if (uniqueSuggestions.length >= 12) break;
+  }
+
   return {
     query: cleanedQuery,
     parsedCategory: primaryLabel,
@@ -398,7 +443,7 @@ async function suggest(input = {}, countryFallback = 'IN') {
     directives,
     detectedCountryMismatch: mismatch,
     category: { label: primaryLabel, naics, subvectors },
-    suggestions: suggestions.slice(0, 12),
+    suggestions: uniqueSuggestions,
     latencyMs: Date.now() - t0
   };
 }

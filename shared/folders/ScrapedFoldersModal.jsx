@@ -9,10 +9,11 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import {
   Folder, FolderOpen, Download, Play, Trash2, Search, X,
-  RefreshCw, Users, Smartphone, MessageCircle, ChevronRight, Contact, Target, History
+  RefreshCw, Users, Smartphone, MessageCircle, ChevronRight, Contact, Target, History, Share2
 } from 'lucide-react';
 import { FlagSphere } from '../ui/FlagChip';
 import LiquidButton from '../ui/LiquidButton';
+import { openPublishContactsModal } from '../ui/PublishContactsModal';
 
 function StatusBadge({ folder }) {
   if (folder.status === 'running') {
@@ -257,6 +258,14 @@ export default function ScrapedFoldersModal({
                       <LiquidButton variant="glass-gold" size="sm" icon={Download} onClick={() => onExportCsv?.(activeFolder.id, {})}>
                         CSV
                       </LiquidButton>
+                      <button
+                        type="button"
+                        onClick={() => openPublishContactsModal({ title: activeFolder.title, query: activeFolder.query, city: activeFolder.city, country: activeFolder.country || 'IN', folderId: activeFolder.id })}
+                        title="Publish as webpage on contacts.scraper.co.in"
+                        style={{ padding: '6px 10px', borderRadius: 10, background: '#fffbeb', color: '#b45309', border: '1px solid #fde68a', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, fontWeight: 750 }}
+                      >
+                        <Share2 size={13} /> Webpage
+                      </button>
                       {onExportVcf && (
                         <LiquidButton variant="glass-gold" size="sm" icon={Contact} onClick={() => onExportVcf(activeFolder)}>
                           vCard
@@ -355,6 +364,14 @@ export default function ScrapedFoldersModal({
                             )}
                             <button type="button" onClick={() => onExportCsv?.(activeFolder.id, scopePayload)} title="Export sub-folder CSV" style={{ padding: '5px 8px', borderRadius: 8, border: '1px solid rgba(15,23,42,0.1)', background: '#f8fafc', color: '#334155', fontSize: 11, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}>
                               <Download size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openPublishContactsModal({ title: `${activeFolder.title} — ${sub.label || sub.key}`, query: activeFolder.query, city: activeFolder.city, country: activeFolder.country || 'IN', folderId: activeFolder.id })}
+                              title="Publish webpage link"
+                              style={{ padding: '5px 8px', borderRadius: 8, border: '1px solid #fde68a', background: '#fffbeb', color: '#b45309', fontSize: 11, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+                            >
+                              <Share2 size={11} />
                             </button>
                           </div>
                         </div>

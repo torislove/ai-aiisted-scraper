@@ -451,10 +451,39 @@ def scrape_justdial_web_tls(category, city, max_pages=3):
     return leads
 
 
+def _clean_yp_phone(raw):
+    s = re.sub(r'^(?:phone\s*number|tel|call)[:\s]*', '', str(raw or ''), flags=re.I).strip()
+    return re.split(r'\s+(?:get\s*directions|website|map)\b', s, maxsplit=1, flags=re.I)[0].strip()
+
+
+def _clean_yp_addr(raw):
+    s = str(raw or '').strip()
+    s = re.sub(r'\s*(?:get\s*directions|view\s*map|show\s*map)\s*$', '', s, flags=re.I).strip()
+    return s
+
+
+def _unwrap_yp_website(href):
+    h = str(href or '').strip()
+    if not h or 'google.com/maps' in h or 'maps.google.' in h:
+        return ''
+    if 'gourl?' in h or 'redirect=' in h:
+        try:
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(h).query)
+            for k in ('redirect', 'url', 'target', 'dest'):
+                if qs.get(k):
+                    return qs[k][0]
+        except Exception:
+            pass
+    if 'yellowpages.ca/' in h or 'yellowpages.com/' in h:
+        return ''
+    return h
+
+
 def scrape_yellowpages_paginated(category, city, state="", country="US", max_pages=3):
     leads = []
     if not category or not city or curl_requests is None or BeautifulSoup is None:
         return leads
+    import json as _json
     clean_term = urllib.parse.quote(category)
     clean_loc = urllib.parse.quote(f"{city}, {state}".strip(", "))
     seen = set()
@@ -470,23 +499,56 @@ def scrape_yellowpages_paginated(category, city, state="", country="US", max_pag
             return []
         soup = BeautifulSoup(html, "html.parser")
         out = []
-        for item in soup.select(".result, .v-card, .listing"):
-            name_el = item.select_one(".business-name, .listing__name--link")
+
+        # 1. DOM business cards (organic + paid .phone/.adr + CA .listing)
+        for item in soup.select(".result, .v-card, .srp-listing, .listing"):
+            name_el = item.select_one(".business-name, .listing__name--link, h2 a, h3 a")
             if not name_el:
                 continue
-            name = name_el.get_text(strip=True)
-            phone_el = item.select_one(".phones, .mlr__item--phone")
-            phone = phone_el.get_text(strip=True) if phone_el else ""
-            street_el = item.select_one(".street-address, .listing__address")
+            name = name_el.get_text(" ", strip=True)
+            if not name or len(name) < 2:
+                continue
+            tel_link = item.select_one('a[href^="tel:"]')
+            phone_el = item.select_one(".phones, .phone, .mlr__item--phone .mlr__sub-text, .mlr__item--phone")
+            raw_phone = (tel_link.get("href", "")[4:] if tel_link else "") or (phone_el.get_text(" ", strip=True) if phone_el else "")
+            phone = _clean_yp_phone(raw_phone)
+            street_el = item.select_one(".street-address, .adr, .listing__address--full, .listing__address")
             locality_el = item.select_one(".locality")
-            addr = ", ".join([el.get_text(strip=True) for el in (street_el, locality_el) if el]) or f"{city}, {state}".strip(", ")
-            site_el = item.select_one("a.track-visit-website, a.listing__mlr__link--website")
-            website = site_el.get("href", "") if site_el else ""
+            addr_parts = [_clean_yp_addr(el.get_text(" ", strip=True)) for el in (street_el, locality_el) if el]
+            addr = ", ".join([p for p in addr_parts if p]) or f"{city}, {state}".strip(", ")
+            site_el = item.select_one("a.track-visit-website, a.listing__mlr__link--website, a.mlr__item__cta[href*='gourl'], a[data-analytics*='website']")
+            website = _unwrap_yp_website(site_el.get("href", "") if site_el else "")
+            cat_el = item.select_one(".categories a, .listing__headings a")
+            raw_cat = cat_el.get_text(" ", strip=True) if cat_el else ""
             out.append({
                 "name": name, "phone": phone, "address": addr,
-                "locality": city, "city": city, "country": country.upper(),
-                "website": website, "category": "", "matchedSubcategory": category, "source": "yellowpages_tls",
+                "locality": city, "city": city, "country": cc,
+                "website": website, "category": raw_cat, "matchedSubcategory": category, "source": "yellowpages_tls",
             })
+
+        # 2. JSON-LD LocalBusiness boost when cards lacked phone/website or top slots
+        for script in soup.select('script[type="application/ld+json"]'):
+            try:
+                data = _json.loads(script.string or "")
+                items = data if isinstance(data, list) else (data.get("itemListElement") or [data])
+                for entry in items:
+                    obj = entry.get("item", entry) if isinstance(entry, dict) else None
+                    if not isinstance(obj, dict):
+                        continue
+                    name = str(obj.get("name") or "").strip()
+                    if not name or len(name) < 2:
+                        continue
+                    phone = _clean_yp_phone(obj.get("telephone") or "")
+                    website = _unwrap_yp_website(obj.get("sameAs") or obj.get("url") or "")
+                    addr_obj = obj.get("address") if isinstance(obj.get("address"), dict) else {}
+                    addr = ", ".join([str(addr_obj.get(k) or "").strip() for k in ("streetAddress", "addressLocality", "addressRegion", "postalCode") if addr_obj.get(k)]) or f"{city}, {state}".strip(", ")
+                    out.append({
+                        "name": name, "phone": phone, "address": addr,
+                        "locality": str(addr_obj.get("addressLocality") or city), "city": city, "country": cc,
+                        "website": website, "category": str(obj.get("@type") or ""), "matchedSubcategory": category, "source": "yellowpages_tls",
+                    })
+            except Exception:
+                continue
         return out
 
     with ThreadPoolExecutor(max_workers=min(3, max_pages)) as pool:

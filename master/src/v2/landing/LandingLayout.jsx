@@ -1,7 +1,6 @@
 import React, { useEffect } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import LandingNavbar from './LandingNavbar';
-import CommandPalette from '../components/CommandPalette';
 import AdminSitePopupHost from '@shared/popups/AdminSitePopupHost';
 import MobileBottomNav from '@shared/mobile/MobileBottomNav';
 
@@ -21,12 +20,11 @@ export default function LandingLayout({ children }) {
   }, [location.pathname, location.hash]);
 
   return (
-    <div className="lp-landing-dark" style={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', position: 'relative' }}>
+    <div className="lp-landing-classic" style={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', position: 'relative' }}>
       <LandingNavbar />
       <main id="main-content" style={{ flex: 1, width: '100%' }}>
         {children || <Outlet />}
       </main>
-      <CommandPalette />
       <MobileBottomNav mode="landing" />
       <AdminSitePopupHost isMaster />
     </div>

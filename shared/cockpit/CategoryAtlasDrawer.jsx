@@ -178,7 +178,7 @@ export default function CategoryAtlasDrawer({ isOpen, onClose, country = 'IN', o
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 10px', borderRadius: 10, background: '#ffffff', border: '1px solid rgba(15,23,42,0.12)' }}>
                   <Search size={13} color="#64748b" />
-                  <input value={filterText} onChange={(e) => setFilterText(e.target.value)} placeholder="Search country tree (e.g. plumbers, pipes)…" style={{ border: 'none', outline: 'none', fontSize: 12, width: 220, fontWeight: 600 }} />
+                  <input id="atlas-category-search" name="atlasSearch" aria-label="Search country category tree" value={filterText} onChange={(e) => setFilterText(e.target.value)} placeholder="Search country tree (e.g. plumbers, pipes)…" style={{ border: 'none', outline: 'none', fontSize: 12, width: 220, fontWeight: 600 }} />
                 </div>
                 <LiquidButton size="sm" variant="glass-gold" icon={ChevronsUpDown} onClick={handleExpandAll} style={{ height: 32, padding: '0 10px', fontSize: 11 }}>
                   Expand / Collapse

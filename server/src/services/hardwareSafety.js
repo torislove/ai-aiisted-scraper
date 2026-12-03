@@ -88,12 +88,12 @@ function calculateProfile({ totalBytes, freeBytes, rssBytes, cpuCores, memoryLim
     };
   }
   if (effectiveGb >= 14 && freeGb >= 3.5) {
-    const workers = Math.min(6, Math.max(3, Math.floor(cores * 0.45)));
-    const zones = effectiveGb >= 28 ? 6 : 5;
+    const workers = Math.min(8, Math.max(4, Math.floor(cores * 0.5)));
+    const zones = effectiveGb >= 28 ? 8 : 6;
     return {
       tier: effectiveGb >= 28 ? '32gb_balanced_turbo' : '16gb_turbo_parallel',
       totalGb: effectiveGb.toFixed(1), freeGb: freeGb.toFixed(1),
-      zoneConcurrency: zones, gosomConcurrency: workers, gmapDirectConcurrency: 4,
+      zoneConcurrency: zones, gosomConcurrency: workers, gmapDirectConcurrency: 6,
       directoryConcurrency: 4, webEnrichWorkers: 12, huntWorkers: 6, totalSlots: zones,
       isThrottled: false, message: `Balanced Turbo (${effectiveGb.toFixed(0)} GB): ${zones} RAM-budgeted zones`
     };
@@ -101,10 +101,10 @@ function calculateProfile({ totalBytes, freeBytes, rssBytes, cpuCores, memoryLim
   if (effectiveGb >= 7.5 && freeGb >= 1.5) {
     return {
       tier: '8gb_standard', totalGb: effectiveGb.toFixed(1), freeGb: freeGb.toFixed(1),
-      zoneConcurrency: 4, gosomConcurrency: Math.min(4, Math.max(2, Math.floor(cores * 0.5))),
-      gmapDirectConcurrency: 3, directoryConcurrency: 3,
-      webEnrichWorkers: 8, huntWorkers: 4, totalSlots: 4,
-      isThrottled: false, message: 'Standard RAM mode: 4 bounded concurrent zones'
+      zoneConcurrency: 5, gosomConcurrency: Math.min(5, Math.max(3, Math.floor(cores * 0.5))),
+      gmapDirectConcurrency: 4, directoryConcurrency: 4,
+      webEnrichWorkers: 8, huntWorkers: 4, totalSlots: 5,
+      isThrottled: false, message: 'Standard RAM mode: 5 bounded concurrent zones'
     };
   }
   return {

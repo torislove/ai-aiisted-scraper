@@ -63,7 +63,7 @@ export default function MobileBottomNav({
     ];
 
     return (
-      <nav className={`mbn-bar ${tone === 'pearl' ? 'mbn-bar--pearl' : 'mbn-bar--dark'}`} aria-label="Mobile workspace bar">
+      <nav className={`mbn-bar ${tone === 'light' || tone === 'pearl' ? 'mbn-bar--pearl' : 'mbn-bar--dark'}`} aria-label="Mobile workspace bar">
         {items.map((item) => {
           const Icon = item.icon;
           return (

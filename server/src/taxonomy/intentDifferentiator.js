@@ -71,10 +71,10 @@ const PRODUCT_TO_STORE_REGISTRY = [
   },
   {
     key: 'paint_waterproofing_chemicals',
-    matchRe: /\b(paints?|asian\s*paints?|berger\s*paints?|nerolac|dulux|waterproofing|waterproofing\s*chemicals?|construction\s*chemicals?|wall\s*putt\w*|distempers?|enamels?|primers?|coatings?|pidilite|dr\.?\s*fixit|fosroc|sika)\b/i,
+    matchRe: /\b(paints?|asian\s*paints?|berger\s*paints?|nerolac|dulux|waterproofing|waterproofing\s*chemicals?|construction\s*chemicals?|wall\s*putt\w*|distempers?|enamels?|primers?|coatings?|pidilite|dr\.?\s*fixit|fosroc|sika|birla\s*opus|jsw\s*paints?|nippon\s*paint|indigo\s*paints?)\b/i,
     label: 'Paint & Waterproofing Chemical Stores',
-    strictFilterRe: /\b(paints?|coatings?|waterproof\w*|chem(?:ical|icals)|distempers?|enamels?|primers?|wall\s*putt\w*|dr\.?\s*fixit|asian\s*paints?|berger|nerolac|dulux|pidilite|sika|fosroc|hardware\s*(?:&|and)\s*paints?)\b/i,
-    compatibleCategoryRe: TRADE_HARDWARE_COMPAT_CAT_RE,
+    strictFilterRe: /\b(paints?|paintings?\s*(?:store|shop|gallery|galleries)|coatings?|waterproof\w*|chem(?:ical|icals)|distempers?|enamels?|primers?|wall\s*putt\w*|dr\.?\s*fixit|asian\s*paints?|berger|nerolac|dulux|pidilite|sika|fosroc|birla\s*opus|jsw\s*paints?|nippon\s*paint|indigo\s*paints?|colour\s*(?:studio|gallery|world|home)|hardware\s*(?:&|and)\s*paints?)\b/i,
+    compatibleCategoryRe: /\b(paintings?\s*(?:store|shop|gallery)|hardware(?:\s*stores?|\s*shops?)?|building\s*materials?(?:\s*stores?|\s*shops?)?|home\s*improvement(?:\s*stores?)?|home\s*goods\s*(?:store|shop)|^(?:store|shop|wholesaler|manufacturer|contractor)$|paint\s*(?:manufacturer|contractor|supplier)|decorator)\b/i,
     rejectCategoryRe: NON_MALL_STORE_NOISE_CAT_RE,
     rejectCategorySoftRe: RETAIL_SOFT_NOISE_CAT_RE,
     rejectRe: /\b(book\s*(?:store|shop)|stationery|computer|laptop|mobile\s*phone|electronics|saw\s*mill|timber|seed\s*store|fertilizer|pesticide|pharmacy|chemist|dental|hospital|clinic|doctor|jewell?er|clothing|apparel|shoe\s*store|bakery|restaurant|hotel|shopping\s*mall|croma|repair\s*shop)\b/i,
@@ -293,11 +293,19 @@ function detectIntentAndProduct(rawQuery = '', countryCode = 'IN') {
 
   for (const prod of PRODUCT_TO_STORE_REGISTRY) {
     if (prod.matchRe.test(lower) && (!EXPLICIT_SERVICE_RE.test(lower) || (storeQualified && !serviceIntentWord))) {
+      const countrySubs = getLocalizedStoreSubs(prod, cc);
+      const allCountryLeaves = Object.values(prod.byCountry || {}).flat().map((s) => String(s || '').toLowerCase());
+      const matchesExplicitLeaf = allCountryLeaves.includes(lower)
+        || (prod.key === 'paint_waterproofing_chemicals' && /\b(?:asian\s*paints?|berger|nerolac|dulux|birla\s*opus|jsw\s*paints?|nippon\s*paint|pidilite|dr\.?\s*fixit|fosroc|sika)\b/i.test(lower) && !/\ball\b/i.test(lower));
       return {
         intentType: 'store',
         businessModelLabel: 'Product Store / Showroom',
         isProductQuery: true,
-        matchedProduct: { ...prod, subvectors: getLocalizedStoreSubs(prod, cc) }
+        matchedProduct: {
+          ...prod,
+          isLeafQuery: matchesExplicitLeaf,
+          subvectors: matchesExplicitLeaf ? [q] : countrySubs
+        }
       };
     }
   }

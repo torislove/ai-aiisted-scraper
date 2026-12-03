@@ -155,6 +155,7 @@ function normalizeLead(raw = {}, source = 'unknown') {
     entityType: raw.entityType || 'establishment',
     practitionerTitle: String(raw.practitionerTitle || raw.credential || '').trim(),
     clinicAffiliation: String(raw.clinicAffiliation || '').trim(),
+    decisionMaker: raw.decisionMaker || null,
     npi: String(raw.npi || '').trim(),
     practoUrl: String(raw.practoUrl || '').trim(),
     verified: Boolean(raw.verified || raw.isMobile),

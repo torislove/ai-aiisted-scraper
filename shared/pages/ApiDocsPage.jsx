@@ -1,47 +1,139 @@
-import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Code2, Copy, Check, KeyRound, Send, Activity, Terminal, ChevronDown, ShieldCheck, AlertTriangle } from 'lucide-react';
+import React, { useEffect, useState, useCallback } from 'react';
+import { Link } from 'react-router-dom';
+import toast from 'react-hot-toast';
+import {
+  Code2, Copy, Check, KeyRound, Send, Play, Terminal, ShieldCheck, Eye, EyeOff, Plus, Trash2, Laptop, Server
+} from 'lucide-react';
+import SingleScreenShell from '../ui/SingleScreenShell';
+import LiquidButton from '../ui/LiquidButton';
 import { API_URL, BACKEND_URL } from '../utils/apiConfig';
+import { workspaceRequest } from '../utils/workspaceApi';
 import SeoHead from '../seo/SeoHead';
 import { API_ENDPOINTS, API_PRICING_TIERS, API_ERRORS, buildApiSnippet } from './apiDocsData';
 
+const PLAYGROUND_KEY_STORE = 'locintel_playground_apikey';
+const SCOPE_BADGE = { client: 'Client Only', master: 'Master Only', both: 'Client + Master' };
+
 export default function ApiDocsPage() {
+  const [selectedId, setSelectedId] = useState(API_ENDPOINTS[0].id);
   const [lang, setLang] = useState('curl');
   const [copied, setCopied] = useState(false);
-  const [openEndpoint, setOpenEndpoint] = useState('search');
-  const [pingResult, setPingResult] = useState('');
-  const [form, setForm] = useState({ name: '', email: '', company: '', expectedVolume: '10k - 50k leads/mo', useCase: '' });
-  const [submitting, setSubmitting] = useState(false);
-  const [submittedMsg, setSubmittedMsg] = useState('');
-  const [errorMsg, setErrorMsg] = useState('');
+  const [apiKey, setApiKey] = useState(() => sessionStorage.getItem(PLAYGROUND_KEY_STORE) || '');
+  const [showKey, setShowKey] = useState(false);
+  const [tryMethod, setTryMethod] = useState('GET');
+  const [tryPath, setTryPath] = useState('/api/v1/health');
+  const [tryBody, setTryBody] = useState('{\n  "query": "paint store",\n  "city": "Chilakaluripet",\n  "country": "IN",\n  "edition": "client",\n  "maxLeads": 100\n}');
+  const [tryOutput, setTryOutput] = useState('');
+  const [runningTry, setRunningTry] = useState(false);
+  const [viewMode, setViewMode] = useState('reference'); // 'reference' | 'my-keys' | 'request-key'
 
+  const [myKeys, setMyKeys] = useState([]);
+  const [keysLoading, setKeysLoading] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
+  const [newKeyForm, setNewKeyForm] = useState({ label: 'My App Key', editionScope: 'both', rateLimitPerMin: 30 });
+  const [issuedRawKey, setIssuedRawKey] = useState('');
+  const [creatingKey, setCreatingKey] = useState(false);
+
+  const [form, setForm] = useState({ name: '', email: '', company: '', editionScope: 'both', expectedVolume: '10k - 50k leads/mo', useCase: '' });
+  const [reqMsg, setReqMsg] = useState('');
+
+  const active = API_ENDPOINTS.find((e) => e.id === selectedId) || API_ENDPOINTS[0];
   const apiOrigin = String(BACKEND_URL || 'https://api.scraper.co.in').replace(/\/+$/, '');
   const snippet = buildApiSnippet(lang, apiOrigin);
 
-  const copyCode = async () => {
+  const loadWorkspaceKeys = useCallback(async () => {
+    setKeysLoading(true);
     try {
-      await navigator.clipboard.writeText(snippet);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      const res = await workspaceRequest('/workspace/api-keys');
+      setSignedIn(true);
+      setMyKeys(Array.isArray(res.keys) ? res.keys : []);
+    } catch (err) {
+      if (err.statusCode === 401) setSignedIn(false);
+    } finally {
+      setKeysLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (viewMode === 'my-keys') loadWorkspaceKeys();
+  }, [viewMode, loadWorkspaceKeys]);
+
+  const updateKeyInput = (val) => {
+    setApiKey(val);
+    try {
+      if (val) sessionStorage.setItem(PLAYGROUND_KEY_STORE, val);
+      else sessionStorage.removeItem(PLAYGROUND_KEY_STORE);
     } catch (_) {}
   };
 
-  const pingHealth = async () => {
-    setPingResult('Checking...');
+  const selectEndpoint = (ep) => {
+    setSelectedId(ep.id);
+    setTryMethod(ep.method === 'POST' ? 'POST' : ep.method === 'DELETE' ? 'DELETE' : 'GET');
+    setTryPath(ep.path);
+    setViewMode('reference');
+  };
+
+  const handleCopy = () => {
+    navigator.clipboard?.writeText(snippet);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1600);
+  };
+
+  const runLiveTest = async () => {
+    setRunningTry(true);
+    setTryOutput('Sending request...');
     try {
-      const res = await fetch(`${API_URL}/health`);
-      const data = await res.json();
-      setPingResult(res.ok ? `Online · ${data?.status || 'healthy'}` : `HTTP ${res.status}`);
-    } catch (_) {
-      setPingResult('Unreachable');
+      const target = `${apiOrigin}${tryPath}`;
+      const opts = {
+        method: tryMethod,
+        headers: {
+          ...(apiKey ? { 'x-api-key': apiKey } : {}),
+          ...(tryMethod === 'POST' ? { 'Content-Type': 'application/json' } : {})
+        }
+      };
+      if (tryMethod === 'POST') opts.body = tryBody;
+      const res = await fetch(target, opts);
+      const text = await res.text();
+      setTryOutput(`HTTP ${res.status} ${res.statusText || ''}\n${text}`);
+    } catch (err) {
+      setTryOutput(`Error: ${err.message}`);
+    } finally {
+      setRunningTry(false);
     }
   };
 
-  const handleSubmit = async (e) => {
+  const createWorkspaceKey = async (e) => {
     e.preventDefault();
-    setErrorMsg('');
-    setSubmittedMsg('');
-    setSubmitting(true);
+    setCreatingKey(true);
+    try {
+      const res = await workspaceRequest('/workspace/api-keys', {
+        method: 'POST',
+        body: JSON.stringify(newKeyForm)
+      });
+      setIssuedRawKey(res.rawKey || '');
+      if (res.rawKey) updateKeyInput(res.rawKey);
+      toast.success('Workspace API key generated & loaded into Playground!');
+      loadWorkspaceKeys();
+    } catch (err) {
+      toast.error(err.message || 'Could not generate API key.');
+    } finally {
+      setCreatingKey(false);
+    }
+  };
+
+  const revokeWorkspaceKey = async (id) => {
+    try {
+      await workspaceRequest(`/workspace/api-keys/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      toast.success('API key revoked.');
+      loadWorkspaceKeys();
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
+
+  const submitKeyRequest = async (e) => {
+    e.preventDefault();
+    setReqMsg('Submitting request...');
     try {
       const res = await fetch(`${API_URL}/public/api-interest`, {
         method: 'POST',
@@ -49,251 +141,286 @@ export default function ApiDocsPage() {
         body: JSON.stringify(form)
       });
       const data = await res.json();
-      if (!res.ok || !data?.ok) throw new Error(data?.error || 'Could not submit request.');
-      setSubmittedMsg('Request received! Our Admin team will review and issue your scoped API key.');
-      setForm({ name: '', email: '', company: '', expectedVolume: '10k - 50k leads/mo', useCase: '' });
+      if (!res.ok || !data?.ok) throw new Error(data?.error || 'Request failed');
+      setReqMsg('Request sent to Admin! Once Admin clicks Approve, your key becomes active for your email.');
+      setForm({ name: '', email: '', company: '', editionScope: 'both', expectedVolume: '10k - 50k leads/mo', useCase: '' });
     } catch (err) {
-      setErrorMsg(err.message || 'Submission failed.');
-    } finally {
-      setSubmitting(false);
+      setReqMsg(`Error: ${err.message}`);
     }
   };
 
   return (
-    <div style={{ minHeight: '100dvh', position: 'relative', overflow: 'hidden', padding: '92px 20px 72px', background: 'linear-gradient(180deg, #060911 0%, #0b111e 340px, #f8fafc 340px, #f8fafc 100%)' }}>
+    <SingleScreenShell
+      title="Developer API (v1)"
+      subtitle="API for Client city sweeps, Master territory grids, CSV exports, Share links & CRM sync"
+      badge="Client + Master"
+      headerRight={(
+        <div style={{ display: 'inline-flex', padding: 3, borderRadius: 9, background: '#f8fafc', border: '1px solid #e2e8f0', gap: 3 }}>
+          {[
+            ['reference', 'Docs & Playground'],
+            ['my-keys', 'My API Keys'],
+            ['request-key', 'Request Custom Key']
+          ].map(([mode, label]) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => setViewMode(mode)}
+              style={{
+                height: 28,
+                padding: '0 10px',
+                borderRadius: 7,
+                border: viewMode === mode ? '1px solid #cbd5e1' : 'none',
+                background: viewMode === mode ? '#ffffff' : 'transparent',
+                color: '#0b1220',
+                fontSize: 11.5,
+                fontWeight: 700,
+                cursor: 'pointer'
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+    >
       <SeoHead
-        title="Developer API & Documentation | Scraper.co.in"
-        description="Integrate real-time B2B lead intelligence into your CRM or backend via REST and SSE with Admin-issued API keys."
+        title="Developer API & Keys Console | Scraper.co.in"
+        description="REST & SSE Developer API for Client and Master workspaces."
         path="/api-docs"
       />
 
-      <motion.div
-        aria-hidden="true"
-        animate={{ x: [0, 20, 0], opacity: [0.5, 0.85, 0.5] }}
-        transition={{ duration: 9, repeat: Infinity, ease: 'easeInOut' }}
-        style={{ position: 'absolute', top: -70, right: '14%', width: 440, height: 280, borderRadius: '50%', background: 'radial-gradient(circle, rgba(14,165,233,0.22), transparent 70%)', pointerEvents: 'none' }}
-      />
-
-      <div style={{ maxWidth: 1120, margin: '0 auto', position: 'relative', zIndex: 1 }}>
-        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45 }} style={{ textAlign: 'center', color: '#f8fafc', marginBottom: 36 }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 13px', borderRadius: 999, background: 'rgba(14,165,233,0.18)', border: '1px solid rgba(56,189,248,0.4)', color: '#7dd3fc', fontSize: 11.5, fontWeight: 800, marginBottom: 12 }}>
-            <Code2 size={13} /> REST &amp; SSE Developer API (v1)
-          </span>
-          <h1 style={{ fontSize: 'clamp(30px, 4.5vw, 48px)', fontWeight: 900, margin: '0 0 10px', letterSpacing: '-0.03em' }}>
-            Build directly on Scraper API
-          </h1>
-          <p style={{ maxWidth: 660, margin: '0 auto', color: '#cbd5e1', fontSize: 15, lineHeight: 1.6 }}>
-            Stream verified business contacts, municipal zones, and real-time extraction jobs into your CRM, n8n, or backend using a single <code style={{ color: '#fde68a' }}>x-api-key</code> header.
-          </p>
-        </motion.div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(330px, 1fr))', gap: 22, alignItems: 'start' }}>
-          <motion.div initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.1, duration: 0.4 }} style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-            <div style={{ background: '#ffffff', borderRadius: 22, border: '1px solid #e2e8f0', padding: 22, boxShadow: '0 14px 34px -18px rgba(15,23,42,0.16)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
-                <h2 style={{ margin: 0, fontSize: 17, fontWeight: 850, color: '#0f172a', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                  <Terminal size={17} color="#059669" /> Core Endpoints
-                </h2>
-                <motion.button
-                  type="button"
-                  whileHover={{ scale: 1.03 }}
-                  whileTap={{ scale: 0.97 }}
-                  onClick={pingHealth}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 12px', borderRadius: 999, border: '1px solid #cbd5e1', background: '#f8fafc', color: '#0f172a', fontSize: 11.5, fontWeight: 750, cursor: 'pointer' }}
-                >
-                  <Activity size={12} color="#059669" /> {pingResult || 'Test API Health'}
-                </motion.button>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {API_ENDPOINTS.map((ep, idx) => {
-                  const expanded = openEndpoint === ep.id;
-                  return (
-                    <motion.div
-                      key={ep.path}
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: 0.1 + idx * 0.04 }}
-                      style={{ padding: '11px 13px', borderRadius: 12, background: '#f8fafc', border: expanded ? '1px solid #10b981' : '1px solid #e2e8f0' }}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setOpenEndpoint(expanded ? '' : ep.id)}
-                        style={{ width: '100%', background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                          <span style={{ padding: '2px 7px', borderRadius: 6, background: ep.method === 'POST' ? '#fef3c7' : '#ecfdf5', color: ep.method === 'POST' ? '#92400e' : '#047857', fontSize: 10.5, fontWeight: 850 }}>
-                            {ep.method}
-                          </span>
-                          <code style={{ fontSize: 12.2, fontWeight: 700, color: '#0f172a' }}>{ep.path}</code>
-                        </div>
-                        <ChevronDown size={15} color="#64748b" style={{ transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s', flexShrink: 0 }} />
-                      </button>
-                      <div style={{ fontSize: 12, color: '#475569', marginTop: 5 }}>{ep.desc}</div>
-                      {expanded && (
-                        <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed #cbd5e1', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                          <div style={{ fontSize: 11.5, color: '#334155', fontWeight: 700 }}>{ep.params}</div>
-                          <pre style={{ margin: 0, padding: '10px 12px', borderRadius: 10, background: '#0f172a', color: '#e2e8f0', fontSize: 11.2, lineHeight: 1.5, overflowX: 'auto' }}>
-                            {ep.response}
-                          </pre>
-                        </div>
-                      )}
-                    </motion.div>
-                  );
-                })}
-              </div>
-              <div style={{ marginTop: 14, padding: '10px 12px', borderRadius: 12, background: '#ecfdf5', border: '1px solid #a7f3d0', fontSize: 11.8, color: '#065f46', lineHeight: 1.5 }}>
-                <strong>Auth &amp; Markets:</strong> Pass <code>x-api-key: sk_live_...</code> or <code>Authorization: Bearer sk_live_...</code>. Active markets: <b>IN, US, GB, AU, AE</b> (Admin-toggleable: CA, DE, FR, IE, NZ, SG).
-              </div>
-            </div>
-
-            <div style={{ background: '#0f172a', borderRadius: 22, border: '1px solid rgba(255,255,255,0.12)', padding: 18, color: '#f8fafc', boxShadow: '0 18px 42px -18px rgba(2,6,23,0.45)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  {['curl', 'javascript', 'python'].map((item) => (
-                    <button
-                      key={item}
-                      type="button"
-                      onClick={() => setLang(item)}
-                      style={{
-                        padding: '5px 11px',
-                        borderRadius: 8,
-                        border: 'none',
-                        background: lang === item ? '#10b981' : 'rgba(255,255,255,0.08)',
-                        color: '#ffffff',
-                        fontSize: 11.5,
-                        fontWeight: 750,
-                        cursor: 'pointer',
-                        textTransform: 'uppercase'
-                      }}
-                    >
-                      {item}
-                    </button>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  onClick={copyCode}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.16)', background: 'transparent', color: '#cbd5e1', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}
-                >
-                  {copied ? <Check size={12} color="#34d399" /> : <Copy size={12} />}
-                  <span>{copied ? 'Copied' : 'Copy'}</span>
-                </button>
-              </div>
-              <AnimatePresence mode="wait">
-                <motion.pre
-                  key={lang}
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  transition={{ duration: 0.18 }}
-                  style={{ margin: 0, overflowX: 'auto', fontSize: 12, lineHeight: 1.55, color: '#e2e8f0' }}
-                >
-                  {snippet}
-                </motion.pre>
-              </AnimatePresence>
-            </div>
-          </motion.div>
-
-          <motion.form
-            initial={{ opacity: 0, x: 16 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: 0.15, duration: 0.4 }}
-            onSubmit={handleSubmit}
-            style={{ background: '#ffffff', borderRadius: 22, border: '1px solid #e2e8f0', padding: 24, boxShadow: '0 14px 34px -18px rgba(15,23,42,0.16)', display: 'flex', flexDirection: 'column', gap: 13 }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-              <span style={{ width: 38, height: 38, borderRadius: 12, background: '#ecfdf5', color: '#059669', display: 'grid', placeItems: 'center' }}>
-                <KeyRound size={18} />
-              </span>
-              <div>
-                <h2 style={{ margin: 0, fontSize: 17, fontWeight: 850, color: '#0f172a' }}>Request API Access</h2>
-                <div style={{ fontSize: 12, color: '#64748b' }}>Interested in API integration? We issue scoped keys via Admin.</div>
-              </div>
-            </div>
-
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700, color: '#334155' }}>
-              Full Name *
-              <input id="api-req-name" name="name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Your name" style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #cbd5e1', fontSize: 14, background: '#ffffff', color: '#0b1220' }} />
-            </label>
-
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700, color: '#334155' }}>
-              Work Email *
-              <input id="api-req-email" name="email" required type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="you@company.com" style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #cbd5e1', fontSize: 14, background: '#ffffff', color: '#0b1220' }} />
-            </label>
-
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700, color: '#334155' }}>
-              Company / Product
-              <input id="api-req-company" name="company" value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} placeholder="Company name" style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #cbd5e1', fontSize: 14, background: '#ffffff', color: '#0b1220' }} />
-            </label>
-
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700, color: '#334155' }}>
-              Expected Monthly Volume
-              <select id="api-req-volume" name="expectedVolume" value={form.expectedVolume} onChange={(e) => setForm({ ...form, expectedVolume: e.target.value })} style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #cbd5e1', fontSize: 14, background: '#ffffff', color: '#0b1220' }}>
-                <option value="Under 10k leads/mo">Under 10k leads / month</option>
-                <option value="10k - 50k leads/mo">10k – 50k leads / month</option>
-                <option value="50k - 250k leads/mo">50k – 250k leads / month</option>
-                <option value="250k+ enterprise">250k+ Enterprise volume</option>
-              </select>
-            </label>
-
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700, color: '#334155' }}>
-              Use Case
-              <textarea id="api-req-usecase" name="useCase" rows={3} value={form.useCase} onChange={(e) => setForm({ ...form, useCase: e.target.value })} placeholder="CRM enrichment, automated outbound, SaaS data pipeline..." style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #cbd5e1', fontSize: 14, background: '#ffffff', color: '#0b1220', resize: 'vertical' }} />
-            </label>
-
-            {errorMsg && <div style={{ padding: '8px 10px', borderRadius: 9, background: '#fff1f2', color: '#be123c', fontSize: 12, fontWeight: 700 }}>{errorMsg}</div>}
-            {submittedMsg && <div style={{ padding: '9px 11px', borderRadius: 9, background: '#ecfdf5', color: '#047857', fontSize: 12.5, fontWeight: 700 }}>{submittedMsg}</div>}
-
-            <motion.button
-              type="submit"
-              disabled={submitting}
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
-              style={{ marginTop: 4, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7, padding: '12px 16px', borderRadius: 12, border: 'none', background: 'linear-gradient(135deg, #059669, #10b981)', color: '#ffffff', fontSize: 13.5, fontWeight: 800, cursor: 'pointer' }}
-            >
-              <Send size={14} />
-              <span>{submitting ? 'Submitting...' : 'Request Developer API Key'}</span>
-            </motion.button>
-          </motion.form>
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 22, marginTop: 22 }}>
-          <div style={{ background: '#ffffff', borderRadius: 22, border: '1px solid #e2e8f0', padding: 22, boxShadow: '0 14px 34px -18px rgba(15,23,42,0.16)' }}>
-            <h2 style={{ margin: '0 0 12px', fontSize: 16.5, fontWeight: 850, color: '#0f172a', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-              <ShieldCheck size={17} color="#059669" /> API Access Pricing (Per-Scrape, Unlimited Leads)
+      {viewMode === 'my-keys' ? (
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'grid', gridTemplateColumns: 'minmax(300px, 430px) minmax(0, 1fr)', gap: 14, alignItems: 'start' }}>
+          <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 7 }}>
+              <KeyRound size={16} color="#059669" /> Generate Client or Master API Key
             </h2>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {API_PRICING_TIERS.map((tier) => (
-                <div key={tier.name} style={{ padding: '10px 12px', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <strong style={{ fontSize: 13.5, color: '#0f172a' }}>{tier.name}</strong>
-                    <span style={{ fontSize: 11.5, fontWeight: 800, color: '#047857' }}>{tier.scrapes}</span>
-                  </div>
-                  <div style={{ fontSize: 12, color: '#475569', marginTop: 3 }}>{tier.apiSpec}</div>
-                  <div style={{ fontSize: 12, fontWeight: 750, color: '#0f172a', marginTop: 4 }}>{tier.prices}</div>
+            <p style={{ margin: 0, fontSize: 12, color: '#475569', lineHeight: 1.5 }}>
+              Signed-in Client and Master users can create API keys immediately, view keys approved for them by Admin, and test them live in the Playground.
+            </p>
+            {!signedIn && !keysLoading ? (
+              <div style={{ padding: 14, borderRadius: 10, background: '#fffbeb', border: '1px solid #fde68a', fontSize: 12.5, color: '#92400e', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <span>Sign in first to create and view your workspace API keys, or use <strong>Request Custom Key</strong> if you do not have an account yet.</span>
+                <Link to="/login" style={{ width: 'fit-content', padding: '7px 14px', borderRadius: 8, background: '#0b1220', color: '#ffffff', textDecoration: 'none', fontWeight: 750, fontSize: 12 }}>
+                  Sign In to Workspace
+                </Link>
+              </div>
+            ) : (
+              <form onSubmit={createWorkspaceKey} style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+                <div>
+                  <label htmlFor="ws-key-label" style={{ display: 'block', fontSize: 11, fontWeight: 700, marginBottom: 4 }}>Key Label</label>
+                  <input id="ws-key-label" name="label" required value={newKeyForm.label} onChange={(e) => setNewKeyForm({ ...newKeyForm, label: e.target.value })} style={{ width: '100%', height: 34, padding: '0 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 12 }} />
                 </div>
-              ))}
-            </div>
-          </div>
-
-          <div style={{ background: '#ffffff', borderRadius: 22, border: '1px solid #e2e8f0', padding: 22, boxShadow: '0 14px 34px -18px rgba(15,23,42,0.16)' }}>
-            <h2 style={{ margin: '0 0 12px', fontSize: 16.5, fontWeight: 850, color: '#0f172a', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-              <AlertTriangle size={17} color="#d97706" /> Standard HTTP Error Codes
-            </h2>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {API_ERRORS.map((err) => (
-                <div key={err.code} style={{ padding: '10px 12px', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0', display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-                  <span style={{ padding: '2px 8px', borderRadius: 7, background: '#fff1f2', color: '#be123c', fontSize: 11.5, fontWeight: 850 }}>{err.code}</span>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 110px', gap: 8 }}>
                   <div>
-                    <div style={{ fontSize: 12.5, fontWeight: 800, color: '#0f172a' }}>{err.title}</div>
-                    <div style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>{err.detail}</div>
+                    <label htmlFor="ws-key-scope" style={{ display: 'block', fontSize: 11, fontWeight: 700, marginBottom: 4 }}>Edition Scope</label>
+                    <select id="ws-key-scope" name="editionScope" value={newKeyForm.editionScope} onChange={(e) => setNewKeyForm({ ...newKeyForm, editionScope: e.target.value })} style={{ width: '100%', height: 34, padding: '0 8px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 12, background: '#ffffff' }}>
+                      <option value="both">Client + Master (Full Access)</option>
+                      <option value="client">Client Only (City Sweeps)</option>
+                      <option value="master">Master Only (Territory Sweeps)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="ws-key-rate" style={{ display: 'block', fontSize: 11, fontWeight: 700, marginBottom: 4 }}>Req / min</label>
+                    <input id="ws-key-rate" name="rateLimitPerMin" type="number" min={5} max={60} value={newKeyForm.rateLimitPerMin} onChange={(e) => setNewKeyForm({ ...newKeyForm, rateLimitPerMin: Number(e.target.value) })} style={{ width: '100%', height: 34, padding: '0 8px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 12 }} />
                   </div>
                 </div>
-              ))}
+                <LiquidButton type="submit" variant="primary" size="md" icon={Plus} loading={creatingKey}>
+                  Generate API Key Now
+                </LiquidButton>
+              </form>
+            )}
+            {issuedRawKey && (
+              <div style={{ padding: 10, borderRadius: 10, background: '#ecfdf5', border: '1px solid #6ee7b7', fontSize: 11.5 }}>
+                <div style={{ fontWeight: 800, color: '#047857', marginBottom: 4 }}>Your New API Key (copy now — shown once):</div>
+                <code style={{ display: 'block', wordBreak: 'break-all', marginBottom: 8 }}>{issuedRawKey}</code>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button type="button" onClick={() => { navigator.clipboard?.writeText(issuedRawKey); toast.success('Key copied'); }} style={{ padding: '4px 10px', borderRadius: 6, border: 'none', background: '#059669', color: '#fff', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>Copy Key</button>
+                  <button type="button" onClick={() => { updateKeyInput(issuedRawKey); setViewMode('reference'); }} style={{ padding: '4px 10px', borderRadius: 6, border: '1px solid #059669', background: '#ffffff', color: '#047857', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>Test in Playground</button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <h3 style={{ margin: 0, fontSize: 14.5, fontWeight: 800 }}>Your Active &amp; Admin-Approved Keys ({myKeys.length})</h3>
+            <p style={{ margin: 0, fontSize: 12, color: '#64748b' }}>
+              Pass your key cleanly via header <code>x-api-key: sk_live_...</code> or <code>Authorization: Bearer sk_live_...</code>.
+            </p>
+            {keysLoading ? (
+              <div style={{ fontSize: 12.5, color: '#64748b' }}>Loading your API keys...</div>
+            ) : myKeys.length === 0 ? (
+              <div style={{ padding: 18, borderRadius: 10, background: '#f8fafc', border: '1px dashed #cbd5e1', fontSize: 12.5, color: '#64748b' }}>
+                No keys on this workspace yet. Generate one on the left or ask Admin to approve your access request.
+              </div>
+            ) : myKeys.map((k) => (
+              <div key={k.id} style={{ padding: 10, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <div>
+                  <strong style={{ fontSize: 12.5 }}>{k.label}</strong>{' '}
+                  <span style={{ fontSize: 10, fontWeight: 800, padding: '1px 6px', borderRadius: 5, background: '#e0f2fe', color: '#0369a1' }}>{SCOPE_BADGE[k.editionScope] || 'Client + Master'}</span>{' '}
+                  <code style={{ fontSize: 11, color: '#64748b' }}>{k.keyPrefix}…</code>
+                  <div style={{ fontSize: 11, color: '#64748b' }}>
+                    {k.usageCount || 0} requests · {k.rateLimitPerMin}/min limit · {k.active ? 'Active' : 'Revoked'}
+                  </div>
+                </div>
+                {k.active && (
+                  <button type="button" onClick={() => revokeWorkspaceKey(k.id)} title="Revoke API key" style={{ padding: '5px 9px', borderRadius: 7, border: '1px solid #fecdd3', background: '#fff1f2', color: '#be123c', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 700 }}>
+                    <Trash2 size={12} /> Revoke
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : viewMode === 'request-key' ? (
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'grid', gridTemplateColumns: 'minmax(300px, 500px) minmax(260px, 1fr)', gap: 14, alignItems: 'start' }}>
+          <form onSubmit={submitKeyRequest} style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>Request Developer API Access</h2>
+            <p style={{ margin: 0, fontSize: 12, color: '#64748b' }}>
+              Submitted requests go straight to Admin for instant 1-click key generation. Once approved, your key works under both Client and Master endpoints you choose below.
+            </p>
+            <input id="api-req-name" name="name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Your name" style={{ height: 36, padding: '0 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 12.5 }} />
+            <input id="api-req-email" name="email" required type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="you@company.com" style={{ height: 36, padding: '0 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 12.5 }} />
+            <input id="api-req-company" name="company" value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} placeholder="Company / App name" style={{ height: 36, padding: '0 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 12.5 }} />
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <select id="api-req-edition" name="editionScope" value={form.editionScope} onChange={(e) => setForm({ ...form, editionScope: e.target.value })} style={{ height: 36, padding: '0 8px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 12, background: '#ffffff' }}>
+                <option value="both">Client + Master (Full)</option>
+                <option value="client">Client Only</option>
+                <option value="master">Master Territory Only</option>
+              </select>
+              <select id="api-req-volume" name="expectedVolume" value={form.expectedVolume} onChange={(e) => setForm({ ...form, expectedVolume: e.target.value })} style={{ height: 36, padding: '0 8px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 12, background: '#ffffff' }}>
+                <option value="10k - 50k leads/mo">10k - 50k leads/mo</option>
+                <option value="50k - 250k leads/mo">50k - 250k leads/mo</option>
+                <option value="250k+ leads/mo">250k+ leads/mo</option>
+              </select>
+            </div>
+            <textarea id="api-req-usecase" name="useCase" rows={3} value={form.useCase} onChange={(e) => setForm({ ...form, useCase: e.target.value })} placeholder="Describe what you want to automate (e.g. sync leads to Zoho / CSV portal)" style={{ padding: 10, borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 12.5 }} />
+            <LiquidButton type="submit" variant="primary" size="md" icon={Send}>Submit Key Request</LiquidButton>
+            {reqMsg && <div style={{ fontSize: 12, fontWeight: 700, color: '#047857' }}>{reqMsg}</div>}
+          </form>
+
+          <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <h3 style={{ margin: 0, fontSize: 14, fontWeight: 800 }}>Rate Limits &amp; Tiers</h3>
+            {API_PRICING_TIERS.map((t) => (
+              <div key={t.name} style={{ padding: 10, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc' }}>
+                <b style={{ fontSize: 12.5 }}>{t.name}</b> · <span style={{ fontSize: 12, color: '#047857', fontWeight: 700 }}>{t.quota}</span>
+                <div style={{ fontSize: 11.5, color: '#64748b' }}>{t.concurrency} · {t.note}</div>
+              </div>
+            ))}
+            <h4 style={{ margin: '6px 0 0', fontSize: 12.5, fontWeight: 800 }}>Common Status Codes</h4>
+            {API_ERRORS.map((e) => (
+              <div key={e.code} style={{ fontSize: 12, color: '#475569' }}><code>{e.code}</code> — {e.meaning}</div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, flexShrink: 0 }}>
+            <div style={{ padding: '8px 12px', borderRadius: 11, background: '#ffffff', border: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', gap: 9, fontSize: 12 }}>
+              <Laptop size={15} color="#0284c7" style={{ flexShrink: 0 }} />
+              <span><strong>Client API (<code>edition: "client"</code>):</strong> Fast city sweeps, contact CSV/vCard export, Share links &amp; CRM push.</span>
+            </div>
+            <div style={{ padding: '8px 12px', borderRadius: 11, background: '#ffffff', border: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', gap: 9, fontSize: 12 }}>
+              <Server size={15} color="#059669" style={{ flexShrink: 0 }} />
+              <span><strong>Master API (<code>edition: "master"</code>):</strong> Exhaustive every-zone sweeps (<code>zoneMode: "all"</code>) &amp; multi-district batches.</span>
+            </div>
+          </div>
+
+          <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(240px, 295px) minmax(0, 1fr)', gap: 14 }}>
+            <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 10, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 5 }}>
+              {API_ENDPOINTS.map((ep) => {
+                const isAct = ep.id === active.id;
+                return (
+                  <button
+                    key={ep.id}
+                    type="button"
+                    onClick={() => selectEndpoint(ep)}
+                    style={{
+                      textAlign: 'left', padding: '8px 10px', borderRadius: 9, cursor: 'pointer',
+                      border: isAct ? '1.5px solid #d97706' : '1px solid #f1f5f9',
+                      background: isAct ? '#fffbeb' : '#ffffff',
+                      display: 'flex', flexDirection: 'column', gap: 2
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span style={{ fontSize: 10, fontWeight: 800, padding: '1px 6px', borderRadius: 5, background: ep.method === 'POST' ? '#ecfdf5' : '#f0f9ff', color: ep.method === 'POST' ? '#047857' : '#0369a1' }}>
+                        {ep.method}
+                      </span>
+                      <span style={{ fontSize: 11.5, fontWeight: 700, color: '#0b1220', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ep.path.split('?')[0]}</span>
+                    </div>
+                    <span style={{ fontSize: 10.5, color: '#64748b' }}>{ep.group}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 14, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 11, fontWeight: 800, padding: '2px 8px', borderRadius: 6, background: '#0b1220', color: '#ffffff' }}>{active.method}</span>
+                  <code style={{ fontSize: 13.5, fontWeight: 800, color: '#0b1220' }}>{active.path}</code>
+                </div>
+                <p style={{ margin: '5px 0 3px', fontSize: 12.5, color: '#334155' }}>{active.desc}</p>
+                <div style={{ fontSize: 11.5, color: '#64748b' }}>{active.params}</div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 5 }}>
+                    <span style={{ fontSize: 11.5, fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Code2 size={13} /> Code Sample</span>
+                    <div style={{ display: 'flex', gap: 4 }}>
+                      {['curl', 'node', 'python'].map((l) => (
+                        <button key={l} type="button" onClick={() => setLang(l)} style={{ padding: '2px 7px', borderRadius: 6, border: '1px solid #cbd5e1', background: lang === l ? '#0b1220' : '#ffffff', color: lang === l ? '#ffffff' : '#334155', fontSize: 10.5, fontWeight: 700, cursor: 'pointer' }}>{l}</button>
+                      ))}
+                      <button type="button" onClick={handleCopy} style={{ padding: '2px 7px', borderRadius: 6, border: '1px solid #cbd5e1', background: '#f8fafc', fontSize: 10.5, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                        {copied ? <Check size={11} /> : <Copy size={11} />}
+                      </button>
+                    </div>
+                  </div>
+                  <pre style={{ margin: 0, padding: 10, borderRadius: 10, background: '#0f172a', color: '#e2e8f0', fontSize: 11, overflowX: 'auto', maxHeight: 165 }}>{snippet}</pre>
+                </div>
+
+                <div>
+                  <div style={{ fontSize: 11.5, fontWeight: 800, marginBottom: 5, display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <Terminal size={13} color="#059669" /> Response JSON
+                  </div>
+                  <pre style={{ margin: 0, padding: 10, borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0', color: '#0b1220', fontSize: 11, overflowX: 'auto', maxHeight: 165 }}>{active.response}</pre>
+                </div>
+              </div>
+
+              <div style={{ padding: 12, borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 12, fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <ShieldCheck size={14} color="#059669" /> Interactive API Playground
+                  </span>
+                  <span style={{ fontSize: 11, color: '#64748b' }}>Header: <code>x-api-key</code> · Webhooks signed via <code>X-Scraper-Signature</code></span>
+                </div>
+                <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
+                  <div style={{ position: 'relative', display: 'flex', width: 205 }}>
+                    <input id="api-try-key" name="apiKey" type={showKey ? 'text' : 'password'} value={apiKey} onChange={(e) => updateKeyInput(e.target.value)} placeholder="x-api-key (sk_live_...)" style={{ width: '100%', height: 32, padding: '0 28px 0 9px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 11.5, background: '#ffffff' }} />
+                    <button type="button" onClick={() => setShowKey((v) => !v)} aria-label="Toggle API key" style={{ position: 'absolute', right: 6, top: 7, border: 'none', background: 'transparent', color: '#64748b', cursor: 'pointer' }}>
+                      {showKey ? <EyeOff size={13} /> : <Eye size={13} />}
+                    </button>
+                  </div>
+                  <select id="api-try-method" name="tryMethod" value={tryMethod} onChange={(e) => setTryMethod(e.target.value)} style={{ width: 82, height: 32, padding: '0 6px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 11.5, fontWeight: 700, background: '#ffffff' }}>
+                    <option value="GET">GET</option>
+                    <option value="POST">POST</option>
+                    <option value="DELETE">DELETE</option>
+                  </select>
+                  <input id="api-try-path" name="tryPath" value={tryPath} onChange={(e) => setTryPath(e.target.value)} style={{ flex: 1, minWidth: 160, height: 32, padding: '0 9px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 11.5, fontFamily: 'monospace', background: '#ffffff' }} />
+                  <LiquidButton variant="primary" size="sm" icon={Play} loading={runningTry} onClick={runLiveTest} style={{ height: 32, padding: '0 12px' }}>Run</LiquidButton>
+                </div>
+                {tryMethod === 'POST' && (
+                  <textarea id="api-try-body" name="tryBody" rows={3} value={tryBody} onChange={(e) => setTryBody(e.target.value)} style={{ width: '100%', padding: 8, borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 11, fontFamily: 'monospace', background: '#ffffff' }} />
+                )}
+                {tryOutput && (
+                  <pre style={{ margin: 0, padding: 8, borderRadius: 8, background: '#0f172a', color: '#6ee7b7', fontSize: 11, maxHeight: 110, overflow: 'auto' }}>{tryOutput}</pre>
+                )}
+              </div>
             </div>
           </div>
         </div>
-      </div>
-    </div>
+      )}
+    </SingleScreenShell>
   );
 }

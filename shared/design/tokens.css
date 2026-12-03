@@ -1783,23 +1783,71 @@ select:focus-visible,
   color: #ffffff !important;
 }
 
-/* Absolute profile identity contrast: names, emails, roles and tags are white. */
+/* Absolute profile identity contrast: light theme for landing classic, white text only inside dark aurora cockpit. */
 body .lp-cockpit-header-aurora .lx-account-pill .lx-account-meta small,
-body .ln-nav .lx-account-pill .lx-account-meta small,
 body .lp-cockpit-header-aurora .lx-account-menu .lx-account-head b,
 body .lp-cockpit-header-aurora .lx-account-menu .lx-account-head small,
-body .ln-nav .lx-account-menu .lx-account-head b,
-body .ln-nav .lx-account-menu .lx-account-head small,
 body .lp-cockpit-header-aurora .lx-account-menu .lx-account-badges .lx-acct-tag,
-body .ln-nav .lx-account-menu .lx-account-badges .lx-acct-tag,
 body .lp-cockpit-header-aurora .lx-account-menu .lx-account-item,
-body .lp-cockpit-header-aurora .lx-account-menu .lx-account-item.is-danger,
-body .ln-nav .lx-account-menu .lx-account-item,
-body .ln-nav .lx-account-menu .lx-account-item.is-danger {
+body .lp-cockpit-header-aurora .lx-account-menu .lx-account-item.is-danger {
   color: #ffffff !important;
   -webkit-text-fill-color: #ffffff !important;
   opacity: 1 !important;
   text-shadow: 0 1px 2px rgba(2, 6, 23, 0.35);
+}
+
+body .lp-landing-classic .ln-nav .lx-account-pill,
+body .lp-landing-classic .ln-nav .lx-account-pill.is-master {
+  background: #f8fafc !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #0b1220 !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05) !important;
+}
+
+body .lp-landing-classic .ln-nav .lx-account-pill .lx-account-meta b {
+  color: #0b1220 !important;
+  -webkit-text-fill-color: #0b1220 !important;
+}
+
+body .lp-landing-classic .ln-nav .lx-account-pill .lx-account-meta small {
+  color: #047857 !important;
+  -webkit-text-fill-color: #047857 !important;
+  background: #ecfdf5 !important;
+  border: 1px solid #a7f3d0 !important;
+}
+
+body .lp-landing-classic .ln-nav .lx-account-menu,
+body .lp-landing-classic .ln-nav .lx-account-menu.is-master {
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #0b1220 !important;
+  box-shadow: 0 18px 40px -12px rgba(15, 23, 42, 0.22) !important;
+}
+
+body .lp-landing-classic .ln-nav .lx-account-menu .lx-account-head {
+  border-bottom-color: #e2e8f0 !important;
+}
+
+body .lp-landing-classic .ln-nav .lx-account-menu .lx-account-head b {
+  color: #0b1220 !important;
+  -webkit-text-fill-color: #0b1220 !important;
+}
+
+body .lp-landing-classic .ln-nav .lx-account-menu .lx-account-head small,
+body .lp-landing-classic .ln-nav .lx-account-menu .lx-account-item {
+  color: #334155 !important;
+  -webkit-text-fill-color: #334155 !important;
+  text-shadow: none !important;
+}
+
+body .lp-landing-classic .ln-nav .lx-account-menu .lx-account-item:hover {
+  background: #f1f5f9 !important;
+  color: #0b1220 !important;
+}
+
+body .lp-landing-classic .ln-nav .lx-account-menu .lx-account-item.is-danger {
+  color: #be123c !important;
+  -webkit-text-fill-color: #be123c !important;
 }
 
 body .lp-cockpit-header-aurora .lx-account-menu .lx-account-head small,
@@ -1906,5 +1954,89 @@ body .ln-nav .lx-account-menu .lx-account-head small {
   }
   .v2-filter-search input {
     font-size: 16px !important;
+  }
+}
+
+
+/* ============================================================================
+   CLASSIC WHITE PRECISION COCKPIT (Unified Client & Master Light Surface)
+   ============================================================================ */
+.lp-cockpit-shell.lp-cockpit--classic {
+  min-height: 100dvh;
+  background: #f8fafc !important;
+  color: #0b1220 !important;
+}
+.lp-cockpit-shell.lp-cockpit--classic::before {
+  display: none !important;
+}
+.v2-cmd-top.lp-cockpit-header-classic {
+  background: rgba(255, 255, 255, 0.96) !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+  color: #0b1220 !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04) !important;
+}
+.lp-cockpit-header-classic .v2-cmd-brand,
+.lp-cockpit-header-classic .v2-cmd-top-status {
+  color: #0b1220 !important;
+}
+.lp-cockpit-header-classic .is-nav-link {
+  color: #475569 !important;
+  background: transparent !important;
+}
+.lp-cockpit-header-classic .is-nav-link:hover {
+  color: #0b1220 !important;
+  background: #ffffff !important;
+}
+.lp-cockpit-header-classic .is-nav-link.is-active {
+  color: #0b1220 !important;
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06) !important;
+}
+.lp-cockpit-deck-classic {
+  position: relative;
+  border-radius: 16px;
+  padding: 12px;
+  margin-bottom: 12px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 6px 20px -12px rgba(15, 23, 42, 0.12);
+  flex-shrink: 0;
+}
+.lp-cockpit-deck-classic .lp-stat-tile {
+  background: #f8fafc !important;
+  border: 1px solid #e2e8f0 !important;
+  box-shadow: none !important;
+}
+.lp-cockpit-deck-classic .lp-stat-tile-label { color: #64748b !important; }
+.lp-cockpit-deck-classic .lp-stat-tile-val { color: #0b1220 !important; }
+.lp-cockpit-deck-classic .lp-stat-tile-sub { color: #475569 !important; }
+.lp-cockpit--classic .lp-glass-subtle {
+  --cockpit-sheet: #ffffff;
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  box-shadow: 0 6px 24px -14px rgba(15, 23, 42, 0.1) !important;
+}
+.lp-cockpit--classic .lp-cockpit-right {
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  color: #0b1220 !important;
+  box-shadow: 0 6px 20px -12px rgba(15, 23, 42, 0.1) !important;
+}
+.lp-cockpit--classic .lp-cockpit-right > div {
+  background: #f8fafc !important;
+  border-color: #e2e8f0 !important;
+  color: #0b1220 !important;
+}
+.lp-cockpit--classic .lp-cockpit-right div,
+.lp-cockpit--classic .lp-cockpit-right span,
+.lp-cockpit--classic .lp-cockpit-right b {
+  color: #0b1220;
+}
+@media (max-width: 767px) {
+  .lp-cockpit-deck-classic {
+    padding: 10px;
+    border-radius: 14px;
+    margin-bottom: 10px;
   }
 }

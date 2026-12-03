@@ -135,7 +135,8 @@ function computeQualityScore(lead = {}) {
   return Math.max(0, Math.min(100, Math.round(score)));
 }
 
-const UNIVERSAL_MISMATCH_RE = /\b(?:book\s*store|stationery|computer\s*(?:store|shop|repair)|electronics\s*(?:store|repair)|electrical\s*(?:supply\s*)?(?:store|shop)|cell\s*phone\s*store|mobile\s*(?:phone\s*)?store|sporting\s*goods|saw\s*mill|timber|seed\s*store|fertilizer\s*shop|shoe\s*store|clothing\s*store|apparel|supermarket|shopping\s*mall|general\s*store|bakery|beauty\s*salon|beauty\s*supply|dental\s*lab|veterinary)\b/i;
+const UNIVERSAL_MISMATCH_RE = /\b(?:computer\s*(?:repair)|electronics\s*(?:repair)|saw\s*mill|timber|public\s*bathroom|public\s*toilet|restroom)\b/i;
+const RETAIL_NOISE_RE = /\b(?:book\s*store|stationery|computer\s*(?:store|shop)|electronics\s*(?:store)|electrical\s*(?:supply\s*)?(?:store|shop)|cell\s*phone\s*store|mobile\s*(?:phone\s*)?store|sporting\s*goods|seed\s*store|fertilizer\s*shop|shoe\s*store|clothing\s*store|apparel|supermarket|shopping\s*mall|general\s*store|bakery|beauty\s*salon|beauty\s*supply|dental\s*lab|veterinary)\b/i;
 const STOP_QUERY_WORDS = new Set(['stores', 'store', 'shops', 'shop', 'dealers', 'dealer', 'suppliers', 'supplier', 'services', 'service', 'contractors', 'contractor', 'center', 'centre', 'companies', 'company', 'agency', 'agencies', 'in', 'at', 'near', 'around', 'the', 'and', 'for', 'best', 'top', 'all']);
 
 const COMMODITY_QUERY_RE = /\b(?:turmeric|chilli|cotton|grain|flour|dall|spice|spices|agro|oil|rice|seed|seeds|pulses|paddy|tobacco|copra|coffee|tea|wheat|corn|maize)\b/i;
@@ -173,8 +174,8 @@ function computeRelevanceScore(lead = {}, queryContext = {}) {
     combinedLeadText.includes(tok) || (tok.length >= 4 && combinedLeadText.includes(tok.slice(0, 4)))
   );
 
-  const isNoiseCat = UNIVERSAL_MISMATCH_RE.test(leadCat);
-  const queryWantsNoise = UNIVERSAL_MISMATCH_RE.test(query);
+  const isNoiseCat = UNIVERSAL_MISMATCH_RE.test(leadCat) || (RETAIL_NOISE_RE.test(leadCat) && !RETAIL_NOISE_RE.test(query) && !/\b(?:salon|hair|parlou?r|spa|beauty|bake\w*|cake|sweet|pastr\w*|patisser\w*|pet|animal|vet\w*|book|stationer|dental|lab|diagnost|kirana|grocer\w*|provision|mall|plaza|department|supermarket|store|shop|dealer|paint|tile|hardware|cloth\w*|garment|saree|shoe|footwear)\b/i.test(query));
+  const queryWantsNoise = UNIVERSAL_MISMATCH_RE.test(query) || queryTokens.some((tok) => leadCat.includes(tok) || leadName.includes(tok));
 
   let hasMismatchedCat = false;
   if (isNoiseCat && !queryWantsNoise) {
@@ -190,7 +191,9 @@ function computeRelevanceScore(lead = {}, queryContext = {}) {
     score -= 65;
   } else if (leadCat) {
     const matchPool = enforceQualifier ? qualifierTokens : queryTokens;
-    const catMatchesQuery = hasBizSchoolSyn || matchPool.some((tok) => leadCat.includes(tok) || (tok.length >= 4 && leadCat.includes(tok.slice(0, 4))));
+    const catMatchesQuery = hasBizSchoolSyn
+      || (queryContext.strictFilterRe instanceof RegExp && (queryContext.strictFilterRe.test(leadCat) || queryContext.strictFilterRe.test(leadName)))
+      || matchPool.some((tok) => leadCat.includes(tok) || (tok.length >= 4 && leadCat.includes(tok.slice(0, 4))));
     if (catMatchesQuery) {
       score += 45;
     } else if (lead.matchedSubcategory && matchPool.some((tok) => String(lead.matchedSubcategory).toLowerCase().includes(tok))) {

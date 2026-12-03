@@ -11,7 +11,13 @@ const COUNTRY_ADMIN_LABELS = {
   US: { level1: 'State', level2: 'County / Borough', level3: 'Township / City / CDP', districtSuffixRe: /\b(county|parish|borough)\b/i },
   GB: { level1: 'Nation / Region', level2: 'County / Metro Borough', level3: 'Borough / Market Town / Parish', districtSuffixRe: /\b(county|shire|borough|greater\s+\w+)\b/i },
   AU: { level1: 'State / Territory', level2: 'Region / LGA', level3: 'Suburb / Town / Shire', districtSuffixRe: /\b(shire|lga|region|council|city\s+of)\b/i },
-  AE: { level1: 'Emirate', level2: 'Emirate / Region', level3: 'Sector / Town / Community', districtSuffixRe: /\b(emirate|region|municipality)\b/i }
+  AE: { level1: 'Emirate', level2: 'Emirate / Region', level3: 'Sector / Town / Community', districtSuffixRe: /\b(emirate|region|municipality)\b/i },
+  CA: { level1: 'Province / Territory', level2: 'Regional Municipality / Metro', level3: 'Borough / Neighbourhood / Town', districtSuffixRe: /\b(region|municipality|county|metro|district)\b/i },
+  DE: { level1: 'Bundesland', level2: 'Bezirk / Landkreis', level3: 'Stadtteil / Ortsteil / Gemeinde', districtSuffixRe: /\b(bezirk|landkreis|kreis|region)\b/i },
+  FR: { level1: 'Région', level2: 'Département / Métropole', level3: 'Arrondissement / Commune', districtSuffixRe: /\b(département|departement|métropole|metropole|arrondissement)\b/i },
+  IE: { level1: 'Province', level2: 'County / City Council', level3: 'Town / Electoral Area / Suburb', districtSuffixRe: /\b(county|city|borough)\b/i },
+  NZ: { level1: 'Region', level2: 'Territorial Authority / District', level3: 'Suburb / Town / Ward', districtSuffixRe: /\b(region|district|city)\b/i },
+  SG: { level1: 'Region', level2: 'Planning Area / CDC', level3: 'Subzone / Estate / Town', districtSuffixRe: /\b(region|district|area|cdc)\b/i }
 };
 
 const MASTER_ADMIN_PACK = {
@@ -32,8 +38,33 @@ const MASTER_ADMIN_PACK = {
     districts: {
       'guntur district': {
         state: 'Andhra Pradesh', hq: 'Guntur', center: { lat: 16.3067, lng: 80.4365 },
-        towns: ['Tenali', 'Mangalagiri', 'Ponnur', 'Tadepalle', 'Chilakaluripet', 'Narasaraopet', 'Sattenapalle', 'Bapatla', 'Repalle'],
-        mandals: ['Guntur East', 'Guntur West', 'Prathipadu', 'Phirangipuram', 'Tadikonda', 'Medikonduru', 'Pedakakani', 'Chebrolu', 'Vatticherukuru', 'Duggirala', 'Kollipara', 'Tsundur', 'Amaravathi', 'Thullur', 'Kakumanu', 'Muppalla', 'Pedanandipadu']
+        towns: ['Tenali', 'Mangalagiri', 'Ponnur', 'Tadepalle'],
+        mandals: ['Guntur East', 'Guntur West', 'Prathipadu', 'Phirangipuram', 'Tadikonda', 'Medikonduru', 'Pedakakani', 'Chebrolu', 'Vatticherukuru', 'Duggirala', 'Kollipara', 'Tsundur', 'Thullur', 'Kakumanu', 'Pedanandipadu']
+      },
+      'palnadu district': {
+        state: 'Andhra Pradesh', hq: 'Narasaraopet', center: { lat: 16.2360, lng: 80.0490 },
+        towns: ['Narasaraopet', 'Chilakaluripet', 'Sattenapalle', 'Piduguralla', 'Macherla', 'Vinukonda', 'Dachepalli', 'Gurazala'],
+        mandals: ['Chilakaluripet', 'Edlapadu', 'Nadendla', 'Narasaraopet', 'Rompicherla', 'Nekarikallu', 'Sattenapalle', 'Rajupalem', 'Muppalla', 'Amaravathi', 'Krosuru', 'Pedakurapadu', 'Atchampet', 'Bellamkonda', 'Piduguralla', 'Gurazala', 'Dachepalli', 'Macherla', 'Rentachintala', 'Durgi', 'Karempudi', 'Vinukonda', 'Nuzendla', 'Savalyapuram', 'Ipuru', 'Bollapalle', 'Veldurthi']
+      },
+      'bapatla district': {
+        state: 'Andhra Pradesh', hq: 'Bapatla', center: { lat: 15.9044, lng: 80.4675 },
+        towns: ['Bapatla', 'Chirala', 'Repalle', 'Addanki', 'Parchur', 'Martur', 'Inkollu'],
+        mandals: ['Bapatla', 'Chirala', 'Vetapalem', 'Repalle', 'Nizampatnam', 'Nagaram', 'Cherukupalli', 'Bhattiprolu', 'Vemuru', 'Kolluru', 'Addanki', 'Parchur', 'Martur', 'Inkollu', 'Karamchedu']
+      },
+      'tirupati district': {
+        state: 'Andhra Pradesh', hq: 'Tirupati', center: { lat: 13.6288, lng: 79.4192 },
+        towns: ['Tirupati', 'Srikalahasti', 'Gudur', 'Sullurpeta', 'Venkatagiri', 'Puttur'],
+        mandals: ['Tirupati Urban', 'Tirupati Rural', 'Chandragiri', 'Renigunta', 'Srikalahasti', 'Gudur', 'Sullurpeta', 'Venkatagiri']
+      },
+      'kakinada district': {
+        state: 'Andhra Pradesh', hq: 'Kakinada', center: { lat: 16.9891, lng: 82.2475 },
+        towns: ['Kakinada', 'Samalkot', 'Pithapuram', 'Peddapuram', 'Tuni'],
+        mandals: ['Kakinada Urban', 'Kakinada Rural', 'Samalkot', 'Pithapuram', 'Peddapuram', 'Tuni', 'Karapa', 'Gollaprolu']
+      },
+      'eluru district': {
+        state: 'Andhra Pradesh', hq: 'Eluru', center: { lat: 16.7107, lng: 81.0952 },
+        towns: ['Eluru', 'Jangareddygudem', 'Nuzvid', 'Chintalapudi'],
+        mandals: ['Eluru', 'Denduluru', 'Pedapadu', 'Jangareddygudem', 'Nuzvid', 'Agiripalli', 'Kaikaluru']
       },
       'ntr district': {
         state: 'Andhra Pradesh', hq: 'Vijayawada', center: { lat: 16.5062, lng: 80.6480 },
@@ -136,6 +167,44 @@ const MASTER_ADMIN_PACK = {
       'abu dhabi region': { state: 'Abu Dhabi', hq: 'Abu Dhabi', center: { lat: 24.4539, lng: 54.3773 }, towns: ['Mussafah', 'Khalifa City', 'Al Shahama', 'Bani Yas'], mandals: ['Al Reem Island', 'Al Maryah Island', 'Yas Island'] },
       'dubai emirate': { state: 'Dubai', hq: 'Dubai', center: { lat: 25.2048, lng: 55.2708 }, towns: ['Deira', 'Business Bay', 'Al Quoz', 'Jebel Ali', 'Marina'], mandals: ['Al Barsha', 'Bur Dubai', 'Jumeirah', 'Karama'] }
     }
+  },
+  CA: {
+    states: [
+      { name: 'Ontario', aliases: ['on'], capitalDistrict: 'Greater Toronto Area', districts: ['Greater Toronto Area', 'Ottawa Division'] },
+      { name: 'British Columbia', aliases: ['bc'], capitalDistrict: 'Metro Vancouver', districts: ['Metro Vancouver'] },
+      { name: 'Quebec', aliases: ['qc'], capitalDistrict: 'Greater Montreal', districts: ['Greater Montreal'] },
+      { name: 'Alberta', aliases: ['ab'], capitalDistrict: 'Calgary Region', districts: ['Calgary Region'] }
+    ],
+    districts: {
+      'greater toronto area': { state: 'Ontario', hq: 'Toronto', center: { lat: 43.6532, lng: -79.3832 }, towns: ['Toronto', 'Mississauga', 'Brampton', 'Markham', 'Vaughan'], mandals: ['Downtown Toronto', 'North York', 'Scarborough', 'Etobicoke'] },
+      'metro vancouver': { state: 'British Columbia', hq: 'Vancouver', center: { lat: 49.2827, lng: -123.1207 }, towns: ['Vancouver', 'Burnaby', 'Surrey', 'Richmond'], mandals: ['Downtown Vancouver', 'Kitsilano', 'Metrotown'] }
+    }
+  },
+  DE: {
+    states: [
+      { name: 'Berlin', aliases: ['be'], capitalDistrict: 'Berlin', districts: ['Berlin'] },
+      { name: 'Bavaria', aliases: ['by', 'bayern'], capitalDistrict: 'Munich Region', districts: ['Munich Region'] }
+    ],
+    districts: {
+      'berlin': { state: 'Berlin', hq: 'Berlin', center: { lat: 52.5200, lng: 13.4050 }, towns: ['Mitte', 'Charlottenburg', 'Kreuzberg', 'Neukölln'], mandals: ['Mitte', 'Prenzlauer Berg', 'Friedrichshain'] },
+      'munich region': { state: 'Bavaria', hq: 'Munich', center: { lat: 48.1351, lng: 11.5820 }, towns: ['Munich', 'Garching', 'Dachau', 'Freising'], mandals: ['Altstadt', 'Schwabing', 'Bogenhausen'] }
+    }
+  },
+  FR: {
+    states: [{ name: 'Île-de-France', aliases: ['idf'], capitalDistrict: 'Paris', districts: ['Paris'] }],
+    districts: { 'paris': { state: 'Île-de-France', hq: 'Paris', center: { lat: 48.8566, lng: 2.3522 }, towns: ['Paris', 'Boulogne-Billancourt', 'Saint-Denis', 'Neuilly-sur-Seine'], mandals: ['Le Marais', 'La Défense', 'Montmartre'] } }
+  },
+  IE: {
+    states: [{ name: 'Leinster', aliases: [], capitalDistrict: 'County Dublin', districts: ['County Dublin'] }],
+    districts: { 'county dublin': { state: 'Leinster', hq: 'Dublin', center: { lat: 53.3498, lng: -6.2603 }, towns: ['Dublin', 'Dún Laoghaire', 'Swords', 'Tallaght'], mandals: ['Dublin 2', 'Dublin 4', 'Sandyford'] } }
+  },
+  NZ: {
+    states: [{ name: 'Auckland Region', aliases: [], capitalDistrict: 'Auckland', districts: ['Auckland'] }],
+    districts: { 'auckland': { state: 'Auckland Region', hq: 'Auckland', center: { lat: -36.8485, lng: 174.7633 }, towns: ['Auckland', 'Manukau', 'North Shore', 'Waitakere'], mandals: ['CBD', 'Newmarket', 'Takapuna'] } }
+  },
+  SG: {
+    states: [{ name: 'Singapore', aliases: [], capitalDistrict: 'Central Singapore', districts: ['Central Singapore'] }],
+    districts: { 'central singapore': { state: 'Singapore', hq: 'Singapore', center: { lat: 1.3521, lng: 103.8198 }, towns: ['Singapore', 'Orchard', 'Jurong', 'Tampines'], mandals: ['Raffles Place', 'Marina Bay', 'Jurong East'] } }
   }
 };
 

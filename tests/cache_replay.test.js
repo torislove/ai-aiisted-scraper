@@ -44,7 +44,7 @@ assert.ok(foundHospitals.some(l => l.name.includes('Care Hospital')), 'Found lea
 console.log('✓ Test 1 Passed: findExistingLeadsForSearch correctly retrieved matching leads by city & category.');
 
 // 3. Test bindLeadsToSession
-const newSessionId = 'brand_new_session_xyz';
+const newSessionId = `brand_new_session_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 const boundCount = store.bindLeadsToSession(newSessionId, foundHospitals.map(l => l.id));
 assert.strictEqual(boundCount, foundHospitals.length, 'Bound count should equal found count');
 

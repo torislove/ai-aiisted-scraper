@@ -19,12 +19,13 @@ function combinedSignal(timeoutMs, signal) {
 let _tlsHealthCache = { healthy: null, checkedAt: 0 };
 async function isTlsSidecarHealthy(force = false) {
   const now = Date.now();
-  if (!force && _tlsHealthCache.healthy !== null && now - _tlsHealthCache.checkedAt < 15000) {
+  const ttl = _tlsHealthCache.healthy ? 15000 : 1500;
+  if (!force && _tlsHealthCache.healthy !== null && now - _tlsHealthCache.checkedAt < ttl) {
     return _tlsHealthCache.healthy;
   }
   _tlsHealthCache.checkedAt = now;
   try {
-    const res = await fetch(`${TLS_URL}/health`, { signal: AbortSignal.timeout(400) });
+    const res = await fetch(`${TLS_URL}/health`, { signal: AbortSignal.timeout(800) });
     if (res.ok) {
       const data = await res.json();
       _tlsHealthCache.healthy = data.status === 'ok';

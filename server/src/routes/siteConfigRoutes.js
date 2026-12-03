@@ -156,9 +156,69 @@ function registerSiteConfigRoutes(app, { requireAdmin } = {}) {
     res.status(201).json({ ok: true, success: true, ...created });
   });
 
+  app.post('/api/admin/api-interest/:id/approve', adminGuard, (req, res) => {
+    try {
+      const out = siteConfigStore.approveApiInterest({
+        requestId: req.params.id,
+        rateLimitPerMin: req.body?.rateLimitPerMin,
+        editionScope: req.body?.editionScope
+      });
+      res.status(201).json({ ok: true, success: true, ...out });
+    } catch (err) {
+      res.status(err.statusCode || 400).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.post('/api/admin/api-interest/:id/reject', adminGuard, (req, res) => {
+    const updated = siteConfigStore.rejectApiInterest(req.params.id);
+    if (!updated) return res.status(404).json({ ok: false, error: 'Developer API request not found.' });
+    res.json({ ok: true, success: true });
+  });
+
   app.delete('/api/admin/api-keys/:id', adminGuard, (req, res) => {
     const revoked = siteConfigStore.revokeApiKey(req.params.id);
     res.json({ ok: true, success: true, revoked });
+  });
+
+  // ---- Workspace Self-Serve API Keys (Client & Master Authenticated Users) ----
+
+  app.get('/api/workspace/api-keys', (req, res) => {
+    if (!req.user?.id && !req.user?.uid && !req.user?.email) {
+      return res.status(401).json({ ok: false, error: 'Sign in required to view workspace API keys.' });
+    }
+    const uid = req.user.id || req.user.uid || '';
+    const email = req.user.email || '';
+    const keys = siteConfigStore.listWorkspaceApiKeys(uid, email);
+    res.json({ ok: true, keys });
+  });
+
+  app.post('/api/workspace/api-keys', (req, res) => {
+    if (!req.user?.id && !req.user?.uid && !req.user?.email) {
+      return res.status(401).json({ ok: false, error: 'Sign in required to create a workspace API key.' });
+    }
+    const uid = req.user.id || req.user.uid || '';
+    const email = req.user.email || '';
+    const b = req.body || {};
+    const created = siteConfigStore.createApiKey({
+      label: String(b.label || 'Workspace Key').trim(),
+      ownerEmail: email,
+      ownerUserId: uid,
+      editionScope: b.editionScope || 'both',
+      createdBy: 'self',
+      rateLimitPerMin: Math.min(60, Math.max(5, Number(b.rateLimitPerMin) || 30))
+    });
+    res.status(201).json({ ok: true, ...created });
+  });
+
+  app.delete('/api/workspace/api-keys/:id', (req, res) => {
+    if (!req.user?.id && !req.user?.uid && !req.user?.email) {
+      return res.status(401).json({ ok: false, error: 'Sign in required.' });
+    }
+    const uid = req.user.id || req.user.uid || '';
+    const email = req.user.email || '';
+    const isAdmin = req.user.role === 'admin' || req.user.role === 'superadmin';
+    const out = siteConfigStore.revokeWorkspaceApiKey(req.params.id, uid, email, isAdmin);
+    res.status(out.statusCode || 200).json(out);
   });
 }
 

@@ -90,16 +90,16 @@ export default function TrashModal({ onClose, onRestored }) {
           {rows.length > 0 && (
             <>
               <div className="v2-trash-toolbar">
-                <label>
-                  <input type="checkbox" checked={allSelected} onChange={toggleAll} />
+                <label htmlFor="trashSelectAll">
+                  <input id="trashSelectAll" name="trashSelectAll" type="checkbox" checked={allSelected} onChange={toggleAll} />
                   <span>Select all</span>
                 </label>
                 <span>{formatNumber(selected.size)} selected</span>
               </div>
               <div className="v2-trash-list">
-                {rows.map(row => (
-                  <label key={`${row.id}-${row.at || ''}`} className={cx('v2-trash-row', selected.has(row.id) && 'is-selected')}>
-                    <input type="checkbox" checked={selected.has(row.id)} onChange={() => toggle(row.id)} />
+                {rows.map((row, idx) => (
+                  <label key={`${row.id}-${row.at || ''}`} htmlFor={`trashRow-${idx}`} className={cx('v2-trash-row', selected.has(row.id) && 'is-selected')}>
+                    <input id={`trashRow-${idx}`} name={`trashRow_${idx}`} type="checkbox" checked={selected.has(row.id)} onChange={() => toggle(row.id)} />
                     <span className="v2-trash-row-main">
                       <b>{row.name || 'Unknown lead'}</b>
                       <small>

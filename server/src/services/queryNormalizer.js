@@ -50,6 +50,9 @@ const WORD_TYPOS = {
   softwre: 'software companies', jewellry: 'jewellery', jwellery: 'jewellery', furinture: 'furniture',
   turmaric: 'turmeric', termaric: 'turmeric', tumeric: 'turmeric', turmairc: 'turmeric', paspu: 'pasupu', mirchi: 'chilli',
   chemcal: 'chemical', chemcals: 'chemicals', waterproffing: 'waterproofing', waterprofing: 'waterproofing',
+  oaint: 'paint', oaints: 'paints', pamt: 'paint', paintr: 'painters', paintrs: 'painters', painitng: 'painting',
+  florst: 'florists', florsit: 'florists', cafs: 'cafes', cafrs: 'cafes', baks: 'banks', insurnce: 'insurance',
+  ayurvda: 'ayurveda', ayurvdic: 'ayurvedic', coachng: 'coaching', interor: 'interior', archtect: 'architects',
   // Indian colloquials
   kirana: 'kirana', kirna: 'kirana', krana: 'kirana', kiryana: 'kirana',
   'medical shop': 'pharmacies', 'medical store': 'pharmacies',
@@ -90,7 +93,13 @@ const WORD_TYPOS = {
 };
 
 const CITY_ALIASES = {
-  teanli: 'Tenali', tenali: 'Tenali', chilakaluripet: 'Chilakaluripet', chilakaluripeta: 'Chilakaluripet', chlkpet: 'Chilakaluripet',
+  teanli: 'Tenali', tenali: 'Tenali',
+  chilakaluripet: 'Chilakaluripet', chilakaluripeta: 'Chilakaluripet', chilakluripet: 'Chilakaluripet',
+  chilakluriper: 'Chilakaluripet', chilaklutipet: 'Chilakaluripet', chilakaluipet: 'Chilakaluripet', chlkpet: 'Chilakaluripet',
+  palnadu: 'Palnadu District', paalnadu: 'Palnadu District', palanadu: 'Palnadu District', palnad: 'Palnadu District', palnaud: 'Palnadu District', palnadudistrict: 'Palnadu District',
+  narasaraopet: 'Narasaraopet', narsaraopet: 'Narasaraopet', narasaraopeta: 'Narasaraopet', narsaraopeta: 'Narasaraopet',
+  sattenapalle: 'Sattenapalle', satenapalle: 'Sattenapalle', sattenapalli: 'Sattenapalle',
+  bapatla: 'Bapatla', bapatl: 'Bapatla', baptla: 'Bapatla',
   hyderbad: 'Hyderabad', hydrabad: 'Hyderabad', hyderabd: 'Hyderabad', hyd: 'Hyderabad', secunderbad: 'Secunderabad',
   vijaywada: 'Vijayawada', vijayawad: 'Vijayawada', vijaywda: 'Vijayawada',
   visakapatnam: 'Visakhapatnam', vishakapatnam: 'Visakhapatnam', vizag: 'Visakhapatnam',
@@ -125,7 +134,9 @@ const CANONICAL_CATEGORIES = [
   'tooling', 'tools', 'machining', 'equipment', 'fabrication', 'welding', 'cnc', 'mining', 'semiconductor',
   // Investment, Venture Capital & Financial categories (Prioritized over hardware)
   'investors', 'investor', 'angel investors', 'angel investor', 'venture capital', 'private equity', 'seed funds', 'seed capital', 'family offices', 'wealth management', 'startup investors',
-  'inverter', 'chemicals', 'waterproofing', 'paint', 'turmeric', 'spices', 'mills',
+  'inverter', 'chemicals', 'waterproofing', 'paint', 'paints', 'paint store', 'paint stores', 'painters', 'turmeric', 'spices', 'mills',
+  'florist', 'florists', 'cafe', 'cafes', 'bank', 'banks', 'insurance', 'ayurveda', 'ayurvedic', 'coaching', 'dj', 'architect',
+  'hospital', 'clinic', 'doctor', 'dentist', 'school', 'college', 'pharmacy', 'chemist', 'supermarket', 'grocery', 'hardware', 'salon', 'gym', 'restaurant', 'hotel', 'lawyer', 'accountant', 'plumber', 'electrician',
   // Individual medical & healthcare specialists
   'doctor', 'dentist', 'physicians', 'pediatricians', 'gynecologists', 'cardiologists', 'dermatologists', 'orthopedics', 'neurologists', 'surgeons',
   // Creative, legal & accounting specialists
@@ -153,6 +164,7 @@ const KNOWN_CITY_NAMES = Array.from(
     'Paris', 'Lyon', 'Marseille', 'Toulouse', 'Nice',
     'Dubai', 'Abu Dhabi', 'Sharjah', 'Singapore', 'Auckland', 'Wellington', 'Christchurch',
     'Dublin', 'Cork', 'Galway', 'Limerick',
+    'Chilakaluripet', 'Palnadu', 'Palnadu District', 'Narasaraopet', 'Sattenapalle', 'Bapatla', 'Macherla', 'Vinukonda', 'Piduguralla', 'Tenali', 'Guntur', 'Guntur District', 'NTR District', 'Bapatla District', 'Rajahmundry', 'Kakinada', 'Eluru', 'Ongole', 'Nellore', 'Kurnool', 'Anantapur', 'Kadapa',
     'Kukatpally', 'Banjara Hills', 'Jubilee Hills', 'Hitec City', 'Madhapur', 'Gachibowli', 'Ameerpet', 'Dilsukhnagar', 'Kondapur', 'Miyapur', 'Begumpet', 'LB Nagar', 'KPHB', 'Manikonda',
     'Plano', 'Frisco', 'Irving', 'Arlington', 'Garland', 'Camden', 'Westminster', 'Greenwich', 'Kensington', 'Bondi', 'Parramatta', 'Manly', 'Deira', 'Business Bay', 'Jumeirah', 'Bur Dubai', 'Dubai Marina'
   ])
@@ -203,7 +215,7 @@ const PROTECTED_MODIFIERS = new Set([
   'mall', 'malls', 'hall', 'halls', 'stall', 'stalls', 'mill', 'mills', 'car', 'cars', 'auto', 'autos', 'tire', 'tires', 'tyre', 'tyres', 'tile', 'tiles', 'pipe', 'pipes', 'wire', 'wires', 'coat', 'paint', 'paints', 'roof', 'gate', 'gates', 'lock', 'locks', 'tool', 'tools', 'hotel', 'hotels', 'spice', 'spices', 'food', 'foods', 'shoe', 'shoes', 'part', 'parts', 'gear', 'gears', 'lamp', 'lamps', 'pump', 'pumps', 'fan', 'fans', 'tax', 'taxes', 'law', 'laws', 'bar', 'bars', 'inn', 'inns',
   'business', 'driving', 'culinary', 'aviation', 'robotics', 'acting', 'music', 'dance', 'swimming', 'martial', 'coding', 'language', 'labs', 'academy', 'academies', 'cloud', 'kitchen', 'kitchens',
   'event', 'planner', 'planners', 'medical', 'supply', 'supplies', 'equipment',
-  'wedding', 'weddings', 'bridal', 'tiffin', 'xerox', 'maids', 'chiller', 'physio', 'tradie', 'tradies', 'sparkie', 'sparkies', 'chippy', 'chippie', 'chippies', 'conveyancer', 'conveyancers', 'chemist', 'chemists', 'glazier', 'glaziers', 'locksmith', 'locksmiths', 'roofer', 'roofers', 'towing', 'bail', 'bonds', 'dumpster', 'skip', 'strata', 'ndis', 'amer', 'tasheel', 'golden', 'visa', 'baqala', 'freezone', 'abaya', 'oud', 'souk', 'yacht', 'lube', 'oil', 'change', 'fitter', 'fitters', 'sweep', 'sweeps', 'drilling', 'borewell', 'arborist', 'lopping', 'podiatrist', 'chiropodist', 'caravan', 'scaffolding', 'airbnb'
+  'wedding', 'weddings', 'bridal', 'tiffin', 'xerox', 'maids', 'chiller', 'physio', 'tradie', 'tradies', 'sparkie', 'sparkies', 'chippy', 'chippie', 'chippies', 'conveyancer', 'conveyancers', 'chemist', 'chemists', 'glazier', 'glaziers', 'locksmith', 'locksmiths', 'roofer', 'roofers', 'towing', 'bail', 'bonds', 'dumpster', 'skip', 'strata', 'ndis', 'amer', 'tasheel', 'golden', 'visa', 'baqala', 'freezone', 'abaya', 'oud', 'souk', 'yacht', 'lube', 'oil', 'change', 'fitter', 'fitters', 'sweep', 'sweeps', 'drilling', 'borewell', 'arborist', 'lopping', 'podiatrist', 'chiropodist', 'caravan', 'scaffolding', 'airbnb', 'care', 'gold', 'loan', 'loans'
 ]);
 
 function fuzzyMatchWord(token, candidates) {
@@ -222,12 +234,14 @@ function fuzzyMatchWord(token, candidates) {
     const sameFirst = clean[0] === candLow[0] ? 0 : 1;
     const d = damerauLevenshtein(clean, candLow);
     if (d > maxDist) continue;
-    if (sameFirst !== 0 && clean.length <= 6) continue;
+    // Allow 1-edit first-letter typos (e.g. oaint->paint, baks->banks, florsit) when word >= 4 chars
+    if (sameFirst !== 0 && (d > 1 || Math.abs(clean.length - candLow.length) > 0)) continue;
     let prefixLen = 0;
     while (prefixLen < clean.length && prefixLen < candLow.length && clean[prefixLen] === candLow[prefixLen]) prefixLen++;
-    const effectiveMax = clean.length >= 7 && prefixLen >= 2 ? 2 : 1;
-    if (d <= effectiveMax && sameFirst === 0) {
-      const score = d * 10 + sameFirst * 3 - prefixLen;
+    const effectiveMax = clean.length >= 7 && (prefixLen >= 2 || d <= 2 && sameFirst === 0) ? 2 : 1;
+    if (d <= effectiveMax) {
+      const suffixMatch = clean.slice(-2) === candLow.slice(-2) ? 1 : 0;
+      const score = d * 10 + sameFirst * 4 - prefixLen - suffixMatch;
       if (score < bestScore) {
         bestScore = score;
         best = cand;
@@ -313,21 +327,26 @@ function normalizeScrapeIntent(input, locFallback = '', ccFallback = 'IN') {
   qRaw = qRaw.replace(/\b(?:open\s+now|24\s*hours?|24\s*\/\s*7|near\s+me|with\s+phone\s*(?:number|no)?)\b/gi, ' ').replace(/\s+/g, ' ').trim();
   if (locRaw) locRaw = locRaw.replace(/\b(?:open\s+now|24\s*hours?|24\s*\/\s*7|near\s+me)\b/gi, ' ').replace(/\s+/g, ' ').trim();
 
-  // 1. Extract and strip Sovereign Country suffix
+  // 1. Extract and strip Sovereign Country suffix (all 11 countries)
   const fullLocString = `${qRaw} ${locRaw}`.trim();
-  const delimCC = fullLocString.match(/(?:,\s*|\s*[·•|–—]\s*|\s+-\s+|\(\s*)(IN|US|GB|AU|AE|UK|UAE)\b/i);
-  const endCC = fullLocString.match(/[\s,]+(IN|US|GB|AU|AE|UK|UAE)$/i);
+  const isCanadianCityHint = /\b(?:toronto|vancouver|montreal|calgary|ottawa|edmonton|winnipeg|mississauga|brampton|hamilton|quebec|ontario|alberta|british\s+columbia)\b/i.test(fullLocString);
+  const delimCC = fullLocString.match(/(?:,\s*|\s*[·•|–—]\s*|\s+-\s+|\(\s*)(IN|US|GB|AU|AE|CA|DE|FR|IE|NZ|SG|UK|UAE)\b/i);
+  const endCC = fullLocString.match(/[\s,]+(IN|US|GB|AU|AE|CA|DE|FR|IE|NZ|SG|UK|UAE)$/i);
   const ccMatch = delimCC || endCC;
   if (ccMatch) {
     let code = ccMatch[1].toUpperCase();
     if (code === 'UK') code = 'GB';
     if (code === 'UAE') code = 'AE';
-    country = code;
-    qRaw = qRaw.replace(new RegExp(`(?:,\\s*|\\s*[·•|–—]\\s*|\\s+-\\s+|\\(\\s*)${ccMatch[1]}\\b`, 'ig'), ' ')
-      .replace(new RegExp(`[\\s,]+${ccMatch[1]}$`, 'ig'), ' ').trim();
-    if (locRaw) {
-      locRaw = locRaw.replace(new RegExp(`(?:,\\s*|\\s*[·•|–—]\\s*|\\s+-\\s+|\\(\\s*)${ccMatch[1]}\\b`, 'ig'), ' ')
+    const caMeansCanada = code === 'CA' && (country === 'CA' || isCanadianCityHint || /\bcanada\b/i.test(fullLocString));
+    const applyCode = code !== 'CA' || caMeansCanada;
+    if (applyCode) {
+      country = code;
+      qRaw = qRaw.replace(new RegExp(`(?:,\\s*|\\s*[·•|–—]\\s*|\\s+-\\s+|\\(\\s*)${ccMatch[1]}\\b`, 'ig'), ' ')
         .replace(new RegExp(`[\\s,]+${ccMatch[1]}$`, 'ig'), ' ').trim();
+      if (locRaw) {
+        locRaw = locRaw.replace(new RegExp(`(?:,\\s*|\\s*[·•|–—]\\s*|\\s+-\\s+|\\(\\s*)${ccMatch[1]}\\b`, 'ig'), ' ')
+          .replace(new RegExp(`[\\s,]+${ccMatch[1]}$`, 'ig'), ' ').trim();
+      }
     }
   }
 
@@ -344,9 +363,12 @@ function normalizeScrapeIntent(input, locFallback = '', ccFallback = 'IN') {
     && String(usStateMatch[1] || '').toUpperCase() === 'TN'
     && country === 'IN'
     && !/\b(?:nashville|memphis|knoxville|chattanooga|clarksville|murfreesboro|franklin|tennessee)\b/i.test(stateProbe);
+  const isCaProvinceNotState = usStateMatch
+    && String(usStateMatch[1] || '').toUpperCase() === 'CA'
+    && (country === 'CA' || isCanadianCityHint);
   if (isIndianTamilNaduTn) {
     if (locRaw) locRaw = locRaw.replace(/(?:,\s*|\s+)tn\b/gi, ', Tamil Nadu').replace(/^,\s*/, '').trim();
-  } else if ((usStateMatch || usCompoundState) && (country === 'IN' || country === 'US')) {
+  } else if (!isCaProvinceNotState && (usStateMatch || usCompoundState) && (country === 'IN' || country === 'US')) {
     country = 'US';
     if (usStateMatch) {
       qRaw = qRaw.replace(new RegExp(`(?:,\\s*|\\s+)${usStateMatch[1]}\\b`, 'g'), ' ').trim();
@@ -394,6 +416,7 @@ function normalizeScrapeIntent(input, locFallback = '', ccFallback = 'IN') {
         const words = qRaw.split(/\s+/);
         for (let take = Math.min(3, words.length - 1); take >= 1; take--) {
           const tail = words.slice(-take).join(' ');
+          if (/^(?:on|in|at|near|for|of|by|to|from)\s+/i.test(tail)) continue;
           const norm = normalizeLocation(tail);
           if (norm.changed || KNOWN_CITY_NAMES.some((c) => c.toLowerCase() === norm.value.toLowerCase())) {
             qRaw = words.slice(0, -take).join(' ');

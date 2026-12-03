@@ -39,7 +39,14 @@ const OSM_TAG_GROUPS = [
   { re: /mobile|smartphone|iphone|cell\s*phone|tablet/i, serviceClauses: [{ key: 'craft', tags: ['"electronics_repair"'] }], storeClauses: [{ key: 'shop', tags: ['"mobile_phone"'] }] },
   { re: /electr(?:ic|ician|ical)|spark(?:y|ies)|wiring|inverter|switchgear|switchboard|elektro|led\s*light|cable|chandelier/i, serviceClauses: [{ key: 'craft', tags: ['"electrician"', '"electronics_repair"'] }], storeClauses: [{ key: 'shop', tags: ['"electrical"', '"lighting"'] }] },
   { re: /television|\btv\b|appliance|refrigerator|washing\s*machine|microwave|water\s*purifier|\bro\b\s*repair|consumer\s*electronics|electronics/i, serviceClauses: [{ key: 'craft', tags: ['"electronics_repair"'] }], storeClauses: [{ key: 'shop', tags: ['"electronics"', '"appliance"', '"hifi"'] }] },
-  { re: /hvac|\bac\s*(?:repair|service|install|maint|duct|unit)|air\s*cond|aircon|cooling|heating|chiller|duct|solar|roof|waterproof|paint|carpent|chippie|joiner|carpet\s*fitter|flooring|glazier|double\s*glaz|scaffold|concret|paving|pool\s*fenc|mason|weld|contractor|builder|tradie|renovation|fit[\s-]*out|loft\s*conver|shed|handwerk|couvreur|dachdecker/i, serviceClauses: [{ key: 'craft', tags: ['"hvac"', '"roofer"', '"carpenter"', '"painter"', '"builder"', '"metal_construction"', '"welder"', '"tiler"', '"floorer"', '"glaziery"', '"scaffolder"'] }, { key: 'office', tags: ['"construction_company"', '"architect"'] }], storeClauses: [{ key: 'shop', tags: ['"doityourself"', '"hardware"', '"paint"', '"tiles"', '"glaziery"'] }] },
+  { re: /paint|coating|waterproof|wall\s*putt|primer|distemper|enamel|asian\s*paint|berger|nerolac|dulux/i, serviceClauses: [{ key: 'craft', tags: ['"painter"'] }, { key: 'shop', tags: ['"paint"', '"hardware"', '"doityourself"'] }], storeClauses: [{ key: 'shop', tags: ['"paint"', '"hardware"', '"doityourself"', '"trade"'] }] },
+  { re: /hvac|\bac\s*(?:repair|service|install|maint|duct|unit)|air\s*cond|aircon|cooling|heating|chiller|duct|solar|roof|carpent|chippie|joiner|carpet\s*fitter|flooring|glazier|double\s*glaz|scaffold|concret|paving|pool\s*fenc|mason|weld|contractor|builder|tradie|renovation|fit[\s-]*out|loft\s*conver|shed|handwerk|couvreur|dachdecker/i, serviceClauses: [{ key: 'craft', tags: ['"hvac"', '"roofer"', '"carpenter"', '"painter"', '"builder"', '"metal_construction"', '"welder"', '"tiler"', '"floorer"', '"glaziery"', '"scaffolder"'] }, { key: 'office', tags: ['"construction_company"', '"architect"'] }], storeClauses: [{ key: 'shop', tags: ['"doityourself"', '"hardware"', '"paint"', '"tiles"', '"glaziery"'] }] },
+  { re: /ayurved|homeopath|siddha|unani|naturopath|panchakarma|herbal\s*clinic/i, clauses: [{ key: 'amenity', tags: ['"clinic"', '"doctors"', '"pharmacy"'] }, { key: 'healthcare', tags: ['"alternative"', '"ayurveda"', '"homeopathy"'] }] },
+  { re: /interior\s*design|architect|civil\s*engineer|vastu|landscape\s*design/i, clauses: [{ key: 'office', tags: ['"architect"', '"company"'] }] },
+  { re: /\bdj\b|disc\s*jockey|sound\s*system|pa\s*system|audio\s*rental|lighting\s*rental|music\s*instrument/i, clauses: [{ key: 'shop', tags: ['"musical_instrument"', '"hifi"'] }, { key: 'office', tags: ['"company"'] }] },
+  { re: /insurance|lic\b|mediclaim|health\s*insurance/i, clauses: [{ key: 'office', tags: ['"insurance"'] }] },
+  { re: /\bbank(?:s|ing)?\b|\bnbfc\b|credit\s*union|microfinance/i, clauses: [{ key: 'amenity', tags: ['"bank"'] }, { key: 'office', tags: ['"financial"'] }] },
+  { re: /rice\s*mill|flour\s*mill|dal\s*mill|oil\s*mill|grain\s*mill|turmeric|chilli|mirchi|spice|mandi|fertilizer|seed\s*store|pesticide|tractor|agri/i, clauses: [{ key: 'shop', tags: ['"agrarian"', '"farm"', '"spices"'] }, { key: 'man_made', tags: ['"works"'] }] },
   { re: /invest|venture|capital|equity|fund|angel|seed|wealth|private\s*equity|asset\s*management|gold\s*loan/i, clauses: [{ key: 'office', tags: ['"financial"', '"financial_advisor"', '"investment"', '"company"'] }] },
   { re: /dental|dentist|orthodont|endodont|teeth|implant|zahnarzt|dentiste/i, clauses: [{ key: 'amenity', tags: ['"dentist"', '"clinic"'] }] },
   { re: /diagnostic|patholog|radiology|mri\b|ct\s*scan|blood\s*bank|scan\s*cent/i, clauses: [{ key: 'healthcare', tags: ['"laboratory"'] }, { key: 'amenity', tags: ['"clinic"'] }] },
@@ -93,7 +100,9 @@ function resolveOsmTagFilter(category, intentType = null) {
       ? 'store'
       : 'service'
   );
-  if (/\b(coaching|tuition|tutorial|exam\s*prep|test\s*prep)\b/i.test(clean)) return [];
+  if (/\b(coaching|tuition|tutorial|exam\s*prep|test\s*prep)\b/i.test(clean)) {
+    return [{ key: 'office', tags: ['"educational_institution"'] }, { key: 'amenity', tags: ['"prep_school"', '"training"'] }];
+  }
   if (SPECIALIZED_NON_K12_SCHOOL_RE.test(clean)) {
     return /\b(business|law|medical|nursing|engineering|hotel\s*management)\b/i.test(clean)
       ? [{ key: 'amenity', tags: ['"college"', '"university"'] }]
@@ -113,8 +122,11 @@ function resolveOsmTagFilter(category, intentType = null) {
 }
 
 function parseWktPoint(wkt) {
-  const m = String(wkt || '').match(/POINT\(\s*([-\d.]+)\s+([-\d.]+)\s*\)/i);
-  return m ? { lng: Number(m[1]), lat: Number(m[2]) } : null;
+  const s = String(wkt || '');
+  const m = s.match(/POINT\(\s*([-\d.]+)\s+([-\d.]+)\s*\)/i);
+  if (m) return { lng: Number(m[1]), lat: Number(m[2]) };
+  const p = s.match(/([-\d.]+)\s+([-\d.]+)/);
+  return p && Number.isFinite(Number(p[2])) && Number.isFinite(Number(p[1])) ? { lng: Number(p[1]), lat: Number(p[2]) } : null;
 }
 
 function pruneCache() {
@@ -129,7 +141,7 @@ function pruneCache() {
   }
 }
 
-function shapeOsmRow({ name, lat, lng, rawPhoneField, street, website, email, tagVal, osmPhoto, city, country, zoneName, category }) {
+function shapeOsmRow({ name, lat, lng, rawPhoneField, street, website, email, instagram, facebook, tagVal, osmPhoto, city, country, zoneName, category }) {
   const rawPhone = String(rawPhoneField || '').split(/[;,]/)[0].trim();
   const phoneInfo = parsePhoneDetails(rawPhone, country);
   return normalizeLead({
@@ -144,6 +156,8 @@ function shapeOsmRow({ name, lat, lng, rawPhoneField, street, website, email, ta
     email: String(email || '').trim().toLowerCase(),
     emails: email ? [String(email).trim().toLowerCase()] : [],
     website: String(website || '').trim(),
+    instagram: String(instagram || '').trim(),
+    facebook: String(facebook || '').trim(),
     photo: osmPhoto,
     photos: osmPhoto ? [osmPhoto] : [],
     address: street ? `${street}, ${city}` : `${zoneName || city}, ${city}`,
@@ -165,10 +179,13 @@ async function fetchQleverRows(clauses, box, signal) {
   const sparql = `PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
 PREFIX geo: <http://www.opengis.net/ont/geosparql#>
 PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
-SELECT DISTINCT ?name ?tagVal ?phone ?cphone ?cmobile ?website ?cwebsite ?email ?cemail ?street ?image ?wikimedia ?geom WHERE {
+SELECT DISTINCT ?name ?tagVal ?phone ?cphone ?cmobile ?website ?cwebsite ?email ?cemail ?ig ?fb ?street ?image ?wikimedia ?geom WHERE {
   ${unionBlock}
   ?osm osmkey:name ?name .
   ?osm geo:hasGeometry/geo:asWKT ?geom .
+  BIND(geof:latitude(?geom) AS ?lat)
+  BIND(geof:longitude(?geom) AS ?lon)
+  FILTER(?lat >= ${s} && ?lat <= ${n} && ?lon >= ${w} && ?lon <= ${e})
   OPTIONAL { ?osm osmkey:phone ?phone . }
   OPTIONAL { ?osm <https://www.openstreetmap.org/wiki/Key:contact:phone> ?cphone . }
   OPTIONAL { ?osm <https://www.openstreetmap.org/wiki/Key:contact:mobile> ?cmobile . }
@@ -176,13 +193,17 @@ SELECT DISTINCT ?name ?tagVal ?phone ?cphone ?cmobile ?website ?cwebsite ?email 
   OPTIONAL { ?osm <https://www.openstreetmap.org/wiki/Key:contact:website> ?cwebsite . }
   OPTIONAL { ?osm osmkey:email ?email . }
   OPTIONAL { ?osm <https://www.openstreetmap.org/wiki/Key:contact:email> ?cemail . }
+  OPTIONAL { ?osm <https://www.openstreetmap.org/wiki/Key:contact:instagram> ?ig . }
+  OPTIONAL { ?osm <https://www.openstreetmap.org/wiki/Key:contact:facebook> ?fb . }
   OPTIONAL { ?osm <https://www.openstreetmap.org/wiki/Key:addr:street> ?street . }
   OPTIONAL { ?osm osmkey:image ?image . }
   OPTIONAL { ?osm <https://www.openstreetmap.org/wiki/Key:wikimedia_commons> ?wikimedia . }
-  FILTER(geof:sfIntersects(?geom, "POLYGON((${w} ${s}, ${e} ${s}, ${e} ${n}, ${w} ${n}, ${w} ${s}))"^^geo:wktLiteral))
 } LIMIT 800`;
 
-  const qleverUrl = geoConfig().qlever;
+  const rawQleverEnv = String(process.env.QLEVER_URL || '').trim();
+  const qleverExplicitOff = /^(off|none|disabled|false|0)$/i.test(rawQleverEnv);
+  const localOnly = process.env.GEO_LOCAL_ONLY === '1' || process.env.GEO_EXTERNAL_DISABLED === '1';
+  const qleverUrl = geoConfig().qlever || (!qleverExplicitOff && !localOnly ? 'https://qlever.cs.uni-freiburg.de/api/osm-planet' : '');
   if (!qleverUrl) throw new Error('QLever disabled (QLEVER_URL=off)');
   const timeoutSig = AbortSignal.timeout(15000);
   const res = await fetch(qleverUrl + '?query=' + encodeURIComponent(sparql), {
@@ -206,6 +227,8 @@ SELECT DISTINCT ?name ?tagVal ?phone ?cphone ?cmobile ?website ?cwebsite ?email 
       street: row.street?.value || '',
       website: row.website?.value || row.cwebsite?.value || '',
       email: row.email?.value || row.cemail?.value || '',
+      instagram: row.ig?.value || '',
+      facebook: row.fb?.value || '',
       tagVal: row.tagVal?.value || '',
       osmPhoto
     };
@@ -248,6 +271,8 @@ async function fetchOverpassRows(clauses, box, signal) {
           street: tags['addr:street'] || '',
           website: tags.website || tags['contact:website'] || '',
           email: tags.email || tags['contact:email'] || '',
+          instagram: tags['contact:instagram'] || tags.instagram || '',
+          facebook: tags['contact:facebook'] || tags.facebook || '',
           tagVal: tags.amenity || tags.shop || tags.craft || tags.office || tags.tourism || tags.leisure || '',
           osmPhoto: String(tags.image || '').trim()
         };
@@ -264,7 +289,10 @@ async function queryOsmWithMirrors(clauses, box, city, signal) {
     if (signal?.aborted) return [];
     const cfg = geoConfig();
     const now = Date.now();
-    if (cfg.qlever && now >= _qleverCooldownUntil) {
+    const localOnly = process.env.GEO_LOCAL_ONLY === '1' || process.env.GEO_EXTERNAL_DISABLED === '1';
+    const rawQleverEnv = String(process.env.QLEVER_URL || '').trim();
+    const qleverOff = /^(off|none|disabled|false|0)$/i.test(rawQleverEnv);
+    if ((cfg.qlever || (!qleverOff && !localOnly)) && now >= _qleverCooldownUntil) {
       try {
         const rows = await fetchQleverRows(clauses, box, signal);
         _qleverFailures = 0;

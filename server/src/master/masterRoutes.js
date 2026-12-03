@@ -168,16 +168,17 @@ function registerMasterRoutes(app, orchestrator) {
       }
       const isSample = Boolean(reservation?.trial);
 
+      const requestedMaxLeads = Number(body.targetLeads || body.maxLeads || 0);
       const maxLeads = isSample
-        ? Math.min(Number(body.maxLeads || 0) || STARTER_MASTER_MAX_LEADS, STARTER_MASTER_MAX_LEADS)
-        : (body.maxLeads || 0);
+        ? Math.min(requestedMaxLeads || STARTER_MASTER_MAX_LEADS, STARTER_MASTER_MAX_LEADS)
+        : (requestedMaxLeads || 0);
       const maxStateDistricts = isSample
         ? Math.min(Number(body.maxStateDistricts || STARTER_MASTER_MAX_DISTRICTS), STARTER_MASTER_MAX_DISTRICTS)
         : (body.maxStateDistricts || 20);
       if (reservation) {
         const sourceLimits = reservation.limits || {};
         const limits = isSample ? {
-          maxLeads: Math.min(Number(body.maxLeads || 0) || STARTER_MASTER_MAX_LEADS, STARTER_MASTER_MAX_LEADS),
+          maxLeads: Math.min(requestedMaxLeads || STARTER_MASTER_MAX_LEADS, STARTER_MASTER_MAX_LEADS),
           maxStateDistricts: Math.min(Number(body.maxStateDistricts || STARTER_MASTER_MAX_DISTRICTS), STARTER_MASTER_MAX_DISTRICTS)
         } : (reservation.resume ? sourceLimits : {});
         searchUsage.setLimits(uid, key, limits);

@@ -1,331 +1,219 @@
-import React from 'react';
-import { motion } from 'framer-motion';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  CheckCircle2, XCircle, Cpu, Zap, ShieldCheck, Sparkles,
-  ArrowRight, Server, DollarSign, Layers, Search, Gauge
+  CheckCircle2, XCircle, Cpu, Zap, ArrowRight, Server, DollarSign, Layers, Search, Gauge
 } from 'lucide-react';
 import { CompetitorBadge, COMPETITOR_LIST } from '../components/CompetitorBadges';
+import SingleScreenShell from '../ui/SingleScreenShell';
 import SeoHead from '../seo/SeoHead';
 
 const SOLVED_PAINS = [
   {
     icon: Search,
     color: '#059669',
-    title: 'Zero Config — Just Type Plain English',
-    problem: 'Apify & PhantomBuster force you to configure Actors, JSON schemas, cookies, and CSS selectors.',
-    solution: 'Type "hospitals in Hyderabad" or "roofers in Austin". Our AI intent & geo engine splits zones, entities, and subcategories automatically.'
+    title: 'Zero Config — Type Plain English',
+    problem: 'Apify & PhantomBuster force complex JSON Actors, cookies, and CSS selectors.',
+    solution: 'Type "paint store in Chilakaluripet". Our geo engine splits 29+ zones, entities, and subcategories automatically.'
   },
   {
     icon: Cpu,
     color: '#0284c7',
     title: '40x Lighter RAM (~80 MB vs 3.2 GB)',
-    problem: 'Headless Chromium scrapers eat 2–4 GB RAM per worker, crash laptops, and charge huge cloud compute fees.',
-    solution: 'Our Zero-Chromium proprietary engine runs in ~80 MB RAM with ultra-low overhead, plus optional User-RAM or Dedicated Server RAM.'
+    problem: 'Headless Chromium scrapers consume 2–4 GB RAM per worker and trigger heavy cloud fees.',
+    solution: 'Zero-Chromium multi-engine runs in ~80 MB RAM with optional local extension lanes or Dedicated Server RAM.'
   },
   {
     icon: DollarSign,
     color: '#d97706',
-    title: 'We Charge Per Scrape — NEVER Per Lead',
-    problem: 'Outscraper & Apollo charge per lead + extra for emails. Scraping Doctors in New York (~22,400+) costs $420+, and Hyderabad (~11,800+) costs ₹18,000+.',
-    solution: '1 Scrape = 1 full city sweep with ALL leads, phones, emails & WhatsApp included (~$5.80 / ₹240 per scrape), plus 1h/5h/1-Week passes with Client + Master together.'
+    title: 'Pay Per Scrape — Never Per Lead',
+    problem: 'Outscraper & Apollo charge per lead + extra for email enrichment across full city sweeps.',
+    solution: '1 Scrape = 1 full city sweep with phones, emails, WhatsApp, custom-domain CSV sharing, and CRM push included.'
   },
   {
     icon: Server,
     color: '#0f172a',
-    title: 'Two Ways to Go Ultra-Fast',
-    problem: 'Some users want free local acceleration; agencies want instant cloud speed on any device without extensions.',
-    solution: 'Use our auto-detected Edge/Firefox/Chrome extension for free User-RAM lanes, OR choose Premium Server Access for zero-extension Dedicated Server RAM.'
+    title: 'Dual-Speed Local or Server Lanes',
+    problem: 'Teams either settle for slow single-tab scraping or pay high per-seat SaaS markups.',
+    solution: 'Run on free Edge/Firefox/Chrome local lanes or upgrade to zero-extension Dedicated Server RAM.'
   }
 ];
 
 const RAM_BENCHMARKS = [
-  { brand: 'scraper', label: 'Scraper.co.in (Zero-Chromium Engine)', mb: 82, maxMb: 3400, color: '#10b981', tag: '40x LIGHTER' },
-  { brand: 'instantdata', label: 'Browser Tab Extensions (DOM)', mb: 950, maxMb: 3400, color: '#64748b', tag: 'SLOW / SINGLE TAB' },
+  { brand: 'scraper', label: 'LocIntel (Zero-Chromium Engine)', mb: 82, maxMb: 3400, color: '#10b981', tag: '40x LIGHTER' },
+  { brand: 'instantdata', label: 'Browser Tab Extensions (DOM)', mb: 950, maxMb: 3400, color: '#64748b', tag: 'SINGLE TAB' },
   { brand: 'phantombuster', label: 'PhantomBuster Cloud Browser', mb: 1850, maxMb: 3400, color: '#f97316', tag: 'CLOUD QUEUE' },
-  { brand: 'apify', label: 'Apify Headless Playwright / Puppeteer', mb: 2650, maxMb: 3400, color: '#14b8a6', tag: 'HIGH COMPUTE BILL' },
+  { brand: 'apify', label: 'Apify Playwright / Puppeteer', mb: 2650, maxMb: 3400, color: '#14b8a6', tag: 'HIGH COMPUTE' },
   { brand: 'outscraper', label: 'Legacy Headless Chrome Farms', mb: 3400, maxMb: 3400, color: '#0ea5e9', tag: '40x HEAVIER' }
 ];
 
 const COMPARISON_ROWS = [
-  {
-    brand: 'scraper',
-    highlight: true,
-    price: '$69 / $179 / $349 mo',
-    per1k: 'Per Scrape (~$2.99–$5.80) · 1h/5h/1w Passes',
-    ram: '~80 MB (Zero Chromium)',
-    freshness: 'Live Multi-Engine SSE',
-    enrichment: 'Phone + Email + WhatsApp Included',
-    ease: '1-Click Natural Search (Client + Master)',
-    noExtOption: 'Yes (Premium Server RAM)'
-  },
-  {
-    brand: 'apollo',
-    price: '$99 – $447+/mo',
-    per1k: 'Credit-gated seats',
-    ram: 'Static DB (Stale)',
-    freshness: 'Months-old static DB',
-    enrichment: 'Extra export credits',
-    ease: 'Complex filters',
-    noExtOption: 'Web only (no live maps)'
-  },
-  {
-    brand: 'outscraper',
-    price: 'Metered + $299+ agency',
-    per1k: '$20–$22 / 1k enriched',
-    ram: 'Heavy cloud queue',
-    freshness: 'Batch queue (wait)',
-    enrichment: 'Paid add-on per field',
-    ease: 'Form + task queue',
-    noExtOption: 'Cloud queue only'
-  },
-  {
-    brand: 'apify',
-    price: '$49 – $999/mo',
-    per1k: 'Compute + Proxy fees',
-    ram: '2.6 GB+ Playwright',
-    freshness: 'Actor-dependent',
-    enrichment: 'Separate paid Actors',
-    ease: 'Developer / JSON setup',
-    noExtOption: 'Cloud actors only'
-  },
-  {
-    brand: 'phantombuster',
-    price: '$69 – $439/mo',
-    per1k: 'Time-slot limited',
-    ram: '1.8 GB+ Cloud Chrome',
-    freshness: 'Slot-throttled runs',
-    enrichment: 'Limited / 3rd-party',
-    ease: 'Cookie + Phantom setup',
-    noExtOption: 'Needs session cookies'
-  },
-  {
-    brand: 'instantdata',
-    price: 'Free / Manual only',
-    per1k: 'Manual clicking',
-    ram: '950 MB+ Local Tab',
-    freshness: 'Single page only',
-    enrichment: 'None (raw HTML)',
-    ease: 'Manual pagination',
-    noExtOption: 'Extension-only'
-  }
+  { brand: 'scraper', highlight: true, price: '$69 / $179 / $349 mo', per1k: 'Per Scrape · Client + Master', ram: '~80 MB (Zero Chromium)', freshness: 'Live Multi-Engine SSE', enrichment: 'Phone + Email + CSV Share + CRM', noExtOption: 'Yes (Dedicated RAM)' },
+  { brand: 'apollo', price: '$99 – $447+/mo', per1k: 'Credit-gated seats', ram: 'Static DB (Stale)', freshness: 'Months-old DB', enrichment: 'Extra export credits', noExtOption: 'Web only (no live zones)' },
+  { brand: 'outscraper', price: 'Metered + $299+ agency', per1k: '$20–$22 / 1k enriched', ram: 'Heavy cloud queue', freshness: 'Batch queue wait', enrichment: 'Paid add-on per field', noExtOption: 'Cloud queue only' },
+  { brand: 'apify', price: '$49 – $999/mo', per1k: 'Compute + Proxy fees', ram: '2.6 GB+ Playwright', freshness: 'Actor-dependent', enrichment: 'Separate Actors', noExtOption: 'Cloud actors only' },
+  { brand: 'phantombuster', price: '$69 – $439/mo', per1k: 'Time-slot limited', ram: '1.8 GB+ Cloud Chrome', freshness: 'Slot-throttled', enrichment: '3rd-party', noExtOption: 'Needs session cookies' },
+  { brand: 'instantdata', price: 'Free / Manual', per1k: 'Manual clicking', ram: '950 MB+ Local Tab', freshness: 'Single page only', enrichment: 'None (raw DOM)', noExtOption: 'Extension-only' }
 ];
 
 export default function WhyUsPage() {
   const navigate = useNavigate();
+  const [tab, setTab] = useState('pains'); // 'pains' | 'ram' | 'compare'
 
   return (
-    <div style={{ minHeight: '100dvh', position: 'relative', overflow: 'hidden', padding: '92px 20px 80px', background: 'linear-gradient(180deg, #060911 0%, #0b111e 450px, #f8fafc 450px, #f8fafc 100%)' }}>
+    <SingleScreenShell
+      title="Why LocIntel"
+      badge="Zero-Chromium ~80 MB RAM"
+      subtitle="Speed, coverage, and per-scrape economics"
+      headerRight={(
+        <button
+          type="button"
+          onClick={() => navigate('/command')}
+          style={{ height: 32, padding: '0 12px', borderRadius: 8, border: 'none', background: '#059669', color: '#ffffff', fontSize: 12, fontWeight: 750, display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}
+        >
+          <Zap size={13} /> Launch Cockpit
+        </button>
+      )}
+    >
       <SeoHead
-        title="Why Scraper.co.in vs Apollo, Outscraper, Apify & PhantomBuster"
-        description="Compare Scraper.co.in head-to-head against Apollo.io, Outscraper, Apify, PhantomBuster, and Instant Data Scraper on price, RAM usage, speed, and live lead accuracy."
+        title="Why LocIntel vs Apollo, Outscraper, Apify & PhantomBuster"
+        description="Compare LocIntel head-to-head on speed, ~80 MB RAM usage, per-scrape pricing, and live zone accuracy."
         path="/why-us"
       />
-
-      <motion.div
-        aria-hidden="true"
-        animate={{ scale: [1, 1.1, 1], opacity: [0.45, 0.8, 0.45] }}
-        transition={{ duration: 9, repeat: Infinity, ease: 'easeInOut' }}
-        style={{ position: 'absolute', top: -80, left: '50%', transform: 'translateX(-50%)', width: 680, height: 340, borderRadius: '50%', background: 'radial-gradient(circle, rgba(16,185,129,0.24), transparent 70%)', pointerEvents: 'none' }}
-      />
-
-      <div style={{ maxWidth: 1180, margin: '0 auto', position: 'relative', zIndex: 1 }}>
-        {/* Hero */}
-        <motion.div
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45 }}
-          style={{ textAlign: 'center', color: '#f8fafc', marginBottom: 44 }}
-        >
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 14px', borderRadius: 999, background: 'rgba(16,185,129,0.18)', border: '1px solid rgba(52,211,153,0.4)', color: '#6ee7b7', fontSize: 11.5, fontWeight: 850, marginBottom: 14 }}>
-            <Sparkles size={12} /> ENGINEERED TO BEAT LEGACY SCRAPERS ON SPEED, RAM &amp; PRICE
-          </span>
-
-          <h1 style={{ fontSize: 'clamp(30px, 4.8vw, 52px)', fontWeight: 900, margin: '0 auto 14px', maxWidth: 860, letterSpacing: '-0.03em', lineHeight: 1.08 }}>
-            Why Top Revenue Teams Switch to Scraper.co.in
-          </h1>
-          <p style={{ maxWidth: 680, margin: '0 auto 24px', color: '#cbd5e1', fontSize: 15.5, lineHeight: 1.65 }}>
-            Live multi-engine extraction, 40x lighter Zero-Chromium architecture, built-in Phone + Email + WhatsApp enrichment, and 30% lower cost than Apollo, Outscraper, Apify, and PhantomBuster.
-          </p>
-
-          {/* Animated Brand vs Competitor Strip */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
-            <motion.div
-              whileHover={{ scale: 1.05 }}
-              style={{ padding: '8px 14px', borderRadius: 14, background: 'rgba(16,185,129,0.2)', border: '1.5px solid #34d399', color: '#ffffff' }}
-            >
-              <CompetitorBadge brand="scraper" size={30} compact />
-            </motion.div>
-            <span style={{ fontSize: 12, fontWeight: 900, color: '#fbbf24', letterSpacing: '0.1em' }}>VS</span>
-            {COMPETITOR_LIST.map((slug, idx) => (
-              <motion.div
-                key={slug}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.08 * (idx + 1) }}
-                style={{ padding: '7px 12px', borderRadius: 13, background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.14)', color: '#cbd5e1' }}
-              >
-                <CompetitorBadge brand={slug} size={26} compact />
-              </motion.div>
-            ))}
-          </div>
-        </motion.div>
-
-        {/* What We Solve Grid */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 18, marginBottom: 40 }}>
-          {SOLVED_PAINS.map((item, idx) => {
-            const Icon = item.icon;
-            return (
-              <motion.article
-                key={item.title}
-                initial={{ opacity: 0, y: 22 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: idx * 0.08 }}
-                whileHover={{ y: -6 }}
-                style={{ background: '#ffffff', borderRadius: 22, padding: 22, border: '1px solid #e2e8f0', boxShadow: '0 14px 32px -18px rgba(15,23,42,0.18)', display: 'flex', flexDirection: 'column', gap: 10 }}
-              >
-                <span style={{ width: 42, height: 42, borderRadius: 13, background: `${item.color}18`, color: item.color, display: 'grid', placeItems: 'center' }}>
-                  <Icon size={20} />
-                </span>
-                <h2 style={{ margin: 0, fontSize: 17, fontWeight: 850, color: '#0f172a' }}>{item.title}</h2>
-                <div style={{ fontSize: 12.5, color: '#991b1b', background: '#fef2f2', padding: '8px 10px', borderRadius: 10, lineHeight: 1.45 }}>
-                  <strong>Old way:</strong> {item.problem}
-                </div>
-                <div style={{ fontSize: 13, color: '#065f46', background: '#ecfdf5', padding: '9px 11px', borderRadius: 10, lineHeight: 1.5, marginTop: 'auto' }}>
-                  <strong>Scraper.co.in:</strong> {item.solution}
-                </div>
-              </motion.article>
-            );
-          })}
-        </div>
-
-        {/* Animated RAM Footprint Benchmark */}
-        <section style={{ background: '#0f172a', color: '#f8fafc', borderRadius: 24, padding: '26px 26px', marginBottom: 40, border: '1px solid rgba(52,211,153,0.28)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
-            <div>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 850, color: '#34d399', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-                <Gauge size={13} /> Engineering Benchmark
-              </span>
-              <h2 style={{ margin: '4px 0 0', fontSize: 22, fontWeight: 900 }}>RAM Consumption Per Active Extraction Engine</h2>
-            </div>
-            <span style={{ fontSize: 12.5, color: '#a7f3d0', fontWeight: 700 }}>Lower RAM = Faster Parallelism &amp; Lower Cost Passed to You</span>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {RAM_BENCHMARKS.map((row, idx) => {
-              const pct = Math.max(4, Math.round((row.mb / row.maxMb) * 100));
+      <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 12, overflow: 'hidden' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, flexShrink: 0 }}>
+          <div style={{ display: 'inline-flex', gap: 4, padding: 4, borderRadius: 11, background: '#ffffff', border: '1px solid #e2e8f0' }}>
+            {[
+              { id: 'pains', label: 'Key Advantages', icon: Search },
+              { id: 'ram', label: 'RAM Benchmark', icon: Gauge },
+              { id: 'compare', label: 'Competitor Table', icon: Layers }
+            ].map((item) => {
+              const Icon = item.icon;
+              const active = tab === item.id;
               return (
-                <div key={row.label} style={{ display: 'grid', gridTemplateColumns: 'minmax(190px, 260px) 1fr auto', gap: 14, alignItems: 'center' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <CompetitorBadge brand={row.brand} size={26} showLabel={false} />
-                    <span style={{ fontSize: 13, fontWeight: row.brand === 'scraper' ? 850 : 650, color: row.brand === 'scraper' ? '#6ee7b7' : '#cbd5e1' }}>
-                      {row.label}
-                    </span>
-                  </div>
-                  <div style={{ height: 14, borderRadius: 999, background: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
-                    <motion.div
-                      initial={{ width: 0 }}
-                      whileInView={{ width: `${pct}%` }}
-                      viewport={{ once: true }}
-                      transition={{ duration: 0.8, delay: idx * 0.08, ease: [0.16, 1, 0.3, 1] }}
-                      style={{ height: '100%', borderRadius: 999, background: row.color }}
-                    />
-                  </div>
-                  <div style={{ textAlign: 'right', minWidth: 115 }}>
-                    <strong style={{ fontSize: 13.5, color: row.brand === 'scraper' ? '#34d399' : '#e2e8f0' }}>{row.mb.toLocaleString()} MB</strong>
-                    <div style={{ fontSize: 10, fontWeight: 800, color: row.brand === 'scraper' ? '#6ee7b7' : '#94a3b8' }}>{row.tag}</div>
-                  </div>
-                </div>
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTab(item.id)}
+                  style={{ height: 30, padding: '0 12px', borderRadius: 8, border: 'none', background: active ? '#0b1220' : 'transparent', color: active ? '#ffffff' : '#475569', fontSize: 12, fontWeight: 750, display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}
+                >
+                  <Icon size={13} /> {item.label}
+                </button>
               );
             })}
           </div>
-        </section>
-
-        {/* Full Head-to-Head Comparison Table */}
-        <section style={{ background: '#ffffff', borderRadius: 24, border: '1px solid #e2e8f0', padding: '24px 22px', marginBottom: 40, boxShadow: '0 14px 36px -20px rgba(15,23,42,0.14)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 18 }}>
-            <div>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 850, color: '#059669', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-                <Layers size={13} /> Side-by-Side Comparison
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <CompetitorBadge brand="scraper" size={24} compact />
+            <span style={{ fontSize: 11, fontWeight: 800, color: '#b45309' }}>VS</span>
+            {COMPETITOR_LIST.slice(0, 4).map((slug) => (
+              <span key={slug} style={{ padding: '2px 7px', borderRadius: 8, background: '#ffffff', border: '1px solid #e2e8f0' }}>
+                <CompetitorBadge brand={slug} size={20} compact />
               </span>
-              <h2 style={{ margin: '4px 0 0', fontSize: 22, fontWeight: 900, color: '#0f172a' }}>Scraper.co.in vs Every Major Competitor</h2>
-            </div>
+            ))}
           </div>
+        </div>
 
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 820, fontSize: 13 }}>
-              <thead>
-                <tr style={{ borderBottom: '2px solid #e2e8f0', textAlign: 'left', color: '#475569', fontSize: 11.5, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  <th style={{ padding: '12px 10px' }}>Platform</th>
-                  <th style={{ padding: '12px 10px' }}>Monthly Price</th>
-                  <th style={{ padding: '12px 10px' }}>Pay-Per-Scrape</th>
-                  <th style={{ padding: '12px 10px' }}>RAM Footprint</th>
-                  <th style={{ padding: '12px 10px' }}>Data Freshness</th>
-                  <th style={{ padding: '12px 10px' }}>Enrichment</th>
-                  <th style={{ padding: '12px 10px' }}>Zero-Ext Server Speed</th>
-                </tr>
-              </thead>
-              <tbody>
-                {COMPARISON_ROWS.map((row) => (
-                  <tr
-                    key={row.brand}
-                    style={{
-                      borderBottom: '1px solid #f1f5f9',
-                      background: row.highlight ? 'linear-gradient(90deg, rgba(16,185,129,0.12), rgba(245,158,11,0.08))' : 'transparent',
-                      fontWeight: row.highlight ? 750 : 500
-                    }}
-                  >
-                    <td style={{ padding: '14px 10px', color: '#0f172a' }}>
-                      <CompetitorBadge brand={row.brand} size={28} compact />
-                    </td>
-                    <td style={{ padding: '14px 10px', color: row.highlight ? '#047857' : '#334155' }}>{row.price}</td>
-                    <td style={{ padding: '14px 10px', color: row.highlight ? '#047857' : '#475569' }}>{row.per1k}</td>
-                    <td style={{ padding: '14px 10px', color: row.highlight ? '#047857' : '#475569' }}>{row.ram}</td>
-                    <td style={{ padding: '14px 10px', color: row.highlight ? '#047857' : '#475569' }}>{row.freshness}</td>
-                    <td style={{ padding: '14px 10px', color: row.highlight ? '#047857' : '#475569' }}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                        {row.highlight ? <CheckCircle2 size={14} color="#059669" /> : <XCircle size={14} color="#94a3b8" />}
-                        {row.enrichment}
-                      </span>
-                    </td>
-                    <td style={{ padding: '14px 10px', color: row.highlight ? '#b45309' : '#64748b' }}>{row.noExtOption}</td>
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: 2 }}>
+          {tab === 'pains' && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(270px, 1fr))', gap: 14 }}>
+              {SOLVED_PAINS.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <article key={item.title} style={{ background: '#ffffff', borderRadius: 16, padding: 18, border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <span style={{ width: 38, height: 38, borderRadius: 11, background: `${item.color}16`, color: item.color, display: 'grid', placeItems: 'center' }}>
+                      <Icon size={18} />
+                    </span>
+                    <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 800, color: '#0b1220' }}>{item.title}</h2>
+                    <div style={{ fontSize: 12, color: '#991b1b', background: '#fef2f2', padding: '8px 10px', borderRadius: 9, lineHeight: 1.45 }}>
+                      <strong>Old way:</strong> {item.problem}
+                    </div>
+                    <div style={{ fontSize: 12.5, color: '#065f46', background: '#ecfdf5', padding: '9px 11px', borderRadius: 9, lineHeight: 1.5, marginTop: 'auto' }}>
+                      <strong>LocIntel:</strong> {item.solution}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+
+          {tab === 'ram' && (
+            <section style={{ background: '#ffffff', borderRadius: 16, border: '1px solid #e2e8f0', padding: 20 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 8 }}>
+                <h2 style={{ margin: 0, fontSize: 17, fontWeight: 850, color: '#0b1220' }}>RAM Consumption Per Active Extraction Worker</h2>
+                <span style={{ fontSize: 12, fontWeight: 700, color: '#047857' }}>Lower RAM = Massive Parallel Zone Sweeps</span>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                {RAM_BENCHMARKS.map((row) => {
+                  const pct = Math.max(4, Math.round((row.mb / row.maxMb) * 100));
+                  return (
+                    <div key={row.label} style={{ display: 'grid', gridTemplateColumns: 'minmax(180px, 240px) 1fr auto', gap: 12, alignItems: 'center' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <CompetitorBadge brand={row.brand} size={24} showLabel={false} />
+                        <span style={{ fontSize: 12.5, fontWeight: row.brand === 'scraper' ? 800 : 600, color: '#0b1220' }}>{row.label}</span>
+                      </div>
+                      <div style={{ height: 13, borderRadius: 999, background: '#f1f5f9', overflow: 'hidden' }}>
+                        <div style={{ width: `${pct}%`, height: '100%', borderRadius: 999, background: row.color }} />
+                      </div>
+                      <div style={{ textAlign: 'right', minWidth: 105 }}>
+                        <strong style={{ fontSize: 13, color: row.brand === 'scraper' ? '#047857' : '#334155' }}>{row.mb.toLocaleString()} MB</strong>
+                        <div style={{ fontSize: 10, fontWeight: 800, color: row.brand === 'scraper' ? '#059669' : '#64748b' }}>{row.tag}</div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {tab === 'compare' && (
+            <section style={{ background: '#ffffff', borderRadius: 16, border: '1px solid #e2e8f0', padding: 16, overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 780, fontSize: 12.5 }}>
+                <thead>
+                  <tr style={{ borderBottom: '2px solid #e2e8f0', textAlign: 'left', color: '#475569', fontSize: 11, textTransform: 'uppercase' }}>
+                    <th style={{ padding: '10px 8px' }}>Platform</th>
+                    <th style={{ padding: '10px 8px' }}>Monthly Price</th>
+                    <th style={{ padding: '10px 8px' }}>Model</th>
+                    <th style={{ padding: '10px 8px' }}>RAM Footprint</th>
+                    <th style={{ padding: '10px 8px' }}>Freshness</th>
+                    <th style={{ padding: '10px 8px' }}>Included Stack</th>
+                    <th style={{ padding: '10px 8px' }}>Zero-Ext Option</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
+                </thead>
+                <tbody>
+                  {COMPARISON_ROWS.map((row) => (
+                    <tr key={row.brand} style={{ borderBottom: '1px solid #f1f5f9', background: row.highlight ? '#f0fdf4' : 'transparent', fontWeight: row.highlight ? 750 : 500 }}>
+                      <td style={{ padding: '11px 8px' }}><CompetitorBadge brand={row.brand} size={26} compact /></td>
+                      <td style={{ padding: '11px 8px', color: row.highlight ? '#047857' : '#334155' }}>{row.price}</td>
+                      <td style={{ padding: '11px 8px', color: row.highlight ? '#047857' : '#475569' }}>{row.per1k}</td>
+                      <td style={{ padding: '11px 8px', color: row.highlight ? '#047857' : '#475569' }}>{row.ram}</td>
+                      <td style={{ padding: '11px 8px', color: row.highlight ? '#047857' : '#475569' }}>{row.freshness}</td>
+                      <td style={{ padding: '11px 8px', color: row.highlight ? '#047857' : '#475569' }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          {row.highlight ? <CheckCircle2 size={13} color="#059669" /> : <XCircle size={13} color="#94a3b8" />}
+                          {row.enrichment}
+                        </span>
+                      </td>
+                      <td style={{ padding: '11px 8px', color: row.highlight ? '#b45309' : '#64748b' }}>{row.noExtOption}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
+        </div>
 
-        {/* Bottom Conversion Banner */}
-        <motion.div
-          whileHover={{ y: -3 }}
-          style={{ padding: '28px 28px', borderRadius: 24, background: 'linear-gradient(135deg, #064e3b, #0f172a)', color: '#ffffff', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 18 }}
-        >
-          <div>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5, fontWeight: 850, color: '#6ee7b7' }}>
-              <ShieldCheck size={14} /> 15-DAY FREE TEST DRIVE · NO CREDIT CARD REQUIRED
-            </div>
-            <h3 style={{ margin: '6px 0 4px', fontSize: 24, fontWeight: 900 }}>Stop overpaying for stale databases &amp; slow headless browsers.</h3>
-            <p style={{ margin: 0, color: '#cbd5e1', fontSize: 14 }}>Run a live sweep in 10 seconds or unlock Dedicated Server RAM with zero browser extensions.</p>
-          </div>
-          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              onClick={() => navigate('/command')}
-              style={{ padding: '13px 20px', borderRadius: 13, border: 'none', background: 'linear-gradient(135deg, #10b981, #059669)', color: '#ffffff', fontWeight: 850, fontSize: 14, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 7 }}
-            >
-              <Zap size={15} /> Launch Free Cockpit
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/pricing')}
-              style={{ padding: '13px 20px', borderRadius: 13, border: '1px solid rgba(255,255,255,0.28)', background: 'rgba(255,255,255,0.08)', color: '#ffffff', fontWeight: 850, fontSize: 14, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 7 }}
-            >
-              Compare Pricing <ArrowRight size={15} />
-            </button>
-          </div>
-        </motion.div>
+        <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 12, padding: '10px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, flexShrink: 0 }}>
+          <span style={{ fontSize: 12.5, fontWeight: 700, color: '#0b1220' }}>
+            15-Day Free Trial · Per-Scrape Billing · Live SSE Zone-by-Zone Sweeps
+          </span>
+          <button
+            type="button"
+            onClick={() => navigate('/pricing')}
+            style={{ height: 32, padding: '0 14px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#f8fafc', color: '#0b1220', fontSize: 12, fontWeight: 750, display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}
+          >
+            Compare Pricing <ArrowRight size={13} />
+          </button>
+        </div>
       </div>
-    </div>
+    </SingleScreenShell>
   );
 }

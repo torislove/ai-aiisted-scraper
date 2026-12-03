@@ -16,6 +16,8 @@ const DEFAULT_DEV_ORIGIN_RE = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]|192
 const DEFAULT_PRODUCTION_ORIGINS = [
   'https://scraper.co.in',
   'https://www.scraper.co.in',
+  'https://contacts.scraper.co.in',
+  'https://www.contacts.scraper.co.in',
   'https://master.scraper.co.in',
   'https://admin.scraper.co.in',
   'https://scraper-37c72.web.app',
@@ -143,7 +145,7 @@ function sanitizeSafeUrl(raw, { whatsappOnly = false } = {}) {
 }
 
 function sanitizeCsvCell(val) {
-  let s = String(val ?? '');
+  let s = String(val ?? '').replace(/\s*\r?\n+\s*/g, ', ').replace(/,\s*,+/g, ',').replace(/\t+/g, ' ').trim();
   if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return `"${s.replace(/"/g, '""')}"`;
 }

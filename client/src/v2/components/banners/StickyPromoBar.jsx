@@ -10,7 +10,7 @@ export default function StickyPromoBar({ onActionClick }) {
   const [config, setConfig] = useState({
     enabled: true,
     badgeText: 'Live Update',
-    text: 'Direct WhatsApp & Mobile Extraction now live across 11 sovereign countries.',
+    text: 'Direct WhatsApp & Mobile Number Extraction now live across India, US, UK, Australia & UAE.',
     highlightText: 'WhatsApp & Mobile Extraction',
     actionText: 'Instant Demo',
     actionUrl: '/login',

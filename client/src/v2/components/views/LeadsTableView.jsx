@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useRef, useCallback, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { Folder, FolderOpen, X, Search, Sparkles } from 'lucide-react';
 import FilterBar from '../cards/FilterBar';
@@ -11,6 +12,8 @@ import { exportLeadsToVcf } from '../../../utils/whatsappCatalog';
 import { getAllDisplayPhones, getDisplayPhone } from '../../../utils/phoneClassify';
 import { downloadLeadCsv } from '../../utils/leadSource';
 import { safeLeadId } from '../../utils/safeTypes';
+import { workspaceRequest } from '@shared/utils/workspaceApi';
+import { openPublishContactsModal } from '@shared/ui/PublishContactsModal';
 
 const ROW_HEIGHT = 104;
 const OVERSCAN = 8;
@@ -78,6 +81,7 @@ export default function LeadsTableView({
   syncNonce = 0
 }) {
   const originLat = Array.isArray(mapCenter) ? mapCenter[0] : mapCenter?.lat || null;
+  const navigate = useNavigate();
   const originLng = Array.isArray(mapCenter) ? mapCenter[1] : mapCenter?.lng || null;
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [scrollTop, setScrollTop] = useState(0);
@@ -178,6 +182,44 @@ export default function LeadsTableView({
     if (!target.length) return toast.error('Select businesses first.');
     exportLeadsToVcf(target, `business_contacts_${target.length}`);
     toast.success(`Exported ${target.length} vCards.`);
+  };
+
+  const handleShareSelected = () => {
+    const target = pageRows.filter((v) => selectedIds.has(safeLeadId(v)));
+    if (!target.length) return toast.error('Select businesses first.');
+    openPublishContactsModal({
+      title: activeSelection?.folderTitle || `Shared ${target.length} Leads`,
+      country,
+      folderId: activeSelection?.folderId || '',
+      leadIds: target.map((v) => safeLeadId(v)).filter(Boolean),
+      leads: target
+    });
+  };
+
+  const handlePushCrmSelected = async () => {
+    const target = pageRows.filter((v) => selectedIds.has(safeLeadId(v)));
+    if (!target.length) return toast.error('Select businesses first.');
+    const tId = toast.loading('Checking CRM connections...');
+    try {
+      const conns = await workspaceRequest('/crm/connections');
+      const active = (conns?.connections || []).find((c) => c.enabled !== false);
+      if (!active) {
+        toast('Configure a CRM connector first — opening CRM Sync', { id: tId });
+        navigate('/crm');
+        return;
+      }
+      const res = await workspaceRequest('/crm/push', {
+        method: 'POST',
+        body: JSON.stringify({
+          connectionId: active.id,
+          leadIds: target.map((v) => safeLeadId(v)).filter(Boolean),
+          leads: target
+        })
+      });
+      toast.success(`Pushed ${res?.totalDelivered ?? target.length} leads to ${active.name || active.provider || active.connectorId}.`, { id: tId });
+    } catch (e) {
+      toast.error(e?.message || 'CRM push failed.', { id: tId });
+    }
   };
 
   return (
@@ -306,10 +348,13 @@ export default function LeadsTableView({
                 <tr>
                   <th style={{ width: 42, padding: '8px 10px' }}>
                     <input
+                      id="leads-select-all-visible"
+                      id="selectAllLeadsCheckbox"
+                      name="selectAllLeads"
+                      aria-label="Select all visible leads"
                       type="checkbox"
                       checked={selectedIds.size > 0 && selectedIds.size === pageRows.length}
                       onChange={toggleSelectAll}
-                      aria-label="Select page rows"
                     />
                   </th>
                   <th style={{ textAlign: 'left', padding: '8px 12px', fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
@@ -402,6 +447,8 @@ export default function LeadsTableView({
             if (!target.length) return;
             downloadLeadCsv(target, `selected_${target.length}_leads.csv`);
           }}
+          onShareSelected={handleShareSelected}
+          onPushCrmSelected={handlePushCrmSelected}
           onDeepEnrichSelected={typeof onDeepEnrichPage === 'function' ? () => {
             const target = pageRows.filter((v) => selectedIds.has(safeLeadId(v)));
             if (target.length) onDeepEnrichPage(target);

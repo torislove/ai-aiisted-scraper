@@ -12,7 +12,8 @@
 const fs = require('fs');
 const path = require('path');
 const { resolveCityBoundary, classifyCityTierLabel } = require('./osmPolygon');
-const { queryNearbyPlaces } = require('./geonamesIndex');
+const { queryNearbyPlaces, findPlaceByName } = require('./geonamesIndex');
+const { findPlaceCoords5 } = require('./places5Index');
 const { fetchQleverOsmZones, fetchOverpassWards, fetchWikipediaPlaces } = require('./externalHarvesters');
 const { buildCityZonePlan } = require('./coveragePlanner');
 const { COUNTRY_CENTROIDS } = require('./worldCountries');
@@ -165,7 +166,13 @@ async function resolveDynamicCity(
       (Math.hypot((rawBoundary.center.lat - validPin.lat) * 111, (rawBoundary.center.lng - validPin.lng) * 111 * Math.cos((validPin.lat * Math.PI) / 180)) > 65)
     );
     const boundary = boundaryTooFar ? null : rawBoundary;
-    const center = boundary?.center || curatedCity?.center || validPin || safeFallback;
+    const offlineFallbackHit = (!boundary?.center && !curatedCity?.center && !validPin)
+      ? (findPlaceCoords5(cleanCity, cc) || findPlaceByName(cleanCity, cc))
+      : null;
+    const offlineCenter = offlineFallbackHit && Number.isFinite(Number(offlineFallbackHit.lat)) && Number.isFinite(Number(offlineFallbackHit.lng))
+      ? { lat: Number(offlineFallbackHit.lat), lng: Number(offlineFallbackHit.lng) }
+      : null;
+    const center = boundary?.center || curatedCity?.center || validPin || offlineCenter || safeFallback;
     const curatedBounds = curatedCity?.bounds
       ? {
           ...curatedCity.bounds,

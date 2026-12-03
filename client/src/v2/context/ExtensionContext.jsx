@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { API_URL } from '../../apiConfig';
 import { getUserId } from '../../utils/sessionManager';
 import { getToken } from '../auth';
-import { detectDeviceHardware } from '../utils/deviceRamEngine';
+import { detectDeviceHardware, startBrowserRamAssist } from '../utils/deviceRamEngine';
 import { detectExtension, pairExtension, startRelayAgent } from '../utils/relayAgent';
 import { detectUserBrowser } from '../utils/browserDetect';
 import ExtensionGatewayModal from '../components/modals/ExtensionGatewayModal';
@@ -160,10 +160,17 @@ export function ExtensionProvider({ children }) {
       setExt((prev) => ({ ...prev, installed: true, version: ver, connected: true }));
     };
     window.addEventListener('scraper-extension-ready', onCustomReady);
+    const stopWorkerAssist = startBrowserRamAssist((wStats) => {
+      setExt((prev) => ({
+        ...prev,
+        liveHw: { ...(prev.liveHw || {}), heapUsedMb: wStats.heapUsedMb, workerThreads: wStats.workerThreads }
+      }));
+    });
     const stopTimer = setTimeout(() => setChecking(false), 1200);
 
     return () => {
       clearTimeout(stopTimer);
+      stopWorkerAssist();
       window.removeEventListener('scraper-extension-ready', onCustomReady);
       window.removeEventListener('message', onWindowMsg);
       window.removeEventListener('focus', onFocus);

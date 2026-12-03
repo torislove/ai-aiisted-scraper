@@ -1,14 +1,14 @@
 {
   "id": "/?edition=client",
-  "name": "Scraper.co.in — Sovereign B2B Lead Intelligence",
+  "name": "Scraper.co.in — Local Business Contacts & Leads",
   "short_name": "Scraper",
-  "description": "Precision local business search across IN, US, GB, AU, and AE with verified phones, Command Cockpit, and CSV/vCard exports.",
+  "description": "Find verified local business phone numbers, emails, and addresses zone by zone — share CSVs on your domain or sync straight to any CRM.",
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
-  "background_color": "#05070c",
-  "theme_color": "#05070c",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
   "orientation": "any",
   "categories": ["business", "productivity"],
   "icons": [
@@ -45,7 +45,7 @@
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
     },
     {
-      "name": "Command Cockpit",
+      "name": "Lead Cockpit",
       "short_name": "Cockpit",
       "url": "/command",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
@@ -55,6 +55,26 @@
       "short_name": "Folders",
       "url": "/folders",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Share CSV",
+      "short_name": "Share",
+      "url": "/share",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "CRM Sync",
+      "short_name": "CRM",
+      "url": "/crm",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ],
+  "file_handlers": [
+    {
+      "action": "/open-csv",
+      "accept": {
+        "text/csv": [".csv"]
+      }
     }
   ]
 }

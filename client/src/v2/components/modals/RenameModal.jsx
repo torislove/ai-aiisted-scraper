@@ -40,6 +40,8 @@ export default function RenameModal({ folder, onClose, onSave }) {
           <label className="v2-dialog-field">
             <span>Folder Display Name</span>
             <input
+              id="rename-folder-name"
+              name="customName"
               type="text"
               value={name}
               onChange={e => setName(e.target.value)}
@@ -52,6 +54,8 @@ export default function RenameModal({ folder, onClose, onSave }) {
           <label className="v2-dialog-field">
             <span>Campaign Tags (comma separated)</span>
             <input
+              id="rename-folder-tags"
+              name="tags"
               type="text"
               value={tags}
               onChange={e => setTags(e.target.value)}
@@ -78,6 +82,8 @@ export default function RenameModal({ folder, onClose, onSave }) {
           <label className="v2-dialog-field">
             <span>List Notes</span>
             <textarea
+              id="rename-folder-notes"
+              name="notes"
               rows={3}
               value={notes}
               onChange={e => setNotes(e.target.value)}

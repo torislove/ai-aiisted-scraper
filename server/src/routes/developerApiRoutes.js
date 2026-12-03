@@ -2,11 +2,17 @@
 
 /**
  * server/src/routes/developerApiRoutes.js
- * Scoped Developer REST + SSE API (/api/v1/*) authenticated via Admin-issued x-api-key.
+ * Advanced Scoped Developer REST + SSE API (/api/v1/*) authenticated via x-api-key.
+ * Supports multi-zone searches, stop/resume controls, CSV/vCard/JSON exports,
+ * branded share links, CRM sync pushes, and HMAC completion webhooks.
  */
 
 const siteConfigStore = require('../services/siteConfigStore');
+const shareStore = require('../services/shareStore');
+const crmService = require('../services/crmService');
+const folderStore = require('../folderStore');
 const { assertCountryEnabled } = require('../countryRegistry');
+const { safeContentDispositionFilename } = require('../middleware/security');
 
 function extractApiKey(req) {
   const direct = req.headers?.['x-api-key'];
@@ -23,20 +29,39 @@ function requireDeveloperApiKey(req, res, next) {
     return res.status(check.statusCode || 401).json({ ok: false, error: check.error });
   }
   req.apiKey = check.keyRecord;
+  res.setHeader('X-RateLimit-Limit', String(check.keyRecord.rateLimitPerMin || 60));
+  res.setHeader('X-RateLimit-KeyPrefix', String(check.keyRecord.keyPrefix || ''));
   return next();
 }
 
-function registerDeveloperApiRoutes(app, { orchestrator, store, geo } = {}) {
+function registerDeveloperApiRoutes(app, { orchestrator, store, geo, suggestFn } = {}) {
+  const ownerIdOf = (req) => `apikey:${req.apiKey.id}`;
+
   app.get('/api/v1/health', requireDeveloperApiKey, (req, res) => {
     res.json({
       ok: true,
       service: 'scraper-developer-api',
       version: 'v1',
+      editionScope: req.apiKey.editionScope || 'both',
       keyPrefix: req.apiKey.keyPrefix,
       rateLimitPerMin: req.apiKey.rateLimitPerMin,
       usageCount: req.apiKey.usageCount,
+      capabilities: ['client-city-sweeps', 'master-territory-sweeps', 'zones', 'suggest', 'csv-vcf-export', 'branded-shares', 'crm-push', 'sse-stream', 'hmac-webhooks'],
       timestamp: new Date().toISOString()
     });
+  });
+
+  app.get('/api/v1/suggest', requireDeveloperApiKey, async (req, res) => {
+    try {
+      const q = String(req.query?.q || '').trim();
+      const country = String(req.query?.country || 'IN').toUpperCase();
+      if (!q) return res.status(400).json({ ok: false, error: 'Query parameter "q" is required.' });
+      if (typeof suggestFn !== 'function') return res.status(503).json({ ok: false, error: 'Suggest service unavailable.' });
+      const data = await suggestFn({ q, country });
+      res.json({ ok: true, ...data });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err.message });
+    }
   });
 
   app.get('/api/v1/zones', requireDeveloperApiKey, async (req, res) => {
@@ -50,6 +75,7 @@ function registerDeveloperApiRoutes(app, { orchestrator, store, geo } = {}) {
       res.json({
         ok: true,
         city: resolved?.cityName || city,
+        district: resolved?.district || '',
         country,
         zoneMode,
         count: zones.length,
@@ -69,8 +95,20 @@ function registerDeveloperApiRoutes(app, { orchestrator, store, geo } = {}) {
         return res.status(400).json({ ok: false, error: 'Both "query" and "city" are required.' });
       }
       const country = assertCountryEnabled(b.country || 'IN');
-      const zoneMode = b.zoneMode === 'all' ? 'all' : 'smart';
-      const maxLeads = Math.max(0, Math.min(1000, Number(b.maxLeads) || 200));
+      const requestedEdition = String(b.edition || '').trim().toLowerCase();
+      const keyScope = req.apiKey.editionScope || 'both';
+      if (requestedEdition === 'master' && keyScope === 'client') {
+        return res.status(403).json({ ok: false, error: 'This API key is scoped to Client mode only. Issue a Master or Full-Access key for Master territory sweeps.' });
+      }
+      if (requestedEdition === 'client' && keyScope === 'master') {
+        return res.status(403).json({ ok: false, error: 'This API key is scoped to Master mode only.' });
+      }
+      const zoneMode = b.zoneMode === 'all' || requestedEdition === 'master' ? 'all' : 'smart';
+      if (b.zoneMode === 'all' && keyScope === 'client') {
+        return res.status(403).json({ ok: false, error: 'Exhaustive zoneMode="all" requires a Master or Full-Access (both) API key.' });
+      }
+      const maxLeads = Math.max(0, Math.min(2000, Number(b.maxLeads ?? b.targetLeads ?? 200) || 0));
+      const webhookUrl = b.webhookUrl ? crmService.validateOutboundEndpoint(b.webhookUrl) : '';
 
       if (!orchestrator || typeof orchestrator.startSweep !== 'function') {
         return res.status(503).json({ ok: false, error: 'Search orchestrator unavailable.' });
@@ -81,39 +119,180 @@ function registerDeveloperApiRoutes(app, { orchestrator, store, geo } = {}) {
         location: city,
         country,
         zoneMode,
+        subcategories: Array.isArray(b.subcategories) ? b.subcategories : undefined,
+        selectedZones: Array.isArray(b.selectedZones) ? b.selectedZones : undefined,
         maxLeads,
-        ownerUserId: `apikey:${req.apiKey.id}`
+        webhookUrl,
+        webhookSecret: String(b.webhookSecret || ''),
+        crmConnectionId: String(b.crmConnectionId || ''),
+        ownerUserId: ownerIdOf(req)
       });
 
+      const jobId = result?.sessionId || result?.id || '';
       res.status(202).json({
         ok: true,
-        jobId: result?.sessionId || result?.id || '',
+        jobId,
         status: 'running',
         query,
-        city,
+        city: result?.cityName || city,
         country,
-        pollUrl: `/api/v1/jobs/${result?.sessionId || ''}`,
-        streamUrl: `/api/v1/stream/${result?.sessionId || ''}`
+        totalZones: Number(result?.totalZones || 0),
+        maxLeads,
+        pollUrl: `/api/v1/jobs/${jobId}`,
+        exportCsvUrl: `/api/v1/jobs/${jobId}/export?format=csv`,
+        openInGoogleSheetsUrl: `/command?session=${encodeURIComponent(jobId)}&auto=sheets`,
+        streamUrl: `/api/v1/stream/${jobId}`,
+        platform: 'Scraper.co.in',
+        platformUrl: 'https://scraper.co.in'
       });
     } catch (err) {
       res.status(err.statusCode || 400).json({ ok: false, error: err.message });
     }
   });
 
+  app.get('/api/v1/jobs', requireDeveloperApiKey, (req, res) => {
+    const uid = ownerIdOf(req);
+    const sessions = Array.from(orchestrator?.activeSessions?.values?.() || [])
+      .filter((s) => String(s.ownerUserId || '') === uid)
+      .sort((a, b) => Number(b.startTime || 0) - Number(a.startTime || 0))
+      .map((s) => ({
+        jobId: s.id,
+        status: s.status,
+        query: s.query,
+        city: s.location,
+        country: s.country,
+        completedZones: Number(s.completedSteps || 0),
+        totalZones: Number(s.totalSteps || 0),
+        currentZone: s.currentZone || '',
+        leadsHarvested: Number(s.leadsHarvested || 0),
+        stopReason: s.stopReason || '',
+        startTime: s.startTime
+      }));
+    res.json({ ok: true, count: sessions.length, jobs: sessions });
+  });
+
   app.get('/api/v1/jobs/:jobId', requireDeveloperApiKey, (req, res) => {
     const jobId = String(req.params?.jobId || '').trim();
     if (!jobId) return res.status(400).json({ ok: false, error: 'jobId is required.' });
     const sess = orchestrator?.activeSessions?.get?.(jobId);
-    const leads = typeof store?.getSessionVendors === 'function' ? store.getSessionVendors(jobId) : [];
+    let leads = typeof store?.getVendorsBySession === 'function'
+      ? store.getVendorsBySession(jobId)
+      : (typeof store?.getSessionVendors === 'function' ? store.getSessionVendors(jobId) : []);
+
+    if (String(req.query?.phonesOnly || '') === '1') {
+      leads = leads.filter((l) => Boolean(l.phone || l.mobilePhone || l.landlinePhone));
+    }
+    if (String(req.query?.verifiedOnly || '') === '1') {
+      leads = leads.filter((l) => l.verified !== false);
+    }
+
+    const total = leads.length;
+    const offset = Math.max(0, parseInt(req.query?.offset || 0, 10) || 0);
+    const limit = Math.min(2000, Math.max(1, parseInt(req.query?.limit || 500, 10) || 500));
+    const sliced = leads.slice(offset, offset + limit);
+
     res.json({
       ok: true,
       jobId,
-      status: sess?.status || (leads.length ? 'completed' : 'not_found'),
+      status: sess?.status || (total ? 'completed' : 'not_found'),
+      stopReason: sess?.stopReason || '',
       completedZones: Number(sess?.completedSteps || 0),
       totalZones: Number(sess?.totalSteps || 0),
-      count: leads.length,
+      currentZone: sess?.currentZone || '',
+      activeWorkers: sess?.activeWorkers ? Object.values(sess.activeWorkers) : [],
+      total,
+      offset,
+      limit,
+      count: sliced.length,
+      leads: sliced
+    });
+  });
+
+  app.get('/api/v1/jobs/:jobId/export', requireDeveloperApiKey, (req, res) => {
+    const jobId = String(req.params?.jobId || '').trim();
+    const format = String(req.query?.format || 'csv').toLowerCase();
+    const leads = typeof store?.getVendorsBySession === 'function' ? store.getVendorsBySession(jobId) : [];
+    const slug = safeContentDispositionFilename(jobId, 'leads');
+    if (format === 'json') return res.json({ ok: true, jobId, count: leads.length, leads });
+    if (format === 'vcf') {
+      res.setHeader('Content-Type', 'text/vcard; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${slug}.vcf"`);
+      return res.send(shareStore.buildVcfFromLeads(leads));
+    }
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${slug}.csv"`);
+    return res.send('\ufeff' + store.buildCsvForLeads(leads));
+  });
+
+  app.post('/api/v1/jobs/:jobId/stop', requireDeveloperApiKey, (req, res) => {
+    const out = orchestrator.stopSweep(req.params.jobId, { ownerUserId: ownerIdOf(req), isAdmin: false });
+    res.status(out.statusCode || 200).json(out);
+  });
+
+  app.post('/api/v1/jobs/:jobId/resume', requireDeveloperApiKey, async (req, res) => {
+    try {
+      const detail = folderStore.getFolderDetail(req.params.jobId);
+      if (!detail?.folder) return res.status(404).json({ ok: false, error: 'Job folder not found.' });
+      const f = detail.folder;
+      const result = await orchestrator.startSweep({
+        query: f.query,
+        location: f.city,
+        country: f.country,
+        startZoneIndex: Number(f.completedZones || 0),
+        resumeFolderId: f.id,
+        ownerUserId: ownerIdOf(req)
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.post('/api/v1/shares', requireDeveloperApiKey, (req, res) => {
+    try {
+      const b = req.body || {};
+      const host = req.get('x-forwarded-host') || req.get('host') || '';
+      const fallbackOrigin = host ? `${req.protocol || 'http'}://${host}` : '';
+      const share = shareStore.createShare({
+        ownerUserId: ownerIdOf(req),
+        title: b.title,
+        query: b.query,
+        city: b.city,
+        country: b.country,
+        folderId: b.folderId,
+        sessionId: b.sessionId || b.jobId,
+        leadIds: b.leadIds,
+        customDomain: b.customDomain,
+        expiresInHours: b.expiresInHours,
+        passcode: b.passcode,
+        fallbackOrigin,
+        store,
+        folderStore
+      });
+      res.status(201).json({ ok: true, share });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.delete('/api/v1/shares/:token', requireDeveloperApiKey, (req, res) => {
+    const out = shareStore.revokeShare(req.params.token, ownerIdOf(req), false);
+    res.status(out.statusCode || 200).json(out);
+  });
+
+  app.post('/api/v1/crm/push', requireDeveloperApiKey, async (req, res) => {
+    const b = req.body || {};
+    const leads = Array.isArray(b.leads) && b.leads.length > 0
+      ? b.leads
+      : (b.jobId || b.sessionId
+        ? store.getVendorsBySession(b.jobId || b.sessionId)
+        : (b.folderId ? (folderStore.getFolderDetail(b.folderId)?.leads || []) : []));
+    const out = await crmService.pushLeads({
+      connectionId: b.connectionId,
+      ownerUserId: ownerIdOf(req),
       leads
     });
+    res.status(out.statusCode || (out.ok ? 200 : 400)).json(out);
   });
 
   app.get('/api/v1/stream/:jobId', requireDeveloperApiKey, (req, res) => {
@@ -125,7 +304,7 @@ function registerDeveloperApiRoutes(app, { orchestrator, store, geo } = {}) {
 
     const seen = new Set();
     const sendSnapshot = () => {
-      const leads = typeof store?.getSessionVendors === 'function' ? store.getSessionVendors(jobId) : [];
+      const leads = typeof store?.getVendorsBySession === 'function' ? store.getVendorsBySession(jobId) : [];
       for (const lead of leads) {
         const lid = lead.id || `${lead.name}_${lead.phone}`;
         if (!seen.has(lid)) {
