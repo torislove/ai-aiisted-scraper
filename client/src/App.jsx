@@ -40,6 +40,7 @@ const DirectoryPage = lazyRetry(() => import('./pages/DirectoryPage'));
 
 const IS_CONTACTS_PORTAL = typeof window !== 'undefined' && (
   window.location.hostname.toLowerCase().startsWith('contacts.')
+  || window.location.hostname.toLowerCase().includes('-contacts.')
   || new URLSearchParams(window.location.search || '').get('portal') === 'contacts'
 );
 

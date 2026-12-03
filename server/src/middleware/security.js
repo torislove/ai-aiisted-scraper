@@ -22,6 +22,8 @@ const DEFAULT_PRODUCTION_ORIGINS = [
   'https://admin.scraper.co.in',
   'https://scraper-37c72.web.app',
   'https://scraper-37c72.firebaseapp.com',
+  'https://scraper-37c72-contacts.web.app',
+  'https://scraper-37c72-contacts.firebaseapp.com',
   'https://scraper-37c72-master.web.app',
   'https://scraper-37c72-master.firebaseapp.com',
   'https://scraper-37c72-admin.web.app',

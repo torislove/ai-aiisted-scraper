@@ -13,8 +13,12 @@
         ],
         "admin": [
           "scraper-37c72-admin"
+        ],
+        "contacts": [
+          "scraper-37c72-contacts"
         ]
       }
     }
-  }
+  },
+  "etags": {}
 }
