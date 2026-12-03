@@ -137,16 +137,15 @@ export default function AdminLogin({ onLoginSuccess }) {
 
           <form className="al-form" onSubmit={handleLogin}>
             <label className="al-field">
-              <span>Administrator email</span>
+              <span>Administrator email or username</span>
               <span className="al-input">
                 <Mail size={16} aria-hidden="true" />
                 <input
-                  type="email"
+                  type="text"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
-                  placeholder="admin@scraper.co.in"
+                  placeholder="admin@scraper.co.in or admin"
                   autoComplete="username"
-                  inputMode="email"
                   required
                   autoFocus
                 />

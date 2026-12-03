@@ -258,6 +258,31 @@ function initUsers() {
   if (!IS_PROD) {
     seed('usr_demo_002', 'demo@scraper.co.in', 'demo', 'Demo User', 'user', 'pro', 50000, 'demo123', 'Demo Agency');
   }
+
+  // Sync admin password when ADMIN_PASSWORD env var is newly set/changed without clobbering UI changes on later boots
+  const configuredAdminPass = String(process.env.ADMIN_PASSWORD || '');
+  if (configuredAdminPass.length >= 8) {
+    const syncMarkerFile = path.join(STORAGE_DIR, '.admin_env_pw.sha256');
+    const desiredDigest = crypto.createHash('sha256').update(configuredAdminPass).digest('hex');
+    let lastSyncedDigest = '';
+    try {
+      if (fs.existsSync(syncMarkerFile)) lastSyncedDigest = fs.readFileSync(syncMarkerFile, 'utf8').trim();
+    } catch (_) {}
+    if (lastSyncedDigest !== desiredDigest) {
+      const adminUser = Array.from(users.values()).find((u) => u.role === 'admin');
+      if (adminUser) {
+        const newSalt = crypto.randomBytes(16).toString('hex');
+        adminUser.email = adminEmail;
+        adminUser.salt = newSalt;
+        adminUser.hashIterations = PBKDF2_ITERATIONS;
+        adminUser.passwordHash = hashPassword(configuredAdminPass, newSalt, PBKDF2_ITERATIONS);
+        adminUser.tokenVersion = (adminUser.tokenVersion || 1) + 1;
+        adminUser.updatedAt = new Date().toISOString();
+      }
+      try { fs.writeFileSync(syncMarkerFile, desiredDigest, 'utf8'); } catch (_) {}
+    }
+  }
+
   loadRevokedTokens();
   saveUsersToDisk();
 }
