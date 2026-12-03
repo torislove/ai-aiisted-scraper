@@ -218,6 +218,10 @@ jobs:
           node scripts/verify/taxonomy_audit.cjs
           node scripts/package-extension.cjs
           node tests/extension_policy_stealth.test.js
+          node tests/share_crm_api_v1.test.js
+          node tests/strict_pricing_quota.test.js
+          node tests/google_sheets_auto_open.test.js
+          node tests/contacts_portal_api.test.js
 
       - name: Optional Desktop syntax check
         run: |

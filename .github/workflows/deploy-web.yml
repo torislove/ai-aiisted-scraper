@@ -155,13 +155,23 @@ jobs:
           target: client
           channelId: live
 
-      - name: Deploy Live via Firebase Token (Client -> scraper.co.in)
+      - name: Deploy Live via Service Account (Contacts -> contacts.scraper.co.in)
+        if: ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_production_release)) && steps.creds.outputs.mode == 'service_account'
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: ${{ vars.FIREBASE_PROJECT_ID || 'scraper-37c72' }}
+          target: contacts
+          channelId: live
+
+      - name: Deploy Live via Firebase Token (Client + Contacts)
         if: ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_production_release)) && steps.creds.outputs.mode == 'token'
         env:
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
           FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID || 'scraper-37c72' }}
         run: |
-          npx --yes firebase-tools@latest deploy --only hosting:client --project "$FIREBASE_PROJECT_ID" --token "$FIREBASE_TOKEN"
+          npx --yes firebase-tools@latest deploy --only hosting:client,hosting:contacts --project "$FIREBASE_PROJECT_ID" --token "$FIREBASE_TOKEN"
 
   deploy-master:
     name: Build & Deploy Master Fleet
