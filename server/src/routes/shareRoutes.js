@@ -11,7 +11,21 @@ const store = require('../store');
 const { safeContentDispositionFilename } = require('../middleware/security');
 
 function uid(req) {
-  return req.user?.id || req.user?.uid || 'default';
+  return req.user?.id || req.user?.uid || '';
+}
+
+function clientIpOf(req) {
+  const fwd = String(req.get?.('x-forwarded-for') || '').split(',')[0].trim();
+  return fwd || req.ip || 'local';
+}
+
+function requireShareOwner(req, res) {
+  const userId = uid(req);
+  if (!userId) {
+    res.status(401).json({ ok: false, error: 'Sign in required to manage shares.' });
+    return '';
+  }
+  return userId;
 }
 
 function isAdmin(req) {
@@ -27,13 +41,17 @@ function requestOrigin(req) {
 
 function registerShareRoutes(app) {
   app.get('/api/shares/domain', (req, res) => {
-    const domain = shareStore.getShareDomain(uid(req));
+    const owner = requireShareOwner(req, res);
+    if (!owner) return;
+    const domain = shareStore.getShareDomain(owner);
     res.json({ ok: true, customDomain: domain, fallbackOrigin: requestOrigin(req) });
   });
 
   app.patch('/api/shares/domain', (req, res) => {
+    const owner = requireShareOwner(req, res);
+    if (!owner) return;
     try {
-      const out = shareStore.setShareDomain(uid(req), req.body?.customDomain ?? req.body?.domain ?? '');
+      const out = shareStore.setShareDomain(owner, req.body?.customDomain ?? req.body?.domain ?? '');
       res.json(out);
     } catch (err) {
       res.status(400).json({ ok: false, error: err.message });
@@ -41,15 +59,19 @@ function registerShareRoutes(app) {
   });
 
   app.get('/api/shares', (req, res) => {
-    const shares = shareStore.listShares(uid(req), isAdmin(req), requestOrigin(req));
-    res.json({ ok: true, customDomain: shareStore.getShareDomain(uid(req)), shares });
+    const owner = requireShareOwner(req, res);
+    if (!owner) return;
+    const shares = shareStore.listShares(owner, isAdmin(req), requestOrigin(req));
+    res.json({ ok: true, customDomain: shareStore.getShareDomain(owner), shares });
   });
 
   app.post('/api/shares', (req, res) => {
+    const owner = requireShareOwner(req, res);
+    if (!owner) return;
     try {
       const b = req.body || {};
       const created = shareStore.createShare({
-        ownerUserId: uid(req),
+        ownerUserId: owner,
         title: b.title,
         query: b.query,
         city: b.city,
@@ -66,6 +88,8 @@ function registerShareRoutes(app) {
         allowCsv: b.allowCsv !== false,
         allowVcf: b.allowVcf !== false,
         expiresInHours: b.expiresInHours,
+        maxViews: b.maxViews,
+        maxDownloads: b.maxDownloads,
         passcode: b.passcode,
         fallbackOrigin: requestOrigin(req),
         store,
@@ -78,7 +102,9 @@ function registerShareRoutes(app) {
   });
 
   app.delete('/api/shares/:token', (req, res) => {
-    const out = shareStore.revokeShare(req.params.token, uid(req), isAdmin(req));
+    const owner = requireShareOwner(req, res);
+    if (!owner) return;
+    const out = shareStore.revokeShare(req.params.token, owner, isAdmin(req));
     res.status(out.statusCode || 200).json(out);
   });
 
@@ -95,10 +121,17 @@ function registerShareRoutes(app) {
     });
   });
 
-  app.get('/api/public/shares/:token', (req, res) => {
-    const pass = String(req.query?.passcode || req.get('x-share-passcode') || '').trim();
-    const resolved = shareStore.resolvePublicShare(req.params.token, { passcode: pass, store, folderStore });
+  const sendSharePayload = (req, res, pass) => {
+    const resolved = shareStore.resolvePublicShare(req.params.token, {
+      passcode: pass,
+      clientIp: clientIpOf(req),
+      isDownload: false,
+      store,
+      folderStore
+    });
     if (!resolved.ok) {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      res.setHeader('Cache-Control', 'no-store, private');
       return res.status(resolved.statusCode || 404).json({
         ok: false,
         requiresPasscode: Boolean(resolved.requiresPasscode),
@@ -111,8 +144,16 @@ function registerShareRoutes(app) {
     const base = shareStore.normalizeOriginUrl(resolved.record.customDomain || origin) || origin;
     const slugSeg = resolved.record.slug ? `/l/${encodeURIComponent(resolved.record.slug)}` : `/s/${enc}`;
     const contactsBase = shareStore.normalizeOriginUrl(resolved.record.customDomain || shareStore.PUBLIC_CONTACTS_ORIGIN) || shareStore.PUBLIC_CONTACTS_ORIGIN;
+    const exportToken = resolved.record.hasPasscode ? shareStore.createExportToken(resolved.record.token, 900) : '';
+    const etParam = exportToken ? `&et=${encodeURIComponent(exportToken)}` : '';
+
+    if (!resolved.record.publishToDirectory || resolved.record.hasPasscode) {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      res.setHeader('Cache-Control', 'no-store, private');
+    }
     return res.json({
       ok: true,
+      exportToken,
       share: {
         token: resolved.record.token,
         slug: resolved.record.slug || '',
@@ -124,6 +165,7 @@ function registerShareRoutes(app) {
         phoneCount: resolved.leads.filter((l) => l.phone || l.mobilePhone || l.landlinePhone).length,
         allowCsv: resolved.record.allowCsv,
         allowVcf: resolved.record.allowVcf,
+        hasPasscode: Boolean(resolved.record.hasPasscode),
         customDomain: resolved.record.customDomain || '',
         publishToDirectory: Boolean(resolved.record.publishToDirectory),
         publisherName: resolved.record.publisherName || '',
@@ -133,18 +175,38 @@ function registerShareRoutes(app) {
         googleSheetsUrl: `${base}/s/${enc}?auto=sheets`,
         createdAt: resolved.record.createdAt,
         expiresAt: resolved.record.expiresAt,
-        csvUrl: `${base}/api/public/shares/${enc}/export?format=csv${pass ? `&passcode=${encodeURIComponent(pass)}` : ''}`,
-        vcfUrl: `${base}/api/public/shares/${enc}/export?format=vcf${pass ? `&passcode=${encodeURIComponent(pass)}` : ''}`
+        maxDownloads: resolved.record.maxDownloads || 0,
+        csvUrl: `${base}/api/public/shares/${enc}/export?format=csv${etParam}`,
+        vcfUrl: `${base}/api/public/shares/${enc}/export?format=vcf${etParam}`
       },
       leads: resolved.leads
     });
+  };
+
+  app.get('/api/public/shares/:token', (req, res) => {
+    const pass = String(req.get('x-share-passcode') || req.query?.passcode || '').trim();
+    return sendSharePayload(req, res, pass);
+  });
+
+  app.post('/api/public/shares/:token/unlock', (req, res) => {
+    const pass = String(req.body?.passcode || req.get('x-share-passcode') || '').trim();
+    return sendSharePayload(req, res, pass);
   });
 
   app.get('/api/public/shares/:token/export', (req, res) => {
-    const pass = String(req.query?.passcode || req.get('x-share-passcode') || '').trim();
+    const exportToken = String(req.query?.et || '').trim();
+    const pass = String(req.get('x-share-passcode') || req.query?.passcode || '').trim();
     const format = String(req.query?.format || 'csv').toLowerCase();
-    const resolved = shareStore.resolvePublicShare(req.params.token, { passcode: pass, store, folderStore });
+    const resolved = shareStore.resolvePublicShare(req.params.token, {
+      passcode: pass,
+      exportToken,
+      clientIp: clientIpOf(req),
+      isDownload: true,
+      store,
+      folderStore
+    });
     if (!resolved.ok) {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
       return res.status(resolved.statusCode || 404).json({ ok: false, error: resolved.error });
     }
     if (format === 'csv' && !resolved.record.allowCsv) {
@@ -158,8 +220,13 @@ function registerShareRoutes(app) {
       `${resolved.record.query || 'leads'}_${resolved.record.city || resolved.record.country || 'shared'}`.replace(/\s+/g, '_'),
       'shared_leads'
     );
-    if (format === 'json') {
+    if (!resolved.record.hasPasscode) {
       res.setHeader('Access-Control-Allow-Origin', '*');
+    } else {
+      res.setHeader('Cache-Control', 'no-store, private');
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    }
+    if (format === 'json') {
       return res.json({ ok: true, platform: 'Scraper.co.in', platformUrl: 'https://scraper.co.in', count: resolved.leads.length, leads: resolved.leads });
     }
     if (format === 'vcf') {
@@ -168,8 +235,7 @@ function registerShareRoutes(app) {
       res.setHeader('Content-Disposition', `attachment; filename="${slug}.vcf"`);
       return res.send(vcf);
     }
-    const csv = store.buildCsvForLeads(resolved.leads);
-    res.setHeader('Access-Control-Allow-Origin', '*');
+    const csv = shareStore.safeCsvExport(store.buildCsvForLeads(resolved.leads));
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${slug}.csv"`);
     return res.send('\ufeff' + csv);

@@ -180,9 +180,10 @@ function findPlaceCoords5(rawLocation, countryCode = 'IN', enabledCountries = DE
   return null;
 }
 
-function findAdminInPlaces5(rawQuery, countryCode = 'IN') {
+function findAdminInPlaces5(rawQuery, countryCode = 'IN', opts = {}) {
   const raw = String(rawQuery || '').trim();
   if (!raw) return null;
+  const strict = Boolean(opts && opts.strict);
   const { statesByCountry, districtsByCountry } = loadPlaces5();
   const cc = String(countryCode || 'IN').toUpperCase();
   const parts = raw.split(',').map((s) => s.trim()).filter(Boolean);
@@ -208,11 +209,18 @@ function findAdminInPlaces5(rawQuery, countryCode = 'IN') {
   const dMap = districtsByCountry.get(cc);
   const dNorm = primary.replace(/\b(district|county|parish|borough|shire|council)\b/g, '').trim();
   const dAdm = normalizeAdminNameKey(parts[0] || raw);
-  const dList = dMap?.get(primary) || dMap?.get(dNorm) || dMap?.get(dAdm) || [];
+  const dList = strict
+    ? (dMap?.get(primary) || dMap?.get(dAdm) || [])
+    : (dMap?.get(primary) || dMap?.get(dNorm) || dMap?.get(dAdm) || []);
   if (dList.length > 0) {
     const match = expandedQual
       ? dList.find((d) => foldGeoWords(d.state).includes(expandedQual)) || dList[0]
       : [...dList].sort((a, b) => (b.pop || 0) - (a.pop || 0))[0];
+    if (strict && foldGeoWords(match.district) !== primary) {
+      // Allow match only when the typed prefix itself literally equals the district name or includes an admin suffix
+      const hasSuffix = /\b(district|dist|county|parish|borough|shire|council|region|lga|emirate|landkreis|bezirk|departement|province)\b/i.test(parts[0] || raw);
+      if (!hasSuffix) return null;
+    }
     return {
       scope: 'district',
       country: cc,

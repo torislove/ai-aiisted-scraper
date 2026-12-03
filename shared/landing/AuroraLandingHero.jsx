@@ -20,7 +20,7 @@ import './auroraLanding.css';
 
 const LAUNCHPAD_TILES = [
   { to: '/command', label: 'Lead Cockpit', desc: 'Watch zones scrape live & export contacts', icon: Crosshair, accent: '#b45309', bg: '#fffbeb' },
-  { to: '/folders', label: 'Saved Folders', desc: 'Open past city scrapes & download CSV', icon: FolderOpen, accent: '#047857', bg: '#ecfdf5' },
+  { to: '/folders', label: 'Saved Folders', desc: 'Open past scrapes & download CSV', icon: FolderOpen, accent: '#047857', bg: '#ecfdf5' },
   { to: '/share', label: 'Share Contacts', desc: 'Share CSV links using your own domain', icon: Share2, accent: '#b45309', bg: '#fffbeb' },
   { to: '/crm', label: 'CRM & Webhooks', desc: 'Sync leads to HubSpot, Zoho, Sheets & n8n', icon: Plug, accent: '#0f766e', bg: '#f0fdfa' },
   { to: '/api-docs', label: 'Developer API', desc: 'Generate Client/Master keys & test API', icon: Code2, accent: '#1d4ed8', bg: '#eff6ff' },
@@ -94,12 +94,12 @@ export default function AuroraLandingHero({
           )}
         </div>
 
-        <QueryBubbles3D variant="rail" activeCountry={country} onPick={onPickSuggestion} />
+        <QueryBubbles3D variant="rail" activeCountry={country} edition={edition} onPick={onPickSuggestion} />
 
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 14, fontSize: 11.5, color: '#475569', marginTop: 2 }}>
-          <span><strong>1.</strong> Type trade &amp; city</span>
+          <span><strong>1.</strong> {edition === 'master' ? 'Type trade & District / County / State' : 'Type trade & city'}</span>
           <span style={{ color: '#cbd5e1' }}>·</span>
-          <span><strong>2.</strong> Watch zone-by-zone extraction</span>
+          <span><strong>2.</strong> {edition === 'master' ? 'Watch multi-town district fleet extraction' : 'Watch zone-by-zone extraction'}</span>
           <span style={{ color: '#cbd5e1' }}>·</span>
           <span><strong>3.</strong> Share CSV link, use API keys, or sync CRM</span>
           <span style={{ color: '#cbd5e1' }}>·</span>

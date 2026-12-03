@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
-  Code2, Copy, Check, KeyRound, Send, Play, Terminal, ShieldCheck, Eye, EyeOff, Plus, Trash2, Laptop, Server
+  Code2, Copy, Check, KeyRound, Send, Play, Terminal, ShieldCheck, Eye, EyeOff, Plus, Trash2, Laptop, Server, ArrowRight, Coins
 } from 'lucide-react';
 import SingleScreenShell from '../ui/SingleScreenShell';
 import LiquidButton from '../ui/LiquidButton';
@@ -39,7 +39,7 @@ export default function ApiDocsPage() {
 
   const active = API_ENDPOINTS.find((e) => e.id === selectedId) || API_ENDPOINTS[0];
   const apiOrigin = String(BACKEND_URL || 'https://api.scraper.co.in').replace(/\/+$/, '');
-  const snippet = buildApiSnippet(lang, apiOrigin);
+  const snippet = buildApiSnippet(lang, apiOrigin, active.id);
 
   const loadWorkspaceKeys = useCallback(async () => {
     setKeysLoading(true);
@@ -257,10 +257,13 @@ export default function ApiDocsPage() {
               <div key={k.id} style={{ padding: 10, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                 <div>
                   <strong style={{ fontSize: 12.5 }}>{k.label}</strong>{' '}
-                  <span style={{ fontSize: 10, fontWeight: 800, padding: '1px 6px', borderRadius: 5, background: '#e0f2fe', color: '#0369a1' }}>{SCOPE_BADGE[k.editionScope] || 'Client + Master'}</span>{' '}
+                  <span style={{ fontSize: 10, fontWeight: 800, padding: '1px 6px', borderRadius: 5, background: '#f0f9ff', color: '#0369a1' }}>{SCOPE_BADGE[k.editionScope] || 'Client + Master'}</span>{' '}
+                  <span style={{ fontSize: 10, fontWeight: 800, padding: '1px 6px', borderRadius: 5, background: '#ecfdf5', color: '#047857' }}>
+                    {k.scrapeCreditsRemaining == null ? 'Unlimited scrapes' : `${k.scrapeCreditsRemaining} scrapes left`}
+                  </span>{' '}
                   <code style={{ fontSize: 11, color: '#64748b' }}>{k.keyPrefix}…</code>
                   <div style={{ fontSize: 11, color: '#64748b' }}>
-                    {k.usageCount || 0} requests · {k.rateLimitPerMin}/min limit · {k.active ? 'Active' : 'Revoked'}
+                    Tier: {(k.apiTier || 'sandbox').toUpperCase()} · {k.usageCount || 0} requests · {k.rateLimitPerMin}/min · {k.active ? 'Active' : 'Revoked'}
                   </div>
                 </div>
                 {k.active && (
@@ -300,10 +303,19 @@ export default function ApiDocsPage() {
           </form>
 
           <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <h3 style={{ margin: 0, fontSize: 14, fontWeight: 800 }}>Rate Limits &amp; Tiers</h3>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <h3 style={{ margin: 0, fontSize: 14, fontWeight: 800 }}>Developer API Plans &amp; Quotas</h3>
+              <Link to="/pricing?tab=api" style={{ fontSize: 11.5, fontWeight: 800, color: '#b45309', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                View API Pricing <ArrowRight size={12} />
+              </Link>
+            </div>
             {API_PRICING_TIERS.map((t) => (
               <div key={t.name} style={{ padding: 10, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc' }}>
-                <b style={{ fontSize: 12.5 }}>{t.name}</b> · <span style={{ fontSize: 12, color: '#047857', fontWeight: 700 }}>{t.quota}</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <b style={{ fontSize: 12.5 }}>{t.name}</b>
+                  {t.price && <span style={{ fontSize: 11.5, fontWeight: 800, color: '#0b1220' }}>{t.price}</span>}
+                </div>
+                <div style={{ fontSize: 11.5, color: '#047857', fontWeight: 700, marginTop: 2 }}>{t.quota}</div>
                 <div style={{ fontSize: 11.5, color: '#64748b' }}>{t.concurrency} · {t.note}</div>
               </div>
             ))}
@@ -315,18 +327,28 @@ export default function ApiDocsPage() {
         </div>
       ) : (
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ padding: '9px 12px', borderRadius: 12, background: '#ffffff', border: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, flexShrink: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 11.5, color: '#334155' }}>
+              <span style={{ fontWeight: 800, color: '#0b1220' }}>How API Billing Works:</span>
+              <span style={{ padding: '2px 8px', borderRadius: 999, background: '#ecfdf5', color: '#047857', fontWeight: 750 }}>1 API Scrape Credit = 1 Full City or District/State Sweep (unlimited leads inside)</span>
+              <span>· Included: <strong>2 Free Sandbox Test Scrapes</strong> for developers</span>
+            </div>
+            <Link to="/pricing?tab=api" style={{ padding: '5px 11px', borderRadius: 8, background: '#0b1220', color: '#ffffff', fontSize: 11.5, fontWeight: 750, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <Coins size={12} color="#fbbf24" /> Buy API Plan / Credits
+            </Link>
+          </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, flexShrink: 0 }}>
             <div style={{ padding: '8px 12px', borderRadius: 11, background: '#ffffff', border: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', gap: 9, fontSize: 12 }}>
               <Laptop size={15} color="#0284c7" style={{ flexShrink: 0 }} />
-              <span><strong>Client API (<code>edition: "client"</code>):</strong> Fast city sweeps, contact CSV/vCard export, Share links &amp; CRM push.</span>
+              <span><strong>Client API (<code>/api/v1/search</code>):</strong> Single-city micro-zones, CSV/vCard exports, Share links &amp; CRM push.</span>
             </div>
             <div style={{ padding: '8px 12px', borderRadius: 11, background: '#ffffff', border: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', gap: 9, fontSize: 12 }}>
               <Server size={15} color="#059669" style={{ flexShrink: 0 }} />
-              <span><strong>Master API (<code>edition: "master"</code>):</strong> Exhaustive every-zone sweeps (<code>zoneMode: "all"</code>) &amp; multi-district batches.</span>
+              <span><strong>Master API (<code>/api/v1/master/search</code>):</strong> Strict District/County/LGA/Emirate &amp; State fleet sweeps only.</span>
             </div>
           </div>
 
-          <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(240px, 295px) minmax(0, 1fr)', gap: 14 }}>
+          <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(240px, 305px) minmax(0, 1fr)', gap: 14 }}>
             <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 10, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 5 }}>
               {API_ENDPOINTS.map((ep) => {
                 const isAct = ep.id === active.id;
@@ -343,12 +365,15 @@ export default function ApiDocsPage() {
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span style={{ fontSize: 10, fontWeight: 800, padding: '1px 6px', borderRadius: 5, background: ep.method === 'POST' ? '#ecfdf5' : '#f0f9ff', color: ep.method === 'POST' ? '#047857' : '#0369a1' }}>
+                      <span style={{ fontSize: 10, fontWeight: 800, padding: '1px 6px', borderRadius: 5, background: ep.method === 'POST' ? '#ecfdf5' : ep.method === 'DELETE' ? '#fff1f2' : '#f0f9ff', color: ep.method === 'POST' ? '#047857' : ep.method === 'DELETE' ? '#be123c' : '#0369a1' }}>
                         {ep.method}
                       </span>
                       <span style={{ fontSize: 11.5, fontWeight: 700, color: '#0b1220', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ep.path.split('?')[0]}</span>
                     </div>
-                    <span style={{ fontSize: 10.5, color: '#64748b' }}>{ep.group}</span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: 10.5, color: '#64748b' }}>{ep.group}</span>
+                      {ep.scope === 'master' && <span style={{ fontSize: 9.5, fontWeight: 800, color: '#b45309' }}>Master</span>}
+                    </div>
                   </button>
                 );
               })}
@@ -377,7 +402,7 @@ export default function ApiDocsPage() {
                       </button>
                     </div>
                   </div>
-                  <pre style={{ margin: 0, padding: 10, borderRadius: 10, background: '#0f172a', color: '#e2e8f0', fontSize: 11, overflowX: 'auto', maxHeight: 165 }}>{snippet}</pre>
+                  <pre style={{ margin: 0, padding: 10, borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0', color: '#0b1220', fontSize: 11, overflowX: 'auto', maxHeight: 165 }}>{snippet}</pre>
                 </div>
 
                 <div>
@@ -414,7 +439,7 @@ export default function ApiDocsPage() {
                   <textarea id="api-try-body" name="tryBody" rows={3} value={tryBody} onChange={(e) => setTryBody(e.target.value)} style={{ width: '100%', padding: 8, borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 11, fontFamily: 'monospace', background: '#ffffff' }} />
                 )}
                 {tryOutput && (
-                  <pre style={{ margin: 0, padding: 8, borderRadius: 8, background: '#0f172a', color: '#6ee7b7', fontSize: 11, maxHeight: 110, overflow: 'auto' }}>{tryOutput}</pre>
+                  <pre style={{ margin: 0, padding: 8, borderRadius: 8, background: '#ffffff', border: '1px solid #cbd5e1', color: '#047857', fontSize: 11, maxHeight: 110, overflow: 'auto' }}>{tryOutput}</pre>
                 )}
               </div>
             </div>

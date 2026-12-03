@@ -28,6 +28,8 @@ const RESERVED_SLUGS = new Set([
 
 const sharesMap = new Map();
 const domainsMap = new Map();
+const pinAttempts = new Map(); // `${ip}:${token}` -> { fails, lockedUntil }
+const EXPORT_SIGN_SECRET = process.env.SHARE_HMAC_SECRET || process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
 
 function ensureDir() {
   if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
@@ -115,14 +117,82 @@ function getShareDomain(ownerUserId = 'default') {
 function hashPasscode(code) {
   const raw = String(code || '').trim();
   if (!raw) return '';
-  return crypto.createHash('sha256').update(`share-pin:${raw}`).digest('hex');
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(raw, salt, 32).toString('hex');
+  return `scrypt:${salt}:${derived}`;
 }
 
 function verifyPasscode(expectedHash, provided) {
   if (!expectedHash) return true;
-  const prov = hashPasscode(provided);
-  if (!prov || prov.length !== expectedHash.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(expectedHash), Buffer.from(prov));
+  const provRaw = String(provided || '').trim();
+  if (!provRaw) return false;
+  if (String(expectedHash).startsWith('scrypt:')) {
+    const [, salt, hex] = String(expectedHash).split(':');
+    if (!salt || !hex) return false;
+    const derived = crypto.scryptSync(provRaw, salt, 32).toString('hex');
+    if (derived.length !== hex.length) return false;
+    return crypto.timingSafeEqual(Buffer.from(hex), Buffer.from(derived));
+  }
+  const legacy = crypto.createHash('sha256').update(`share-pin:${provRaw}`).digest('hex');
+  if (!legacy || legacy.length !== expectedHash.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(expectedHash), Buffer.from(legacy));
+}
+
+function createExportToken(shareToken = '', ttlSec = 900) {
+  const exp = Math.floor(Date.now() / 1000) + Math.max(60, Number(ttlSec) || 900);
+  const payload = `${String(shareToken)}:${exp}`;
+  const sig = crypto.createHmac('sha256', EXPORT_SIGN_SECRET).update(payload).digest('base64url');
+  return `${exp}.${sig}`;
+}
+
+function verifyExportToken(shareToken = '', token = '') {
+  const clean = String(token || '').trim();
+  const dot = clean.indexOf('.');
+  if (dot <= 0) return false;
+  const expStr = clean.slice(0, dot);
+  const sig = clean.slice(dot + 1);
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || Math.floor(Date.now() / 1000) > exp) return false;
+  const expected = crypto.createHmac('sha256', EXPORT_SIGN_SECRET).update(`${String(shareToken)}:${expStr}`).digest('base64url');
+  if (sig.length !== expected.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
+}
+
+function checkPasscodeRateLimit(ip = 'local', shareToken = '') {
+  const key = `${ip}:${shareToken}`;
+  const entry = pinAttempts.get(key);
+  if (entry && entry.lockedUntil && Date.now() < entry.lockedUntil) {
+    const mins = Math.max(1, Math.ceil((entry.lockedUntil - Date.now()) / 60000));
+    return { allowed: false, waitMinutes: mins };
+  }
+  return { allowed: true };
+}
+
+function recordPasscodeAttempt(ip = 'local', shareToken = '', ok = false) {
+  const key = `${ip}:${shareToken}`;
+  if (ok) {
+    pinAttempts.delete(key);
+    return;
+  }
+  const prev = pinAttempts.get(key) || { fails: 0, lockedUntil: 0 };
+  prev.fails += 1;
+  if (prev.fails >= 5) {
+    prev.lockedUntil = Date.now() + 15 * 60 * 1000;
+  }
+  pinAttempts.set(key, prev);
+  if (pinAttempts.size > 2000) pinAttempts.clear();
+}
+
+function neutralizeCsvFormula(val = '') {
+  const s = String(val ?? '');
+  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+}
+
+function safeCsvExport(csvText = '') {
+  return String(csvText || '')
+    .split(/\r?\n/)
+    .map((line) => line.replace(/(^|,)"?([=+\-@])/g, '$1"\'$2'))
+    .join('\r\n');
 }
 
 function sanitizeSlug(raw = '') {
@@ -277,6 +347,8 @@ function createShare({
   allowCsv = true,
   allowVcf = true,
   expiresInHours = 0,
+  maxViews = 0,
+  maxDownloads = 0,
   passcode = '',
   fallbackOrigin = '',
   store,
@@ -290,8 +362,12 @@ function createShare({
   if (customDomain && !cleanDomain) {
     throw new Error('Invalid custom share domain.');
   }
+  const hasPasscode = Boolean(String(passcode || '').trim());
+  const isPublicListed = Boolean(publishToDirectory) && !hasPasscode;
   const token = crypto.randomBytes(12).toString('base64url');
-  const assignedSlug = reserveUniqueSlug(slug, title, query || leads[0]?.query, city || leads[0]?.city, country || leads[0]?.country);
+  const assignedSlug = (isPublicListed || String(slug || '').trim())
+    ? reserveUniqueSlug(slug, title, query || leads[0]?.query, city || leads[0]?.city, country || leads[0]?.country)
+    : '';
   const now = Date.now();
   const expHours = Math.max(0, Number(expiresInHours) || 0);
   const record = {
@@ -305,7 +381,7 @@ function createShare({
     folderId: String(folderId || ''),
     sessionId: String(sessionId || ''),
     customDomain: cleanDomain || '',
-    publishToDirectory: Boolean(publishToDirectory) && !String(passcode || '').trim(),
+    publishToDirectory: isPublicListed,
     publisherName: String(publisherName || '').slice(0, 80).trim(),
     publisherNote: String(publisherNote || '').slice(0, 180).trim(),
     leadIds: leads.map((l) => l.id).filter(Boolean),
@@ -314,9 +390,11 @@ function createShare({
     phoneCount: leads.filter((l) => l.phone || l.mobilePhone || l.landlinePhone).length,
     allowCsv: allowCsv !== false,
     allowVcf: allowVcf !== false,
-    hasPasscode: Boolean(String(passcode || '').trim()),
+    hasPasscode,
     passcodeHash: hashPasscode(passcode),
     expiresAt: expHours > 0 ? now + expHours * 3600_000 : 0,
+    maxViews: Math.max(0, Number(maxViews) || 0),
+    maxDownloads: Math.max(0, Number(maxDownloads) || 0),
     createdAt: now,
     viewCount: 0,
     downloadCount: 0,
@@ -379,7 +457,7 @@ function listPublicDirectory({ q = '', limit = 100, fallbackOrigin = '' } = {}) 
     .map((s) => formatShareSummary(s, fallbackOrigin));
 }
 
-function resolvePublicShare(tokenOrSlug, { passcode = '', store, folderStore } = {}) {
+function resolvePublicShare(tokenOrSlug, { passcode = '', exportToken = '', clientIp = 'local', isDownload = false, store, folderStore } = {}) {
   const record = findRecordByTokenOrSlug(tokenOrSlug);
   if (!record || record.revoked) {
     return { ok: false, statusCode: 404, error: 'Share link not found or has been revoked.' };
@@ -387,8 +465,30 @@ function resolvePublicShare(tokenOrSlug, { passcode = '', store, folderStore } =
   if (record.expiresAt && Date.now() > record.expiresAt) {
     return { ok: false, statusCode: 410, error: 'This share link has expired.' };
   }
-  if (record.passcodeHash && !verifyPasscode(record.passcodeHash, passcode)) {
-    return { ok: false, statusCode: 401, requiresPasscode: true, error: 'Passcode required to view shared leads.' };
+  if (!isDownload && record.maxViews > 0 && Number(record.viewCount || 0) >= record.maxViews) {
+    return { ok: false, statusCode: 410, error: 'This share link has reached its maximum view limit.' };
+  }
+  if (isDownload && record.maxDownloads > 0 && Number(record.downloadCount || 0) >= record.maxDownloads) {
+    return { ok: false, statusCode: 410, error: 'This share link has reached its maximum download limit.' };
+  }
+  if (record.passcodeHash) {
+    const validEt = isDownload && exportToken && verifyExportToken(record.token, exportToken);
+    if (!validEt) {
+      const rate = checkPasscodeRateLimit(clientIp, record.token);
+      if (!rate.allowed) {
+        return {
+          ok: false,
+          statusCode: 429,
+          requiresPasscode: true,
+          error: `Too many incorrect passcode attempts. Try again in ${rate.waitMinutes} minute(s).`
+        };
+      }
+      const match = verifyPasscode(record.passcodeHash, passcode);
+      if (passcode) recordPasscodeAttempt(clientIp, record.token, match);
+      if (!match) {
+        return { ok: false, statusCode: 401, requiresPasscode: true, error: passcode ? 'Incorrect passcode.' : 'Passcode required to view shared leads.' };
+      }
+    }
   }
   let leads = [];
   if (record.folderId && folderStore) {
@@ -435,6 +535,10 @@ module.exports = {
   resolvePublicShare,
   recordShareHit,
   revokeShare,
+  createExportToken,
+  verifyExportToken,
+  neutralizeCsvFormula,
+  safeCsvExport,
   buildVcfFromLeads,
   normalizeOriginUrl,
   sanitizeSlug

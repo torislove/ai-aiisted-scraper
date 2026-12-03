@@ -5,11 +5,11 @@
  */
 
 export const MASTER_ADMIN_LABELS = {
-  IN: { level1: 'State / UT', level2: 'District', level3: 'Mandal / Taluk & Town', hint: 'e.g. Guntur District, Andhra Pradesh' },
-  US: { level1: 'State', level2: 'County / Borough', level3: 'Township / City / CDP', hint: 'e.g. Harris County, Texas' },
-  GB: { level1: 'Nation / Region', level2: 'County / Metro Borough', level3: 'Borough / Market Town / Parish', hint: 'e.g. Greater London, England' },
-  AU: { level1: 'State / Territory', level2: 'Region / LGA', level3: 'Suburb / Town / Shire', hint: 'e.g. Greater Sydney, New South Wales' },
-  AE: { level1: 'Emirate', level2: 'Emirate / Region', level3: 'Sector / Community', hint: 'e.g. Dubai Emirate, UAE' }
+  IN: { level1: 'State / UT', level2: 'District', level3: 'Mandal / Taluk & Town', scopeText: 'State / UT · District', hint: 'e.g. Guntur District, Andhra Pradesh' },
+  US: { level1: 'State', level2: 'County / Parish / Borough', level3: 'Township / City / CDP', scopeText: 'State · County / Parish', hint: 'e.g. Harris County, Texas' },
+  GB: { level1: 'Nation / Region', level2: 'County / Metro Borough / Unitary', level3: 'Borough / Market Town / Parish', scopeText: 'Nation · County / Metro Borough', hint: 'e.g. Greater London, England' },
+  AU: { level1: 'State / Territory', level2: 'Region / LGA / Shire', level3: 'Suburb / Town / Shire', scopeText: 'State / Territory · Region / LGA', hint: 'e.g. Greater Sydney, New South Wales' },
+  AE: { level1: 'Emirate', level2: 'Emirate / Administrative Region', level3: 'Sector / Community', scopeText: 'Emirate · Administrative Region', hint: 'e.g. Dubai Emirate, Dubai' }
 };
 
 export const MASTER_QUICK_CATALOG = {
@@ -113,7 +113,7 @@ export function localSuggestMasterLocations(prefix = '', cc = 'IN', limit = 10) 
         country: code,
         scope: 'district',
         badge: labels.level2,
-        subtitle: `${d.state} · HQ: ${d.hq} · District-wide coverage`
+        subtitle: `${d.state} (Includes ${d.hq}) · District-wide coverage`
       });
     }
   }
@@ -124,19 +124,48 @@ export function localValidateMasterLocation(raw, cc = 'IN') {
   const code = String(cc || 'IN').toUpperCase();
   const labels = getMasterLabels(code);
   const clean = String(raw || '').trim();
-  if (!clean) return { ok: false, error: `Enter a ${labels.level2} or ${labels.level1}.`, suggestions: localSuggestMasterLocations('', code, 5).map((x) => x.name) };
+  if (!clean) {
+    return {
+      ok: false,
+      code: 'EMPTY_LOCATION',
+      error: `Enter a ${labels.level2} or ${labels.level1}.`,
+      suggestions: localSuggestMasterLocations('', code, 5).map((x) => x.displayName || x.name)
+    };
+  }
   const pack = MASTER_QUICK_CATALOG[code] || MASTER_QUICK_CATALOG.IN;
-  const low = clean.toLowerCase();
-  const stateHit = pack.states.find((s) => s.toLowerCase() === low || `${s.toLowerCase()} state` === low);
+  const primary = clean.split(',')[0].trim().toLowerCase();
+  const stateHit = pack.states.find((s) => s.toLowerCase() === primary || `${s.toLowerCase()} state` === primary);
   if (stateHit) return { ok: true, scope: 'state', canonicalName: stateHit, stateName: stateHit, labels };
-  const distHit = pack.districts.find((d) => d.name.toLowerCase() === low || d.name.toLowerCase().replace(/\b(district|county|region|emirate)\b/gi, '').trim() === low);
-  if (distHit) return { ok: true, scope: 'district', canonicalName: distHit.name, districtName: distHit.name, stateName: distHit.state, labels };
-  if (/\b(district|dist\.?|county|borough|shire|region|province|state|emirate|pradesh|nadu|maharashtra|karnataka|telangana|kerala|gujarat|rajasthan|texas|california|florida)\b/i.test(clean)) {
+
+  const distHit = pack.districts.find((d) => d.name.toLowerCase() === primary);
+  if (distHit) {
+    return { ok: true, scope: 'district', canonicalName: distHit.name, districtName: distHit.name, stateName: distHit.state, labels };
+  }
+
+  // Catch bare city / HQ strings (e.g. "Guntur", "Vijayawada", "Austin", "Sydney", "Manchester") and convert instead of allowing city search
+  const hqParent = pack.districts.find((d) => d.hq.toLowerCase() === primary || d.name.toLowerCase().replace(/\b(district|county|region|emirate|greater|city of)\b/gi, '').trim() === primary);
+  if (hqParent) {
+    const parentLabel = `${hqParent.name}, ${hqParent.state}`;
+    return {
+      ok: false,
+      code: 'CITY_NOT_ALLOWED_IN_MASTER',
+      error: `Master runs ${labels.level2} & ${labels.level1} sweeps only — try ${parentLabel}.`,
+      suggestedLocation: parentLabel,
+      suggestions: [parentLabel, hqParent.state],
+      labels
+    };
+  }
+
+  if (/\b(district|dist\.?|county|parish|borough|shire|lga|region|province|state|emirate|pradesh|nadu|maharashtra|karnataka|telangana|kerala|gujarat|rajasthan|texas|california|florida|victoria|queensland)\b/i.test(primary)) {
     return { ok: true, scope: 'district', canonicalName: clean, labels };
   }
+  const fallbackList = localSuggestMasterLocations(primary, code, 4).map((x) => x.displayName || x.name);
   return {
     ok: false,
-    error: `Master Fleet requires a ${labels.level2} or ${labels.level1} name (e.g. ${labels.hint}).`,
-    suggestions: localSuggestMasterLocations(clean, code, 4).map((x) => x.name)
+    code: 'CITY_NOT_ALLOWED_IN_MASTER',
+    error: `Master Fleet accepts ${labels.level2} or ${labels.level1} territories only (e.g. ${labels.hint}).`,
+    suggestedLocation: fallbackList[0] || '',
+    suggestions: fallbackList,
+    labels
   };
 }

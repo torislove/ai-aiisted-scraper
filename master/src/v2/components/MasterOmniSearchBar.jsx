@@ -3,13 +3,13 @@ import OmniSearchBar from '@shared/search/OmniSearchBar';
 import { getCountryByCode } from '@shared/data/countries';
 import { strictParseSearchIntent } from '@shared/data/searchNormalize';
 import { suggestSearch } from '../api';
-import { suggestMasterLocationsApi } from '../apiMaster';
+import { suggestMasterLocationsApi, validateMasterLocationApi } from '../apiMaster';
 
 /**
  * Master edition search: uses unified White/Aurora search UX with District/State-enriched suggestions.
  */
 export default function MasterOmniSearchBar({
-  ctaLabel = 'Find leads',
+  ctaLabel = 'Sweep territory',
   variant = 'hero',
   ...props
 }) {
@@ -23,26 +23,31 @@ export default function MasterOmniSearchBar({
     ]);
     const base = baseRes.status === 'fulfilled' && baseRes.value ? baseRes.value : { suggestions: [] };
     const extraLocs = territoryHits.status === 'fulfilled' && Array.isArray(territoryHits.value)
-      ? territoryHits.value.map((loc) => {
-          const targetLoc = loc.name || loc.city || '';
-          const display = loc.displayName || targetLoc;
-          const catLabel = parsedCat && loc.city ? parsedCat : (loc.category || parsedCat);
+      ? territoryHits.value
+        .filter((loc) => loc && (loc.scope === 'state' || loc.scope === 'district'))
+        .map((loc) => {
+          const targetLoc = loc.displayName || loc.name || '';
+          const catLabel = loc.category || parsedCat || '';
           return {
             type: loc.scope === 'state' ? 'state' : 'district',
-            text: catLabel ? `${catLabel} in ${display}` : display,
+            scope: loc.scope,
+            text: catLabel ? `${catLabel} in ${targetLoc}` : targetLoc,
             category: catLabel,
             city: targetLoc,
             state: loc.stateName || loc.state || '',
-            district: loc.district || '',
+            district: loc.district || (loc.scope === 'district' ? loc.name : ''),
             country: loc.country || cc,
             coordinates: loc.coordinates,
             isDisambiguated: Boolean(loc.isDisambiguated),
             autoSwitchCountry: Boolean(loc.autoSwitchCountry),
+            badge: loc.badge || (loc.scope === 'state' ? 'State / UT' : 'District'),
             subtitle: loc.subtitle || `${loc.stateName || loc.state || ''}`.trim()
           };
         })
       : [];
-    const baseList = Array.isArray(base.suggestions) ? base.suggestions : [];
+    const baseList = (Array.isArray(base.suggestions) ? base.suggestions : []).filter(
+      (item) => !item?.city || item.type === 'district' || item.type === 'state' || item.scope === 'district' || item.scope === 'state'
+    );
     const firstAuto = extraLocs.find((l) => l.autoSwitchCountry && l.country && l.country !== cc);
     const detectedCountryMismatch = base.detectedCountryMismatch || (firstAuto ? {
       detectedCountry: firstAuto.country,
@@ -61,6 +66,7 @@ export default function MasterOmniSearchBar({
       {...props}
       edition="master"
       suggestFn={suggestFn}
+      validateLocation={validateMasterLocationApi}
       ctaLabel={ctaLabel}
       variant={variant}
     />

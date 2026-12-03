@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import {
   Download, Phone, Globe, MapPin, Lock, Search, Contact, FileSpreadsheet,
-  Copy, ExternalLink, LayoutGrid, Table2, Share2, MessageSquare, Check
+  Copy, ExternalLink, LayoutGrid, Table2, Share2, MessageSquare, Check, ShieldCheck
 } from 'lucide-react';
 import LiquidButton from '../ui/LiquidButton';
 import { API_URL } from '../utils/apiConfig';
@@ -20,6 +20,7 @@ export default function PublicShareView() {
   const location = useLocation();
   const autoLaunchedRef = useRef(false);
   const [passcode, setPasscode] = useState('');
+  const [exportToken, setExportToken] = useState('');
   const [needsPasscode, setNeedsPasscode] = useState(false);
   const [share, setShare] = useState(null);
   const [leads, setLeads] = useState([]);
@@ -36,16 +37,24 @@ export default function PublicShareView() {
     setLoading(true);
     setError('');
     try {
-      const qs = pin ? `?passcode=${encodeURIComponent(pin)}` : '';
-      const res = await fetch(`${API_URL}/public/shares/${encodeURIComponent(lookupKey)}${qs}`);
+      const hasPin = Boolean(String(pin || '').trim());
+      const url = hasPin
+        ? `${API_URL}/public/shares/${encodeURIComponent(lookupKey)}/unlock`
+        : `${API_URL}/public/shares/${encodeURIComponent(lookupKey)}`;
+      const res = await fetch(url, hasPin
+        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ passcode: pin }) }
+        : undefined
+      );
       const data = await res.json();
-      if (res.status === 401 && data?.requiresPasscode) {
+      if ((res.status === 401 || res.status === 429) && data?.requiresPasscode) {
         setNeedsPasscode(true);
+        if (data?.error && hasPin) setError(data.error);
         setLoading(false);
         return;
       }
       if (!res.ok || !data?.ok) throw new Error(data?.error || 'Share link unavailable');
       setNeedsPasscode(false);
+      setExportToken(data.exportToken || '');
       setShare(data.share);
       setLeads(Array.isArray(data.leads) ? data.leads : []);
     } catch (err) {
@@ -92,8 +101,8 @@ export default function PublicShareView() {
   const shareToken = share?.token || lookupKey;
 
   const exportUrl = (fmt) => {
-    const pin = passcode ? `&passcode=${encodeURIComponent(passcode)}` : '';
-    return `${API_URL}/public/shares/${encodeURIComponent(shareToken)}/export?format=${fmt}${pin}`;
+    const et = exportToken ? `&et=${encodeURIComponent(exportToken)}` : '';
+    return `${API_URL}/public/shares/${encodeURIComponent(shareToken)}/export?format=${fmt}${et}`;
   };
 
   const buildLocalCsvText = (rows = []) => {
@@ -214,7 +223,8 @@ export default function PublicShareView() {
             <form onSubmit={(e) => { e.preventDefault(); loadShare(passcode); }} style={{ width: 'min(380px, 100%)', background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 16, padding: 24, textAlign: 'center', boxShadow: '0 12px 30px -14px rgba(15, 23, 42, 0.14)' }}>
               <Lock size={28} color="#d97706" style={{ margin: '0 auto 10px' }} />
               <h1 style={{ margin: '0 0 6px', fontSize: 18, fontWeight: 800 }}>Passcode Protected Directory</h1>
-              <p style={{ margin: '0 0 14px', fontSize: 13, color: '#64748b' }}>Enter the access code provided with this contacts link.</p>
+              <p style={{ margin: '0 0 14px', fontSize: 13, color: '#64748b' }}>Enter the access code provided with this contacts link. Protected by 5-attempt lockout.</p>
+              {error && <div style={{ marginBottom: 10, padding: '8px 10px', borderRadius: 8, background: '#fff1f2', border: '1px solid #fecdd3', color: '#be123c', fontSize: 12, fontWeight: 700 }}>{error}</div>}
               <input
                 id="public-share-passcode"
                 name="passcode"
@@ -235,6 +245,17 @@ export default function PublicShareView() {
           <>
             <section style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 16, padding: '18px 20px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 14 }}>
               <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 5 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', borderRadius: 999, background: share?.hasPasscode ? '#fffbeb' : (share?.publishToDirectory ? '#ecfdf5' : '#f8fafc'), border: `1px solid ${share?.hasPasscode ? '#fde68a' : (share?.publishToDirectory ? '#a7f3d0' : '#cbd5e1')}`, color: share?.hasPasscode ? '#b45309' : (share?.publishToDirectory ? '#047857' : '#334155'), fontSize: 10.5, fontWeight: 800 }}>
+                    <ShieldCheck size={11} />
+                    {share?.hasPasscode ? 'PIN Locked · Signed Export Token' : (share?.publishToDirectory ? 'Verified Public Directory' : 'Unlisted Private Vault · No-Index')}
+                  </span>
+                  {share?.expiresAt > 0 && (
+                    <span style={{ fontSize: 10.5, fontWeight: 700, color: '#64748b' }}>
+                      Expires {new Date(share.expiresAt).toLocaleDateString()}
+                    </span>
+                  )}
+                </div>
                 <h1 style={{ margin: '0 0 4px', fontSize: 'clamp(19px, 2.5vw, 26px)', fontWeight: 850, color: '#0b1220' }}>{share?.title}</h1>
                 <div style={{ fontSize: 12.5, color: '#475569' }}>
                   {share?.city ? `${share.city} · ` : ''}Published on <strong>{share?.customDomain ? share.customDomain.replace(/^https?:\/\//, '') : 'contacts.scraper.co.in'}</strong>

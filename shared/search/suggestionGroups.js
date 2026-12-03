@@ -51,8 +51,10 @@ export function buildSuggestionGroups({
   backend = null,
   idleFix = null,
   recents = [],
+  edition = 'client',
   limit = MAX_TOTAL
 } = {}) {
+  const isMaster = edition === 'master';
   const typedQuery = clean(typed);
   const cc = String(effectiveCountry || country || 'IN').toUpperCase();
   const parsed = strictParseSearchIntent(typedQuery, city);
@@ -100,9 +102,11 @@ export function buildSuggestionGroups({
     type: 'best',
     text: typedQuery,
     category: parsed.q || typedQuery,
-    city: parsed.c || clean(city),
+    city: isMaster ? '' : (parsed.c || clean(city)),
     country: cc,
-    subtitle: parsed.c ? `Sweep in ${parsed.c}` : 'Add a city to sweep'
+    subtitle: parsed.c
+      ? (isMaster ? `Territory target: ${parsed.c} (District/State validated on launch)` : `Sweep in ${parsed.c}`)
+      : (isMaster ? 'Add a District, County, LGA, Emirate or State' : 'Add a city to sweep')
   });
   seen.add(keyOf(best.items[0]));
   groups.push(best);
@@ -140,6 +144,9 @@ export function buildSuggestionGroups({
     const text = clean(raw.text) || [raw.category, raw.city].filter(Boolean).join(' in ');
     if (!text) continue;
     if (text.toLowerCase() === typedQuery.toLowerCase()) continue;
+    if (isMaster && isLocation(raw) && !['district', 'state'].includes(raw.type) && !['district', 'state'].includes(raw.scope)) {
+      continue;
+    }
 
     const item = {
       ...raw,
@@ -164,8 +171,8 @@ export function buildSuggestionGroups({
     }
   }
 
-  // 4. A location row for the parsed city, if the backend did not return one.
-  if (parsed.c && locations.items.length === 0) {
+  // 4. A location row for the parsed city, if the backend did not return one (Client only; Master enforces District/State autocomplete).
+  if (!isMaster && parsed.c && locations.items.length === 0) {
     push(locations, {
       type: 'location',
       text: parsed.c,

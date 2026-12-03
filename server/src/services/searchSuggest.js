@@ -15,6 +15,8 @@ const { normalizeScrapeIntent, normalizeLocation, disambiguateEntity } = require
 const { KNOWN_CITIES } = require('../geo');
 const { disambiguateLocation } = require('../geo/locationDisambiguator');
 const { isCountryEnabled } = require('../countryRegistry');
+const { suggestMasterLocations } = require('../master/masterGeoEngine');
+const { getCountryAdminLabels } = require('../master/adminRegistry');
 const store = require('../store');
 
 const COUNTRY_FLAGS = {
@@ -194,6 +196,7 @@ async function suggest(input = {}, countryFallback = 'IN') {
   const t0 = Date.now();
   let q = '';
   let country = 'IN';
+  const isMasterMode = Boolean(input && typeof input === 'object' && input.isMaster);
 
   if (typeof input === 'string') {
     q = input;
@@ -282,11 +285,41 @@ async function suggest(input = {}, countryFallback = 'IN') {
   }
 
   if (disambiguated.length > 0) {
+    const masterLabels = isMasterMode ? getCountryAdminLabels(effectiveCountry) : null;
     for (const d of disambiguated.slice(0, 8)) {
       const qHead = locationPart ? primaryLabel : 'Businesses';
-      const placeLabel = d.label || (d.state && !String(d.name).includes(d.state) ? `${d.name}, ${d.state}` : d.name);
       const dCountry = d.country || effectiveCountry;
       const dCountryName = COUNTRY_FLAGS[dCountry]?.name || dCountry;
+      if (isMasterMode) {
+        const hasDist = Boolean(d.district && d.district !== d.state);
+        if (!hasDist && !d.state) continue;
+        const targetAdmin = hasDist
+          ? `${d.district}${d.state ? `, ${d.state}` : ''}`
+          : d.state;
+        const adminLbl = masterLabels ? (hasDist ? masterLabels.level2 : masterLabels.level1) : 'Territory';
+        suggestions.push({
+          type: hasDist ? 'district' : 'state',
+          scope: hasDist ? 'district' : 'state',
+          text: `${qHead} in ${targetAdmin}`,
+          subtitle: d.name && d.name.toLowerCase() !== String(hasDist ? d.district : d.state).toLowerCase()
+            ? `Includes ${d.name} · ${targetAdmin} · ${dCountryName}`
+            : `${targetAdmin} · ${dCountryName}`,
+          badge: d.badge || `${adminLbl} · ${dCountry}`,
+          category: qHead,
+          city: targetAdmin,
+          parentCity: targetAdmin,
+          district: d.district || '',
+          state: d.state || '',
+          country: dCountry,
+          coordinates: { lat: d.lat, lng: d.lng },
+          isDisambiguated: true,
+          countryDisabled: Boolean(d.countryDisabled),
+          autoSwitchCountry: Boolean(!d.countryDisabled && dCountry !== activeCountry),
+          naics
+        });
+        continue;
+      }
+      const placeLabel = d.label || (d.state && !String(d.name).includes(d.state) ? `${d.name}, ${d.state}` : d.name);
       suggestions.push({
         type: 'location',
         text: `${qHead} in ${placeLabel}`,
@@ -312,11 +345,16 @@ async function suggest(input = {}, countryFallback = 'IN') {
   const matchedPlace = SOVEREIGN_PLACES.find((p) =>
     p.country === effectiveCountry && p.name.toLowerCase() === locBase
   ) || SOVEREIGN_PLACES.find((p) => p.name.toLowerCase() === locBase);
-  const fullDisplayLoc = matchedPlace
-    ? (matchedPlace.state && !String(matchedPlace.label || '').includes(matchedPlace.state)
-        ? `${matchedPlace.label}, ${matchedPlace.state}`
-        : (matchedPlace.label || matchedPlace.name))
-    : locationPart;
+  const masterLocationPromotion = (isMasterMode && locationPart)
+    ? (suggestMasterLocations(locationPart, effectiveCountry, 1)[0] || null)
+    : null;
+  const fullDisplayLoc = isMasterMode
+    ? (masterLocationPromotion?.displayName || '')
+    : (matchedPlace
+      ? (matchedPlace.state && !String(matchedPlace.label || '').includes(matchedPlace.state)
+          ? `${matchedPlace.label}, ${matchedPlace.state}`
+          : (matchedPlace.label || matchedPlace.name))
+      : locationPart);
   const purePlaceMatch = !locationPart && (SOVEREIGN_PLACES.find((p) => p.name.toLowerCase() === String(categoryPart || '').toLowerCase()) || disambiguated.length > 0);
   const foreignPlaceMatched = Boolean(
     matchedPlace && matchedPlace.country !== activeCountry && !isCountryEnabled(matchedPlace.country)
@@ -326,20 +364,24 @@ async function suggest(input = {}, countryFallback = 'IN') {
   const entityInfo = disambiguateEntity(categoryPart || cleanedQuery);
   const entityLabel = entityInfo.isIndividual ? 'Individual Practitioner' : 'Business Establishment';
 
-  // 1. Direct matched parsed intent with full City + State + Country context
-  // Suppress synthetic activeCountry fallback row when the city clearly belongs to another sovereign country.
-  if (!purePlaceMatch && !foreignPlaceMatched && suggestions.length < 4) {
+  // 1. Direct matched parsed intent with full City + State + Country context (or District/State only in Master)
+  if (!purePlaceMatch && !foreignPlaceMatched && suggestions.length < 4 && (!isMasterMode || !locationPart || Boolean(fullDisplayLoc))) {
     const directText = fullDisplayLoc ? `${primaryLabel} in ${fullDisplayLoc}` : primaryLabel;
     suggestions.push({
-      type: locationPart ? 'location' : 'intent',
+      type: locationPart ? (masterLocationPromotion?.scope || 'location') : 'intent',
+      scope: masterLocationPromotion?.scope || undefined,
       text: directText,
       category: primaryLabel,
-      city: matchedPlace ? matchedPlace.name : (locationPart || ''),
+      city: isMasterMode ? fullDisplayLoc : (matchedPlace ? matchedPlace.name : (locationPart || '')),
       country: effectiveCountry,
-      badge: matchedPlace
-        ? `${matchedPlace.label} · ${matchedPlace.state}`
-        : (isDirectPassthrough ? 'Direct Engine Search' : (COUNTRY_FLAGS[effectiveCountry]?.name || effectiveCountry)),
-      subtitle: matchedPlace ? `${matchedPlace.label}, ${matchedPlace.state} · ${COUNTRY_FLAGS[effectiveCountry]?.name || effectiveCountry}` : undefined,
+      badge: isMasterMode && masterLocationPromotion
+        ? masterLocationPromotion.badge
+        : (matchedPlace
+          ? `${matchedPlace.label} · ${matchedPlace.state}`
+          : (isDirectPassthrough ? 'Direct Engine Search' : (COUNTRY_FLAGS[effectiveCountry]?.name || effectiveCountry))),
+      subtitle: isMasterMode && masterLocationPromotion
+        ? masterLocationPromotion.subtitle
+        : (matchedPlace ? `${matchedPlace.label}, ${matchedPlace.state} · ${COUNTRY_FLAGS[effectiveCountry]?.name || effectiveCountry}` : undefined),
       mode: classification?.mode || 'niche',
       autoSwitchCountry: Boolean(mismatch),
       entityType: entityInfo.entityType,
@@ -349,9 +391,26 @@ async function suggest(input = {}, countryFallback = 'IN') {
     });
   }
 
-  // 2. Location gazetteer matches across effective + cross-market cities when user types city prefix
+  // 2. Location gazetteer matches: strictly Districts & States when isMasterMode, Cities for Client
   const locLower = String(locationPart || cleanedQuery || '').toLowerCase();
-  if (locLower.length >= 2 && suggestions.length < 8) {
+  if (isMasterMode && locLower.length >= 2 && suggestions.length < 8) {
+    const qHead = (locationPart && !purePlaceMatch) ? primaryLabel : 'Businesses';
+    for (const adm of suggestMasterLocations(locLower, effectiveCountry, 6)) {
+      const targetName = adm.displayName || adm.name;
+      suggestions.push({
+        type: adm.scope || 'district',
+        scope: adm.scope || 'district',
+        text: `${qHead} in ${targetName}`,
+        subtitle: adm.subtitle,
+        badge: adm.badge,
+        category: qHead,
+        city: targetName,
+        state: adm.stateName || '',
+        country: adm.country || effectiveCountry,
+        autoSwitchCountry: (adm.country || effectiveCountry) !== activeCountry
+      });
+    }
+  } else if (!isMasterMode && locLower.length >= 2 && suggestions.length < 8) {
     for (const place of SOVEREIGN_PLACES) {
       if (!isCountryEnabled(place.country) && place.country !== effectiveCountry && (!foreignPlaceMatched || disambiguated[0]?.country !== place.country)) {
         continue;

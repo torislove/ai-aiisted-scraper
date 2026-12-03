@@ -52,29 +52,32 @@ function registerMasterRoutes(app, orchestrator) {
           const dCc = String(d.country || cc).toUpperCase();
           if (!isCountryEnabled(dCc)) continue;
           const labels = getCountryAdminLabels(dCc);
+          // Enforce Master rule: ONLY emit canonical Level 2 District/County/LGA or Level 1 State/Emirate (never bare cities!)
           const hasDist = Boolean(d.district && d.district !== d.state);
+          if (!hasDist && !d.state) continue;
+          const canonicalName = hasDist ? d.district : d.state;
           const canonicalTarget = hasDist
             ? `${d.district}${d.state ? `, ${d.state}` : ''}`
-            : (d.state ? `${d.name}, ${d.state}` : d.name);
-          const key = `${canonicalTarget}:${dCc}`.toLowerCase();
+            : d.state;
+          const key = `${canonicalName}:${d.state || ''}:${dCc}`.toLowerCase();
           if (seen.has(key)) continue;
           seen.add(key);
           suggestions.push({
-            name: canonicalTarget,
-            displayName: hasDist ? `${d.district}, ${d.state} (${d.name})` : canonicalTarget,
-            city: d.name,
+            name: canonicalName,
+            displayName: canonicalTarget,
             state: d.state || '',
             stateName: d.state || '',
             district: d.district || '',
-            hqCity: d.name,
             country: dCc,
-            scope: 'district',
+            scope: hasDist ? 'district' : 'state',
             category: categoryHead || undefined,
             coordinates: Number.isFinite(d.lat) ? { lat: d.lat, lng: d.lng } : undefined,
             isDisambiguated: true,
             autoSwitchCountry: dCc !== cc,
-            badge: `${d.state || dCc} · ${dCc}`,
-            subtitle: `${d.name} · ${hasDist ? `${d.district}, ` : ''}${d.state || dCc} · ${labels.level2} Sweep`
+            badge: hasDist ? `${labels.level2} · ${dCc}` : `${labels.level1} · ${dCc}`,
+            subtitle: d.name && d.name.toLowerCase() !== canonicalName.toLowerCase()
+              ? `Includes ${d.name} · ${canonicalTarget} · ${hasDist ? labels.level2 : labels.level1} Sweep`
+              : `${canonicalTarget} · ${hasDist ? labels.level2 : labels.level1} Sweep`
           });
         }
       }
@@ -152,6 +155,28 @@ function registerMasterRoutes(app, orchestrator) {
     let key = '';
     try {
       const body = req.body || {};
+      const metaCountry = body.locationMeta?.country && isCountryEnabled(body.locationMeta.country)
+        ? String(body.locationMeta.country).toUpperCase()
+        : '';
+      const resolvedCountry = assertCountryEnabled(metaCountry || body.country || 'IN');
+      const rawLocation = String(body.location || body.city || '').trim();
+      const rawQuery = String(body.query || body.category || '').trim();
+      if (!rawQuery || !rawLocation) {
+        return res.status(400).json({ ok: false, error: 'Both query and a District, County, LGA, Emirate, or State location are required.' });
+      }
+      // Validate District / State ONLY BEFORE reserving quota or starter allowance
+      const precheck = await validateMasterLocationAsync(rawLocation, resolvedCountry);
+      if (!precheck.ok) {
+        return res.status(400).json({
+          ok: false,
+          code: precheck.code || 'CITY_NOT_ALLOWED_IN_MASTER',
+          error: precheck.error,
+          suggestedLocation: precheck.suggestedLocation || '',
+          suggestions: precheck.suggestions || [],
+          labels: precheck.labels || getCountryAdminLabels(resolvedCountry)
+        });
+      }
+
       const isResume = Boolean(body.resumeFolderId || body.resumeSessionId || body.sessionId);
       key = String(req.get?.('Idempotency-Key') || body.idempotencyKey || '').trim();
       if (!key && isResume) key = `master-resume:${body.resumeFolderId || body.resumeSessionId || body.sessionId}`;
@@ -183,13 +208,10 @@ function registerMasterRoutes(app, orchestrator) {
         } : (reservation.resume ? sourceLimits : {});
         searchUsage.setLimits(uid, key, limits);
       }
-      const metaCountry = body.locationMeta?.country && isCountryEnabled(body.locationMeta.country)
-        ? String(body.locationMeta.country).toUpperCase()
-        : '';
       const result = await startMasterSweep({
-        query: body.query || body.category,
-        location: body.location || body.city,
-        country: metaCountry || body.country || 'IN',
+        query: rawQuery,
+        location: precheck.canonicalName || rawLocation,
+        country: precheck.country || resolvedCountry,
         subcategories: body.subcategories,
         selectedZones: body.selectedZones,
         resumeSessionId: body.resumeSessionId || body.sessionId,

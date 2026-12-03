@@ -43,6 +43,9 @@ export default function PublishContactsModal() {
   const [publisherName, setPublisherName] = useState('');
   const [publisherNote, setPublisherNote] = useState('');
   const [passcode, setPasscode] = useState('');
+  const [expiresInHours, setExpiresInHours] = useState(0);
+  const [allowCsv, setAllowCsv] = useState(true);
+  const [allowVcf, setAllowVcf] = useState(true);
   const [showPin, setShowPin] = useState(false);
   const [publishToDirectory, setPublishToDirectory] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -95,8 +98,9 @@ export default function PublishContactsModal() {
           publisherName,
           publisherNote,
           passcode: passcode.trim(),
-          allowCsv: true,
-          allowVcf: true
+          expiresInHours: Number(expiresInHours) || 0,
+          allowCsv,
+          allowVcf
         })
       });
       if (!res?.ok || !res?.share) throw new Error(res?.error || 'Could not publish contacts page.');
@@ -234,6 +238,33 @@ export default function PublishContactsModal() {
                 placeholder="Verified local suppliers & showrooms — click Call or WhatsApp directly"
                 style={{ width: '100%', height: 36, padding: '0 10px', borderRadius: 9, border: '1px solid #cbd5e1', fontSize: 12.5, boxSizing: 'border-box' }}
               />
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, padding: '8px 10px', borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+              <div>
+                <label htmlFor="pub-expiry" style={{ display: 'block', fontSize: 11, fontWeight: 750, color: '#475569', marginBottom: 4 }}>Link Expiry (Security)</label>
+                <select
+                  id="pub-expiry"
+                  value={expiresInHours}
+                  onChange={(e) => setExpiresInHours(Number(e.target.value))}
+                  style={{ width: '100%', height: 32, padding: '0 8px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#ffffff', fontSize: 12, fontWeight: 650 }}
+                >
+                  <option value={0}>No expiry (revoke anytime)</option>
+                  <option value={24}>Expire after 24 hours</option>
+                  <option value={168}>Expire after 7 days</option>
+                  <option value={720}>Expire after 30 days</option>
+                </select>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 5 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, fontWeight: 650, color: '#0b1220', cursor: 'pointer' }}>
+                  <input type="checkbox" checked={allowCsv} onChange={(e) => setAllowCsv(e.target.checked)} />
+                  <span>Allow CSV / Sheets export</span>
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, fontWeight: 650, color: '#0b1220', cursor: 'pointer' }}>
+                  <input type="checkbox" checked={allowVcf} onChange={(e) => setAllowVcf(e.target.checked)} />
+                  <span>Allow vCard mobile save</span>
+                </label>
+              </div>
             </div>
 
             {!passcode.trim() && (

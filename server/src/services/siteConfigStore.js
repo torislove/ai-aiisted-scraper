@@ -456,9 +456,15 @@ function createApiKey({
   editionScope = 'both',
   requestId = '',
   createdBy = 'admin',
-  rateLimitPerMin = 30
+  rateLimitPerMin = 30,
+  apiTier = '',
+  scrapeCredits = null
 } = {}) {
   const rawSecret = `sk_live_${crypto.randomBytes(24).toString('hex')}`;
+  const resolvedTier = String(apiTier || (createdBy === 'self' ? 'sandbox' : 'enterprise')).toLowerCase();
+  const resolvedCredits = scrapeCredits === null || scrapeCredits === undefined
+    ? (createdBy === 'self' ? 2 : null)
+    : Math.max(0, Number(scrapeCredits) || 0);
   const record = {
     id: `key_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
     label: String(label || 'Developer Key').trim().slice(0, 64),
@@ -467,6 +473,10 @@ function createApiKey({
     editionScope: normalizeEditionScope(editionScope),
     requestId: String(requestId || '').trim().slice(0, 80),
     createdBy: createdBy === 'self' ? 'self' : 'admin',
+    apiTier: resolvedTier,
+    scrapeCreditsTotal: resolvedCredits,
+    scrapeCreditsRemaining: resolvedCredits,
+    scrapesUsed: 0,
     keyPrefix: rawSecret.slice(0, 16),
     keyHash: sha256(rawSecret),
     rateLimitPerMin: Math.max(5, Math.min(600, Number(rateLimitPerMin) || 30)),
@@ -480,6 +490,54 @@ function createApiKey({
   persistToDisk();
   const { keyHash, ...safe } = record;
   return { rawKey: rawSecret, record: safe };
+}
+
+function reserveApiScrapeCredit(keyId, edition = 'client') {
+  const record = state.apiProgram.apiKeys.find((k) => k.id === String(keyId || ''));
+  if (!record || !record.active) {
+    return { ok: false, statusCode: 401, error: 'Invalid or revoked API key.' };
+  }
+  const hasMeter = record.scrapeCreditsRemaining !== null && record.scrapeCreditsRemaining !== undefined;
+  if (hasMeter) {
+    const rem = Math.max(0, Number(record.scrapeCreditsRemaining) || 0);
+    if (rem <= 0) {
+      return {
+        ok: false,
+        statusCode: 402,
+        reason: 'api_credits_exhausted',
+        error: `Developer API scrape credits exhausted (${record.scrapesUsed || 0} used on "${record.label}"). Upgrade to API Builder / Scale or buy a Pay-As-You-Go API Pack at /pricing.`,
+        remaining: 0
+      };
+    }
+    if (record.apiTier === 'sandbox' && edition === 'master' && Number(record.scrapesUsed || 0) >= 1) {
+      return {
+        ok: false,
+        statusCode: 402,
+        reason: 'api_sandbox_master_limit',
+        error: 'Sandbox keys include 1 Master Territory test scrape. Upgrade to API Scale or Enterprise at /pricing for District/State API sweeps.',
+        remaining: rem
+      };
+    }
+    record.scrapeCreditsRemaining = rem - 1;
+  }
+  record.scrapesUsed = (Number(record.scrapesUsed) || 0) + 1;
+  persistToDisk();
+  return {
+    ok: true,
+    metered: hasMeter,
+    remaining: hasMeter ? record.scrapeCreditsRemaining : null,
+    scrapesUsed: record.scrapesUsed
+  };
+}
+
+function refundApiScrapeCredit(keyId) {
+  const record = state.apiProgram.apiKeys.find((k) => k.id === String(keyId || ''));
+  if (!record) return;
+  if (record.scrapeCreditsRemaining !== null && record.scrapeCreditsRemaining !== undefined) {
+    record.scrapeCreditsRemaining = Number(record.scrapeCreditsRemaining || 0) + 1;
+  }
+  record.scrapesUsed = Math.max(0, Number(record.scrapesUsed || 0) - 1);
+  persistToDisk();
 }
 
 function approveApiInterest({ requestId, rateLimitPerMin, editionScope } = {}) {
@@ -599,6 +657,8 @@ module.exports = {
   approveApiInterest,
   rejectApiInterest,
   createApiKey,
+  reserveApiScrapeCredit,
+  refundApiScrapeCredit,
   listWorkspaceApiKeys,
   revokeWorkspaceApiKey,
   revokeApiKey,

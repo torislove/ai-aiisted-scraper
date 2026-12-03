@@ -57,14 +57,15 @@ export default function SingleScreenShell({
           flexShrink: 0,
           background: '#ffffff',
           borderBottom: '1px solid #e2e8f0',
-          padding: '6px 14px',
+          padding: '8px 12px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 10
+          flexWrap: 'wrap',
+          gap: 8
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: '1 1 auto', overflow: 'hidden' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: '1 1 200px', overflow: 'hidden' }}>
           <button
             type="button"
             onClick={handleBack}
@@ -93,9 +94,10 @@ export default function SingleScreenShell({
             type="button"
             onClick={() => navigate('/')}
             aria-label="Go to Home"
+            className="lp-home-btn"
             style={{
               height: 34,
-              padding: '0 11px',
+              padding: '0 10px',
               borderRadius: 9,
               border: '1px solid #0b1220',
               background: '#0b1220',

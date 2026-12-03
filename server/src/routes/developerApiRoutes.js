@@ -12,6 +12,12 @@ const shareStore = require('../services/shareStore');
 const crmService = require('../services/crmService');
 const folderStore = require('../folderStore');
 const { assertCountryEnabled } = require('../countryRegistry');
+const {
+  validateMasterLocationAsync,
+  suggestMasterLocations,
+  startMasterSweep
+} = require('../master/masterOrchestrator');
+const { getCountryAdminLabels } = require('../master/adminRegistry');
 const { safeContentDispositionFilename } = require('../middleware/security');
 
 function extractApiKey(req) {
@@ -38,15 +44,22 @@ function registerDeveloperApiRoutes(app, { orchestrator, store, geo, suggestFn }
   const ownerIdOf = (req) => `apikey:${req.apiKey.id}`;
 
   app.get('/api/v1/health', requireDeveloperApiKey, (req, res) => {
+    const remaining = req.apiKey.scrapeCreditsRemaining;
+    if (remaining !== null && remaining !== undefined) {
+      res.setHeader('X-Scrape-Credits-Remaining', String(remaining));
+    }
     res.json({
       ok: true,
       service: 'scraper-developer-api',
       version: 'v1',
       editionScope: req.apiKey.editionScope || 'both',
+      apiTier: req.apiKey.apiTier || 'enterprise',
+      scrapeCreditsRemaining: remaining ?? null,
+      scrapesUsed: Number(req.apiKey.scrapesUsed || 0),
       keyPrefix: req.apiKey.keyPrefix,
       rateLimitPerMin: req.apiKey.rateLimitPerMin,
       usageCount: req.apiKey.usageCount,
-      capabilities: ['client-city-sweeps', 'master-territory-sweeps', 'zones', 'suggest', 'csv-vcf-export', 'branded-shares', 'crm-push', 'sse-stream', 'hmac-webhooks'],
+      capabilities: ['client-city-sweeps', 'master-district-state-sweeps', 'zones', 'suggest', 'csv-vcf-export', 'branded-shares', 'crm-push', 'sse-stream', 'hmac-webhooks'],
       timestamp: new Date().toISOString()
     });
   });
@@ -55,12 +68,37 @@ function registerDeveloperApiRoutes(app, { orchestrator, store, geo, suggestFn }
     try {
       const q = String(req.query?.q || '').trim();
       const country = String(req.query?.country || 'IN').toUpperCase();
+      const isMaster = req.query?.isMaster === '1' || req.query?.isMaster === 'true' || req.apiKey.editionScope === 'master';
       if (!q) return res.status(400).json({ ok: false, error: 'Query parameter "q" is required.' });
       if (typeof suggestFn !== 'function') return res.status(503).json({ ok: false, error: 'Suggest service unavailable.' });
-      const data = await suggestFn({ q, country });
-      res.json({ ok: true, ...data });
+      const data = await suggestFn({ q, country, isMaster });
+      res.json({ ok: true, isMaster, ...data });
     } catch (err) {
       res.status(400).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.get('/api/v1/master/labels', requireDeveloperApiKey, (req, res) => {
+    const country = assertCountryEnabled(req.query?.country || 'IN');
+    res.json({ ok: true, country, labels: getCountryAdminLabels(country) });
+  });
+
+  app.get('/api/v1/master/territories', requireDeveloperApiKey, (req, res) => {
+    try {
+      const q = String(req.query?.q || '').trim();
+      const country = assertCountryEnabled(req.query?.country || 'IN');
+      const limit = Math.min(25, Math.max(1, Number(req.query?.limit || 12)));
+      const suggestions = suggestMasterLocations(q, country, limit);
+      res.json({
+        ok: true,
+        country,
+        masterOnlyRule: 'District/County/LGA/Emirate and State/Territory sweeps only',
+        labels: getCountryAdminLabels(country),
+        count: suggestions.length,
+        territories: suggestions
+      });
+    } catch (err) {
+      res.status(err.statusCode || 400).json({ ok: false, error: err.message });
     }
   });
 
@@ -86,58 +124,107 @@ function registerDeveloperApiRoutes(app, { orchestrator, store, geo, suggestFn }
     }
   });
 
-  app.post('/api/v1/search', requireDeveloperApiKey, async (req, res) => {
+  const runApiSearch = async (req, res, forcedEdition = '') => {
+    let creditReserved = false;
     try {
       const b = req.body || {};
       const query = String(b.query || '').trim();
-      const city = String(b.city || b.location || '').trim();
-      if (!query || !city) {
-        return res.status(400).json({ ok: false, error: 'Both "query" and "city" are required.' });
+      const locationInput = String(b.location || b.city || '').trim();
+      if (!query || !locationInput) {
+        return res.status(400).json({ ok: false, error: 'Both "query" and "location" (or "city") are required.' });
       }
       const country = assertCountryEnabled(b.country || 'IN');
-      const requestedEdition = String(b.edition || '').trim().toLowerCase();
+      const requestedEdition = forcedEdition || String(b.edition || '').trim().toLowerCase();
       const keyScope = req.apiKey.editionScope || 'both';
-      if (requestedEdition === 'master' && keyScope === 'client') {
+      const isMasterRun = requestedEdition === 'master' || (!requestedEdition && keyScope === 'master');
+
+      if (isMasterRun && keyScope === 'client') {
         return res.status(403).json({ ok: false, error: 'This API key is scoped to Client mode only. Issue a Master or Full-Access key for Master territory sweeps.' });
       }
-      if (requestedEdition === 'client' && keyScope === 'master') {
+      if (!isMasterRun && (requestedEdition === 'client' || keyScope === 'master') && keyScope === 'master') {
         return res.status(403).json({ ok: false, error: 'This API key is scoped to Master mode only.' });
       }
-      const zoneMode = b.zoneMode === 'all' || requestedEdition === 'master' ? 'all' : 'smart';
+      const zoneMode = b.zoneMode === 'all' || isMasterRun ? 'all' : 'smart';
       if (b.zoneMode === 'all' && keyScope === 'client') {
         return res.status(403).json({ ok: false, error: 'Exhaustive zoneMode="all" requires a Master or Full-Access (both) API key.' });
       }
-      const maxLeads = Math.max(0, Math.min(2000, Number(b.maxLeads ?? b.targetLeads ?? 200) || 0));
-      const webhookUrl = b.webhookUrl ? crmService.validateOutboundEndpoint(b.webhookUrl) : '';
 
-      if (!orchestrator || typeof orchestrator.startSweep !== 'function') {
-        return res.status(503).json({ ok: false, error: 'Search orchestrator unavailable.' });
+      let resolvedLocation = locationInput;
+      if (isMasterRun) {
+        const precheck = await validateMasterLocationAsync(locationInput, country);
+        if (!precheck.ok) {
+          return res.status(400).json({
+            ok: false,
+            code: precheck.code || 'CITY_NOT_ALLOWED_IN_MASTER',
+            error: precheck.error,
+            suggestedLocation: precheck.suggestedLocation || '',
+            suggestions: precheck.suggestions || [],
+            labels: precheck.labels || getCountryAdminLabels(country)
+          });
+        }
+        resolvedLocation = precheck.canonicalName || locationInput;
       }
 
-      const result = await orchestrator.startSweep({
-        query,
-        location: city,
-        country,
-        zoneMode,
-        subcategories: Array.isArray(b.subcategories) ? b.subcategories : undefined,
-        selectedZones: Array.isArray(b.selectedZones) ? b.selectedZones : undefined,
-        maxLeads,
-        webhookUrl,
-        webhookSecret: String(b.webhookSecret || ''),
-        crmConnectionId: String(b.crmConnectionId || ''),
-        ownerUserId: ownerIdOf(req)
-      });
+      const creditCheck = siteConfigStore.reserveApiScrapeCredit(req.apiKey.id, isMasterRun ? 'master' : 'client');
+      if (!creditCheck.ok) {
+        return res.status(creditCheck.statusCode || 402).json({
+          ok: false,
+          code: creditCheck.reason || 'api_credits_exhausted',
+          error: creditCheck.error,
+          upgradeUrl: '/pricing?tab=api'
+        });
+      }
+      creditReserved = true;
+      if (creditCheck.remaining !== null && creditCheck.remaining !== undefined) {
+        res.setHeader('X-Scrape-Credits-Remaining', String(creditCheck.remaining));
+      }
+
+      const maxLeads = Math.max(0, Math.min(5000, Number(b.maxLeads ?? b.targetLeads ?? 200) || 0));
+      const webhookUrl = b.webhookUrl ? crmService.validateOutboundEndpoint(b.webhookUrl) : '';
+
+      const result = isMasterRun
+        ? await startMasterSweep({
+            query,
+            location: resolvedLocation,
+            country,
+            subcategories: Array.isArray(b.subcategories) ? b.subcategories : undefined,
+            selectedZones: Array.isArray(b.selectedZones) ? b.selectedZones : undefined,
+            maxLeads,
+            maxStateDistricts: Number(b.maxStateDistricts || 15),
+            ownerUserId: ownerIdOf(req)
+          })
+        : await (async () => {
+            if (!orchestrator || typeof orchestrator.startSweep !== 'function') {
+              throw Object.assign(new Error('Search orchestrator unavailable.'), { statusCode: 503 });
+            }
+            return orchestrator.startSweep({
+              query,
+              location: resolvedLocation,
+              country,
+              zoneMode,
+              subcategories: Array.isArray(b.subcategories) ? b.subcategories : undefined,
+              selectedZones: Array.isArray(b.selectedZones) ? b.selectedZones : undefined,
+              maxLeads,
+              webhookUrl,
+              webhookSecret: String(b.webhookSecret || ''),
+              crmConnectionId: String(b.crmConnectionId || ''),
+              ownerUserId: ownerIdOf(req)
+            });
+          })();
 
       const jobId = result?.sessionId || result?.id || '';
       res.status(202).json({
         ok: true,
+        edition: isMasterRun ? 'master' : 'client',
         jobId,
         status: 'running',
         query,
-        city: result?.cityName || city,
-        country,
+        city: result?.cityName || resolvedLocation,
+        location: resolvedLocation,
+        country: result?.country || country,
         totalZones: Number(result?.totalZones || 0),
         maxLeads,
+        creditsRemaining: creditCheck.remaining ?? null,
         pollUrl: `/api/v1/jobs/${jobId}`,
         exportCsvUrl: `/api/v1/jobs/${jobId}/export?format=csv`,
         openInGoogleSheetsUrl: `/command?session=${encodeURIComponent(jobId)}&auto=sheets`,
@@ -146,9 +233,13 @@ function registerDeveloperApiRoutes(app, { orchestrator, store, geo, suggestFn }
         platformUrl: 'https://scraper.co.in'
       });
     } catch (err) {
-      res.status(err.statusCode || 400).json({ ok: false, error: err.message });
+      if (creditReserved) siteConfigStore.refundApiScrapeCredit(req.apiKey.id);
+      res.status(err.statusCode || 400).json({ ok: false, error: err.message, reason: err.reason });
     }
-  });
+  };
+
+  app.post('/api/v1/search', requireDeveloperApiKey, (req, res) => runApiSearch(req, res));
+  app.post('/api/v1/master/search', requireDeveloperApiKey, (req, res) => runApiSearch(req, res, 'master'));
 
   app.get('/api/v1/jobs', requireDeveloperApiKey, (req, res) => {
     const uid = ownerIdOf(req);

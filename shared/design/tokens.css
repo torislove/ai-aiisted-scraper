@@ -2004,7 +2004,10 @@ body .ln-nav .lx-account-menu .lx-account-head small {
 }
 .lp-cockpit-header-classic .lx-account-pill {
   flex-shrink: 0 !important;
-  max-width: 210px !important;
+  max-width: 215px !important;
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #0b1220 !important;
 }
 .lp-cockpit-header-classic .lx-account-meta b {
   max-width: 112px;
@@ -2012,6 +2015,21 @@ body .ln-nav .lx-account-menu .lx-account-head small {
   text-overflow: ellipsis;
   white-space: nowrap;
   display: block;
+  color: #0b1220 !important;
+}
+.lp-cockpit-header-classic .lx-account-meta small,
+.lp-cockpit-header-classic .lx-acct-tag {
+  color: #047857 !important;
+}
+.lp-home-btn,
+.lp-home-btn span,
+.lp-home-btn svg {
+  color: #ffffff !important;
+}
+.lp-cockpit-header-classic .v2-cmd-brand > button:first-child,
+.lp-cockpit-header-classic .v2-cmd-brand > button:first-child span,
+.lp-cockpit-header-classic .v2-cmd-brand > button:first-child svg {
+  color: #0b1220 !important;
 }
 .lp-cmd-kbd {
   display: inline-flex;

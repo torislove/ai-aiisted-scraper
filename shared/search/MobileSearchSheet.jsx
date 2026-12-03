@@ -8,6 +8,7 @@ import { popularFor } from './popularSearches';
 import { FlagSphere } from '../ui/FlagChip';
 
 export default function MobileSearchSheet({
+  edition = 'client',
   open = false,
   dark = false,
   onClose,
@@ -93,7 +94,8 @@ export default function MobileSearchSheet({
 
   if (!open || typeof document === 'undefined') return null;
 
-  const popular = popularFor(country);
+  const isMaster = edition === 'master';
+  const popular = popularFor(country, isMaster ? 'master' : 'client');
   const count = flatItems.length;
   const onInputKeyDown = (e) => {
     if (e.key === 'ArrowDown') {
@@ -158,8 +160,8 @@ export default function MobileSearchSheet({
               value={value}
               onChange={(e) => onChange?.(e.target.value)}
               onKeyDown={onInputKeyDown}
-              placeholder="Search category or city"
-              aria-label="Search category and city"
+              placeholder={isMaster ? 'Category + District, County or State' : 'Search category or city'}
+              aria-label={isMaster ? 'Search category and district or state' : 'Search category and city'}
               role="combobox"
               aria-expanded={count > 0}
               aria-controls="os-sheet-listbox"

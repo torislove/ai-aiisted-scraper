@@ -12,7 +12,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { MASTER_ADMIN_PACK, getCountryAdminLabels } = require('./adminRegistry');
+const { MASTER_ADMIN_PACK, getCountryAdminLabels, findParentTerritoryForCity } = require('./adminRegistry');
 const { resolveDynamicCity } = require('../geo/dynamicZones');
 const { COUNTRY_CENTROIDS } = require('../geo/worldCountries');
 const { fetchNominatimAdmin, fetchQleverSubdivisions, resolveCoordsForPlaces } = require('./masterOsmFetcher');
@@ -74,22 +74,34 @@ function findStaticState(raw, cc) {
   if (!pack?.states) return null;
   const q = slugLower(raw);
   const qNorm = normKey(raw);
+  const hasLevel2Suffix = /\b(district|dist\.?|zilla|county|parish|borough|shire|lga|region|emirate|landkreis|bezirk|council)\b/i.test(String(raw || ''));
   return pack.states.find((s) => {
     const sLow = slugLower(s.name);
-    if (sLow === q || normKey(s.name) === qNorm) return true;
+    if (sLow === q) return true;
+    if (!hasLevel2Suffix && normKey(s.name) === qNorm) return true;
     return Array.isArray(s.aliases) && s.aliases.some((a) => slugLower(a) === q);
   }) || null;
 }
 
-function findStaticDistrict(raw, cc) {
+function findStaticDistrict(raw, cc, { strict = true } = {}) {
   const pack = MASTER_ADMIN_PACK[cc];
   if (!pack?.districts) return null;
-  const q = slugLower(raw);
-  const qNorm = normKey(raw);
+  const parts = String(raw || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const primaryRaw = parts[0] || String(raw || '').trim();
+  const stateQual = parts.slice(1).join(' ').trim();
+  const q = slugLower(primaryRaw);
+  const qNorm = normKey(primaryRaw);
+  const qQual = stateQual ? slugLower(stateQual) : '';
   for (const [k, info] of Object.entries(pack.districts)) {
     const kSlug = slugLower(k);
     const kNorm = normKey(k);
-    if (kSlug === q || kNorm === qNorm || slugLower(info.hq) === qNorm) {
+    if (qQual && info.state && !slugLower(info.state).includes(qQual) && slugLower(info.state) !== qQual) {
+      continue;
+    }
+    const matched = strict
+      ? (kSlug === q)
+      : (kSlug === q || kNorm === qNorm || slugLower(info.hq) === qNorm);
+    if (matched) {
       const exactFromState = (pack.states || [])
         .flatMap((s) => s.districts || [])
         .find((d) => slugLower(d) === kSlug);
@@ -98,8 +110,10 @@ function findStaticDistrict(raw, cc) {
     }
   }
   for (const st of pack.states || []) {
+    if (qQual && !slugLower(st.name).includes(qQual)) continue;
     for (const dName of st.districts || []) {
-      if (slugLower(dName) === q || normKey(dName) === qNorm) {
+      const matched = strict ? (slugLower(dName) === q) : (slugLower(dName) === q || normKey(dName) === qNorm);
+      if (matched) {
         return {
           key: dName.toLowerCase(),
           canonicalName: dName,
@@ -115,6 +129,32 @@ function findStaticDistrict(raw, cc) {
   return null;
 }
 
+function buildCityRejection(clean, cc, labels, parentList = []) {
+  const unique = [];
+  const seen = new Set();
+  for (const raw of parentList) {
+    const txt = String(raw || '').trim();
+    if (!txt) continue;
+    const k = txt.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    unique.push(txt);
+  }
+  const fallback = unique.length > 0
+    ? unique
+    : suggestMasterLocations(clean, cc, 4).map((s) => s.displayName || s.name);
+  const suggestedLocation = fallback[0] || '';
+  return {
+    ok: false,
+    code: 'CITY_NOT_ALLOWED_IN_MASTER',
+    rejectedInput: clean,
+    error: `Master Edition supports ${labels.level2} & ${labels.level1} sweeps only — standalone cities/towns like "${clean}" run in Client Edition.${suggestedLocation ? ` Try ${suggestedLocation}.` : ''}`,
+    suggestedLocation,
+    suggestions: fallback.slice(0, 6),
+    labels
+  };
+}
+
 async function validateMasterLocationAsync(rawLocation, countryCode = 'IN') {
   const cc = String(countryCode || 'IN').toUpperCase();
   const labels = getCountryAdminLabels(cc);
@@ -122,9 +162,28 @@ async function validateMasterLocationAsync(rawLocation, countryCode = 'IN') {
   if (!clean) {
     return {
       ok: false,
+      code: 'EMPTY_LOCATION',
       error: `Enter a ${labels.level2} or ${labels.level1} name.`,
-      suggestions: suggestMasterLocations('', cc)
+      suggestions: suggestMasterLocations('', cc, 6).map((s) => s.displayName || s.name),
+      labels
     };
+  }
+
+  // 0. Always reject PIN / ZIP / postcodes as Master target (suggest parent District)
+  const compactDigits = clean.replace(/\s+/g, '');
+  if (/^\d{4,6}$/.test(compactDigits) || /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i.test(clean)) {
+    const parents = [];
+    if (cc === 'IN' && /^\d{6}$/.test(compactDigits)) {
+      const pinHit = lookupIndiaPin(compactDigits);
+      if (pinHit?.district) parents.push(`${pinHit.district} District${pinHit.state ? `, ${pinHit.state}` : ''}`);
+      if (pinHit?.state) parents.push(pinHit.state);
+    }
+    return buildCityRejection(clean, cc, labels, parents);
+  }
+
+  // Explicitly catch NYC / "New York City" so it doesn't silently match NY State as a city request
+  if (/^(new york city|nyc)$/i.test(clean)) {
+    return buildCityRejection(clean, cc, labels, ['New York County, New York', 'New York']);
   }
 
   const staticState = findStaticState(clean, cc);
@@ -139,7 +198,7 @@ async function validateMasterLocationAsync(rawLocation, countryCode = 'IN') {
     };
   }
 
-  const staticDist = findStaticDistrict(clean, cc);
+  const staticDist = findStaticDistrict(clean, cc, { strict: true });
   if (staticDist) {
     return {
       ok: true,
@@ -153,65 +212,65 @@ async function validateMasterLocationAsync(rawLocation, countryCode = 'IN') {
     };
   }
 
-  // Offline 5-country GeoNames index for all states and 3,271+ districts (works on Railway too)
-  const p5Admin = findAdminInPlaces5(clean, cc);
-  if (p5Admin) {
-    return {
-      ok: true,
-      ...p5Admin,
-      labels
-    };
+  // Reject bare HQ / city / town inputs before loose places5 lookup when no admin suffix is present
+  const barePart = clean.split(',')[0].trim();
+  const hasAdminSuffix = Boolean(labels.districtSuffixRe?.test(barePart));
+  const staticParentFirst = !hasAdminSuffix ? findParentTerritoryForCity(barePart, cc) : null;
+  if (staticParentFirst?.label) {
+    return buildCityRejection(clean, cc, labels, [staticParentFirst.label, staticParentFirst.stateName].filter(Boolean));
   }
 
-  // Offline 6-digit Indian Postal PIN resolution -> parent District
-  const pinDigits = clean.replace(/\s+/g, '');
-  if (cc === 'IN' && /^\d{6}$/.test(pinDigits)) {
-    const pinHit = lookupIndiaPin(pinDigits);
-    if (pinHit && (pinHit.district || pinHit.state)) {
-      const distName = pinHit.district ? `${pinHit.district} District` : `${pinHit.state}`;
-      return {
-        ok: true,
-        scope: 'district',
-        country: 'IN',
-        canonicalName: distName,
-        districtName: distName,
-        stateName: pinHit.state || '',
-        hqCity: pinHit.area || pinHit.district || pinHit.state,
-        center: { lat: pinHit.lat, lng: pinHit.lng },
-        postalCode: pinDigits,
-        labels
-      };
+  // Strict offline GeoNames check: matches exact canonical States or canonical Districts/Counties/LGAs only
+  const p5Strict = findAdminInPlaces5(clean, cc, { strict: true });
+  if (p5Strict) {
+    const p5NameNorm = slugLower(p5Strict.districtName || p5Strict.canonicalName || '');
+    const p5HqNorm = slugLower(p5Strict.hqCity || '');
+    if (p5Strict.scope === 'district' && !hasAdminSuffix && p5HqNorm && p5HqNorm === slugLower(barePart) && p5NameNorm === p5HqNorm) {
+      const distLabel = cc === 'IN' && !/\bdistrict\b/i.test(p5Strict.districtName)
+        ? `${p5Strict.districtName} District`
+        : p5Strict.districtName;
+      const suggested = p5Strict.stateName ? `${distLabel}, ${p5Strict.stateName}` : distLabel;
+      return buildCityRejection(clean, cc, labels, [suggested, p5Strict.stateName].filter(Boolean));
     }
-  }
-
-  // If caller passed a disambiguated "City, State" (e.g. "Troy, Michigan"), resolve parent County/District cleanly
-  const p5City = clean.includes(',') ? findPlaceCoords5(clean, cc) : null;
-  if (p5City?.district) {
     return {
       ok: true,
-      scope: 'district',
-      country: p5City.country || cc,
-      canonicalName: p5City.district,
-      districtName: p5City.district,
-      stateName: p5City.state || '',
-      hqCity: p5City.name,
-      center: { lat: p5City.lat, lng: p5City.lng },
+      ...p5Strict,
       labels
     };
   }
 
-  // Live check for international / uncovered districts or states via Nominatim
+  // Collect parent District/County/LGA hints when a user enters a bare city, HQ, or town
+  const hintedParents = [];
+  const staticParent = findParentTerritoryForCity(clean.split(',')[0].trim(), cc);
+  if (staticParent?.label) hintedParents.push(staticParent.label);
+  const p5City = findPlaceCoords5(clean, cc) || findPlaceCoords5(clean.split(',')[0].trim(), cc);
+  if (p5City?.district) {
+    hintedParents.push(p5City.state ? `${p5City.district}, ${p5City.state}` : p5City.district);
+  }
+  if (p5City?.state) hintedParents.push(p5City.state);
+  const p5LooseAdmin = findAdminInPlaces5(clean, cc, { strict: false });
+  if (p5LooseAdmin?.scope === 'district' && p5LooseAdmin.districtName) {
+    hintedParents.push(p5LooseAdmin.stateName ? `${p5LooseAdmin.districtName}, ${p5LooseAdmin.stateName}` : p5LooseAdmin.districtName);
+  }
+  if (hintedParents.length > 0 && !labels.districtSuffixRe?.test(clean)) {
+    return buildCityRejection(clean, cc, labels, hintedParents);
+  }
+
+  // Live check for international / uncovered districts or states via Nominatim (rejects city/town/suburb/village)
   const hits = await fetchNominatimAdmin(`${clean}, ${COUNTRY_NAMES[cc] || cc}`, cc);
   for (const h of hits) {
     const addType = String(h.addresstype || h.type || '').toLowerCase();
     const adminLevel = Number(h.extratags?.admin_level || 0);
-    if (addType === 'state' || addType === 'region' && adminLevel === 4 || (h.class === 'boundary' && adminLevel === 4)) {
+    if (['city', 'town', 'village', 'suburb', 'neighbourhood', 'hamlet', 'quarter', 'postcode'].includes(addType)) {
+      continue;
+    }
+    if (addType === 'state' || (addType === 'region' && adminLevel === 4) || (h.class === 'boundary' && adminLevel === 4)) {
       const stateName = h.name || h.address?.state || clean;
       return { ok: true, scope: 'state', country: cc, canonicalName: stateName, stateName, nominatimHit: h, labels };
     }
     if (
       addType === 'county' || addType === 'state_district' || addType === 'district' ||
-      addType === 'municipality' || addType === 'ceremonial_county' ||
+      addType === 'ceremonial_county' ||
       (h.class === 'boundary' && (adminLevel === 5 || adminLevel === 6))
     ) {
       const districtName = h.name || h.address?.state_district || h.address?.county || clean;
@@ -230,16 +289,12 @@ async function validateMasterLocationAsync(rawLocation, countryCode = 'IN') {
     }
   }
 
-  // Reject bare neighborhoods / micro-localities and hint parent District/State if known
   const firstHit = hits[0];
   const parentDistrict = firstHit?.address?.state_district || firstHit?.address?.county || '';
   const parentState = firstHit?.address?.state || '';
-  const hinted = [parentDistrict, parentState].filter(Boolean);
-  return {
-    ok: false,
-    error: `Master Fleet only accepts ${labels.level2} or ${labels.level1} searches. "${clean}" is not a recognized ${labels.level2} or ${labels.level1}.`,
-    suggestions: hinted.length > 0 ? hinted : suggestMasterLocations(clean, cc).slice(0, 6).map((s) => s.name)
-  };
+  if (parentDistrict) hintedParents.push(parentState ? `${parentDistrict}, ${parentState}` : parentDistrict);
+  if (parentState) hintedParents.push(parentState);
+  return buildCityRejection(clean, cc, labels, hintedParents);
 }
 
 function suggestMasterLocations(prefix = '', countryCode = 'IN', limit = 12) {
@@ -250,34 +305,53 @@ function suggestMasterLocations(prefix = '', countryCode = 'IN', limit = 12) {
   const out = [];
   const seen = new Set();
 
-  // 0. PIN code prefix matching for India (3-6 digits)
+  // 0. PIN code prefix matching for India (3-6 digits) -> promotes parent District ONLY (never raw PIN/town)
   const digits = String(prefix || '').replace(/\s+/g, '');
   if (cc === 'IN' && /^\d{3,6}$/.test(digits)) {
     const pinMatches = digits.length === 6 ? [lookupIndiaPin(digits)].filter(Boolean) : lookupIndiaPinPrefix(digits, limit);
     for (const pm of pinMatches) {
       const distName = pm.district ? `${pm.district} District` : pm.state;
-      const key = `pin:${pm.pin}`;
+      const key = `dist:${normKey(distName)}:${normKey(pm.state)}`;
       if (!seen.has(key)) {
         seen.add(key);
         out.push({
           name: distName,
-          displayName: `${distName}, ${pm.state} (${pm.pin})`,
-          city: pm.area || pm.district || pm.state,
+          displayName: `${distName}, ${pm.state}`,
           state: pm.state,
           stateName: pm.state,
           district: distName,
-          hqCity: pm.area || pm.district || pm.state,
-          postalCode: pm.pin,
           country: 'IN',
           scope: 'district',
           isDisambiguated: true,
           coordinates: { lat: pm.lat, lng: pm.lng },
-          badge: `PIN ${pm.pin} · IN`,
-          subtitle: `${pm.area || pm.district} · ${distName}, ${pm.state} · ${labels.level2} Sweep`
+          badge: `${labels.level2} · IN`,
+          subtitle: `Includes PIN ${pm.pin} (${pm.area || pm.district}) · ${distName}, ${pm.state}`
         });
       }
     }
     if (out.length > 0) return out.slice(0, limit);
+  }
+
+  // Promote parent District immediately when typing a known HQ, town, or mandal (without returning the city itself)
+  if (q.length >= 2) {
+    const parentHit = findParentTerritoryForCity(q, cc);
+    if (parentHit) {
+      const key = `dist:${normKey(parentHit.districtName)}:${normKey(parentHit.stateName)}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push({
+          name: parentHit.districtName,
+          displayName: parentHit.label,
+          state: parentHit.stateName,
+          stateName: parentHit.stateName,
+          district: parentHit.districtName,
+          country: cc,
+          scope: 'district',
+          badge: `${labels.level2} · ${cc}`,
+          subtitle: `Includes ${prefix.trim()} · Full ${parentHit.districtName} sweep`
+        });
+      }
+    }
   }
 
   for (const st of pack.states || []) {
@@ -297,9 +371,10 @@ function suggestMasterLocations(prefix = '', countryCode = 'IN', limit = 12) {
       }
     }
     for (const d of st.districts || []) {
-      const staticInfo = findStaticDistrict(d, cc);
+      const staticInfo = findStaticDistrict(d, cc, { strict: false });
       const hq = staticInfo?.hq || '';
-      if (!q || slugLower(d).includes(q) || slugLower(st.name).includes(q) || (hq && slugLower(hq).includes(q))) {
+      const inTowns = Array.isArray(staticInfo?.towns) && staticInfo.towns.some((t) => slugLower(t).includes(q));
+      if (!q || slugLower(d).includes(q) || slugLower(st.name).includes(q) || (hq && slugLower(hq).includes(q)) || inTowns) {
         const key = `dist:${normKey(d)}:${normKey(st.name)}`;
         if (!seen.has(key)) {
           seen.add(key);
@@ -311,7 +386,7 @@ function suggestMasterLocations(prefix = '', countryCode = 'IN', limit = 12) {
             country: cc,
             scope: 'district',
             badge: `${labels.level2} · ${cc}`,
-            subtitle: `${d}, ${st.name}${hq ? ` · HQ: ${hq}` : ''} · Towns & ${labels.level3}`
+            subtitle: `${d}, ${st.name}${hq ? ` (Includes ${hq})` : ''} · Towns & ${labels.level3}`
           });
         }
       }
@@ -331,14 +406,13 @@ function suggestMasterLocations(prefix = '', countryCode = 'IN', limit = 12) {
         name: item.name,
         displayName: item.displayName || item.name,
         stateName: item.stateName || item.name,
-        hqCity: item.hqCity || item.name,
         country: cc,
         scope: item.scope,
         coordinates: item.coordinates,
         badge: item.scope === 'state' ? labels.level1 : `${labels.level2} · ${cc}`,
         subtitle: item.scope === 'state'
           ? `${item.districtCount || 'All'} ${labels.level2}s · Full ${labels.level1} Sweep`
-          : `${item.name}, ${item.stateName}${item.hqCity ? ` · HQ: ${item.hqCity}` : ''} · Towns & ${labels.level3}`
+          : `${item.name}, ${item.stateName}${item.hqCity ? ` (Includes ${item.hqCity})` : ''} · Towns & ${labels.level3}`
       });
       if (out.length >= limit) break;
     }
@@ -350,7 +424,7 @@ function suggestMasterLocations(prefix = '', countryCode = 'IN', limit = 12) {
 async function buildDistrictPlan(districtMeta, cc, labels) {
   const distName = districtMeta.canonicalName || districtMeta.districtName;
   const hqCity = districtMeta.hqCity || districtMeta.hq || distName;
-  const staticDist = findStaticDistrict(distName, cc);
+  const staticDist = findStaticDistrict(distName, cc, { strict: false });
   const center = staticDist?.center || districtMeta.center || (districtMeta.nominatimHit
     ? { lat: Number(districtMeta.nominatimHit.lat), lng: Number(districtMeta.nominatimHit.lon) }
     : null);

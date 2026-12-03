@@ -199,13 +199,50 @@ function registerSiteConfigRoutes(app, { requireAdmin } = {}) {
     const uid = req.user.id || req.user.uid || '';
     const email = req.user.email || '';
     const b = req.body || {};
+    const plan = String(req.user.plan || 'starter').toLowerCase();
+    const isAdmin = req.user.role === 'admin' || req.user.role === 'superadmin';
+    const existingSelfKeys = siteConfigStore.listWorkspaceApiKeys(uid, email).filter((k) => k.createdBy === 'self');
+    const priorSelfScrapes = existingSelfKeys.reduce((sum, k) => sum + Number(k.scrapesUsed || 0), 0);
+
+    let apiTier = 'sandbox';
+    let quotaTotal = 2;
+    let maxRate = 30;
+    if (isAdmin || plan === 'premium_server' || plan === 'api_enterprise') {
+      apiTier = isAdmin ? 'admin' : 'enterprise';
+      quotaTotal = isAdmin ? null : 620;
+      maxRate = 240;
+    } else if (plan === 'enterprise' || plan === 'api_scale') {
+      apiTier = 'scale';
+      quotaTotal = 150;
+      maxRate = 120;
+    } else if (plan === 'api_builder') {
+      apiTier = 'builder';
+      quotaTotal = 50;
+      maxRate = 60;
+    } else if (plan === 'pro' || plan === 'professional') {
+      apiTier = 'pro';
+      quotaTotal = 10;
+      maxRate = 60;
+    }
+
+    const scrapeCredits = quotaTotal === null ? null : Math.max(0, quotaTotal - priorSelfScrapes);
+    if (scrapeCredits === 0 && !isAdmin) {
+      return res.status(402).json({
+        ok: false,
+        code: 'api_credits_exhausted',
+        error: 'Your workspace sandbox API credits (2 test scrapes) are already used. Upgrade to an API Builder / Scale plan or Pay-As-You-Go API Pack at /pricing?tab=api.'
+      });
+    }
+
     const created = siteConfigStore.createApiKey({
       label: String(b.label || 'Workspace Key').trim(),
       ownerEmail: email,
       ownerUserId: uid,
       editionScope: b.editionScope || 'both',
       createdBy: 'self',
-      rateLimitPerMin: Math.min(60, Math.max(5, Number(b.rateLimitPerMin) || 30))
+      apiTier,
+      scrapeCredits,
+      rateLimitPerMin: Math.min(maxRate, Math.max(5, Number(b.rateLimitPerMin) || 30))
     });
     res.status(201).json({ ok: true, ...created });
   });

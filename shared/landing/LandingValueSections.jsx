@@ -6,6 +6,7 @@ import {
 import LiquidButton from '../ui/LiquidButton';
 import BrowserExtensionStatus from './BrowserExtensionStatus';
 import PricingSection from './PricingSection';
+import WhiteVisualStories from './WhiteVisualStories';
 
 const STATS = [
   { value: '5', suffix: ' markets', label: 'Sovereign coverage' },
@@ -88,6 +89,7 @@ const CONTROLS = [
 ];
 
 export default function LandingValueSections({
+  country = 'IN',
   onOpenClient,
   onOpenMaster,
   onSignIn,
@@ -190,6 +192,8 @@ export default function LandingValueSections({
             <CheckCircle2 size={13} /> Same credentials everywhere · switch editions from the landing bar, the cockpit header, or your account menu.
           </p>
         </section>
+
+        <WhiteVisualStories country={country} onOpenClient={onOpenClient} onOpenMaster={onOpenMaster} />
 
         <BrowserExtensionStatus />
 

@@ -253,6 +253,88 @@ export const CITY_SCRAPE_PROOFS = [
   }
 ];
 
+export const API_PLANS = [
+  {
+    id: 'api_builder',
+    name: 'API Builder',
+    badge: 'CLIENT CITY API',
+    cadence: '/ month',
+    scrapesLabel: '50 Client City API Scrapes / mo',
+    rateLimitPerMin: 30,
+    concurrentJobs: 3,
+    editionScope: 'client',
+    blurb: 'Single-city micro-zone sweeps via REST API with CSV & Share Links',
+    points: [
+      '50 full City API scrapes / mo (unlimited leads per scrape)',
+      'GET /api/v1/zones · POST /api/v1/search · CSV / vCard export',
+      '30 req/min rate limit · 3 concurrent async jobs',
+      'Includes branded contacts.scraper.co.in Share API'
+    ],
+    prices: { IN: 4999, US: 69, GB: 55, AU: 105, AE: 249 }
+  },
+  {
+    id: 'api_scale',
+    name: 'API Scale (Client + Master)',
+    badge: 'MOST POPULAR',
+    popular: true,
+    cadence: '/ month',
+    scrapesLabel: '120 City + 30 District/State Scrapes',
+    rateLimitPerMin: 90,
+    concurrentJobs: 8,
+    editionScope: 'both',
+    blurb: 'Full Client + Master territory automation with SSE & CRM webhooks',
+    points: [
+      '120 Client City + 30 Master District/County/State scrapes / mo',
+      'Real-time SSE streams + HMAC-SHA256 signed webhooks',
+      'Auto-push leads into HubSpot, Zoho, Salesforce, n8n & Sheets',
+      '90 req/min rate limit · 8 concurrent jobs · Idempotency keys'
+    ],
+    prices: { IN: 14999, US: 199, GB: 159, AU: 299, AE: 729 }
+  },
+  {
+    id: 'api_enterprise',
+    name: 'API Enterprise Fleet',
+    badge: 'DEDICATED SERVER RAM',
+    cadence: '/ month',
+    scrapesLabel: '500 City + 120 District/State Scrapes',
+    rateLimitPerMin: 240,
+    concurrentJobs: 20,
+    editionScope: 'both',
+    blurb: 'Dedicated headless Server RAM pool for high-volume SaaS & data platforms',
+    points: [
+      '500 Client + 120 Master State/District scrapes on Server RAM',
+      '240 req/min throughput · 20 concurrent multi-engine jobs',
+      'Multi-key sub-accounts across all enabled countries',
+      'Priority queue SLA + Custom domain Contacts Portals'
+    ],
+    prices: { IN: 39999, US: 499, GB: 399, AU: 749, AE: 1849 }
+  }
+];
+
+export const API_CREDIT_PACKS = [
+  {
+    id: 'api_pack_25',
+    name: '25 API Scrapes Pack',
+    scrapes: 25,
+    badge: 'PAY AS YOU GO',
+    rateLimitPerMin: 60,
+    blurb: '25 full city or district API scrapes — valid 12 months',
+    points: ['Client City + Master District/State enabled', 'Full REST, SSE streaming & CSV/vCard exports', '60 req/min · Top up anytime without subscription'],
+    prices: { IN: 2499, US: 39, GB: 31, AU: 59, AE: 145 }
+  },
+  {
+    id: 'api_pack_100',
+    name: '100 API Agency Pack',
+    scrapes: 100,
+    badge: 'BEST API VALUE',
+    popular: true,
+    rateLimitPerMin: 120,
+    blurb: '100 full scrapes with HMAC webhooks & CRM auto-sync',
+    points: ['Client + Master Territory API enabled', '120 req/min + HMAC Webhooks + CRM Push API', 'Ideal for HubSpot/n8n/Zapier pipelines'],
+    prices: { IN: 7999, US: 119, GB: 95, AU: 179, AE: 439 }
+  }
+];
+
 export function getPlanPricing(countryCode = 'IN') {
   const raw = typeof countryCode === 'object' && countryCode !== null ? countryCode.country : countryCode;
   const cc = String(raw || 'IN').toUpperCase();

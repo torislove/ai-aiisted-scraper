@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Check, Zap, Globe2, Rocket, Building2, Tag, Cpu, ArrowRight, Server, Coins, Clock, MapPin } from 'lucide-react';
+import { Check, Zap, Globe2, Rocket, Building2, Tag, Cpu, ArrowRight, Server, Coins, Clock, MapPin, Code2 } from 'lucide-react';
 import { usePricingCountry } from '../hooks/usePricingCountry';
 import { useSiteConfig } from '../hooks/useSiteConfig';
-import { formatPlanPrice, PAY_PER_SCRAPE_PACKS, TIME_PASSES, CITY_SCRAPE_PROOFS } from '../data/pricingModels';
+import { formatPlanPrice, PAY_PER_SCRAPE_PACKS, TIME_PASSES, CITY_SCRAPE_PROOFS, API_PLANS, API_CREDIT_PACKS } from '../data/pricingModels';
 import { API_URL } from '../utils/apiConfig';
 import SingleScreenShell from '../ui/SingleScreenShell';
 import SeoHead from '../seo/SeoHead';
@@ -30,11 +30,12 @@ export default function PricingPage() {
   const location = useLocation();
   const { country, setCountry, pricing, markets } = usePricingCountry('IN');
   const { config } = useSiteConfig();
-  const [billingMode, setBillingMode] = useState('subscriptions'); // 'subscriptions' | 'passes' | 'scrapes' | 'proof'
+  const searchParams = new URLSearchParams(location.search || '');
+  const initialTab = searchParams.get('tab') === 'api' ? 'api' : 'subscriptions';
+  const [billingMode, setBillingMode] = useState(initialTab); // 'subscriptions' | 'passes' | 'scrapes' | 'api' | 'proof'
   const [annualBilling, setAnnualBilling] = useState(false);
   const [activatingTrial, setActivatingTrial] = useState(false);
 
-  const searchParams = new URLSearchParams(location.search || '');
   const isOnboarding = searchParams.get('onboarding') === '1';
   const isUpgrade = searchParams.get('upgrade') === '1' || searchParams.get('expired') === '1';
 
@@ -117,7 +118,7 @@ export default function PricingPage() {
   );
 
   const renderScrapeCards = (items, kind) => (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 14 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 245px), 1fr))', gap: 14 }}>
       {items.map((item) => {
         const rawAmount = Number(item.prices?.[country] ?? item.prices?.US ?? 0);
         const finalAmount = rawAmount > 0 && discountPct > 0 ? Math.max(1, Math.round(rawAmount * (1 - discountPct / 100))) : rawAmount;
@@ -188,12 +189,13 @@ export default function PricingPage() {
           </div>
         )}
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, flexShrink: 0 }}>
-          <div style={{ display: 'inline-flex', gap: 4, padding: 4, borderRadius: 11, background: '#ffffff', border: '1px solid #e2e8f0' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, flexShrink: 0, maxWidth: '100%' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, padding: 4, borderRadius: 11, background: '#ffffff', border: '1px solid #e2e8f0', maxWidth: '100%', boxSizing: 'border-box' }}>
             {[
               { id: 'subscriptions', label: 'Monthly Plans', icon: Server },
               { id: 'passes', label: 'Time Passes (1h / 5h / 1w)', icon: Clock },
               { id: 'scrapes', label: 'Pay-Per-Scrape Packs', icon: Coins },
+              { id: 'api', label: 'Developer API Plans', icon: Code2 },
               { id: 'proof', label: 'Real City Cost Proof', icon: MapPin }
             ].map((tab) => {
               const Icon = tab.icon;
@@ -228,11 +230,57 @@ export default function PricingPage() {
           </span>
         </div>
 
-        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: 2 }}>
+        <div style={{ flex: 1, minHeight: 0, minWidth: 0, overflowY: 'auto', overflowX: 'hidden', paddingRight: 2 }}>
           {billingMode === 'passes' && renderScrapeCards(timePasses, 'passes')}
           {billingMode === 'scrapes' && renderScrapeCards(scrapePacks, 'scrapes')}
+          {billingMode === 'api' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <div style={{ padding: '12px 16px', borderRadius: 14, background: '#ffffff', border: '1px solid #e2e8f0', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                <div style={{ minWidth: 0, flex: '1 1 240px' }}>
+                  <strong style={{ fontSize: 13.5, color: '#0b1220' }}>Scraper.co.in Developer API v1 — Per-Scrape Metering</strong>
+                  <div style={{ fontSize: 12, color: '#475569', marginTop: 2, wordBreak: 'break-word' }}>
+                    Call <code>POST /api/v1/search</code> (Client Cities) or <code>POST /api/v1/master/search</code> (Districts/Counties/States) · 1 Credit = full territory with unlimited contacts inside.
+                  </div>
+                </div>
+                <button type="button" onClick={() => navigate('/api-docs')} style={{ height: 34, padding: '0 13px', borderRadius: 9, border: '1px solid #0b1220', background: '#0b1220', color: '#ffffff', fontSize: 12, fontWeight: 750, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <Code2 size={14} color="#fbbf24" /> Open API Docs &amp; Playground
+                </button>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 245px), 1fr))', gap: 14 }}>
+                {API_PLANS.map((ap) => {
+                  const amt = Number(ap.prices?.[country] ?? ap.prices?.US ?? 0);
+                  return (
+                    <article key={ap.id} style={{ background: '#ffffff', border: ap.popular ? '2px solid #d97706' : '1px solid #e2e8f0', borderRadius: 16, padding: 18, display: 'flex', flexDirection: 'column', gap: 9 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ fontSize: 10, fontWeight: 800, padding: '2px 8px', borderRadius: 999, background: ap.popular ? '#d97706' : '#f1f5f9', color: ap.popular ? '#ffffff' : '#334155' }}>{ap.badge}</span>
+                        <span style={{ fontSize: 11, fontWeight: 700, color: '#0284c7' }}>{ap.rateLimitPerMin}/min · {ap.concurrentJobs} jobs</span>
+                      </div>
+                      <h2 style={{ margin: 0, fontSize: 16, fontWeight: 850, color: '#0b1220' }}>{ap.name}</h2>
+                      <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
+                        <span style={{ fontSize: 28, fontWeight: 900, color: '#0b1220' }}>{formatPlanPrice(amt, country)}</span>
+                        <span style={{ fontSize: 12, color: '#64748b' }}>{ap.cadence}</span>
+                      </div>
+                      <div style={{ fontSize: 12, fontWeight: 750, color: '#047857' }}>{ap.scrapesLabel}</div>
+                      <ul style={{ listStyle: 'none', padding: 0, margin: '4px 0 auto', display: 'flex', flexDirection: 'column', gap: 5 }}>
+                        {ap.points.map((pt) => (
+                          <li key={pt} style={{ display: 'flex', gap: 6, fontSize: 12, color: '#334155' }}>
+                            <Check size={14} color="#059669" style={{ flexShrink: 0, marginTop: 2 }} /> <span>{pt}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      <button type="button" onClick={() => navigate(`/signup?plan=${encodeURIComponent(ap.id)}&country=${encodeURIComponent(country)}`)} style={{ marginTop: 8, padding: '10px 14px', borderRadius: 10, border: 'none', background: ap.popular ? '#d97706' : '#0b1220', color: '#ffffff', fontSize: 12.5, fontWeight: 800, cursor: 'pointer' }}>
+                        Get {ap.name}
+                      </button>
+                    </article>
+                  );
+                })}
+              </div>
+              <div style={{ fontSize: 12.5, fontWeight: 800, color: '#0b1220', marginTop: 4 }}>Pay-As-You-Go API Scrape Credit Packs</div>
+              {renderScrapeCards(API_CREDIT_PACKS, 'scrapes')}
+            </div>
+          )}
           {billingMode === 'subscriptions' && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(245px, 1fr))', gap: 14 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 235px), 1fr))', gap: 14 }}>
               {adminPlans.map((plan) => {
                 const styleMeta = PLAN_STYLE[plan.id] || PLAN_STYLE.pro;
                 const Icon = styleMeta.icon;
@@ -290,7 +338,7 @@ export default function PricingPage() {
             </div>
           )}
           {billingMode === 'proof' && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 14 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 14 }}>
               {CITY_SCRAPE_PROOFS.map((proof) => (
                 <div key={proof.city} style={{ padding: 18, borderRadius: 16, background: '#ffffff', border: '1px solid #e2e8f0' }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>

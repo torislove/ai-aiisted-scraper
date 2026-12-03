@@ -9,6 +9,19 @@ import { FlagSphere } from '../ui/FlagChip';
  * fills the search pod so a first-time user never has to guess how to type.
  */
 
+const MASTER_SUGGESTIONS = [
+  { code: 'IN', text: 'Paint dealers in Guntur District', query: 'Paint Dealers', city: 'Guntur District, Andhra Pradesh', primary: true },
+  { code: 'IN', text: 'Hospitals in Telangana', query: 'Hospitals', city: 'Telangana' },
+  { code: 'US', text: 'Dental clinics in Travis County', query: 'Dental Clinics', city: 'Travis County, Texas', primary: true },
+  { code: 'US', text: 'Roofing contractors in Harris County', query: 'Roofing Contractors', city: 'Harris County, Texas' },
+  { code: 'GB', text: 'Private hospitals in Greater London', query: 'Private Hospitals', city: 'Greater London, England', primary: true },
+  { code: 'GB', text: 'Gas Safe engineers in Greater Manchester', query: 'Gas Safe Engineers', city: 'Greater Manchester, England' },
+  { code: 'AU', text: 'Physiotherapy in Greater Sydney', query: 'Physiotherapy Clinics', city: 'Greater Sydney, New South Wales', primary: true },
+  { code: 'AU', text: 'Solar installers in Victoria', query: 'Solar Installers', city: 'Victoria' },
+  { code: 'AE', text: 'Dental clinics in Dubai Emirate', query: 'Dental Clinics', city: 'Dubai Emirate, Dubai', primary: true },
+  { code: 'AE', text: 'Logistics in Abu Dhabi Region', query: 'Logistics Companies', city: 'Abu Dhabi Region, Abu Dhabi' }
+];
+
 const SUGGESTIONS = [
   { code: 'IN', text: 'Multi-speciality hospitals in Hyderabad', query: 'Hospitals', city: 'Hyderabad', primary: true },
   { code: 'IN', text: 'Dental clinics in Bengaluru', query: 'Dental Clinics', city: 'Bengaluru' },
@@ -59,10 +72,11 @@ function motionFor(index) {
   };
 }
 
-export default function QueryBubbles3D({ variant = 'stage', onPick, activeCountry = 'IN' }) {
+export default function QueryBubbles3D({ variant = 'stage', onPick, activeCountry = 'IN', edition = 'client' }) {
   const isRail = variant === 'rail';
   const stageRef = useRef(null);
-  const bubbles = isRail ? SUGGESTIONS.filter((item) => item.primary) : SUGGESTIONS;
+  const pool = edition === 'master' ? MASTER_SUGGESTIONS : SUGGESTIONS;
+  const bubbles = isRail ? pool.filter((item) => item.primary) : pool;
 
   // The whole field leans with the pointer, so the depth reads as one 3D space
   // instead of ten independently floating chips.
@@ -95,7 +109,7 @@ export default function QueryBubbles3D({ variant = 'stage', onPick, activeCountr
   }, [isRail]);
 
   const surprise = () => {
-    const pick = SUGGESTIONS[Math.floor(Math.random() * SUGGESTIONS.length)];
+    const pick = pool[Math.floor(Math.random() * pool.length)];
     onPick?.(pick);
   };
 
@@ -103,7 +117,7 @@ export default function QueryBubbles3D({ variant = 'stage', onPick, activeCountr
     <div
       ref={stageRef}
       className={`qb3d qb3d--${variant}`}
-      aria-label="Example searches across five markets"
+      aria-label={edition === 'master' ? 'Example district and state sweeps across five markets' : 'Example searches across five markets'}
     >
       {!isRail && (
         <button type="button" className="qb3d__hint" onClick={surprise}>
@@ -111,7 +125,7 @@ export default function QueryBubbles3D({ variant = 'stage', onPick, activeCountr
         </button>
       )}
       {bubbles.map((item) => {
-        const pos = STAGE[SUGGESTIONS.indexOf(item)] || STAGE[0];
+        const pos = STAGE[pool.indexOf(item)] || STAGE[0];
         const isActive = item.code === activeCountry;
         return (
           <button
@@ -123,7 +137,7 @@ export default function QueryBubbles3D({ variant = 'stage', onPick, activeCountr
               '--y': pos.y,
               '--z': `${pos.z}px`,
               '--s': pos.s,
-              ...motionFor(SUGGESTIONS.indexOf(item))
+              ...motionFor(pool.indexOf(item))
             }}
             onClick={() => onPick?.(item)}
             aria-label={`Try this search: ${item.text}`}

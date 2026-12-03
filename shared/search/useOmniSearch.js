@@ -11,7 +11,8 @@ import { getCountryByCode } from '../data/countries';
 import { buildSuggestionGroups } from './suggestionGroups';
 import { readRecentSearches, saveRecentSearch, clearRecentSearches } from './searchRecent';
 
-const RECENT_KEY = 'lp_recent_searches_v1';
+const RECENT_KEY_CLIENT = 'lp_recent_searches_v1';
+const RECENT_KEY_MASTER = 'lp_recent_searches_master_v1';
 const DEBOUNCE_MS = 90;
 const CACHE_TTL_MS = 60 * 1000;
 const CACHE_MAX = 80;
@@ -33,6 +34,7 @@ function cityMatches(meta, cityName) {
 }
 
 export default function useOmniSearch({
+  edition = 'client',
   query = '',
   city = '',
   country = 'IN',
@@ -42,6 +44,8 @@ export default function useOmniSearch({
   suggestFn,
   disabled = false
 } = {}) {
+  const isMaster = edition === 'master';
+  const recentStorageKey = isMaster ? RECENT_KEY_MASTER : RECENT_KEY_CLIENT;
   const [input, setInput] = useState(() => inputFor(query, city));
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -50,7 +54,7 @@ export default function useOmniSearch({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [noticeCountry, setNoticeCountry] = useState('');
-  const [recents, setRecents] = useState(() => readRecentSearches(country, RECENT_KEY));
+  const [recents, setRecents] = useState(() => readRecentSearches(country, recentStorageKey));
 
   const lastEmitRef = useRef({ q: query, c: city });
   const abortRef = useRef(null);
@@ -75,17 +79,18 @@ export default function useOmniSearch({
   }, [query, city]);
 
   useEffect(() => {
-    setRecents(readRecentSearches(country, RECENT_KEY));
-  }, [country]);
+    setRecents(readRecentSearches(country, recentStorageKey));
+  }, [country, recentStorageKey]);
 
   const recentGroups = useCallback(() => (
     buildSuggestionGroups({
       typed: '',
       city,
       country,
+      edition,
       recents: recentsRef.current
     }).groups
-  ), [city, country]);
+  ), [city, country, edition]);
 
   const runSuggest = useCallback(async (rawValue, cc) => {
     const value = String(rawValue || '').trim();
@@ -129,7 +134,9 @@ export default function useOmniSearch({
           country: effectiveCountry
         };
         setNoticeCountry(effectiveCountry);
-        setNotice(`Matches in ${mismatch.countryName || effectiveCountry} — pick a city to switch`.trim());
+        setNotice(isMaster
+          ? `Matches in ${mismatch.countryName || effectiveCountry} — pick a District or State to switch`
+          : `Matches in ${mismatch.countryName || effectiveCountry} — pick a city to switch`);
       } else {
         detectedMismatchRef.current = null;
         setNotice('');
@@ -143,7 +150,8 @@ export default function useOmniSearch({
         effectiveCountry,
         backend: data,
         idleFix: autoCorrectTypedQuery(value, { commitFinalToken: true }),
-        recents: recentsRef.current
+        recents: recentsRef.current,
+        edition
       });
 
       setGroups(built.groups);
@@ -197,7 +205,8 @@ export default function useOmniSearch({
       effectiveCountry: country,
       backend: null,
       idleFix: autoCorrectTypedQuery(value, { commitFinalToken: true }),
-      recents: recentsRef.current
+      recents: recentsRef.current,
+      edition
     });
     if (localPreview.groups.length) setGroups(localPreview.groups);
 
@@ -336,8 +345,8 @@ export default function useOmniSearch({
     setInput(`${finalQ} in ${finalC}`);
     setQuery?.(finalQ);
     setCity?.(finalC);
-    saveRecentSearch(effectiveCountry, finalQ, finalC, RECENT_KEY);
-    setRecents(readRecentSearches(effectiveCountry, RECENT_KEY));
+    saveRecentSearch(effectiveCountry, finalQ, finalC, recentStorageKey);
+    setRecents(readRecentSearches(effectiveCountry, recentStorageKey));
 
     const meta = locationMetaRef.current;
     if (meta && !cityMatches(meta, finalC)) locationMetaRef.current = null;
@@ -376,10 +385,10 @@ export default function useOmniSearch({
   }, [recentGroups, setCity, setQuery]);
 
   const clearRecents = useCallback(() => {
-    clearRecentSearches(country, RECENT_KEY);
+    clearRecentSearches(country, recentStorageKey);
     setRecents([]);
     setGroups([]);
-  }, [country]);
+  }, [country, recentStorageKey]);
 
   const activeItem = activeIndex >= 0 ? flatItems[activeIndex] : null;
 

@@ -1,8 +1,9 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import toast from 'react-hot-toast';
-import { Webhook, Plus, Send, CheckCircle2, Trash2, Activity, Zap, Layers, Eye, EyeOff, RefreshCw, Info, Copy } from 'lucide-react';
+import { Webhook, Plus, Send, CheckCircle2, Trash2, Activity, Zap, Layers, Eye, EyeOff, RefreshCw, Copy, ArrowRight, ShieldCheck, Clock } from 'lucide-react';
 import SingleScreenShell from '../ui/SingleScreenShell';
 import LiquidButton from '../ui/LiquidButton';
+import { CrmBrandLogo, ScraperHubLogo, CRM_VISUAL_META } from '../ui/CrmLogos';
 import { workspaceRequest } from '../utils/workspaceApi';
 
 const KEY_GUIDES = {
@@ -189,15 +190,16 @@ export default function CrmIntegrationsPage() {
 
   const selectedSpec = connectors.find((c) => c.id === selectedConnectorId) || {};
   const guide = KEY_GUIDES[selectedConnectorId] || KEY_GUIDES.custom_webhook;
+  const visual = CRM_VISUAL_META[selectedConnectorId] || CRM_VISUAL_META.custom_webhook;
 
   return (
     <SingleScreenShell
-      title="CRM & Webhook Sync"
-      subtitle="Connect HubSpot, Salesforce, Zoho, Pipedrive, Google Sheets, Zapier, n8n, or custom webhooks"
+      title="CRM & Webhook Integrations"
+      subtitle="Connect Scraper.co.in leads directly into HubSpot, Salesforce, Zoho, Pipedrive, Freshsales, LeadSquared, Google Sheets, Zapier/Make/n8n & HMAC Webhooks"
       badge={`${connections.length} connected`}
       headerRight={(
         <div style={{ display: 'inline-flex', padding: 3, borderRadius: 9, background: '#f8fafc', border: '1px solid #e2e8f0', gap: 3 }}>
-          {[['connect', '1. Setup Key & URL'], ['push', '2. Push Leads'], ['logs', `Delivery Logs (${logs.length})`]].map(([k, lbl]) => (
+          {[['connect', '1. Easy Setup'], ['push', '2. Push Folder'], ['logs', `Delivery Logs (${logs.length})`]].map(([k, lbl]) => (
             <button
               key={k}
               type="button"
@@ -213,38 +215,74 @@ export default function CrmIntegrationsPage() {
         </div>
       )}
     >
-      <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(265px, 330px) minmax(0, 1fr)', gap: 14 }}>
+      {/* Visual Storytelling Flow: How Scraper.co.in connects to your CRM */}
+      <div style={{ padding: '10px 14px', borderRadius: 14, background: '#ffffff', border: '1px solid #e2e8f0', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <ScraperHubLogo size={26} />
+          <span style={{ fontSize: 12, fontWeight: 800, color: '#0b1220' }}>Scraper.co.in Engine</span>
+          <ArrowRight size={13} color="#64748b" />
+          <span style={{ fontSize: 11, fontWeight: 750, padding: '3px 8px', borderRadius: 999, background: '#f8fafc', border: '1px solid #e2e8f0', color: '#334155' }}>
+            Normalized Phone · WhatsApp · Email · Source Tag
+          </span>
+          <ArrowRight size={13} color="#64748b" />
+          <CrmBrandLogo id={selectedConnectorId} size={26} />
+          <span style={{ fontSize: 12, fontWeight: 800, color: '#0b1220' }}>{visual.name}</span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 11, fontWeight: 750, padding: '3px 8px', borderRadius: 999, background: '#ecfdf5', color: '#047857', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <Clock size={11} /> Setup: {visual.setupTime}
+          </span>
+          <span style={{ fontSize: 11, fontWeight: 750, padding: '3px 8px', borderRadius: 999, background: '#fffbeb', color: '#b45309', border: '1px solid #fde68a' }}>
+            {visual.planText}
+          </span>
+        </div>
+      </div>
+
+      <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(275px, 340px) minmax(0, 1fr)', gap: 14 }}>
         <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 12, display: 'flex', flexDirection: 'column', gap: 9, minHeight: 0, overflowY: 'auto' }}>
-          <div style={{ fontSize: 11, fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Choose Platform</div>
-          <div style={{ display: 'grid', gap: 5 }}>
-            {connectors.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => pickConnector(c)}
-                style={{
-                  textAlign: 'left', padding: '7px 10px', borderRadius: 9, cursor: 'pointer',
-                  border: selectedConnectorId === c.id ? '1.5px solid #d97706' : '1px solid #e2e8f0',
-                  background: selectedConnectorId === c.id ? '#fffbeb' : '#ffffff',
-                  display: 'flex', alignItems: 'center', justifyContent: 'space-between'
-                }}
-              >
-                <span style={{ fontSize: 12.5, fontWeight: 750, color: '#0b1220' }}>{c.name}</span>
-                <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 6px', borderRadius: 999, background: '#f1f5f9', color: '#475569' }}>{c.category}</span>
-              </button>
-            ))}
+          <div style={{ fontSize: 11, fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Pick Your CRM or Webhook</div>
+          <div style={{ display: 'grid', gap: 6 }}>
+            {connectors.map((c) => {
+              const cMeta = CRM_VISUAL_META[c.id] || CRM_VISUAL_META.custom_webhook;
+              const active = selectedConnectorId === c.id;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => pickConnector(c)}
+                  style={{
+                    textAlign: 'left', padding: '8px 10px', borderRadius: 10, cursor: 'pointer',
+                    border: active ? '1.5px solid #d97706' : '1px solid #e2e8f0',
+                    background: active ? '#fffbeb' : '#ffffff',
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8
+                  }}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+                    <CrmBrandLogo id={c.id} size={28} />
+                    <span style={{ minWidth: 0 }}>
+                      <span style={{ display: 'block', fontSize: 12.5, fontWeight: 800, color: '#0b1220' }}>{c.name}</span>
+                      <span style={{ display: 'block', fontSize: 10.5, color: '#64748b' }}>{cMeta.authBadge} · {cMeta.setupTime}</span>
+                    </span>
+                  </span>
+                  <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 6px', borderRadius: 999, background: '#f1f5f9', color: '#475569', flexShrink: 0 }}>{c.category}</span>
+                </button>
+              );
+            })}
           </div>
 
           <div style={{ fontSize: 11, fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', marginTop: 4 }}>Saved Connections ({connections.length})</div>
           {connections.length === 0 ? (
-            <div style={{ fontSize: 11.5, color: '#64748b', padding: 8, background: '#f8fafc', borderRadius: 9 }}>
-              None saved yet — configure one on the right.
+            <div style={{ fontSize: 11.5, color: '#64748b', padding: 10, background: '#f8fafc', borderRadius: 9, border: '1px dashed #cbd5e1' }}>
+              No CRM connected yet — follow the 3 quick steps on the right.
             </div>
           ) : connections.map((c) => (
             <div key={c.id} style={{ padding: '9px 10px', borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <b style={{ fontSize: 12 }}>{c.name}</b>
-                <span style={{ fontSize: 10, fontWeight: 700, color: '#047857' }}>{c.totalPushed || 0} synced</span>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                  <CrmBrandLogo id={c.connectorId || 'custom_webhook'} size={22} />
+                  <b style={{ fontSize: 12 }}>{c.name}</b>
+                </span>
+                <span style={{ fontSize: 10, fontWeight: 750, color: '#047857' }}>{c.totalPushed || 0} synced</span>
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button type="button" onClick={() => handleTest(c.id)} style={{ flex: 1, height: 26, borderRadius: 7, border: '1px solid #cbd5e1', background: '#ffffff', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>Test Ping</button>
@@ -257,17 +295,35 @@ export default function CrmIntegrationsPage() {
         <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 16, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
           {activeTab === 'connect' && (
             <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
-              <div style={{ padding: '10px 12px', borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0', fontSize: 12, color: '#334155', lineHeight: 1.5 }}>
-                <div style={{ fontWeight: 800, color: '#0b1220', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3 }}>
-                  <Info size={14} color="#d97706" /> How to get your {selectedSpec.name || 'Connector'} key &amp; URL
+              <div style={{ padding: '12px 14px', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0', fontSize: 12, color: '#334155', lineHeight: 1.5 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                    <CrmBrandLogo id={selectedConnectorId} size={32} />
+                    <div>
+                      <div style={{ fontWeight: 850, fontSize: 14, color: '#0b1220' }}>Connect {selectedSpec.name || visual.name} to Scraper.co.in</div>
+                      <div style={{ fontSize: 11.5, color: '#64748b' }}>{visual.tagline}</div>
+                    </div>
+                  </div>
+                  <span style={{ fontSize: 10.5, fontWeight: 800, padding: '3px 8px', borderRadius: 999, background: '#ffffff', border: '1px solid #cbd5e1', color: '#0b1220', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <ShieldCheck size={11} color="#059669" /> Tags source: Scraper.co.in
+                  </span>
                 </div>
-                <div><strong>Where to find it:</strong> {guide.where}</div>
-                <div style={{ color: '#475569' }}><strong>Note:</strong> {guide.needs}</div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, marginBottom: 8 }}>
+                  {(visual.steps || []).map((stepText, idx) => (
+                    <div key={stepText} style={{ padding: '8px 9px', borderRadius: 9, background: '#ffffff', border: '1px solid #e2e8f0', fontSize: 11, lineHeight: 1.4 }}>
+                      <strong style={{ color: '#d97706', display: 'block', marginBottom: 2 }}>Step {idx + 1}</strong>
+                      <span>{stepText}</span>
+                    </div>
+                  ))}
+                </div>
+                <div style={{ fontSize: 11.5, color: '#475569' }}>
+                  <strong>Quick Tip:</strong> {guide.where} · <em>{guide.needs}</em>
+                </div>
                 {guide.snippet && (
-                  <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <code style={{ flex: 1, fontSize: 10.5, padding: '5px 8px', borderRadius: 6, background: '#0f172a', color: '#e2e8f0', overflowX: 'auto', whiteSpace: 'nowrap' }}>{guide.snippet}</code>
-                    <button type="button" onClick={() => { navigator.clipboard?.writeText(guide.snippet); toast.success('Apps Script copied.'); }} style={{ height: 26, padding: '0 8px', borderRadius: 6, border: '1px solid #cbd5e1', background: '#ffffff', fontSize: 11, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                      <Copy size={11} /> Copy
+                  <div style={{ marginTop: 7, display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <code style={{ flex: 1, fontSize: 10.5, padding: '6px 9px', borderRadius: 7, background: '#ffffff', border: '1px solid #cbd5e1', color: '#0b1220', overflowX: 'auto', whiteSpace: 'nowrap' }}>{guide.snippet}</code>
+                    <button type="button" onClick={() => { navigator.clipboard?.writeText(guide.snippet); toast.success('Apps Script copied.'); }} style={{ height: 28, padding: '0 9px', borderRadius: 7, border: '1px solid #cbd5e1', background: '#0b1220', color: '#ffffff', fontSize: 11, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <Copy size={11} /> Copy Script
                     </button>
                   </div>
                 )}

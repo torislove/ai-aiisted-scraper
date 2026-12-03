@@ -1,0 +1,105 @@
+/* White Precision visual story layout tokens (zero dark clutter, zero indigo/violet) */
+.wp-story-section {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 18px;
+  padding: 24px;
+  box-shadow: 0 8px 26px -18px rgba(15, 23, 42, 0.14);
+}
+
+.wp-flow-track {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.wp-flow-step {
+  position: relative;
+  padding: 16px;
+  border-radius: 14px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  transition: border-color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+}
+
+.wp-flow-step:hover {
+  border-color: #d97706;
+  background: #ffffff;
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px -16px rgba(15, 23, 42, 0.18);
+}
+
+.wp-diff-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.wp-diff-card {
+  border-radius: 16px;
+  padding: 20px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wp-diff-card--client {
+  border-color: #fde68a;
+  background: linear-gradient(180deg, #fffdf7 0%, #ffffff 42%);
+}
+
+.wp-diff-card--master {
+  border-color: #bae6fd;
+  background: linear-gradient(180deg, #f4faff 0%, #ffffff 42%);
+}
+
+.wp-crm-wall {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.wp-crm-tile {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: #0b1220;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.wp-crm-tile:hover {
+  border-color: #d97706;
+  box-shadow: 0 6px 18px -12px rgba(15, 23, 42, 0.2);
+}
+
+.wp-share-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 16px;
+  align-items: stretch;
+  margin-top: 16px;
+}
+
+@media (max-width: 900px) {
+  .wp-flow-track,
+  .wp-diff-grid,
+  .wp-share-preview {
+    grid-template-columns: 1fr;
+  }
+  .wp-story-section {
+    padding: 16px;
+  }
+}

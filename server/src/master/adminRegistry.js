@@ -7,17 +7,105 @@
  */
 
 const COUNTRY_ADMIN_LABELS = {
-  IN: { level1: 'State / UT', level2: 'District', level3: 'Mandal / Taluk & Town', districtSuffixRe: /\b(district|dist\.?|zilla)\b/i },
-  US: { level1: 'State', level2: 'County / Borough', level3: 'Township / City / CDP', districtSuffixRe: /\b(county|parish|borough)\b/i },
-  GB: { level1: 'Nation / Region', level2: 'County / Metro Borough', level3: 'Borough / Market Town / Parish', districtSuffixRe: /\b(county|shire|borough|greater\s+\w+)\b/i },
-  AU: { level1: 'State / Territory', level2: 'Region / LGA', level3: 'Suburb / Town / Shire', districtSuffixRe: /\b(shire|lga|region|council|city\s+of)\b/i },
-  AE: { level1: 'Emirate', level2: 'Emirate / Region', level3: 'Sector / Town / Community', districtSuffixRe: /\b(emirate|region|municipality)\b/i },
-  CA: { level1: 'Province / Territory', level2: 'Regional Municipality / Metro', level3: 'Borough / Neighbourhood / Town', districtSuffixRe: /\b(region|municipality|county|metro|district)\b/i },
-  DE: { level1: 'Bundesland', level2: 'Bezirk / Landkreis', level3: 'Stadtteil / Ortsteil / Gemeinde', districtSuffixRe: /\b(bezirk|landkreis|kreis|region)\b/i },
-  FR: { level1: 'Région', level2: 'Département / Métropole', level3: 'Arrondissement / Commune', districtSuffixRe: /\b(département|departement|métropole|metropole|arrondissement)\b/i },
-  IE: { level1: 'Province', level2: 'County / City Council', level3: 'Town / Electoral Area / Suburb', districtSuffixRe: /\b(county|city|borough)\b/i },
-  NZ: { level1: 'Region', level2: 'Territorial Authority / District', level3: 'Suburb / Town / Ward', districtSuffixRe: /\b(region|district|city)\b/i },
-  SG: { level1: 'Region', level2: 'Planning Area / CDC', level3: 'Subzone / Estate / Town', districtSuffixRe: /\b(region|district|area|cdc)\b/i }
+  IN: {
+    level1: 'State / UT',
+    level2: 'District',
+    level3: 'Mandal / Taluk & Town',
+    scopeText: 'State / UT · District',
+    exampleLevel1: 'Andhra Pradesh',
+    exampleLevel2: 'Guntur District',
+    districtSuffixRe: /\b(district|dist\.?|zilla)\b/i
+  },
+  US: {
+    level1: 'State',
+    level2: 'County / Parish / Borough',
+    level3: 'Township / City / CDP',
+    scopeText: 'State · County / Parish',
+    exampleLevel1: 'Texas',
+    exampleLevel2: 'Harris County',
+    districtSuffixRe: /\b(county|parish|borough)\b/i
+  },
+  GB: {
+    level1: 'Nation / Region',
+    level2: 'County / Metro Borough / Unitary Authority',
+    level3: 'Borough / Market Town / Parish',
+    scopeText: 'Nation · County / Metro Borough',
+    exampleLevel1: 'England',
+    exampleLevel2: 'Greater Manchester',
+    districtSuffixRe: /\b(county|shire|borough|greater\s+\w+|unitary)\b/i
+  },
+  AU: {
+    level1: 'State / Territory',
+    level2: 'Region / LGA / Shire',
+    level3: 'Suburb / Town / Shire',
+    scopeText: 'State / Territory · Region / LGA',
+    exampleLevel1: 'New South Wales',
+    exampleLevel2: 'Greater Sydney',
+    districtSuffixRe: /\b(shire|lga|region|council|city\s+of|greater\s+\w+)\b/i
+  },
+  AE: {
+    level1: 'Emirate',
+    level2: 'Emirate / Administrative Region',
+    level3: 'Sector / Town / Community',
+    scopeText: 'Emirate · Administrative Region',
+    exampleLevel1: 'Dubai',
+    exampleLevel2: 'Abu Dhabi Region',
+    districtSuffixRe: /\b(emirate|region|municipality)\b/i
+  },
+  CA: {
+    level1: 'Province / Territory',
+    level2: 'Regional Municipality / Metro',
+    level3: 'Borough / Neighbourhood / Town',
+    scopeText: 'Province · Regional Municipality',
+    exampleLevel1: 'Ontario',
+    exampleLevel2: 'Greater Toronto Area',
+    districtSuffixRe: /\b(region|municipality|county|metro|district|division)\b/i
+  },
+  DE: {
+    level1: 'Bundesland',
+    level2: 'Landkreis / Bezirk',
+    level3: 'Stadtteil / Ortsteil / Gemeinde',
+    scopeText: 'Bundesland · Landkreis / Bezirk',
+    exampleLevel1: 'Bavaria',
+    exampleLevel2: 'Munich Region',
+    districtSuffixRe: /\b(bezirk|landkreis|kreis|region)\b/i
+  },
+  FR: {
+    level1: 'Région',
+    level2: 'Département / Métropole',
+    level3: 'Arrondissement / Commune',
+    scopeText: 'Région · Département / Métropole',
+    exampleLevel1: 'Île-de-France',
+    exampleLevel2: 'Paris',
+    districtSuffixRe: /\b(département|departement|métropole|metropole|arrondissement)\b/i
+  },
+  IE: {
+    level1: 'Province',
+    level2: 'County / City Council',
+    level3: 'Town / Electoral Area / Suburb',
+    scopeText: 'Province · County',
+    exampleLevel1: 'Leinster',
+    exampleLevel2: 'County Dublin',
+    districtSuffixRe: /\b(county|city|borough)\b/i
+  },
+  NZ: {
+    level1: 'Region',
+    level2: 'Territorial Authority / District',
+    level3: 'Suburb / Town / Ward',
+    scopeText: 'Region · District / Authority',
+    exampleLevel1: 'Auckland Region',
+    exampleLevel2: 'Auckland',
+    districtSuffixRe: /\b(region|district|city)\b/i
+  },
+  SG: {
+    level1: 'Region',
+    level2: 'Planning Area / CDC',
+    level3: 'Subzone / Estate / Town',
+    scopeText: 'Region · Planning Area',
+    exampleLevel1: 'Singapore',
+    exampleLevel2: 'Central Singapore',
+    districtSuffixRe: /\b(region|district|area|cdc)\b/i
+  }
 };
 
 const MASTER_ADMIN_PACK = {
@@ -212,8 +300,50 @@ function getCountryAdminLabels(cc = 'IN') {
   return COUNTRY_ADMIN_LABELS[String(cc || 'IN').toUpperCase()] || COUNTRY_ADMIN_LABELS.IN;
 }
 
+function normAdminToken(v = '') {
+  return String(v || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Reverse lookup from a city / town / mandal HQ name to its canonical Master Level 2 District/County/LGA.
+ * Never returns the city itself as valid Master territory — used strictly for rejection guidance & autocomplete promotion.
+ */
+function findParentTerritoryForCity(cityOrTown = '', cc = 'IN') {
+  const code = String(cc || 'IN').toUpperCase();
+  const pack = MASTER_ADMIN_PACK[code];
+  const q = normAdminToken(cityOrTown);
+  if (!pack?.districts || !q) return null;
+
+  for (const [key, info] of Object.entries(pack.districts)) {
+    const exactDist = (pack.states || []).flatMap((s) => s.districts || []).find((d) => normAdminToken(d) === normAdminToken(key));
+    const districtName = exactDist || key.replace(/\b\w/g, (m) => m.toUpperCase()).replace(/\bOf\b/g, 'of');
+    const hq = normAdminToken(info.hq);
+    const inTowns = Array.isArray(info.towns) && info.towns.some((t) => normAdminToken(t) === q);
+    const inMandals = Array.isArray(info.mandals) && info.mandals.some((m) => normAdminToken(m) === q);
+    if ((hq && hq === q) || inTowns || inMandals) {
+      return {
+        country: code,
+        districtName,
+        stateName: info.state || '',
+        hqCity: info.hq || '',
+        matchedCity: cityOrTown,
+        label: info.state && districtName.toLowerCase() !== info.state.toLowerCase()
+          ? `${districtName}, ${info.state}`
+          : districtName
+      };
+    }
+  }
+  return null;
+}
+
 module.exports = {
   COUNTRY_ADMIN_LABELS,
   MASTER_ADMIN_PACK,
-  getCountryAdminLabels
+  getCountryAdminLabels,
+  findParentTerritoryForCity
 };

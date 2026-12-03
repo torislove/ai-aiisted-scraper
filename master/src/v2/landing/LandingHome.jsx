@@ -63,7 +63,7 @@ export default function LandingHome() {
       customSearchBar={masterActive ? ({ query, setQuery, city, setCity, country, setCountry, launchCockpitSearch }) => (
         <MasterOmniSearchBar
           variant="hero"
-          ctaLabel="Find leads"
+          ctaLabel="Sweep territory"
           query={query}
           setQuery={setQuery}
           city={city}

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Search, LayoutDashboard, FolderArchive, Wifi, WifiOff, Menu, X, ArrowLeft, Home, Share2, Webhook, Code2 } from 'lucide-react';
+import { Search, FolderArchive, Wifi, WifiOff, Menu, X, ArrowLeft, Home, Share2, Webhook, Code2 } from 'lucide-react';
 import { Logo, StatusPill } from '../ui';
 import { formatNumber } from '../uiFormatters';
 import AccountMenu from './AccountMenu';
@@ -41,7 +41,6 @@ export default function CommandCenterHeader({
     setSwitchTarget(target);
   };
 
-  const isCockpitActive = !isHeroMode && (activeTab === 'cockpit' || activeTab === 'leads');
   const isFoldersActive = activeTab === 'runs' || activeTab === 'sessions';
   const countBadge = formatNumber(foldersCount || effectiveRuns?.length || 0);
   const goLandingSearch = () => {
@@ -128,27 +127,6 @@ export default function CommandCenterHeader({
               }}
             >
               <Search size={12} /> New Search
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab?.('leads')}
-              style={{
-                minHeight: 36,
-                flexShrink: 0,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                borderRadius: 8,
-                border: `1px solid ${isCockpitActive ? '#f59e0b' : 'transparent'}`,
-                background: isCockpitActive ? '#fffbeb' : 'transparent',
-                padding: '0 10px',
-                fontSize: 12,
-                fontWeight: 600,
-                color: '#0f172a',
-                cursor: 'pointer'
-              }}
-            >
-              <LayoutDashboard size={12} /> Cockpit
             </button>
             <button
               type="button"
@@ -244,6 +222,7 @@ export default function CommandCenterHeader({
             </button>
             <button
               type="button"
+              className="lp-home-btn"
               onClick={goLandingSearch}
               title="Go to Home Launchpad"
               aria-label="Go Home"
@@ -293,16 +272,6 @@ export default function CommandCenterHeader({
               justifySelf: 'center'
             }}
           >
-            <LiquidButton
-              size="sm"
-              variant="ghost"
-              icon={LayoutDashboard}
-              onClick={() => setActiveTab?.('leads')}
-              className={`is-nav-link${isCockpitActive ? ' is-active' : ''}`}
-              style={{ height: 36, padding: '0 14px', fontSize: 12, borderRadius: 9, flexShrink: 0 }}
-            >
-              Cockpit
-            </LiquidButton>
             <LiquidButton
               size="sm"
               variant="ghost"
