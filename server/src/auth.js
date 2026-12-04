@@ -16,6 +16,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { starterTrialFields, ensureStarterTrialFields, STARTER_CLIENT_SEARCHES, STARTER_MASTER_SAMPLES } = require('./services/planAccess');
+const deviceTrialLock = require('./services/deviceTrialLock');
 
 const IS_PROD = process.env.NODE_ENV === 'production';
 if (IS_PROD && !process.env.JWT_SECRET) {
@@ -364,8 +365,18 @@ function register({ name, email, password, company = '', plan = 'starter', remem
   const creditsByPlan = { starter: 5000, pro: 50000, enterprise: 500000 };
   const salt = crypto.randomBytes(16).toString('hex');
   const userId = `usr_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+  let trialFields = safePlan === 'starter' ? starterTrialFields() : {};
+  let deviceTrialBlocked = false;
+  if (safePlan === 'starter' && options.deviceMeta) {
+    const claim = deviceTrialLock.checkAndClaimFreeTrial(userId, options.deviceMeta);
+    if (!claim.allowed) {
+      deviceTrialBlocked = true;
+      trialFields = { ...trialFields, clientSearchesRemaining: 0, masterSampleSearchesRemaining: 0 };
+    }
+  }
   const newUser = {
-    ...(safePlan === 'starter' ? starterTrialFields() : {}),
+    ...trialFields,
+    ...(deviceTrialBlocked ? { deviceTrialBlocked: true } : {}),
     id: userId,
     name: String(name || cleanEmail.split('@')[0]).trim().slice(0, 80),
     email: cleanEmail,
@@ -484,7 +495,7 @@ function isFounderAdminEmail(email) {
   return FOUNDER_ADMIN_EMAILS.has(String(email || '').trim().toLowerCase());
 }
 
-async function loginWithFirebase({ idToken, name, company = '', plan = 'starter', remember = true }) {
+async function loginWithFirebase({ idToken, name, company = '', plan = 'starter', remember = true }, options = {}) {
   const payload = await verifyFirebaseIdToken(idToken);
   const email = String(payload.email || '').toLowerCase().trim();
   const displayName = String(payload.name || name || email.split('@')[0]).trim().slice(0, 80);
@@ -499,9 +510,20 @@ async function loginWithFirebase({ idToken, name, company = '', plan = 'starter'
   if (!user) {
     const safePlan = founderAdmin ? 'premium_server' : normalizePlanChoice(plan, false);
     const salt = crypto.randomBytes(16).toString('hex');
+    const newId = `usr_fb_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+    let trialFields = !founderAdmin && safePlan === 'starter' ? starterTrialFields() : starterTrialFields();
+    let deviceTrialBlocked = false;
+    if (!founderAdmin && safePlan === 'starter' && options.deviceMeta) {
+      const claim = deviceTrialLock.checkAndClaimFreeTrial(newId, options.deviceMeta);
+      if (!claim.allowed) {
+        deviceTrialBlocked = true;
+        trialFields = { ...trialFields, clientSearchesRemaining: 0, masterSampleSearchesRemaining: 0 };
+      }
+    }
     user = {
-      ...starterTrialFields(),
-      id: `usr_fb_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+      ...trialFields,
+      ...(deviceTrialBlocked ? { deviceTrialBlocked: true } : {}),
+      id: newId,
       name: displayName,
       email,
       username: uniqueUsername(email.split('@')[0]),
@@ -701,11 +723,9 @@ function reserveSearchAllowance(userId, { edition = 'client', idempotencyKey = '
   const bypass = user.role === 'admin' || user.role === 'superadmin' || (lane === 'master' && plan === 'enterprise') || (lane === 'client' && ['hourly', 'pro', 'enterprise'].includes(plan));
   if (!bypass) {
     if (plan !== 'starter') throw Object.assign(new Error(lane === 'master' ? 'Master execution requires an Enterprise plan.' : 'This plan is not active for Client searches.'), { statusCode: 403, reason: 'upgrade_required', upgradeRequired: true });
-    const expires = Date.parse(user.trialExpiresAt || '');
-    if (!Number.isFinite(expires) || expires <= Date.now()) throw Object.assign(new Error('Your 15-day Starter trial has expired. Request a plan to continue.'), { statusCode: 403, reason: 'trial_expired', upgradeRequired: true });
     const field = lane === 'master' ? 'masterSampleSearchesRemaining' : 'clientSearchesRemaining';
     remaining = Number.isFinite(Number(user[field])) ? Math.max(0, Number(user[field])) : (lane === 'master' ? STARTER_MASTER_SAMPLES : STARTER_CLIENT_SEARCHES);
-    if (remaining <= 0) throw Object.assign(new Error(lane === 'master' ? 'Your Starter Master sample allowance is exhausted.' : 'Your 5 Starter Client searches are used.'), { statusCode: 403, reason: lane === 'master' ? 'master_samples_exhausted' : 'client_searches_exhausted', upgradeRequired: true });
+    if (remaining <= 0) throw Object.assign(new Error(lane === 'master' ? 'Your 1 free Master scrape is used. Go with a plan to continue.' : 'Your 5 free Client city scrapes are used. Go with a plan to continue.'), { statusCode: 403, reason: lane === 'master' ? 'master_samples_exhausted' : 'client_searches_exhausted', upgradeRequired: true });
     user[field] = remaining - 1;
   }
   const reservation = { key, edition: lane, status: 'pending', createdAt: new Date().toISOString(), trial: remaining !== null };

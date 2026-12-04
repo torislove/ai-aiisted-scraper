@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { API_URL, BACKEND_URL, DIRECT_BACKEND_URL, SSE_STREAM_BASE } from '../apiConfig';
 import { getToken, withStreamToken, clearSession } from './auth';
+import { getDeviceHeaders } from '@shared/utils/deviceFingerprint';
 
 const client = axios.create({
   baseURL: API_URL,
@@ -23,6 +24,9 @@ client.interceptors.request.use(config => {
     // engine overwrites both headers from the token's claims.
     const token = getToken();
     if (token) config.headers.Authorization = `Bearer ${token}`;
+    const devHdr = getDeviceHeaders();
+    if (devHdr['x-device-id']) config.headers['x-device-id'] = devHdr['x-device-id'];
+    if (devHdr['x-system-sig']) config.headers['x-system-sig'] = devHdr['x-system-sig'];
     if (typeof document !== 'undefined' && document.documentElement?.dataset?.scraperExtension) {
       config.headers['x-scraper-extension'] = document.documentElement.dataset.scraperExtension;
     }
@@ -91,6 +95,7 @@ client.interceptors.response.use(
     }
     if (error?.response?.status === 401 && getToken()) {
       clearSession();
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('leadharvest:session_expired'));
     }
     markOffline(error);
     return Promise.reject(error);

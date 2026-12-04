@@ -9,6 +9,7 @@
 
 import { useEffect, useState } from 'react';
 import { API_URL, DIRECT_BACKEND_URL } from '../apiConfig';
+import { getDeviceHeaders } from '@shared/utils/deviceFingerprint';
 import { hydrateUnifiedSession } from '@shared/auth/unifiedSso';
 import {
   firebaseLogout,
@@ -148,6 +149,7 @@ async function request(path, options = {}) {
     ...options,
     headers: {
       'Content-Type': 'application/json',
+      ...getDeviceHeaders(),
       ...authHeaders(),
       ...(options.headers || {})
     }

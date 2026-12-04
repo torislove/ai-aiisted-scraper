@@ -192,9 +192,8 @@ function RequireAuth({ children }) {
   if (session?.token) {
     const u = session.user;
     const isAdminUser = u?.role === 'admin' || u?.role === 'superadmin';
-    const trialExpired = u?.plan === 'starter' && u?.trialExpiresAt && Date.parse(u.trialExpiresAt) <= nowMs;
-    if (!isAdminUser && (u?.planSelected === false || trialExpired)) {
-      return <Navigate to={`/pricing?onboarding=1${trialExpired ? '&expired=1' : ''}`} replace />;
+    if (!isAdminUser && u?.planSelected === false) {
+      return <Navigate to="/pricing?onboarding=1" replace />;
     }
     return children;
   }

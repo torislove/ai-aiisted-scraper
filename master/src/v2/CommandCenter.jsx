@@ -30,6 +30,7 @@ import { exportLeadsToVcf } from '../utils/whatsappCatalog';
 import { getSessions, deleteSession, deepEnrichVendor } from './api';
 import MasterOmniSearchBar from './components/MasterOmniSearchBar';
 import PromoTopBar from '@shared/search/PromoTopBar';
+import PlanExhaustedBanner from '@shared/components/PlanExhaustedBanner';
 import MobileBottomNav from '@shared/mobile/MobileBottomNav';
 import { openPublishContactsModal } from '@shared/ui/PublishContactsModal';
 
@@ -54,7 +55,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const [isFoldersModalOpen, setIsFoldersModalOpen] = useState(false);
   const [cockpitSearchOpen, setCockpitSearchOpen] = useState(false);
   const [activeSubcategories, setActiveSubcategories] = useState(undefined);
-  const [upgradeMessage, setUpgradeMessage] = useState('');
+  const [upgradeMessage, setUpgradeMessage] = useState(null);
 
   const hasExecutedRef = useRef(hasExecutedSearch);
   const scanningRef = useRef(false);
@@ -183,6 +184,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
         nextParams.delete('folderId');
         setSearchParams(nextParams, { replace: true });
       }
+      setUpgradeMessage(null);
       setHasExecutedSearch(true);
       const started = await stream.startSweep({
         query: qRun,
@@ -200,10 +202,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
     } catch (err) {
       pendingSweepResetRef.current = false;
       scanningRef.current = false;
-      if (err?.upgradeRequired) {
-        setUpgradeMessage(err.message || 'Master execution requires an Enterprise plan.');
-        return;
-      }
+      if (err?.upgradeRequired) { setUpgradeMessage({ message: err.message || 'Master free trial exhausted. Upgrade to continue.', reason: err.upgradeReason }); return; }
       toast.error(err?.message || 'Master Fleet accepts only District or State searches.');
     }
   }, [query, city, country, targetLeads, masterZones, stream, vault, scrapedFolders]);
@@ -234,6 +233,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       if (resumed?.sessionId) activeSessionIdRef.current = resumed.sessionId;
       toast.success('Resuming Master sweep…');
     } catch (err) {
+      if (err?.upgradeRequired) { setUpgradeMessage({ message: err.message, reason: err.upgradeReason }); return; }
       toast.error(err?.message || 'Failed to resume Master sweep.');
     }
   }, [query, city, country, targetLeads, masterZones, activeSubcategories, stream]);
@@ -301,12 +301,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
         onOpenFolders={() => setIsFoldersModalOpen(true)} foldersCount={scrapedFolders.folders.length}
       />
 
-      {upgradeMessage && (
-        <div style={{ margin: '12px 16px', padding: '14px 16px', borderRadius: 12, background: '#fff7ed', border: '1px solid #fed7aa', color: '#9a3412', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-          <span style={{ fontWeight: 600 }}>{upgradeMessage}</span>
-          <button type="button" onClick={() => setUpgradeMessage('')} style={{ border: 'none', background: 'transparent', color: '#9a3412', fontWeight: 700, cursor: 'pointer' }}>Dismiss</button>
-        </div>
-      )}
+      {upgradeMessage && <PlanExhaustedBanner message={upgradeMessage.message} reason={upgradeMessage.reason} onDismiss={() => setUpgradeMessage(null)} isMaster />}
       <main className="lp-cockpit-main lp-cockpit-main--master">
         <div className="lp-cockpit-split">
         <div className="lp-cockpit-left">

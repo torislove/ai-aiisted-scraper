@@ -52,8 +52,8 @@ const corsMiddleware = cors(buildCorsOptions());
 app.use(securityHeaders);
 app.use(corsMiddleware);
 app.options('*', corsMiddleware);
-app.use(express.json({ limit: '2mb' }));
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '16mb' }));
+app.use(express.urlencoded({ extended: true, limit: '16mb' }));
 
 if (typeof sse.registerActiveSessionResolver === 'function') {
   sse.registerActiveSessionResolver((sid) => orchestrator.getActiveSession(sid));
@@ -327,8 +327,12 @@ app.post('/api/auth/login', authRateLimiter, (req, res) => {
 
 app.post('/api/auth/register', authRateLimiter, (req, res) => {
   try {
-    const { name, email, password, company, remember } = req.body || {};
-    const result = auth.register({ name, email, password, company, remember, plan: 'starter' });
+    const { name, email, password, company, remember, deviceId, systemSig } = req.body || {};
+    const deviceMeta = {
+      deviceId: req.headers['x-device-id'] || deviceId,
+      systemSig: req.headers['x-system-sig'] || systemSig
+    };
+    const result = auth.register({ name, email, password, company, remember, plan: 'starter' }, { deviceMeta });
     setSessionCookie(res, req, result.token);
     res.json(result);
   } catch (err) {
@@ -338,7 +342,11 @@ app.post('/api/auth/register', authRateLimiter, (req, res) => {
 
 app.post('/api/auth/firebase', authRateLimiter, async (req, res) => {
   try {
-    const result = await auth.loginWithFirebase(req.body);
+    const deviceMeta = {
+      deviceId: req.headers['x-device-id'] || req.body?.deviceId,
+      systemSig: req.headers['x-system-sig'] || req.body?.systemSig
+    };
+    const result = await auth.loginWithFirebase(req.body, { deviceMeta });
     setSessionCookie(res, req, result.token);
     res.json(result);
   } catch (err) {
@@ -675,10 +683,14 @@ const handleStartScrape = async (req, res) => {
     const resumeRequested = Boolean(resumeSid || resumeFolderId);
     const usageKey = String(req.get('Idempotency-Key') || req.body?.idempotencyKey ||
       (resumeRequested ? `client-resume:${resumeFolderId || resumeSid}:${Number(startZoneIndex || 0)}` : '')).trim();
+    const deviceMeta = {
+      deviceId: req.headers['x-device-id'] || req.body?.deviceId,
+      systemSig: req.headers['x-system-sig'] || req.body?.systemSig
+    };
     const reservation = usageUser
       ? (resumeRequested
         ? searchUsage.reserveResume(usageUser, { edition: 'client', idempotencyKey: usageKey, sourceSessionId: resumeSid })
-        : searchUsage.reserve(usageUser, { edition: 'client', idempotencyKey: usageKey }))
+        : searchUsage.reserve(usageUser, { edition: 'client', idempotencyKey: usageKey, deviceMeta }))
       : null;
     if (reservation?.duplicate) {
       const prior = reservation.result || {};
@@ -1685,6 +1697,16 @@ app.ensureSidecarRunning = function ensureSidecarRunning() {
       autoBootLocalSidecar(sidecarUrl);
     });
 };
+
+// Structured JSON error handler prevents PayloadTooLargeError / malformed JSON from dropping responses into 502s
+app.use((err, req, res, next) => {
+  if (!err) return next();
+  if (err.type === 'entity.too.large' || err.status === 413) {
+    return res.status(413).json({ ok: false, success: false, error: 'Request payload too large. Try smaller batch chunks.' });
+  }
+  const status = Number(err.statusCode || err.status || 500);
+  return res.status(status).json({ ok: false, success: false, error: err.message || 'Server error' });
+});
 
 // Start server if executed directly
 if (require.main === module) {

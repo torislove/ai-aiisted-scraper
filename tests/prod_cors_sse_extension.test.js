@@ -96,10 +96,11 @@ test('searchUsage allows Client + Master simultaneously for all paid plans & tim
   const searchUsage = require('../server/src/services/searchUsage');
   const plans = ['hourly', 'sprint_5h', 'weekly', 'pro', 'enterprise', 'premium_server'];
   for (const plan of plans) {
+    const uid = `usr_${plan}_${Date.now()}`;
     const key = `test-${plan}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const resMaster = searchUsage.reserve({ id: `usr_${plan}`, role: 'user', plan }, { edition: 'master', idempotencyKey: key });
+    const resMaster = searchUsage.reserve({ id: uid, role: 'user', plan }, { edition: 'master', idempotencyKey: key });
     assert.strictEqual(resMaster.trial, false, `Expected ${plan} to be paid on Master`);
-    searchUsage.release(`usr_${plan}`, key);
+    searchUsage.release(uid, key);
   }
 });
 

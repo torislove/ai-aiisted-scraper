@@ -22,6 +22,7 @@ import { exportLeadsToVcf } from '../utils/whatsappCatalog';
 import { getSessions, deleteSession, deepEnrichVendor, deepEnrichBatch, suggestSearch } from './api';
 import OmniSearchBar from '@shared/search/OmniSearchBar';
 import PromoTopBar from '@shared/search/PromoTopBar';
+import PlanExhaustedBanner from '@shared/components/PlanExhaustedBanner';
 import MobileBottomNav from '@shared/mobile/MobileBottomNav';
 import { openPublishContactsModal } from '@shared/ui/PublishContactsModal';
 
@@ -48,6 +49,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const [loadingSessions, setLoadingSessions] = useState(false);
   const [isFoldersModalOpen, setIsFoldersModalOpen] = useState(false);
   const [cockpitSearchOpen, setCockpitSearchOpen] = useState(false);
+  const [upgradeState, setUpgradeState] = useState(null);
   const autoStartRef = useRef(false);
   const hasExecutedRef = useRef(hasExecutedSearch);
   const scanningRef = useRef(false);
@@ -182,6 +184,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
         setSearchParams(nextParams, { replace: true });
       }
       setHasExecutedSearch(true);
+      setUpgradeState(null);
       const started = await stream.startSweep({
         query: qRun, city: cRun, country: ccRun, strategy,
         zoneMode: zMode, selectedZones: chosenZones, subcategories: subs,
@@ -194,6 +197,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       toast.success(`Sweeping ${qRun} in ${cRun}…`);
     } catch (err) {
       pendingSweepResetRef.current = false;
+      if (err?.upgradeRequired) { setUpgradeState({ message: err.message, reason: err.upgradeReason }); return; }
       toast.error(err?.message || 'Failed to start sweep.');
     }
   }, [query, city, country, strategy, targetLeads, cityZones, stream, vault, scrapedFolders]);
@@ -254,7 +258,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       });
       if (resumed?.sessionId) activeSessionIdRef.current = resumed.sessionId;
       toast.success('Resuming sweep…');
-    } catch (_) { toast.error('Failed to resume sweep.'); }
+    } catch (err) { if (err?.upgradeRequired) setUpgradeState({ message: err.message, reason: err.upgradeReason }); else toast.error(err?.message || 'Failed to resume sweep.'); }
   }, [query, city, country, strategy, targetLeads, cityZones, activeSubcategories, stream]);
 
   const handleNewSearch = useCallback(() => {
@@ -310,6 +314,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       />
 
       <main className="lp-cockpit-main">
+        {upgradeState && <PlanExhaustedBanner message={upgradeState.message} reason={upgradeState.reason} onDismiss={() => setUpgradeState(null)} />}
         <div className="lp-cockpit-split">
         <div className="lp-cockpit-left">
           <div className="lp-cockpit-deck-classic">

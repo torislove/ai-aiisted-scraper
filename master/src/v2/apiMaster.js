@@ -6,7 +6,9 @@
 
 import axios from 'axios';
 import { API_URL, DIRECT_BACKEND_URL } from '../apiConfig';
-import { getToken } from './auth';
+import { getToken, clearSession } from './auth';
+import { getDeviceHeaders } from '@shared/utils/deviceFingerprint';
+import { extractSweepErrorInfo } from '@shared/components/PlanExhaustedBanner';
 import {
   getMasterLabels,
   localSuggestMasterLocations,
@@ -26,6 +28,9 @@ masterHttp.interceptors.request.use((config) => {
     if (key) config.headers['x-master-key'] = key;
     const token = getToken();
     if (token) config.headers.Authorization = `Bearer ${token}`;
+    const devHdr = getDeviceHeaders();
+    if (devHdr['x-device-id']) config.headers['x-device-id'] = devHdr['x-device-id'];
+    if (devHdr['x-system-sig']) config.headers['x-system-sig'] = devHdr['x-system-sig'];
   } catch (_) {}
   return config;
 });
@@ -101,14 +106,20 @@ export async function startMasterSweepApi(payload = {}) {
     return data;
   } catch (err) {
     const data = err?.response?.data || {};
-    if (data.upgradeRequired) {
-      const e = new Error(data.error || 'Master execution requires an Enterprise plan.');
+    const info = extractSweepErrorInfo(err, 'Failed to start Master sweep.');
+    if (info.isSessionExpired && getToken()) {
+      clearSession();
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('leadharvest:session_expired'));
+    }
+    if (info.upgradeRequired) {
+      const e = new Error(info.message || 'Master execution requires an Enterprise plan.');
       e.upgradeRequired = true;
-      e.upgradeReason = data.reason || 'upgrade_required';
+      e.upgradeReason = info.reason || 'upgrade_required';
+      e.status = info.status || 403;
       throw e;
     }
     if (err?.response?.status === 403) {
-      const e = new Error(data.error || 'Master execution is not permitted for this account.');
+      const e = new Error(info.message || 'Master execution is not permitted for this account.');
       e.status = 403;
       throw e;
     }
@@ -118,7 +129,10 @@ export async function startMasterSweepApi(payload = {}) {
       e.suggestions = data.suggestions || [];
       throw e;
     }
-    throw err;
+    const e = new Error(info.message);
+    e.status = info.status;
+    e.isSessionExpired = info.isSessionExpired;
+    throw e;
   }
 }
 

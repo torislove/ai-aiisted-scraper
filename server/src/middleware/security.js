@@ -180,7 +180,9 @@ function buildCorsOptions() {
       'x-scraper-edition',
       'x-scraper-source',
       'x-api-key',
-      'x-master-key'
+      'x-master-key',
+      'x-device-id',
+      'x-system-sig'
     ],
     optionsSuccessStatus: 204
   };

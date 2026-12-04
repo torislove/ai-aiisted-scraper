@@ -185,9 +185,13 @@ function registerMasterRoutes(app, orchestrator) {
         return res.status(400).json({ ok: false, error: 'A search idempotency key is required.' });
       }
       if (req.user) {
+        const deviceMeta = {
+          deviceId: req.headers['x-device-id'] || body?.deviceId,
+          systemSig: req.headers['x-system-sig'] || body?.systemSig
+        };
         reservation = isResume
           ? searchUsage.reserveResume(req.user, { edition: 'master', idempotencyKey: key, sourceSessionId: body.resumeSessionId || body.sessionId })
-          : searchUsage.reserve(req.user, { edition: 'master', idempotencyKey: key });
+          : searchUsage.reserve(req.user, { edition: 'master', idempotencyKey: key, deviceMeta });
         if (reservation.duplicate) {
           return res.json({ ...(reservation.result || {}), ok: true, sessionId: reservation.sessionId, runId: reservation.sessionId, duplicate: true, allowance: { edition: 'master', remaining: null, trial: reservation.trial, duplicate: true } });
         }

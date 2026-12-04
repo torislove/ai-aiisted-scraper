@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const Database = require('better-sqlite3');
 const { STARTER_CLIENT_SEARCHES, STARTER_MASTER_SAMPLES } = require('./planAccess');
+const deviceTrialLock = require('./deviceTrialLock');
 
 const root = process.env.STORAGE_ROOT
   ? path.resolve(process.env.STORAGE_ROOT, String(process.env.SANDBOX_USER_ID || 'default'), 'db')
@@ -135,7 +136,7 @@ function isStrictQuotaActive() {
 
 const PAID_PLANS = new Set(Object.keys(PAID_PLAN_SPECS));
 
-function reserve(user, { edition = 'client', idempotencyKey = '' } = {}) {
+function reserve(user, { edition = 'client', idempotencyKey = '', deviceMeta = null } = {}) {
   const userId = String(user?.id || user?.uid || '').trim();
   const lane = String(edition || 'client').toLowerCase() === 'master' ? 'master' : 'client';
   const key = String(idempotencyKey || '').trim().slice(0, 120);
@@ -149,9 +150,17 @@ function reserve(user, { edition = 'client', idempotencyKey = '' } = {}) {
   const paid = PAID_PLANS.has(plan) || localDevUnlimited;
   const trial = !admin && !paid;
   const strictPaid = !admin && !localDevUnlimited && PAID_PLANS.has(plan);
+  if (trial && deviceMeta) {
+    const claim = deviceTrialLock.checkAndClaimFreeTrial(userId, deviceMeta);
+    if (!claim.allowed) {
+      throw Object.assign(new Error('Free trial already used on this computer (one free trial account per system). Go with a paid plan to continue.'), {
+        statusCode: 403, reason: 'device_trial_exhausted', upgradeRequired: true
+      });
+    }
+  }
   const allowance = db.prepare('SELECT * FROM search_allowances WHERE user_id=?').get(userId);
   const start = Date.parse(user.trialStartedAt || allowance?.trial_started_at || now);
-  const expires = Date.parse(user.trialExpiresAt || allowance?.trial_expires_at || (Number.isFinite(start) ? start + 15 * 86400000 : NaN));
+  const expires = NaN;
 
   const transaction = db.transaction(() => {
     const prior = db.prepare('SELECT * FROM search_reservations WHERE user_id=? AND idempotency_key=?').get(userId, key);
@@ -176,24 +185,28 @@ function reserve(user, { edition = 'client', idempotencyKey = '' } = {}) {
     let remaining = null;
     if (trial) {
       const startedIso = Number.isFinite(start) ? new Date(start).toISOString() : now;
-      const expiresIso = Number.isFinite(expires) ? new Date(expires).toISOString() : '';
+      const expiresIso = '';
+      const userClientInit = user.deviceTrialBlocked ? 0 : countFromUser(user.clientSearchesRemaining, freeLimits.client);
+      const userMasterInit = user.deviceTrialBlocked ? 0 : countFromUser(user.masterSampleSearchesRemaining, freeLimits.master);
       db.prepare(`INSERT OR IGNORE INTO search_allowances
         (user_id, client_remaining, master_remaining, trial_started_at, trial_expires_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?)`)
-        .run(userId, countFromUser(user.clientSearchesRemaining, freeLimits.client),
-          countFromUser(user.masterSampleSearchesRemaining, freeLimits.master), startedIso, expiresIso, now);
+        .run(userId, userClientInit, userMasterInit, startedIso, expiresIso, now);
 
       const row = db.prepare('SELECT client_remaining, master_remaining FROM search_allowances WHERE user_id=?').get(userId);
       const field = lane === 'master' ? 'master_remaining' : 'client_remaining';
       const rawRem = Number(row?.[field]);
       remaining = Number.isFinite(rawRem) ? Math.max(0, Math.floor(rawRem)) : 0;
       if (remaining <= 0) {
-        const reason = lane === 'master' ? 'master_samples_exhausted' : 'client_searches_exhausted';
-        throw Object.assign(new Error(lane === 'master'
-          ? `Your ${freeLimits.master} free Master scrape(s) are used. Upgrade or apply a promo code to continue.`
-          : `Your ${freeLimits.client} free Client city scrapes are used. Upgrade or apply a promo code to continue.`), {
-          statusCode: 403, reason, upgradeRequired: true
-        });
+        const reason = user.deviceTrialBlocked
+          ? 'device_trial_exhausted'
+          : (lane === 'master' ? 'master_samples_exhausted' : 'client_searches_exhausted');
+        const msg = user.deviceTrialBlocked
+          ? 'Free trial already used on this computer (one free trial account per system). Go with a paid plan to continue.'
+          : (lane === 'master'
+            ? `Your ${freeLimits.master} free Master scrape(s) are used. Upgrade or apply a promo code to continue.`
+            : `Your ${freeLimits.client} free Client city scrapes are used. Upgrade or apply a promo code to continue.`);
+        throw Object.assign(new Error(msg), { statusCode: 403, reason, upgradeRequired: true });
       }
       db.prepare(`UPDATE search_allowances SET ${field}=?, updated_at=? WHERE user_id=?`).run(remaining - 1, now, userId);
     } else if (strictPaid) {
