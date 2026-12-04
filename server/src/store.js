@@ -67,12 +67,14 @@ function leadIsInActiveSession(lead) {
   return false;
 }
 
-function evictOverflowLeads() {
+function evictOverflowLeads(targetCapOverride = null) {
   if (!coldStore.isAvailable()) return 0;
-  const maxHot = getMaxHotLeads();
+  const maxHot = targetCapOverride > 0 ? Math.min(getMaxHotLeads(), targetCapOverride) : getMaxHotLeads();
   if (leadsById.size <= maxHot) return 0;
 
-  const targetEvict = Math.max(100, (leadsById.size - maxHot) + Math.min(200, Math.floor(maxHot * 0.15)));
+  const targetEvict = targetCapOverride > 0
+    ? (leadsById.size - maxHot)
+    : Math.max(100, (leadsById.size - maxHot) + Math.min(200, Math.floor(maxHot * 0.15)));
   const candidates = [];
 
   // Pass 1: evict cold leads from inactive/completed sessions first (oldest MRU order)
@@ -95,7 +97,7 @@ function evictOverflowLeads() {
   }
 
   if (candidates.length === 0) return 0;
-  const saved = coldStore.upsertMany(candidates);
+  const saved = coldStore.upsertMany(candidates, getAllDedupeKeys);
   if (saved > 0) {
     for (const lead of candidates) {
       leadsById.delete(lead.id);
@@ -624,17 +626,25 @@ function enqueueJournalWrite(lead) {
   } catch (_) { }
 }
 
-function writeAllLeadsChunkedSync(targetPath) {
+function writeHotOrAllLeadsChunkedSync(targetPath) {
   let fd = fs.openSync(targetPath, 'w');
   try {
     let buf = [];
-    forEachLead((l) => {
+    const emit = (l) => {
       buf.push(JSON.stringify(l));
       if (buf.length >= 200) {
         fs.writeSync(fd, buf.join('\n') + '\n', null, 'utf8');
         buf = [];
       }
-    });
+    };
+    if (coldStore.hasDbFile?.()) {
+      // Cold leads are durably stored in SQLite WAL; keep at most recent 200 hot leads in JSONL
+      // so startup journal replay stays < 0.5 MB instead of rewriting 25+ MB.
+      const hotArr = Array.from(leadsById.values());
+      for (const l of hotArr.slice(-200)) emit(l);
+    } else {
+      forEachLead(emit);
+    }
     if (buf.length > 0) {
       fs.writeSync(fd, buf.join('\n') + '\n', null, 'utf8');
     }
@@ -649,11 +659,15 @@ function flushSync() {
     if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
     pendingJournalLines.splice(0, pendingJournalLines.length);
     if (leadsById.size > 0 && (coldStore.hasDbFile?.() || leadsById.size > getMaxHotLeads())) {
-      coldStore.upsertMany(Array.from(leadsById.values()));
+      coldStore.upsertMany(Array.from(leadsById.values()), getAllDedupeKeys);
     }
     const tmp = `${JOURNAL_FILE}.${process.pid}.${Date.now()}.tmp`;
-    writeAllLeadsChunkedSync(tmp);
-    fs.renameSync(tmp, JOURNAL_FILE);
+    writeHotOrAllLeadsChunkedSync(tmp);
+    try {
+      fs.renameSync(tmp, JOURNAL_FILE);
+    } catch (_) {
+      try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch (__) { }
+    }
   } catch (_) { }
 }
 
@@ -668,8 +682,12 @@ function compactJournal() {
       // Drain any lines queued while waiting on previous append
       pendingJournalLines.splice(0, pendingJournalLines.length);
       const tmp = `${JOURNAL_FILE}.${process.pid}.${Date.now()}.tmp`;
-      writeAllLeadsChunkedSync(tmp);
-      fs.renameSync(tmp, JOURNAL_FILE);
+      writeHotOrAllLeadsChunkedSync(tmp);
+      try {
+        fs.renameSync(tmp, JOURNAL_FILE);
+      } catch (_) {
+        try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch (__) { }
+      }
     } catch (_) {
     } finally {
       isCompacting = false;
@@ -847,32 +865,118 @@ function ingestBootLead(lead, state) {
   }
 }
 
+function forEachJournalLineSync(filePath, onLine) {
+  const CHUNK_BYTES = 128 * 1024;
+  const buf = Buffer.allocUnsafe(CHUNK_BYTES);
+  const fd = fs.openSync(filePath, 'r');
+  let leftover = '';
+  try {
+    let bytesRead;
+    while ((bytesRead = fs.readSync(fd, buf, 0, CHUNK_BYTES, null)) > 0) {
+      const chunk = leftover + buf.toString('utf8', 0, bytesRead);
+      const lines = chunk.split('\n');
+      leftover = lines.pop() || '';
+      for (const line of lines) {
+        if (line.trim()) onLine(line);
+      }
+    }
+    if (leftover.trim()) onLine(leftover);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function cleanupStaleJournalTemps() {
+  try {
+    const cutoff = Date.now() - 5 * 60 * 1000;
+    for (const name of fs.readdirSync(DB_DIR)) {
+      if (!name.startsWith('vendors_journal.jsonl.') || !name.endsWith('.tmp')) continue;
+      const full = path.join(DB_DIR, name);
+      try {
+        const st = fs.statSync(full);
+        if (st.mtimeMs < cutoff) fs.unlinkSync(full);
+      } catch (_) { }
+    }
+  } catch (_) { }
+}
+
+function indexColdRowLightweight(row) {
+  if (!row || !row.id) return false;
+  let keys = null;
+  let sids = [];
+  try { keys = row.keys_json ? JSON.parse(row.keys_json) : null; } catch (_) { keys = null; }
+  if (!Array.isArray(keys)) return false;
+  try { sids = row.sids_json ? JSON.parse(row.sids_json) : []; } catch (_) { sids = []; }
+  for (const k of keys) {
+    dedupeIndex.set(k, row.id);
+  }
+  const cityKey = String(row.city || '').trim().toLowerCase();
+  if (cityKey) {
+    if (!cityIndex.has(cityKey)) cityIndex.set(cityKey, new Set());
+    cityIndex.get(cityKey).add(row.id);
+  }
+  if (Number.isFinite(row.lat) && Number.isFinite(row.lng) && (row.lat !== 0 || row.lng !== 0)) {
+    const k = geoBucketKey(row.lat, row.lng);
+    if (!geoBuckets.has(k)) geoBuckets.set(k, new Set());
+    geoBuckets.get(k).add(row.id);
+  }
+  for (const sid of sids) {
+    if (!sid) continue;
+    if (!sessionLeadsMap.has(sid)) sessionLeadsMap.set(sid, new Set());
+    sessionLeadsMap.get(sid).add(row.id);
+  }
+  return true;
+}
+
 function initStore() {
   try {
     if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
+    cleanupStaleJournalTemps();
     const state = { parsedCount: 0, scrubbedAny: false };
-    // 1. Hydrate indexes from durable SQLite cold storage first (keeps V8 heap capped)
-    for (const coldLead of coldStore.iterateAll()) {
-      ingestBootLead(coldLead, state);
+    let legacyColdNeedsBackfill = false;
+
+    // 1. Hydrate lightweight index structures directly from SQLite columns (< 20ms, zero full JSON bloat)
+    if (coldStore.hasDbFile?.()) {
+      for (const row of coldStore.iterateIndexRows()) {
+        if (!indexColdRowLightweight(row)) {
+          legacyColdNeedsBackfill = true;
+          const full = coldStore.getById(row.id);
+          if (full) ingestBootLead(full, state);
+        }
+      }
+      const hotRecent = coldStore.getRecentHot(Math.min(250, getMaxHotLeads()));
+      for (const hotLead of hotRecent) {
+        if (hotLead?.id) setHotLead(hotLead);
+      }
+      if (legacyColdNeedsBackfill) {
+        const allLegacy = [];
+        for (const row of coldStore.iterateAll()) allLegacy.push(row);
+        if (allLegacy.length > 0) coldStore.upsertMany(allLegacy, getAllDedupeKeys);
+      }
     }
-    // 2. Replay incremental JSONL journal writes on top
+
+    // 2. Stream JSONL journal incrementally (no giant 26MB readFileSync string allocation)
+    let journalSize = 0;
     if (fs.existsSync(JOURNAL_FILE)) {
-      const rawLines = fs.readFileSync(JOURNAL_FILE, 'utf8').split('\n');
-      for (const line of rawLines) {
-        if (!line.trim()) continue;
+      try { journalSize = fs.statSync(JOURNAL_FILE).size; } catch (_) { journalSize = 0; }
+      forEachJournalLineSync(JOURNAL_FILE, (line) => {
         try {
           ingestBootLead(JSON.parse(line), state);
         } catch (_) { }
-      }
+      });
     }
-    evictOverflowLeads();
+    if (coldStore.hasDbFile?.()) {
+      evictOverflowLeads(250);
+    } else {
+      evictOverflowLeads();
+    }
     const totalCount = sessionLeadsMap.size ? (() => {
       const uniq = new Set();
       for (const s of sessionLeadsMap.values()) for (const id of s) uniq.add(id);
       return Math.max(uniq.size, leadsById.size);
     })() : leadsById.size;
-    if (state.scrubbedAny || state.parsedCount > totalCount * 1.25) {
-      compactJournal();
+    if (journalSize > 1 * 1024 * 1024 || state.scrubbedAny || state.parsedCount > totalCount * 1.25) {
+      flushSync();
     }
   } catch (_) { }
 }
@@ -1117,7 +1221,7 @@ function deleteSession(sessionId) {
       if (!leadsById.has(id)) coldUpdates.push(lead);
       persistVendorUpdate(lead);
     }
-    if (coldUpdates.length > 0) coldStore.upsertMany(coldUpdates);
+    if (coldUpdates.length > 0) coldStore.upsertMany(coldUpdates, getAllDedupeKeys);
   }
   return true;
 }
@@ -1306,7 +1410,7 @@ function bindLeadsToSession(sessionId, leadIds = [], context = {}) {
       }
     }
   }
-  if (coldUpdates.length > 0) coldStore.upsertMany(coldUpdates);
+  if (coldUpdates.length > 0) coldStore.upsertMany(coldUpdates, getAllDedupeKeys);
   return added;
 }
 
@@ -1316,7 +1420,7 @@ function persistVendorUpdate(lead, { skipVaultSync = false } = {}) {
   if (leadsById.has(lead.id)) {
     setHotLead(lead);
   } else if (coldStore.isAvailable()) {
-    coldStore.upsertMany([lead]);
+    coldStore.upsertMany([lead], getAllDedupeKeys);
   }
   enqueueJournalWrite(lead);
   if (!skipVaultSync) adminVaultSync.enqueue(lead);
