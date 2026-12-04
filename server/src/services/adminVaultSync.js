@@ -8,6 +8,7 @@ function createAdminVaultSync({
   syncUrl = '',
   masterKey = '',
   originId = 'default',
+  autoSync = true,
   fetchImpl = globalThis.fetch,
   retryBaseMs = 1000,
   batchSize = 50
@@ -23,7 +24,7 @@ function createAdminVaultSync({
   let lastError = '';
   let lastSuccessAt = 0;
   let sequence = 0;
-  if (endpoint && !apiKey) lastError = 'MASTER_KEY is required for central Admin vault replication.';
+  if (autoSync && endpoint && !apiKey) lastError = 'MASTER_KEY is required for central Admin vault replication.';
 
   function keyFor(lead) {
     return `${origin}:${String(lead?.id || '')}`;
@@ -88,7 +89,7 @@ function createAdminVaultSync({
   }
 
   function enqueue(lead) {
-    if (!endpoint || !lead?.id || (!lead.name && !lead.title)) return false;
+    if (!autoSync || !endpoint || !lead?.id || (!lead.name && !lead.title)) return false;
     const key = keyFor(lead);
     const payload = { ...lead, sandboxOriginId: lead.sandboxOriginId || origin };
     const item = { key, lead: payload, version: ++sequence };
@@ -181,6 +182,7 @@ function createAdminVaultSync({
   function status() {
     return {
       configured: Boolean(endpoint && apiKey && typeof fetchImpl === 'function'),
+      autoSync: Boolean(autoSync),
       pending: pending.size,
       lastError,
       lastSuccessAt,
@@ -193,10 +195,60 @@ function createAdminVaultSync({
     timer = null;
   }
 
-  loadOutbox();
-  schedule(0);
+  if (autoSync) {
+    loadOutbox();
+    schedule(0);
+  }
 
   return { enqueue, enqueueExisting, flush, status, close };
 }
 
-module.exports = { createAdminVaultSync };
+async function pushBatchesDirect({
+  batchesIterable,
+  syncUrl = '',
+  masterKey = '',
+  bearerToken = '',
+  originId = 'default',
+  fetchImpl = globalThis.fetch,
+  paceMs = 25,
+  onBatch = null
+} = {}) {
+  const endpoint = String(syncUrl || '').trim().replace(/\/+$/, '');
+  const apiKey = String(masterKey || '').trim();
+  const token = String(bearerToken || '').trim();
+  if (!endpoint || (!apiKey && !token) || typeof fetchImpl !== 'function') {
+    throw new Error('syncUrl and either masterKey or bearerToken are required.');
+  }
+  const headers = { 'Content-Type': 'application/json' };
+  if (apiKey) headers['x-master-key'] = apiKey;
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  let batchesSent = 0;
+  let totalSent = 0;
+  let totalAccepted = 0;
+  for (const rawBatch of batchesIterable || []) {
+    const batch = Array.isArray(rawBatch)
+      ? rawBatch.filter((l) => l && (l.name || l.title)).map((l) => ({ ...l, sandboxOriginId: l.sandboxOriginId || originId }))
+      : [];
+    if (batch.length === 0) continue;
+    const response = await fetchImpl(`${endpoint}/api/admin/vault/ingest`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ leads: batch }),
+      signal: AbortSignal.timeout(20000)
+    });
+    let result = {};
+    try { result = await response.json(); } catch (_) {}
+    if (!response.ok || result.ok !== true) {
+      throw new Error(result.message || result.error || `Remote vault ingest returned HTTP ${response.status}`);
+    }
+    batchesSent += 1;
+    totalSent += batch.length;
+    totalAccepted += Number(result.ingested ?? batch.length);
+    if (typeof onBatch === 'function') onBatch({ batchesSent, totalSent, totalAccepted });
+    if (paceMs > 0) await new Promise((r) => setTimeout(r, paceMs));
+  }
+  return { ok: true, batchesSent, totalSent, totalAccepted };
+}
+
+module.exports = { createAdminVaultSync, pushBatchesDirect };

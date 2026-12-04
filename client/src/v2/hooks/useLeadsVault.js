@@ -414,7 +414,7 @@ export function useLeadsVault({ country = 'IN' } = {}) {
     }
     setCurrentPage(1);
     setSyncNonce((n) => n + 1);
-    if (ramPoolRef.current?.active && Array.isArray(list) && list.length >= 60) {
+    if (ramPoolRef.current?.active && Array.isArray(list) && list.length >= 10) {
       void ramPoolRef.current.dedupeBatch(deduped).then((workerClean) => {
         if (!mountedRef.current || !Array.isArray(workerClean) || !workerClean.length) return;
         const capped = cap && workerClean.length > cap ? workerClean.slice(0, cap) : workerClean;

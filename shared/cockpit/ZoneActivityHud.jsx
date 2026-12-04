@@ -23,8 +23,8 @@ export default function ZoneActivityHud({
   const totalUnits = Math.max(1, Number(activePoint?.totalZones || sweepProgress?.totalMandalsAcrossAll || zonesCount || 1));
   const rawStatus = String(sweepProgress?.status || activePoint?.status || '').toLowerCase();
   const autoStopped = Boolean(sweepProgress?.autoStopped || sweepProgress?.stopReason === 'target_reached');
-  const isComplete = !scanning && (rawStatus === 'complete' || rawStatus === 'completed' || rawStatus === 'target_reached');
   const doneUnitsRaw = Math.max(0, Number(sweepProgress?.overallCompletedMandals ?? activePoint?.completedZones ?? 0));
+  const isComplete = !scanning && (rawStatus === 'complete' || rawStatus === 'completed' || rawStatus === 'target_reached') && (autoStopped || totalUnits <= 1 || doneUnitsRaw >= totalUnits);
   const doneUnits = isComplete && !autoStopped ? totalUnits : Math.min(totalUnits, doneUnitsRaw);
   const percent = isComplete && !autoStopped
     ? 100

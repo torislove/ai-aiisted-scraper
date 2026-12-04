@@ -11,6 +11,7 @@ const sse = require('../sse');
 const searchUsage = require('../services/searchUsage');
 const crmService = require('../services/crmService');
 const { startMasterSweep } = require('../master/masterOrchestrator');
+const { pushBatchesDirect } = require('../services/adminVaultSync');
 const { safeContentDispositionFilename } = require('../middleware/security');
 
 function viewerId(req) {
@@ -94,7 +95,7 @@ function registerFolderRoutes(app, orchestrator) {
           duplicate: true
         });
       }
-      const nextZone = Math.min(Math.max(0, f.completedZones || 0), Math.max(0, (f.totalZones || 1) - 1));
+      const nextZone = folderStore.firstUncompletedZoneIndex(f);
       resumeKey = `${f.isMaster ? 'master' : 'client'}-resume:${f.id}:${nextZone}`;
       if (req.user) {
         reservation = searchUsage.reserveResume(req.user, {
@@ -190,7 +191,38 @@ function registerFolderRoutes(app, orchestrator) {
         try { orchestrator.vaultSync.enqueueExisting(leads); } catch (_) {}
       }
     }
-    res.json({ ok: true, totalFolders: folders.length, totalLeadsSynced });
+    if (typeof store.enqueueAllLeadsToVaultSync === 'function') {
+      try { store.enqueueAllLeadsToVaultSync(); } catch (_) {}
+    }
+    if (typeof store.flushAdminVaultSync === 'function') {
+      store.flushAdminVaultSync().catch(() => {});
+    }
+    res.json({ ok: true, totalFolders: folders.length, totalLeadsSynced, syncStatus: store.getAdminVaultSyncStatus?.() || null });
+  });
+
+  // Admin: On-demand cache-free streaming push directly from local store/SQLite to remote server & Admin Vault
+  app.post('/api/admin/vault/push-remote', async (req, res) => {
+    const isAdmin = req.user?.role === 'admin' || req.user?.role === 'superadmin';
+    if (!isAdmin) return res.status(403).json({ ok: false, error: 'Admin access required.' });
+    const targetUrl = String(req.body?.targetUrl || process.env.ADMIN_VAULT_SYNC_URL || '').trim();
+    const masterKey = String(req.body?.masterKey || process.env.MASTER_KEY || '').trim();
+    const bearerToken = String(req.body?.token || '').trim();
+    const batchSize = Math.max(10, Math.min(100, Number(req.body?.batchSize) || 50));
+    if (!targetUrl || (!masterKey && !bearerToken)) {
+      return res.status(400).json({ ok: false, error: 'targetUrl and either masterKey or token are required.' });
+    }
+    try {
+      const result = await pushBatchesDirect({
+        batchesIterable: store.iterateAllVendorsBatched(batchSize),
+        syncUrl: targetUrl,
+        masterKey,
+        bearerToken,
+        originId: process.env.SANDBOX_USER_ID || 'default'
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(502).json({ ok: false, error: err.message });
+    }
   });
 
   // Admin: Push leads from any Vault folder organically into an active session, saved CRM, or custom webhook

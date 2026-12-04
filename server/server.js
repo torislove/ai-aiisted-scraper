@@ -875,7 +875,7 @@ app.post('/api/scrape/resume', async (req, res) => {
       return res.status(403).json({ ok: false, error: 'This sweep belongs to another workspace.' });
     }
     countryRegistry.assertCountryEnabled(f.country || 'IN');
-    const nextZone = Math.min(Math.max(0, f.completedZones || 0), Math.max(0, (f.totalZones || 1) - 1));
+    const nextZone = folderStore.firstUncompletedZoneIndex(f);
     const lastRunSid = Array.isArray(f.sessionIds) && f.sessionIds.length ? f.sessionIds[f.sessionIds.length - 1] : undefined;
     const liveSess = lastRunSid ? orchestrator.getActiveSession(lastRunSid) : null;
     if (liveSess && liveSess.status === 'running') {
@@ -1704,11 +1704,23 @@ function autoBootLocalSidecar(sidecarUrl) {
     _spawnedSidecar = child;
     child.on('exit', () => { if (_spawnedSidecar === child) _spawnedSidecar = null; });
     console.log(`[Server] Auto-started Python TLS Sidecar on ${sidecarUrl}`);
-    const killSidecar = () => { if (_spawnedSidecar && !_spawnedSidecar.killed) { try { _spawnedSidecar.kill('SIGTERM'); } catch { /* ignore */ } } };
-    process.once('SIGINT', killSidecar);
-    process.once('SIGTERM', killSidecar);
-    if (process.platform === 'win32') process.once('SIGBREAK', killSidecar);
-    process.once('exit', killSidecar);
+    const flushAndExitCleanup = () => {
+      try {
+        for (const sess of orchestrator.activeSessions.values()) {
+          if (sess?.status === 'running') {
+            sess.status = 'stopped';
+            sess.stopReason = 'server_restarted';
+            folderStore.updateFolderProgress(sess.id, { completedZones: sess.completedSteps, status: 'stopped', stopReason: 'server_restarted', totalZones: sess.totalSteps });
+          }
+        }
+        folderStore.scheduleSave(true);
+      } catch (_) {}
+      if (_spawnedSidecar && !_spawnedSidecar.killed) { try { _spawnedSidecar.kill('SIGTERM'); } catch { /* ignore */ } }
+    };
+    process.once('SIGINT', flushAndExitCleanup);
+    process.once('SIGTERM', flushAndExitCleanup);
+    if (process.platform === 'win32') process.once('SIGBREAK', flushAndExitCleanup);
+    process.once('exit', flushAndExitCleanup);
   } catch (err) {
     console.warn('[Server] Could not auto-start TLS Sidecar:', err?.message || err);
   }

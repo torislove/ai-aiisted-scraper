@@ -48,34 +48,35 @@ function hasSerpResults(html) {
   return Boolean(html && (html.includes('b_algo') || html.includes('compTitle') || html.includes('result__a') || html.includes('w-gl__result')));
 }
 
-async function directFetchHtml(url, timeoutMs) {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const res = await fetch(url, {
-        headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8' },
-        signal: AbortSignal.timeout(timeoutMs)
-      });
-      if (res.ok) return await res.text();
-      if ((res.status === 429 || res.status >= 500) && attempt === 0) {
-        await new Promise((r) => setTimeout(r, 220 + Math.floor(Math.random() * 180)));
-        continue;
-      }
-      return '';
-    } catch (_) {
-      if (attempt === 1) return '';
-    }
-  }
-  return '';
+function combineAbort(timeoutMs, signal) {
+  const timer = AbortSignal.timeout(timeoutMs);
+  return signal ? AbortSignal.any([signal, timer]) : timer;
 }
 
-async function fetchViaTlsSidecar(url, timeoutMs) {
-  if (Date.now() < _tlsFallbackDownUntil) return '';
+const SERP_HOST_COOLDOWN = new Map();
+
+async function directFetchHtml(url, timeoutMs, signal) {
+  if (signal?.aborted) return '';
+  try {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8' },
+      signal: combineAbort(Math.min(4000, timeoutMs), signal)
+    });
+    if (res.ok) return await res.text();
+    return '';
+  } catch (_) {
+    return '';
+  }
+}
+
+async function fetchViaTlsSidecar(url, timeoutMs, signal) {
+  if (signal?.aborted || Date.now() < _tlsFallbackDownUntil) return '';
   try {
     const res = await fetch(`${SERP_SIDECAR}/fetch`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ url, timeout: Math.max(3, Math.ceil(timeoutMs / 1000)), unwrap: true }),
-      signal: AbortSignal.timeout(timeoutMs + 2500)
+      signal: combineAbort(Math.min(5000, timeoutMs + 1200), signal)
     });
     if (!res.ok) {
       if (res.status === 404) _tlsFallbackDownUntil = Date.now() + 300000;
@@ -88,34 +89,43 @@ async function fetchViaTlsSidecar(url, timeoutMs) {
   }
 }
 
-async function fetchWithRetry(url, timeoutMs = 8000) {
-  const direct = await directFetchHtml(url, Math.min(5000, timeoutMs));
-  if (hasSerpResults(direct)) return direct;
-  const viaTls = await fetchViaTlsSidecar(url, Math.min(9000, timeoutMs + 2000));
+async function fetchWithRetry(url, timeoutMs = 4000, signal = null) {
+  if (signal?.aborted) return '';
+  const direct = await directFetchHtml(url, Math.min(3500, timeoutMs), signal);
+  if (hasSerpResults(direct) || signal?.aborted) return direct;
+  const viaTls = await fetchViaTlsSidecar(url, Math.min(4500, timeoutMs + 1000), signal);
   if (hasSerpResults(viaTls)) return viaTls;
   return direct || viaTls;
 }
 
-async function fetchBingPage(query, page = 0) {
+async function fetchBingPage(query, page = 0, signal = null) {
+  if (signal?.aborted || (SERP_HOST_COOLDOWN.get('bing') || 0) > Date.now()) return '';
   const first = page * 10 + 1;
   const url = `https://www.bing.com/search?adlt=strict&q=${encodeURIComponent(query)}&first=${first}`;
-  return serpSemaphore.run(() => fetchWithRetry(url, 8000));
+  return serpSemaphore.run(() => fetchWithRetry(url, 4000, signal));
 }
 
-async function fetchYahooPage(query, page = 0) {
+async function fetchYahooPage(query, page = 0, signal = null) {
+  if (signal?.aborted || (SERP_HOST_COOLDOWN.get('yahoo') || 0) > Date.now()) return '';
   const b = page * 10 + 1;
   const url = `https://search.yahoo.com/search?p=${encodeURIComponent(query)}&b=${b}`;
-  return serpSemaphore.run(() => fetchWithRetry(url, 8000));
+  return serpSemaphore.run(() => fetchWithRetry(url, 4000, signal));
 }
 
-async function fetchDdgSerpPage(query) {
+async function fetchDdgSerpPage(query, signal = null) {
+  if (signal?.aborted || (SERP_HOST_COOLDOWN.get('ddg') || 0) > Date.now()) return '';
   const url = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
-  return serpSemaphore.run(() => fetchWithRetry(url, 7000));
+  const html = await serpSemaphore.run(() => fetchWithRetry(url, 3800, signal));
+  if (!html) SERP_HOST_COOLDOWN.set('ddg', Date.now() + 45000);
+  return html;
 }
 
-async function fetchDdgLiteSerpPage(query) {
+async function fetchDdgLiteSerpPage(query, signal = null) {
+  if (signal?.aborted || (SERP_HOST_COOLDOWN.get('ddglite') || 0) > Date.now()) return '';
   const url = `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`;
-  return serpSemaphore.run(() => fetchWithRetry(url, 7000));
+  const html = await serpSemaphore.run(() => fetchWithRetry(url, 3800, signal));
+  if (!html) SERP_HOST_COOLDOWN.set('ddglite', Date.now() + 45000);
+  return html;
 }
 
 function parseDdgLiteCards(html) {
@@ -143,9 +153,12 @@ function parseDdgLiteCards(html) {
   return items;
 }
 
-async function fetchStartpagePage(query, page = 0) {
+async function fetchStartpagePage(query, page = 0, signal = null) {
+  if (signal?.aborted || (SERP_HOST_COOLDOWN.get('startpage') || 0) > Date.now()) return '';
   const url = `https://www.startpage.com/sp/search?query=${encodeURIComponent(query)}&page=${page + 1}`;
-  return serpSemaphore.run(() => fetchWithRetry(url, 8000));
+  const html = await serpSemaphore.run(() => fetchWithRetry(url, 3800, signal));
+  if (!html) SERP_HOST_COOLDOWN.set('startpage', Date.now() + 45000);
+  return html;
 }
 
 function parseDdgCards(html) {
@@ -365,31 +378,31 @@ async function scrapeDeepWebSerp({
     queries.push(`${travelSites} ${cleanCat} ${quotedCity}`);
   }
 
+  const zoneBudgetSig = combineAbort(6000, signal);
+
   await Promise.all(
     queries.map(async (query) => {
       for (let page = 0; page < Math.max(1, maxPages); page++) {
-        if (signal?.aborted) break;
+        if (zoneBudgetSig.aborted) break;
         const [bingHtml, yahooHtml] = await Promise.all([
-          fetchBingPage(query, page),
-          fetchYahooPage(query, page)
+          fetchBingPage(query, page, zoneBudgetSig),
+          fetchYahooPage(query, page, zoneBudgetSig)
         ]);
         let leadsOut = cardsToLeads([...parseBingCards(bingHtml), ...parseYahooCards(yahooHtml)], category, city, country);
-        if (leadsOut.length === 0 && page === 0 && !signal?.aborted) {
-          const [ddgLiteHtml, ddgHtml, spHtml] = await Promise.all([
-            fetchDdgLiteSerpPage(query).catch(() => ''),
-            fetchDdgSerpPage(query).catch(() => ''),
-            fetchStartpagePage(query, page).catch(() => '')
+        if (leadsOut.length === 0 && page === 0 && !zoneBudgetSig.aborted) {
+          const [ddgLiteHtml, spHtml] = await Promise.all([
+            fetchDdgLiteSerpPage(query, zoneBudgetSig).catch(() => ''),
+            fetchStartpagePage(query, page, zoneBudgetSig).catch(() => '')
           ]);
           const fallbackCards = [
             ...parseDdgLiteCards(ddgLiteHtml),
-            ...parseDdgCards(ddgHtml),
             ...parseStartpageCards(spHtml)
           ];
           leadsOut = cardsToLeads(fallbackCards, category, city, country);
         }
         if (leadsOut.length === 0) break;
         for (const lead of leadsOut) {
-          if (signal?.aborted) break;
+          if (zoneBudgetSig.aborted) break;
           if (typeof onLead === 'function') onLead(lead);
         }
       }
@@ -397,18 +410,14 @@ async function scrapeDeepWebSerp({
   );
 }
 
-async function searchSerpCards(query, page = 0) {
-  const yahooHtml = await fetchYahooPage(query, page).catch(() => '');
+async function searchSerpCards(query, page = 0, signal = null) {
+  const yahooHtml = await fetchYahooPage(query, page, signal).catch(() => '');
   const yahooCards = parseYahooCards(yahooHtml);
   if (yahooCards.length > 0) {
     return yahooCards.map((c) => ({ ...c, url: unwrapSerpUrl(c.rawUrl) }));
   }
-  const [ddgLiteHtml, ddgHtml] = await Promise.all([
-    fetchDdgLiteSerpPage(query).catch(() => ''),
-    fetchDdgSerpPage(query).catch(() => '')
-  ]);
-  const rawCards = [...parseDdgLiteCards(ddgLiteHtml), ...parseDdgCards(ddgHtml)];
-  return rawCards.map((c) => ({ ...c, url: unwrapSerpUrl(c.rawUrl) }));
+  const ddgLiteHtml = await fetchDdgLiteSerpPage(query, signal).catch(() => '');
+  return parseDdgLiteCards(ddgLiteHtml).map((c) => ({ ...c, url: unwrapSerpUrl(c.rawUrl) }));
 }
 
 module.exports = {

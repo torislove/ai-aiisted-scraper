@@ -81,6 +81,16 @@ export function useMasterStream({ onVendorReceived, onActivePoint, onSweepFinish
           if (mountedRef.current && t) setTelemetry(t);
         } catch {}
       });
+      es.addEventListener('session_expired', (e) => {
+        try {
+          const info = JSON.parse(e.data || '{}');
+          if (startPendingRef.current) return;
+          if (!info.sessionId || activeSessionIdRef.current === String(info.sessionId)) {
+            activeSessionIdRef.current = '';
+            setActiveStreamSessionId('');
+          }
+        } catch (_) {}
+      });
       const acceptSessionEvent = (payload) => {
         const incomingId = String(payload?.sessionId || '').trim();
         if (!incomingId) return false;

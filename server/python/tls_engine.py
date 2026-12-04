@@ -475,12 +475,12 @@ def enrich_lead_dossier(name, locality, city, country="IN", website=""):
 
 
 class TLSEngineHandler(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.0"
+    protocol_version = "HTTP/1.1"
 
     def setup(self):
         super().setup()
         try:
-            self.request.settimeout(22.0)
+            self.request.settimeout(25.0)
         except Exception:
             pass
 
@@ -491,19 +491,28 @@ class TLSEngineHandler(BaseHTTPRequestHandler):
     def _send_json(self, status_code, data):
         try:
             body = json.dumps(data).encode('utf-8')
-            self.close_connection = True
+            req_conn = str(self.headers.get('Connection') or '').lower()
+            keep_alive = ('close' not in req_conn)
+            self.close_connection = not keep_alive
             self.send_response(status_code)
             self.send_header('Content-Type', 'application/json; charset=utf-8')
             self.send_header('Content-Length', str(len(body)))
-            self.send_header('Connection', 'close')
+            if keep_alive:
+                self.send_header('Connection', 'keep-alive')
+                self.send_header('Keep-Alive', 'timeout=30, max=200')
+            else:
+                self.send_header('Connection', 'close')
             self.send_header('Access-Control-Allow-Origin', '*')
             self.end_headers()
             self.wfile.write(body)
         except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError, OSError):
-            pass
+            self.close_connection = True
 
     def do_OPTIONS(self):
+        self.close_connection = True
         self.send_response(200)
+        self.send_header('Content-Length', '0')
+        self.send_header('Connection', 'close')
         self.send_header('Access-Control-Allow-Origin', '*')
         self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
         self.send_header('Access-Control-Allow-Headers', 'Content-Type')
@@ -614,7 +623,6 @@ class TLSEngineHandler(BaseHTTPRequestHandler):
                             break
 
                 combined_html = home_html or ""
-                from concurrent.futures import ThreadPoolExecutor
                 with ThreadPoolExecutor(max_workers=2) as pool:
                     for sub_html in pool.map(lambda u: _tls_get(u) if u else "", sub_urls[:2]):
                         if sub_html:
@@ -631,6 +639,42 @@ class TLSEngineHandler(BaseHTTPRequestHandler):
                     "contacts": {"emails": [], "phones": [], "whatsapp": "", "socials": {}},
                     "error": str(e)
                 })
+
+        # 3c. Batched Google Maps tbm=map Extractor (Parallel sidecar roundtrip per zone)
+        elif endpoint == '/scrape/gmap-batch':
+            queries = [str(q or '').strip() for q in (payload.get('queries') or []) if str(q or '').strip()]
+            if not queries:
+                self._send_json(400, {"error": "queries array is required", "leads": []})
+                return
+            lat = payload.get('lat')
+            lng = payload.get('lng')
+            country = payload.get('country', 'IN')
+            max_pages = int(payload.get('maxPages', 4) or 4)
+            sec_pages = int(payload.get('secondaryMaxPages', max_pages) or max_pages)
+            radius_m = int(payload.get('radius', 12000) or 12000)
+
+            def _run_gmap_item(idx_q):
+                idx, q = idx_q
+                pg = max_pages if idx <= 1 else min(max_pages, max(1, sec_pages))
+                items = scrape_gmap_paginated(q, lat=lat, lng=lng, country=country, max_pages=pg, radius_m=radius_m)
+                for it in items:
+                    it["_queryIndex"] = idx
+                return items
+
+            try:
+                all_leads = []
+                seen = set()
+                workers = min(4, len(queries))
+                with ThreadPoolExecutor(max_workers=workers) as pool:
+                    for batch in pool.map(_run_gmap_item, list(enumerate(queries))):
+                        for item in batch or []:
+                            k = item.get("placeId") or f"{item.get('name', '').lower()}::{(item.get('phone') or '')}"
+                            if k not in seen:
+                                seen.add(k)
+                                all_leads.append(item)
+                self._send_json(200, {"success": True, "count": len(all_leads), "leads": all_leads})
+            except Exception as e:
+                self._send_json(500, {"success": False, "error": str(e), "leads": []})
 
         # 3. Direct Google Maps tbm=map Parallel Paginator (All 11 Countries)
         elif endpoint == '/scrape/gmap':
@@ -721,6 +765,41 @@ class TLSEngineHandler(BaseHTTPRequestHandler):
                 self._send_json(200, {"success": True, "lead": enriched})
             except Exception as e:
                 self._send_json(500, {"success": False, "error": str(e)})
+
+        # 6b. Batched Country Directory Scrape (1 IPC roundtrip per zone for GB/AU/AE/US/IN)
+        elif endpoint == '/scrape/directory-batch':
+            jobs = payload.get('jobs') or []
+            if not isinstance(jobs, list) or not jobs:
+                self._send_json(400, {"error": "jobs array is required", "leads": []})
+                return
+
+            def _run_dir_job(job):
+                if not isinstance(job, dict):
+                    return []
+                cc = str(job.get('country', 'GB')).strip().upper()
+                cat = str(job.get('category', '')).strip()
+                city = str(job.get('city', '')).strip()
+                eng = str(job.get('engine', '')).strip()
+                mp = int(job.get('maxPages', 2) or 2)
+                if not cat or not city:
+                    return []
+                if eng == 'justdial':
+                    return scrape_justdial_web_tls(cat, city, max_pages=mp, ncatid=job.get('ncatid'), zone=str(job.get('zone', '') or ''))
+                return dispatch_directory_scrape(cc, cat, city, max_pages=mp, engine=eng)
+
+            try:
+                merged = []
+                seen = set()
+                with ThreadPoolExecutor(max_workers=min(4, len(jobs))) as pool:
+                    for rows in pool.map(_run_dir_job, jobs[:10]):
+                        for r in rows or []:
+                            k = r.get('jdDocId') or f"{str(r.get('name', '')).lower()}::{r.get('phone', '')}"
+                            if k not in seen:
+                                seen.add(k)
+                                merged.append(r)
+                self._send_json(200, {"success": True, "count": len(merged), "leads": merged})
+            except Exception as e:
+                self._send_json(500, {"success": False, "error": str(e), "leads": []})
 
         # 6. Country-Routed Structured Directory Scrapers (GB Yell, AU YP, AE YP-UAE, Bing Local)
         elif endpoint == '/scrape/directory':

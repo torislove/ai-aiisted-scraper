@@ -11,7 +11,9 @@ export function folderToSweepProgress(folder = {}, leadsCount = 0) {
   const total = Math.max(1, Number(folder?.totalZones || zones.length || 1));
   const doneIdxCount = Array.isArray(folder?.completedZoneIndices) ? folder.completedZoneIndices.length : 0;
   const completed = Math.min(total, Math.max(Number(folder?.completedZones || 0), doneIdxCount));
-  const status = String(folder?.status || 'stopped').toLowerCase();
+  const rawStatus = String(folder?.status || 'stopped').toLowerCase();
+  const isActuallyComplete = rawStatus === 'complete' && (total <= 1 || completed >= total);
+  const status = rawStatus === 'complete' && !isActuallyComplete ? 'stopped' : rawStatus;
   return {
     sessionId: lastSid,
     folderId: folder?.id || '',
@@ -21,7 +23,7 @@ export function folderToSweepProgress(folder = {}, leadsCount = 0) {
     overallCompletedMandals: completed,
     totalMandalsAcrossAll: total,
     vendorsFound: Number(leadsCount || folder?.totalLeads || 0),
-    percent: status === 'complete' ? 100 : Math.min(99, Math.round((completed / total) * 100)),
+    percent: isActuallyComplete ? 100 : Math.min(99, Math.round((completed / total) * 100)),
     zones,
     currentZone: zones[Math.min(zones.length - 1, completed)]?.name || ''
   };

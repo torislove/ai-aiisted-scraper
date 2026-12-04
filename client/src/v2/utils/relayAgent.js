@@ -300,8 +300,10 @@ export function startRelayAgent(options = {}) {
     const tickets = Array.isArray(data?.tickets) ? data.tickets : [];
     const devRam = Number(hwPayload.ramGb || navigator.deviceMemory) || 8;
     const devCores = Number(hwPayload.cpuCores || navigator.hardwareConcurrency) || 6;
-    const hwConcurrency = devRam <= 4 || devCores <= 2 ? 3 : (devCores >= 12 ? 12 : (devCores >= 8 ? 8 : 5));
+    const hwConcurrency = devRam <= 4 || devCores <= 2 ? 3 : Math.min(16, Math.max(6, devCores));
     const relayConcurrency = Math.max(1, Math.min(hwConcurrency, Number(policy.maxLanes) || hwConcurrency));
+
+    if (tickets.length > 0) pokePending = true;
 
     for (let i = 0; i < tickets.length; i += relayConcurrency) {
       if (!state.running) break;

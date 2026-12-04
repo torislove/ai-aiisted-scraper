@@ -127,13 +127,46 @@ async function scrapeDirectGoogleMapsBatch({
   for (let i = 0; i < cleanQueries.length; i += step) {
     if (signal?.aborted) break;
     const batch = cleanQueries.slice(i, i + step);
+    const fullQueries = batch.map((cleanQ) => (
+      zone?.name
+        ? (hasCity ? `${cleanQ} in ${zone.name}` : `${cleanQ} in ${zone.name}, ${baseCity}`)
+        : `${cleanQ} in ${baseCity}`
+    ));
+
+    if (batch.length > 1) {
+      const batchRes = await gmapRpcSemaphore.run(() => {
+        if (signal?.aborted) return null;
+        return postSidecarJson('/scrape/gmap-batch', {
+          queries: fullQueries,
+          lat: zone?.lat ?? null,
+          lng: zone?.lng ?? null,
+          radius,
+          country: cc,
+          maxPages,
+          secondaryMaxPages
+        }, 12500);
+      });
+      if (Array.isArray(batchRes?.leads)) {
+        for (const raw of batchRes.leads) {
+          if (signal?.aborted) break;
+          const qLabel = batch[Number(raw._queryIndex) || 0] || batch[0];
+          const lead = classifyAndBuildGmapLead(raw, zone, baseCity, cc, qLabel);
+          if (!lead) continue;
+          const key = lead.placeId || `${lead.name.toLowerCase()}::${(lead.mobilePhone || lead.phone || '').replace(/\D/g, '')}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          results.push(lead);
+          if (typeof onLead === 'function') await onLead(lead);
+        }
+        continue;
+      }
+    }
+
     await Promise.all(batch.map(async (cleanQ, idxInBatch) => {
       if (signal?.aborted) return;
       const qIdx = i + idxInBatch;
       const pagesForQuery = qIdx <= 1 ? maxPages : Math.max(1, Math.min(maxPages, secondaryMaxPages));
-      const fullQuery = zone?.name
-        ? (hasCity ? `${cleanQ} in ${zone.name}` : `${cleanQ} in ${zone.name}, ${baseCity}`)
-        : `${cleanQ} in ${baseCity}`;
+      const fullQuery = fullQueries[idxInBatch];
 
       const res = await gmapRpcSemaphore.run(() => {
         if (signal?.aborted) return null;

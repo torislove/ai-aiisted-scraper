@@ -498,7 +498,7 @@ function buildJustdialSsrUrl({ category, city, zoneName = '', ncatid, page = 1 }
   return `${base}${nctPart}?page=${Math.max(1, Number(page) || 1)}`;
 }
 
-async function fetchJustdialDesktopSsrRows({ category, city, zoneName = '', ncatid, page = 1, maxPages = 1, ownerUserId = '', signal = null }) {
+async function fetchJustdialDesktopSsrRows({ category, city, zoneName = '', ncatid, page = 1, maxPages = 1, ownerUserId = '', sessionSeenDocIds = null, signal = null }) {
   if (!ncatid || !city) return [];
   const startPg = Math.max(1, Number(page) || 1);
   const endPg = Math.min(18, startPg + Math.max(1, Number(maxPages) || 1) - 1);
@@ -509,7 +509,7 @@ async function fetchJustdialDesktopSsrRows({ category, city, zoneName = '', ncat
   for (let pn = startPg; pn <= endPg; pn++) {
     if (signal?.aborted) break;
     const urlPath = buildJustdialSsrUrl({ category, city, zoneName, ncatid, page: pn });
-    const html = await tlsSidecarFetchText(urlPath, 7);
+    const html = await tlsSidecarFetchText(urlPath, 6);
     let { rows, total } = parseJustdialSsrPayload(html);
     if (rows.length === 0 && pn === 1) {
       rows = await fetchJustdialSsrViaExtension({ url: urlPath, ownerUserId, zoneName });
@@ -521,14 +521,23 @@ async function fetchJustdialDesktopSsrRows({ category, city, zoneName = '', ncat
     lastPageSig = sig;
 
     let addedOnPage = 0;
+    let unseenInSession = 0;
     for (const r of rows) {
       const docid = String(r?.[0] || r?.[1] || '').trim();
       if (docid && localDocIds.has(docid)) continue;
       if (docid) localDocIds.add(docid);
+      if (sessionSeenDocIds && docid) {
+        if (!sessionSeenDocIds.has(docid)) {
+          sessionSeenDocIds.add(docid);
+          unseenInSession++;
+        }
+      } else {
+        unseenInSession++;
+      }
       collected.push(r);
       addedOnPage++;
     }
-    if (addedOnPage === 0) break;
+    if (addedOnPage === 0 || (pn > startPg && sessionSeenDocIds && unseenInSession === 0)) break;
     if (total > 0 && pn * 10 >= total) break;
   }
   return collected;
@@ -687,8 +696,9 @@ async function scrapeJustdialTurbo({ category, city, district = '', subcategorie
   return { success: leads.length > 0, count: leads.length, leads };
 }
 
-async function scrapeJustdialSingleZone({ category, city = '', district = '', zoneName = '', zone = null, zoneIndex = 0, subcategories = [], onLead, signal, ownerUserId = '' }) {
+async function scrapeJustdialSingleZone({ category, city = '', district = '', zoneName = '', zone = null, zoneIndex = 0, subcategories = [], onLead, signal, ownerUserId = '', sessionSeenDocIds = null }) {
   if (signal?.aborted) return [];
+  const zoneBudgetSig = signal ? AbortSignal.any([signal, AbortSignal.timeout(5500)]) : AbortSignal.timeout(5500);
   const baseKeywords = expandJdKeywords(category, subcategories);
   const queries = Array.from(new Set([category, ...baseKeywords].map((s) => String(s || '').trim()).filter(Boolean))).slice(0, 6);
   const hubs = resolveParentHubs(city, district);
@@ -727,21 +737,27 @@ async function scrapeJustdialSingleZone({ category, city = '', district = '', zo
   const cityEnc = encodeURIComponent(city);
   const primaryFallbackNcat = (await lookupNcatId(category, city)) || (hubs[0] ? await lookupNcatId(category, hubs[0]) : null);
 
-  // Sweep EVERY zone across up to 6 distinct ncatid subvectors via paginated SSR __NEXT_DATA__ (+ mobile API when unblocked)
-  for (let i = 0; i < queries.length; i += 2) {
-    if (signal?.aborted) break;
-    const batch = queries.slice(i, i + 2);
+  // Sweep EVERY zone across distinct ncatid subvectors via fast paginated SSR __NEXT_DATA__ (bounded by 5.5s soft deadline)
+  const catTargets = [];
+  for (const cat of queries) {
+    if (zoneBudgetSig.aborted) break;
+    const resolvedNcat = (await lookupNcatId(cat, city)) || (hubs[0] ? await lookupNcatId(cat, hubs[0]) : null);
+    const useNcat = resolvedNcat && !seenNcats.has(resolvedNcat)
+      ? resolvedNcat
+      : (catTargets.length === 0 && primaryFallbackNcat && !seenNcats.has(primaryFallbackNcat) ? primaryFallbackNcat : null);
+    if (useNcat) seenNcats.add(useNcat);
+    const ftKey = cat.toLowerCase();
+    if (!useNcat && seenFt.has(ftKey)) continue;
+    if (!useNcat) seenFt.add(ftKey);
+    catTargets.push({ cat, useNcat, ftKey });
+  }
+
+  for (let i = 0; i < catTargets.length; i += 3) {
+    if (zoneBudgetSig.aborted) break;
+    const batch = catTargets.slice(i, i + 3);
     await Promise.all(
-      batch.map(async (cat, bIdx) => {
-        if (signal?.aborted) return;
-        const resolvedNcat = (await lookupNcatId(cat, city)) || (hubs[0] ? await lookupNcatId(cat, hubs[0]) : null);
-        const useNcat = resolvedNcat && !seenNcats.has(resolvedNcat)
-          ? resolvedNcat
-          : (i === 0 && bIdx === 0 && primaryFallbackNcat && !seenNcats.has(primaryFallbackNcat) ? primaryFallbackNcat : null);
-        if (useNcat) seenNcats.add(useNcat);
-        const ftKey = cat.toLowerCase();
-        if (!useNcat && seenFt.has(ftKey)) return;
-        if (!useNcat) seenFt.add(ftKey);
+      batch.map(async ({ cat, useNcat, ftKey }, bIdx) => {
+        if (zoneBudgetSig.aborted) return;
 
         const dedupeTag = useNcat ? `ncat:${useNcat}` : `ft:${ftKey}`;
         const emptyKey = `${city.toLowerCase()}::${zoneName.toLowerCase()}::${dedupeTag}`;
@@ -752,7 +768,7 @@ async function scrapeJustdialSingleZone({ category, city = '', district = '', zo
         // Primary paginated SSR __NEXT_DATA__ path active across every zone
         if (useNcat) {
           const isPrimaryQuery = i === 0 && bIdx === 0;
-          const ssrPages = isPrimaryQuery ? (zoneIndex < 25 ? 8 : 5) : (zoneIndex < 20 ? 4 : 2);
+          const ssrPages = zoneIndex < 15 ? (isPrimaryQuery ? 4 : 2) : (isPrimaryQuery ? 2 : 1);
           const ssrRows = await fetchJustdialDesktopSsrRows({
             category: cat,
             city,
@@ -760,7 +776,8 @@ async function scrapeJustdialSingleZone({ category, city = '', district = '', zo
             ncatid: useNcat,
             maxPages: ssrPages,
             ownerUserId,
-            signal
+            sessionSeenDocIds,
+            signal: zoneBudgetSig
           });
           for (const row of ssrRows) {
             totalCatRows++;
@@ -768,15 +785,15 @@ async function scrapeJustdialSingleZone({ category, city = '', district = '', zo
           }
         }
 
-        if (!isJdMobileBlocked()) {
-          const maxPages = useNcat ? 3 : 1;
+        if (!isJdMobileBlocked() && !zoneBudgetSig.aborted) {
+          const maxPages = useNcat ? 2 : 1;
           let lastPageSig = '';
           for (let pn = 1; pn <= maxPages; pn++) {
-            if (signal?.aborted || isJdMobileBlocked()) break;
+            if (zoneBudgetSig.aborted || isJdMobileBlocked()) break;
             const body = useNcat
               ? `action=result&ncatid=${useNcat}&ccode=in&searchcity=${cityEnc}&areaname=${zoneEnc}&area=${zoneEnc}${geoSuffix}&source=2&pn=${pn}`
               : `action=result&ncatid=&ccode=in&searchcity=${cityEnc}&areaname=${zoneEnc}&area=${zoneEnc}&search=${encodeURIComponent(cat)}${geoSuffix}&source=2&pn=${pn}`;
-            const data = await httpsPost(RESULTS_URL, body, signal);
+            const data = await httpsPost(RESULTS_URL, body, zoneBudgetSig);
             const rows = data?.getResultData?.results?.data || [];
             const pageSig = rows.slice(0, 3).map((r) => String(r?.[1] || '')).join('|');
             if (pn > 1 && pageSig && pageSig === lastPageSig) break;
@@ -793,7 +810,7 @@ async function scrapeJustdialSingleZone({ category, city = '', district = '', zo
               const pBody = useNcat && rows.length === 0
                 ? `action=result&ncatid=${useNcat}&ccode=in&searchcity=${encodeURIComponent(pHub)}&areaname=${arEnc}&area=${arEnc}${geoSuffix}&source=2&pn=1`
                 : `action=result&ncatid=&ccode=in&searchcity=${encodeURIComponent(pHub)}&areaname=${arEnc}&area=${arEnc}&search=${encodeURIComponent(cat)}${geoSuffix}&source=2&pn=1`;
-              const pData = await httpsPost(RESULTS_URL, pBody, signal);
+              const pData = await httpsPost(RESULTS_URL, pBody, zoneBudgetSig);
               for (const row of (pData?.getResultData?.results?.data || [])) {
                 totalCatRows++;
                 if (emitRow(row, cat)) addedThisPage++;

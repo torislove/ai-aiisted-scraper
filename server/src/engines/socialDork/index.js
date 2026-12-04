@@ -98,15 +98,15 @@ async function ddgSearchHtml(url) {
   return ddgProbe;
 }
 
-async function searchSocialEngineHtml(query, page = 0) {
+async function searchSocialEngineHtml(query, page = 0, { skipFallback = false } = {}) {
   return serpSemaphore.run(async () => {
     const b = Math.max(0, Number(page) || 0) * 10 + 1;
     const yahooUrl = `https://search.yahoo.com/search?p=${encodeURIComponent(query)}&b=${b}`;
-    const yahooHtml = (await fetchSidecarHtml(yahooUrl, 5)) || (await directFetchSocialHtml(yahooUrl, 4500));
+    const yahooHtml = (await fetchSidecarHtml(yahooUrl, 4)) || (await directFetchSocialHtml(yahooUrl, 3800));
     if (yahooHtml && (yahooHtml.includes('class="dd algo') || yahooHtml.includes('algo-sr'))) {
       return yahooHtml;
     }
-    if (page === 0) {
+    if (page === 0 && !skipFallback) {
       const ddgLiteUrl = `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`;
       const ddgLiteHtml = (Date.now() >= ddgBlockedUntil ? await fetchSidecarHtml(ddgLiteUrl, 4) : '') || '';
       if (ddgLiteHtml && ddgLiteHtml.includes('result-link')) return ddgLiteHtml;
@@ -255,6 +255,10 @@ async function scrapeSocialDorks({
   const parts = String(location || '').split(',').map((s) => s.trim()).filter(Boolean);
   const zoneToken = parts.length > 1 ? parts[0] : '';
   const baseCity = parts.length > 1 ? parts[parts.length - 1] : (parts[0] || '');
+  const fastZone = Boolean(zoneToken);
+  const effSig = fastZone
+    ? (signal ? AbortSignal.any([signal, AbortSignal.timeout(4500)]) : AbortSignal.timeout(4500))
+    : signal;
   const puritySpec = classifyQuery(category, countryCode);
   const isIndividual = /(?:doctor|dentist|surgeon|physician|pediatr|gynecol|cardiolog|dermatol|photographer|cinematographer|investor|partner|advocate|lawyer|cpa|architect)/i.test(category);
   const platforms = [
@@ -268,11 +272,11 @@ async function scrapeSocialDorks({
   await Promise.all(
     platforms.map(async (plat) => {
       for (let pg = 0; pg < pagesCap; pg++) {
-        if (signal?.aborted) break;
+        if (effSig?.aborted) break;
         const locQuery = zoneToken ? `${zoneToken} ${baseCity}` : baseCity;
         const query = `site:${plat.site} ${category} ${locQuery}`.trim();
-        const html = await searchSocialEngineHtml(query, pg);
-        if (!html) break;
+        const html = await searchSocialEngineHtml(query, pg, { skipFallback: fastZone });
+        if (!html || effSig?.aborted) break;
 
         const cards = parseSocialCards(html);
         if (cards.length === 0) break;
@@ -335,7 +339,7 @@ async function scrapeSocialDorks({
             locality: zoneToken || baseCity,
             city: baseCity,
             country: countryCode,
-            category: '',
+            category,
             matchedSubcategory: category,
             [plat.field]: cleanUrl,
             source: `social_${plat.field}`,

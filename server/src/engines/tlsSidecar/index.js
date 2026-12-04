@@ -6,10 +6,55 @@
  * Bypasses Cloudflare on Justdial, YellowPages, PagesJaunes, and Yell with ~15MB RAM.
  */
 
-const { createSemaphore } = require('../../services/concurrency');
+const http = require('http');
+const { tlsSemaphore, localHttpAgent } = require('../../services/concurrency');
 
 const TLS_URL = process.env.TLS_SIDECAR_URL || 'http://127.0.0.1:5003';
-const tlsSemaphore = createSemaphore(6);
+const TLS_PARSED = new URL(TLS_URL);
+const EMPTY_DIR_CACHE = new Map();
+
+function postTlsSidecar(pathName, payload, timeoutMs = 15000, signal = null) {
+  if (signal?.aborted) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let done = false;
+    let onAbort = null;
+    const finish = (val) => {
+      if (done) return;
+      done = true;
+      if (signal && onAbort) {
+        try { signal.removeEventListener('abort', onAbort); } catch (_) {}
+      }
+      resolve(val);
+    };
+    try {
+      const data = JSON.stringify(payload);
+      const req = http.request({
+        hostname: TLS_PARSED.hostname,
+        port: Number(TLS_PARSED.port) || 5003,
+        path: pathName,
+        method: 'POST',
+        agent: TLS_PARSED.protocol === 'http:' ? localHttpAgent : undefined,
+        headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) },
+        timeout: timeoutMs
+      }, (res) => {
+        let body = '';
+        res.on('data', (c) => { body += c; });
+        res.on('end', () => {
+          if (res.statusCode < 200 || res.statusCode >= 300) return finish(null);
+          try { finish(JSON.parse(body)); } catch (_) { finish(null); }
+        });
+      });
+      onAbort = () => { try { req.destroy(); } catch (_) {} finish(null); };
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
+      req.on('error', () => finish(null));
+      req.on('timeout', () => { try { req.destroy(); } catch (_) {} finish(null); });
+      req.write(data);
+      req.end();
+    } catch (_) {
+      finish(null);
+    }
+  });
+}
 
 function combinedSignal(timeoutMs, signal) {
   const timer = AbortSignal.timeout(timeoutMs);
@@ -64,6 +109,8 @@ async function scrapeJustdialTls({ category, city, onLead, log = console.log }) 
 
 async function scrapeYellowpagesTls({ category, city, state, country = 'US', maxPages = 3, signal, onLead, log = console.log }) {
   if (signal?.aborted || !(await isTlsSidecarHealthy())) return { success: false, leads: [] };
+  const ypKey = `${String(country).toUpperCase()}::yellowpages`;
+  if ((EMPTY_DIR_CACHE.get(ypKey) || 0) > Date.now()) return { success: false, leads: [] };
   return tlsSemaphore.run(async () => {
     if (signal?.aborted) return { success: false, leads: [] };
     try {
@@ -71,12 +118,16 @@ async function scrapeYellowpagesTls({ category, city, state, country = 'US', max
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ category, city, state, country, maxPages }),
-        signal: combinedSignal(18000, signal)
+        signal: combinedSignal(8500, signal)
       });
 
       if (!res.ok) return { success: false, leads: [] };
       const data = await res.json();
       const leads = data.leads || [];
+      if (leads.length === 0) {
+        if (EMPTY_DIR_CACHE.size > 100) EMPTY_DIR_CACHE.clear();
+        EMPTY_DIR_CACHE.set(ypKey, Date.now() + 90 * 1000);
+      }
 
       if (typeof onLead === 'function') {
         for (const lead of leads) {
@@ -113,18 +164,19 @@ async function crawlWebsiteContactsTls(url, timeoutSec = 8, signal) {
 
 async function scrapeDirectoryTls({ category, city, country = 'GB', engine = '', maxPages = 2, signal, onLead, log = () => {} }) {
   if (signal?.aborted || !(await isTlsSidecarHealthy())) return { success: false, leads: [] };
+  const dirKey = `${String(country).toUpperCase()}::${engine || 'primary'}`;
+  if ((EMPTY_DIR_CACHE.get(dirKey) || 0) > Date.now()) return { success: false, leads: [] };
+
   return tlsSemaphore.run(async () => {
     if (signal?.aborted) return { success: false, leads: [] };
     try {
-      const res = await fetch(`${TLS_URL}/scrape/directory`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ category, city, country, engine, maxPages }),
-        signal: combinedSignal(16000, signal)
-      });
-      if (!res.ok) return { success: false, leads: [] };
-      const data = await res.json();
+      const data = await postTlsSidecar('/scrape/directory', { category, city, country, engine, maxPages }, 12000, signal);
+      if (!data) return { success: false, leads: [] };
       const leads = data.leads || [];
+      if (leads.length === 0) {
+        if (EMPTY_DIR_CACHE.size > 100) EMPTY_DIR_CACHE.clear();
+        EMPTY_DIR_CACHE.set(dirKey, Date.now() + 90 * 1000);
+      }
       if (typeof onLead === 'function') {
         for (const lead of leads) onLead(lead);
       }
@@ -136,10 +188,33 @@ async function scrapeDirectoryTls({ category, city, country = 'GB', engine = '',
   });
 }
 
+async function scrapeDirectoryBatchTls({ jobs = [], signal, onLead }) {
+  if (signal?.aborted || !Array.isArray(jobs) || jobs.length === 0 || !(await isTlsSidecarHealthy())) {
+    return { success: false, leads: [] };
+  }
+  const activeJobs = jobs.filter((j) => {
+    const dirKey = `${String(j.country || 'GB').toUpperCase()}::${j.engine || 'primary'}`;
+    return (EMPTY_DIR_CACHE.get(dirKey) || 0) <= Date.now();
+  });
+  if (activeJobs.length === 0) return { success: false, leads: [] };
+
+  return tlsSemaphore.run(async () => {
+    if (signal?.aborted) return { success: false, leads: [] };
+    const data = await postTlsSidecar('/scrape/directory-batch', { jobs: activeJobs }, 14000, signal);
+    const leads = data?.leads || [];
+    if (typeof onLead === 'function') {
+      for (const lead of leads) onLead(lead);
+    }
+    return { success: Boolean(data?.success), count: leads.length, leads };
+  });
+}
+
 module.exports = {
   isTlsSidecarHealthy,
   scrapeJustdialTls,
   scrapeYellowpagesTls,
   scrapeDirectoryTls,
-  crawlWebsiteContactsTls
+  scrapeDirectoryBatchTls,
+  crawlWebsiteContactsTls,
+  postTlsSidecar
 };

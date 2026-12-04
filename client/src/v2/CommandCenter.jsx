@@ -133,8 +133,12 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
           }
         } catch (_) { /* ignore */ }
       }
-      toast.success(`Sweep finished: ${syncedCount} unique leads saved to Folders.`);
-      setMissionCompleteRun({ query, city, leadsCount: syncedCount, mobilesCount: vault.metrics.mobiles });
+      const st = String(payload?.status || '').toLowerCase();
+      const doneZ = Number(payload?.overallCompletedMandals ?? 0), totalZ = Number(payload?.totalMandalsAcrossAll ?? 0);
+      if (st === 'target_reached' || ((st === 'complete' || st === 'completed') && (totalZ <= 1 || doneZ >= totalZ))) {
+        toast.success(`Sweep complete: ${syncedCount} unique leads saved to Folders.`);
+        setMissionCompleteRun({ query, city, leadsCount: syncedCount, mobilesCount: vault.metrics.mobiles });
+      } else { toast(`Sweep paused (${doneZ}/${totalZ || '?'} zones) — ${syncedCount} leads saved. Click Resume to continue.`); }
       refreshSessions();
       scrapedFolders.refreshFolders();
     }, [query, city, vault, refreshSessions, scrapedFolders])
@@ -477,19 +481,9 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       )}
 
       {missionCompleteRun && (
-        <MissionCompleteDrawer
-          isOpen={Boolean(missionCompleteRun)} leadsCount={missionCompleteRun.leadsCount}
-          mobilesCount={missionCompleteRun.mobilesCount} whatsappCount={vault.metrics.whatsapps}
-          onExportCsv={() => vault.exportCsv(`${query}_${city}_leads.csv`)}
-          onOpenFolder={() => { setMissionCompleteRun(null); setIsFoldersModalOpen(true); }}
-          onClose={() => setMissionCompleteRun(null)}
-        />
+        <MissionCompleteDrawer isOpen={Boolean(missionCompleteRun)} leadsCount={missionCompleteRun.leadsCount} mobilesCount={missionCompleteRun.mobilesCount} whatsappCount={vault.metrics.whatsapps} onExportCsv={() => vault.exportCsv(`${query}_${city}_leads.csv`)} onOpenFolder={() => { setMissionCompleteRun(null); setIsFoldersModalOpen(true); }} onClose={() => setMissionCompleteRun(null)} />
       )}
-      <MobileBottomNav
-        mode="cockpit" tone="light" activeTab={activeTab} leadsCount={vault.metrics.total}
-        onSelectTab={setActiveTab} onOpenFolders={() => setIsFoldersModalOpen(true)}
-        onFocusSearch={() => { setCockpitSearchOpen(true); window.setTimeout(() => window.dispatchEvent(new Event('scraper:focus-search')), 60); }}
-      />
+      <MobileBottomNav mode="cockpit" tone="light" activeTab={activeTab} leadsCount={vault.metrics.total} onSelectTab={setActiveTab} onOpenFolders={() => setIsFoldersModalOpen(true)} onFocusSearch={() => { setCockpitSearchOpen(true); window.setTimeout(() => window.dispatchEvent(new Event('scraper:focus-search')), 60); }} />
       <AdminSitePopupHost isMaster={Boolean(edition.isMaster)} />
     </div>
   );

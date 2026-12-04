@@ -47,8 +47,12 @@ const SOURCE_MAP = {
   brave: { key: 'brave', label: 'Brave Search', short: 'Brave', tone: 'bing' },
   instagram: { key: 'social', label: 'Social (Instagram)', short: 'Social', tone: 'social' },
   facebook: { key: 'social', label: 'Social (Facebook)', short: 'Social', tone: 'social' },
+  linkedin: { key: 'social', label: 'Social (LinkedIn)', short: 'Social', tone: 'social' },
+  youtube: { key: 'social', label: 'Social (YouTube)', short: 'Social', tone: 'social' },
   'social dork (instagram)': { key: 'social', label: 'Social (Instagram)', short: 'Social', tone: 'social' },
   'social dork': { key: 'social', label: 'Social Search', short: 'Social', tone: 'social' },
+  'json-ld': { key: 'web-contact', label: 'Official Website', short: 'Site', tone: 'osm' },
+  'page-text': { key: 'web-contact', label: 'Official Website', short: 'Site', tone: 'osm' },
   yelp: { key: 'yelp', label: 'Yelp', short: 'Yelp', tone: 'red' },
   'bing-places': { key: 'bing-places', label: 'Bing Places', short: 'Bing Places', tone: 'cyan' },
   'bing places': { key: 'bing-places', label: 'Bing Places', short: 'Bing Places', tone: 'cyan' },
@@ -66,7 +70,25 @@ const SOURCE_MAP = {
   cylex: { key: 'cylex', label: 'Cylex', short: 'Cylex', tone: 'cyan' },
   trustpilot: { key: 'trustpilot', label: 'Trustpilot', short: 'Trustpilot', tone: 'lime' },
   'social-dork-intl': { key: 'social-dork-intl', label: 'Social Dork', short: 'Social Dork', tone: 'social' },
-  'social dork intl': { key: 'social-dork-intl', label: 'Social Dork', short: 'Social Dork', tone: 'social' }
+  'social dork intl': { key: 'social-dork-intl', label: 'Social Dork', short: 'Social Dork', tone: 'social' },
+  nppes: { key: 'nppes', label: 'NPPES Registry', short: 'NPPES', tone: 'blue' },
+  angel: { key: 'angel', label: 'Official Registry', short: 'Registry', tone: 'blue' },
+  doctify: { key: 'practo', label: 'Doctify Registry', short: 'Doctify', tone: 'practo' },
+  topdoctors: { key: 'practo', label: 'TopDoctors Registry', short: 'TopDoctors', tone: 'practo' },
+  healthengine: { key: 'practo', label: 'HealthEngine (AU)', short: 'HealthEngine', tone: 'practo' },
+  hotdoc: { key: 'practo', label: 'HotDoc (AU)', short: 'HotDoc', tone: 'practo' },
+  okadoc: { key: 'practo', label: 'Okadoc (UAE)', short: 'Okadoc', tone: 'practo' },
+  medarabia: { key: 'practo', label: 'MedArabia (UAE)', short: 'MedArabia', tone: 'practo' },
+  ratemds: { key: 'practo', label: 'RateMDs', short: 'RateMDs', tone: 'practo' },
+  jameda: { key: 'practo', label: 'Jameda (DE)', short: 'Jameda', tone: 'practo' },
+  doctolib: { key: 'practo', label: 'Doctolib (FR)', short: 'Doctolib', tone: 'practo' },
+  whatclinic: { key: 'practo', label: 'WhatClinic', short: 'WhatClinic', tone: 'practo' },
+  healthpoint: { key: 'practo', label: 'HealthPoint (NZ)', short: 'HealthPoint', tone: 'practo' },
+  healthhub: { key: 'practo', label: 'HealthHub (SG)', short: 'HealthHub', tone: 'practo' },
+  'yp au': { key: 'yellowpages', label: 'YellowPages (AU)', short: 'YellowPages', tone: 'amber' },
+  'yp ae': { key: 'yellowpages', label: 'YellowPages (UAE)', short: 'YellowPages', tone: 'amber' },
+  'yell uk': { key: 'yellowpages', label: 'Yell (UK)', short: 'Yell', tone: 'amber' },
+  directories: { key: 'yellowpages', label: 'Directory Listing', short: 'Directory', tone: 'amber' }
 };
 
 const UNKNOWN = { key: 'unknown', label: 'Unknown source', short: 'Unknown', tone: 'other' };
@@ -162,9 +184,9 @@ export function exportPhones(lead) {
  * Build a spreadsheet-ready CSV containing every extracted contact, social,
  * geo, and provenance column for Excel/Sheets/CRM import.
  */
-const IGNORE_FB_SEG = new Set(['2008', 'profile.php', 'people', 'p', 'sharer.php', 'sharer', 'share.php', 'share', 'wordpresscom', 'tr', 'plugins', 'dialog', 'groups', 'events', 'help', 'pages', 'login', 'recover', 'watch', 'pg', 'zomato', 'swiggy.in', 'swiggy', 'mymagicpin', 'magicpin', 'justdial', 'eazydiner']);
-const IGNORE_IG_SEG = new Set(['p', 'reel', 'reels', 'stories', 'explore', 'accounts', 'about', 'legal', 'o1', 'zomato', 'zomatoin', 'swiggyindia', 'swiggy', 'mymagicpindelhi', 'magicpin.official', 'magicpin', 'justdial', 'eazydiner']);
-const AGGREGATOR_EMAIL_EXPORT_RE = /(?:@(?:zomato\.com|zomato\.in|zoma\.to|swiggy\.in|swiggy\.com|magicpin\.in|magicpin\.com|eazydiner\.com|dineout\.co\.in|justdial\.com|sulekha\.com|linktr\.ee|google\.com|mysite\.com|example\.com)|^z0{5,}@)/i;
+const IGNORE_FB_SEG = new Set(['2008', 'profile.php', 'people', 'p', 'sharer.php', 'sharer', 'share.php', 'share', 'wordpresscom', 'tr', 'plugins', 'dialog', 'groups', 'events', 'help', 'pages', 'login', 'recover', 'watch', 'pg', 'settings', 'rsrc.php', 'privacy', 'policies', 'directory', 'hashtag', 'business.php', 'zomato', 'swiggy.in', 'swiggy', 'mymagicpin', 'magicpin', 'justdial', 'eazydiner', 'wedmegood']);
+const IGNORE_IG_SEG = new Set(['p', 'reel', 'reels', 'stories', 'explore', 'accounts', 'about', 'legal', 'o1', 'popular', 'search', 'settings', 'privacy', 'zomato', 'zomatoin', 'swiggyindia', 'swiggy', 'mymagicpindelhi', 'magicpin.official', 'magicpin', 'justdial', 'eazydiner', 'wedmegood', 'wix']);
+const AGGREGATOR_EMAIL_EXPORT_RE = /(?:@(?:zomato\.com|zomato\.in|zoma\.to|swiggy\.in|swiggy\.com|magicpin\.in|magicpin\.com|eazydiner\.com|dineout\.co\.in|justdial\.com|sulekha\.com|linktr\.ee|google\.com|mysite\.com|example\.com|wedmegood\.com|weddingwire\.in|shaadisaga\.com|weddingbazaar\.com|godaddy\.com|squarespace\.com|wix\.com|wixpress\.com|facebook\.com|instagram\.com)|sentry|^z0{5,}@)/i;
 
 function cleanEmailCell(val) {
   const e = String(val || '').trim();
@@ -174,7 +196,7 @@ function cleanEmailCell(val) {
 
 function cleanSocialCell(val, kind = '') {
   const s = String(val || '').trim();
-  if (!s || /bing\.com\/ck\/a|xnxx|xvideos|xhamster|pornhub|eporner|rat\.xxx/i.test(s)) return '';
+  if (!s || /bing\.com\/ck\/a|xnxx|xvideos|xhamster|pornhub|eporner|rat\.xxx|rsrc\.php|wixstatic\.com|wixsite\.com|wedmegood\.com|linktr\.ee/i.test(s)) return '';
   if (kind === 'fb') {
     const m = s.match(/facebook\.com\/([^/?#]+)/i);
     const h = m ? m[1] : '';
@@ -297,7 +319,7 @@ export function buildLeadCsv(leads, { city = '' } = {}) {
       lead.name || 'Unknown Business',
       lead.businessModel || lead.intentType || 'Service',
       lead.matchedSubcategory || lead.subcategory || lead.query || '',
-      lead.category || 'Unknown',
+      lead.category || lead.matchedSubcategory || lead.subcategory || lead.query || 'General Business',
       phones.primary,
       verifiedLabel,
       waLink,

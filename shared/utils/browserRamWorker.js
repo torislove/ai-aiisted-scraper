@@ -5,6 +5,11 @@
  */
 
 const WORKER_SCRIPT = `
+function cleanCsvCell(v) {
+  var s = String(v == null ? '' : v);
+  if (/^[=+\\-@\\t\\r]/.test(s)) s = "'" + s;
+  return '"' + s.replace(/"/g, '""') + '"';
+}
 self.onmessage = function(e) {
   var msg = e.data || {};
   if (msg.type === 'NORMALIZE_BATCH' && Array.isArray(msg.leads)) {
@@ -19,6 +24,26 @@ self.onmessage = function(e) {
       out.push(l);
     }
     self.postMessage({ type: 'NORMALIZED', jobId: msg.jobId, count: out.length, leads: out });
+  } else if (msg.type === 'FILTER_SORT' && Array.isArray(msg.leads)) {
+    var q = String(msg.query || '').toLowerCase().trim();
+    var res = [];
+    for (var j = 0; j < msg.leads.length; j++) {
+      var item = msg.leads[j];
+      if (!item) continue;
+      if (q && !(String(item.name || '').toLowerCase().indexOf(q) !== -1 || String(item.city || '').toLowerCase().indexOf(q) !== -1 || String(item.locality || '').toLowerCase().indexOf(q) !== -1 || String(item.phone || '').toLowerCase().indexOf(q) !== -1)) {
+        continue;
+      }
+      res.push(item);
+    }
+    self.postMessage({ type: 'FILTERED', jobId: msg.jobId, count: res.length, leads: res });
+  } else if (msg.type === 'BUILD_CSV' && Array.isArray(msg.leads)) {
+    var cols = msg.columns || ['Business Name', 'Category', 'Mobile', 'Phone', 'Email', 'Website', 'Instagram', 'Facebook', 'City'];
+    var rows = [cols.map(cleanCsvCell).join(',')];
+    for (var r = 0; r < msg.leads.length; r++) {
+      var x = msg.leads[r] || {};
+      rows.push([x.name, x.matchedSubcategory || x.category, x.mobilePhone, x.phone, x.email, x.website, x.instagram, x.facebook, x.city].map(cleanCsvCell).join(','));
+    }
+    self.postMessage({ type: 'CSV_BUILT', jobId: msg.jobId, csv: rows.join('\\r\\n') });
   } else if (msg.type === 'PING') {
     self.postMessage({ type: 'PONG', ts: Date.now() });
   }
@@ -71,10 +96,10 @@ export function createBrowserRamPool() {
       const w = new Worker(blobUrl);
       w.onmessage = (ev) => {
         const d = ev.data || {};
-        if (d.type === 'NORMALIZED' && pending.has(d.jobId)) {
+        if ((d.type === 'NORMALIZED' || d.type === 'FILTERED' || d.type === 'CSV_BUILT') && pending.has(d.jobId)) {
           const resolve = pending.get(d.jobId);
           pending.delete(d.jobId);
-          resolve(d.leads || []);
+          resolve(d.type === 'CSV_BUILT' ? (d.csv || '') : (d.leads || []));
         }
       };
       workers.push(w);
@@ -85,31 +110,44 @@ export function createBrowserRamPool() {
     if (blobUrl) try { URL.revokeObjectURL(blobUrl); } catch (__) {}
   }
 
+  function dispatchJob(type, payload, fallbackVal, timeoutMs = 1500) {
+    if (workers.length === 0) return Promise.resolve(fallbackVal);
+    const jobId = ++reqSeq;
+    const worker = workers[rrCursor % workers.length];
+    rrCursor += 1;
+    return new Promise((resolve) => {
+      const t = setTimeout(() => {
+        pending.delete(jobId);
+        resolve(fallbackVal);
+      }, timeoutMs);
+      pending.set(jobId, (res) => {
+        clearTimeout(t);
+        resolve(res);
+      });
+      try {
+        worker.postMessage({ type, jobId, ...payload });
+      } catch (_) {
+        clearTimeout(t);
+        pending.delete(jobId);
+        resolve(fallbackVal);
+      }
+    });
+  }
+
   return {
     active: workers.length > 0,
     stats: { ...stats, activeWorkers: workers.length },
     dedupeBatch(leads = []) {
-      if (workers.length === 0 || !Array.isArray(leads) || leads.length < 30) return Promise.resolve(leads);
-      const jobId = ++reqSeq;
-      const worker = workers[rrCursor % workers.length];
-      rrCursor += 1;
-      return new Promise((resolve) => {
-        const t = setTimeout(() => {
-          pending.delete(jobId);
-          resolve(leads);
-        }, 1200);
-        pending.set(jobId, (res) => {
-          clearTimeout(t);
-          resolve(res);
-        });
-        try {
-          worker.postMessage({ type: 'NORMALIZE_BATCH', jobId, leads });
-        } catch (_) {
-          clearTimeout(t);
-          pending.delete(jobId);
-          resolve(leads);
-        }
-      });
+      if (workers.length === 0 || !Array.isArray(leads) || leads.length === 0) return Promise.resolve(leads);
+      return dispatchJob('NORMALIZE_BATCH', { leads }, leads, 1200);
+    },
+    filterSort(leads = [], query = '') {
+      if (workers.length === 0 || !Array.isArray(leads) || leads.length === 0) return Promise.resolve(leads);
+      return dispatchJob('FILTER_SORT', { leads, query }, leads, 1500);
+    },
+    buildCsv(leads = [], columns = null) {
+      if (workers.length === 0 || !Array.isArray(leads) || leads.length === 0) return Promise.resolve(null);
+      return dispatchJob('BUILD_CSV', { leads, columns }, null, 3000);
     },
     destroy() {
       pending.clear();

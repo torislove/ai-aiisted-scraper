@@ -311,18 +311,22 @@ function startFolder({ sessionId, query, city, country, totalZones = 1, complete
   return folder;
 }
 
-function updateFolderProgress(sessionIdOrFolderId, { completedZones, completedZoneIndex = null, completedZoneIndices = null, status, totalZones, stopReason = '', zonesSnapshot = null, zoneMode = '' } = {}) {
+function updateFolderProgress(sessionIdOrFolderId, { completedZones, completedZoneIndex = null, completedZoneIndices = null, resetCompletedIndices = false, status, totalZones, stopReason = '', zonesSnapshot = null, zoneMode = '' } = {}) {
   const folder = resolveFolder(sessionIdOrFolderId);
   if (!folder) return null;
   const runSid = folder.runsMeta?.[sessionIdOrFolderId]
     ? sessionIdOrFolderId
     : (Array.isArray(folder.sessionIds) && folder.sessionIds.length ? folder.sessionIds[folder.sessionIds.length - 1] : null);
-  folder.completedZoneIndices = mergeCompletedIndices(folder.completedZoneIndices, completedZoneIndex, completedZoneIndices);
-  const mergedCount = Math.max(folder.completedZones || 0, folder.completedZoneIndices.length, Number.isFinite(completedZones) ? Number(completedZones) : 0);
+  folder.completedZoneIndices = resetCompletedIndices && Array.isArray(completedZoneIndices)
+    ? mergeCompletedIndices([], completedZoneIndex, completedZoneIndices)
+    : mergeCompletedIndices(folder.completedZoneIndices, completedZoneIndex, completedZoneIndices);
+  const effectiveDone = resetCompletedIndices
+    ? folder.completedZoneIndices.length
+    : Math.max(folder.completedZones || 0, folder.completedZoneIndices.length, Number.isFinite(completedZones) ? Number(completedZones) : 0);
   if (runSid && folder.runsMeta?.[runSid]) {
-    folder.runsMeta[runSid].completedZones = mergedCount;
+    folder.runsMeta[runSid].completedZones = effectiveDone;
   }
-  folder.completedZones = mergedCount;
+  folder.completedZones = effectiveDone;
   if (Number.isFinite(totalZones)) folder.totalZones = Math.max(folder.totalZones || 1, Number(totalZones));
   if (Array.isArray(zonesSnapshot) && zonesSnapshot.length > 0) folder.zonesSnapshot = sanitizeZonesSnapshot(zonesSnapshot);
   if (zoneMode) folder.zoneMode = zoneMode;
@@ -566,11 +570,25 @@ function resetAllFolders({ forcePermanentDelete = false } = {}) {
   try { if (fs.existsSync(FOLDERS_FILE)) fs.unlinkSync(FOLDERS_FILE); } catch (_) { }
 }
 
+function firstUncompletedZoneIndex(folder) {
+  const total = Math.max(1, Number(folder?.totalZones || folder?.zonesSnapshot?.length || 1));
+  const indices = Array.isArray(folder?.completedZoneIndices) ? folder.completedZoneIndices : [];
+  if (indices.length > 0) {
+    const doneSet = new Set(indices.filter((n) => Number.isInteger(n) && n >= 0 && n < total));
+    for (let i = 0; i < total; i++) {
+      if (!doneSet.has(i)) return i;
+    }
+    return 0;
+  }
+  return Math.min(Math.max(0, Number(folder?.completedZones || 0)), Math.max(0, total - 1));
+}
+
 initFolderStore();
 
 module.exports = {
   startFolder,
   updateFolderProgress,
+  firstUncompletedZoneIndex,
   scheduleSave,
   listFolders,
   listAllFoldersForAdmin,

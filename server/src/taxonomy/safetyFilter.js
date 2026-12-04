@@ -34,7 +34,7 @@ const UNSAFE_TEXT_OR_DOMAIN_RE = new RegExp(
 const SPAM_ARTICLE_TITLE_RE = /^(?:what\s+(?:is|are)|who\s+(?:is|was|are)|why\s+(?:is|are|do|does)|how\s+(?:to|do|does)|when\s+(?:is|to)|where\s+(?:to|is)|types?\s+of\b|kinds?\s+of\b|definition\s+of\b|meaning\s+of\b|guide\s+to\b|introduction\s+to\b|overview\s+of\b|chapter\s+\d+|lesson\s+\d+|\d+\s*[:.)]\s*(?:what|how|why|types|introduction)|(?:top|best)\s+\d+\b|\d+\s+(?:best|top|types|ways|reasons|facts|examples|tips)\b|list\s+of\b)|\?\s*$|:\s*everything\s+explained\b/i;
 const NPM_ASSET_EMAIL_RE = /\.(png|jpe?g|webp|gif|svg|css|js|mjs|ts)$|^(?:react(?:-dom)?|wix-fonts|js-cookie|focus-within-polyfill|gumlet(?:\.js)?|lodash|jquery|webpack|babel|core-js)@|^(?:z0{5,}|noreply|no-reply|emailaddress)@|sentry|example\.com|wixpress|domain\.com|john@email\.com|robert@broofa\.com|@broofa\.com|@email\.com|@crazygames\.com|@test\.com|@yourdomain|@company\.com|@eduma\.com|wordpress\.com|squarespace\.com|@(?:zomato|zomato\.in|zoma\.to|swiggy|magicpin|eazydiner|dineout|justdial|sulekha|linktr\.ee|google\.com|mysite\.com|bing\.com|microsoft\.com)\b/i;
 const AGGREGATOR_SOCIAL_HANDLE_RE = /^(?:zomato|zomatoin|swiggy|swiggyindia|swiggy\.in|mymagicpin|mymagicpindelhi|magicpin\.official|magicpin|justdial|sulekha|eazydiner|dineout|dineout_india|10072367|uc2k3ynsz9imcrtaskugcxew)$/i;
-const JUNK_SOCIAL_URL_RE = /(?:facebook\.com\/(?:2008|profile\.php|people|p|sharer\.php|sharer|share\.php|share|wordpresscom|tr|plugins|dialog|groups|events|help|pages|login|recover|watch|pg|zomato|swiggy\.in|swiggy|mymagicpin|magicpin|justdial|eazydiner)(?:\/|\?|$)|instagram\.com\/(?:p|reel|reels|stories|explore|accounts|about|legal|o1|zomato|zomatoin|swiggyindia|swiggy|mymagicpindelhi|magicpin\.official|magicpin|justdial|eazydiner)(?:\/|\?|$)|linkedin\.com\/company\/(?:zomato|swiggy-in|swiggy|10072367|magicpin|justdial|eazydiner)(?:\/|\?|$)|youtube\.com\/(?:watch\b|channel\/UC2k3Ynsz9imCRtASKUGCxew|@(?:zomato|swiggyindia|magicpin))|youtu\.be\/|(?:twitter|x)\.com\/(?:intent|share|home)(?:\/|\?|$))/i;
+const JUNK_SOCIAL_URL_RE = /(?:facebook\.com\/(?:2008|profile\.php|people|p|sharer\.php|sharer|share\.php|share|wordpresscom|tr|plugins|dialog|groups|events|help|pages|login|recover|watch|pg|settings|rsrc\.php|privacy|policies|directory|hashtag|business\.php|zomato|swiggy\.in|swiggy|mymagicpin|magicpin|justdial|eazydiner|wedmegood)(?:\/|\?|$)|instagram\.com\/(?:p|reel|reels|stories|explore|accounts|about|legal|o1|popular|search|settings|privacy|zomato|zomatoin|swiggyindia|swiggy|mymagicpindelhi|magicpin\.official|magicpin|justdial|eazydiner|wedmegood)(?:\/|\?|$)|linkedin\.com\/(?:company|in)\/(?:zomato|swiggy-in|swiggy|10072367|magicpin|justdial|eazydiner|wedmegood|wix(?:site)?|godaddy)(?:\/|\?|$)|youtube\.com\/(?:watch\b|channel\/UC2k3Ynsz9imCRtASKUGCxew|@(?:zomato|swiggyindia|magicpin|wix))|youtu\.be\/|(?:twitter|x)\.com\/(?:intent|share|home)(?:\/|\?|$)|(?:wixstatic\.com|wixsite\.com|wix\.com\/|wedmegood\.com\/|linktr\.ee\/))/i;
 const SHARED_DIRECTORY_HOSTS = new Set([
   'facebook.com', 'instagram.com', 'linkedin.com', 'youtube.com', 'x.com', 'twitter.com',
   'justdial.com', 'indiamart.com', 'sulekha.com', 'tradeindia.com', 'practo.com', 'lybrate.com',
@@ -104,12 +104,12 @@ function sanitizeSocialUrl(rawUrl, platform = '') {
   if (platform === 'facebook' || /facebook\.com\//i.test(u)) {
     const m = u.match(/facebook\.com\/([^/?#]+)/i);
     const h = m ? m[1] : '';
-    if (!h || h.length < 3 || AGGREGATOR_SOCIAL_HANDLE_RE.test(h) || /^(?:2008|profile\.php|people|p|sharer(?:\.php)?|share(?:\.php)?|wordpresscom|tr|plugins|dialog|pages)$/i.test(h)) return '';
+    if (!h || h.length < 3 || AGGREGATOR_SOCIAL_HANDLE_RE.test(h) || /^(?:2008|profile\.php|people|p|sharer(?:\.php)?|share(?:\.php)?|wordpresscom|tr|plugins|dialog|pages|settings|rsrc\.php|privacy|policies|directory|hashtag|business\.php|wedmegood)$/i.test(h)) return '';
   }
   if (platform === 'instagram' || /instagram\.com\//i.test(u)) {
     const m = u.match(/instagram\.com\/([^/?#]+)/i);
     const h = m ? m[1] : '';
-    if (!h || h.length < 3 || AGGREGATOR_SOCIAL_HANDLE_RE.test(h) || /^(?:p|reel|reels|stories|explore|accounts|o1)$/i.test(h)) return '';
+    if (!h || h.length < 3 || AGGREGATOR_SOCIAL_HANDLE_RE.test(h) || /^(?:p|reel|reels|stories|explore|accounts|o1|popular|search|settings|privacy|wedmegood|wix)$/i.test(h)) return '';
   }
   if (platform === 'linkedin' || /linkedin\.com\//i.test(u)) {
     const m = u.match(/linkedin\.com\/(?:company|in)\/([^/?#]+)/i);

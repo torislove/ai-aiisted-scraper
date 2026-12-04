@@ -49,23 +49,28 @@ function createSemaphore(maxConcurrent = 4) {
 }
 
 const gosomSemaphore = createSemaphore(1);
-const gmapRpcSemaphore = createSemaphore(2);
-const rescueRpcSemaphore = createSemaphore(1);
-const justdialSemaphore = createSemaphore(4);
-const serpSemaphore = createSemaphore(3);
-const osmSemaphore = createSemaphore(1);
+const gmapRpcSemaphore = createSemaphore(3);
+const rescueRpcSemaphore = createSemaphore(2);
+const justdialSemaphore = createSemaphore(6);
+const serpSemaphore = createSemaphore(6);
+const tlsSemaphore = createSemaphore(8);
+const osmSemaphore = createSemaphore(3);
 
 function applyResourceProfile(profile = {}) {
+  const effectiveGb = Number(profile.totalGb) || 1;
+  const isCompact = effectiveGb <= 1.2 || Boolean(profile.isThrottled);
+  const gmapCap = Math.max(2, Number(profile.gmapDirectConcurrency) || 2);
   gosomSemaphore.setLimit(Math.max(2, Number(profile.gosomConcurrency) || 2));
-  gmapRpcSemaphore.setLimit(Math.max(2, Number(profile.gmapDirectConcurrency) || 2));
+  gmapRpcSemaphore.setLimit(gmapCap);
   rescueRpcSemaphore.setLimit(Math.max(1, Number(profile.huntWorkers) || 1));
-  justdialSemaphore.setLimit(Math.max(3, Math.min(8, (Number(profile.directoryConcurrency) || 2) + 2)));
-  serpSemaphore.setLimit(Math.max(3, Math.min(8, (Number(profile.directoryConcurrency) || 2) + 2)));
-  osmSemaphore.setLimit(Math.max(1, Math.min(3, Number(profile.directoryConcurrency) || 1)));
+  justdialSemaphore.setLimit(isCompact ? 4 : Math.max(8, Math.min(16, (Number(profile.directoryConcurrency) || 4) * 3)));
+  serpSemaphore.setLimit(isCompact ? 4 : Math.max(8, Math.min(16, (Number(profile.directoryConcurrency) || 4) * 3)));
+  tlsSemaphore.setLimit(isCompact ? 4 : Math.max(10, Math.min(24, (Number(profile.directoryConcurrency) || 4) * 4)));
+  osmSemaphore.setLimit(isCompact ? 2 : Math.max(4, Math.min(8, Number(profile.directoryConcurrency) || 4)));
 }
 
-const localHttpAgent = new http.Agent({ keepAlive: true, maxSockets: 64, maxFreeSockets: 32 });
-const sharedHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 64, maxFreeSockets: 32 });
+const localHttpAgent = new http.Agent({ keepAlive: true, maxSockets: 96, maxFreeSockets: 48 });
+const sharedHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 96, maxFreeSockets: 48 });
 
 module.exports = {
   createSemaphore,
@@ -75,6 +80,7 @@ module.exports = {
   rescueRpcSemaphore,
   justdialSemaphore,
   serpSemaphore,
+  tlsSemaphore,
   osmSemaphore,
   localHttpAgent,
   sharedHttpsAgent

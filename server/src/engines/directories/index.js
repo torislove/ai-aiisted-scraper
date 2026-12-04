@@ -9,7 +9,7 @@
  */
 
 const { scrapeJustdialTurbo, scrapeJustdialSingleZone } = require('../justdial');
-const { scrapeYellowpagesTls, scrapeDirectoryTls } = require('../tlsSidecar');
+const { scrapeYellowpagesTls, scrapeDirectoryTls, scrapeDirectoryBatchTls } = require('../tlsSidecar');
 const { scrapeOsmCommercialPois } = require('../osmPoi');
 const { scrapeDeepWebSerp } = require('../serp');
 const { scrapeSulekha } = require('../sulekha');
@@ -28,6 +28,7 @@ async function scrapeSovereignSingleZone({
   onLead,
   signal,
   ownerUserId = '',
+  sessionSeenDocIds = null,
   log = () => {}
 }) {
   const cc = String(country || 'IN').toUpperCase();
@@ -36,29 +37,33 @@ async function scrapeSovereignSingleZone({
 
   if (cc === 'IN') {
     const jdSubcats = Array.from(new Set([category, ...(subcategories || [])].filter(Boolean)));
-    tasks.push(scrapeJustdialSingleZone({ category, city, district, zoneName, zone, zoneIndex, subcategories: jdSubcats, onLead, signal, ownerUserId }).catch(() => null));
-    if (zoneIndex < 4) {
+    tasks.push(scrapeJustdialSingleZone({ category, city, district, zoneName, zone, zoneIndex, subcategories: jdSubcats, onLead, signal, ownerUserId, sessionSeenDocIds }).catch(() => null));
+    if (zoneIndex < 6) {
       tasks.push(scrapeSulekha({ category, city: fullLoc, maxPages: 2, onLead, signal }).catch(() => null));
     }
-    if (zoneIndex < 6) {
+    if (zoneIndex < 8) {
       tasks.push(scrapeDeepWebSerp({ category, city: fullLoc, country: cc, maxPages: 1, onLead, signal }).catch(() => null));
     }
   } else if (cc === 'US' || cc === 'CA') {
     const queries = Array.from(new Set([category, ...(subcategories || [])].filter(Boolean))).slice(0, 4);
     for (const q of queries) {
-      tasks.push(scrapeYellowpagesTls({ category: q, city: fullLoc, country: cc, maxPages: 3, signal, onLead, log }).catch(() => null));
+      tasks.push(scrapeYellowpagesTls({ category: q, city: fullLoc, country: cc, maxPages: 2, signal, onLead, log }).catch(() => null));
     }
-    tasks.push(scrapeDeepWebSerp({ category, city: fullLoc, country: cc, maxPages: 2, onLead, signal }).catch(() => null));
+    tasks.push(scrapeDeepWebSerp({ category: queries[0] || category, city: fullLoc, country: cc, maxPages: 1, onLead, signal }).catch(() => null));
   } else {
-    // Sovereign Directories & SERP across GB, AU, AE + secondary markets (DE, FR, IE, NZ, SG) in every zone
+    // Sovereign Directories across GB, AU, AE + secondary markets: batch into 1 sidecar IPC per zone
     const intlQueries = Array.from(new Set([category, ...(subcategories || [])].filter(Boolean))).slice(0, 4);
+    const dirJobs = [];
     for (const q of intlQueries) {
       if (cc === 'GB' || cc === 'AU' || cc === 'AE' || cc === 'DE' || cc === 'FR' || cc === 'IE' || cc === 'NZ' || cc === 'SG') {
-        tasks.push(scrapeDirectoryTls({ category: q, city: fullLoc, country: cc, maxPages: 2, signal, onLead, log }).catch(() => null));
+        dirJobs.push({ category: q, city: fullLoc, country: cc, maxPages: 2 });
       }
-      tasks.push(scrapeDirectoryTls({ category: q, city: fullLoc, country: cc, engine: 'bing_local', maxPages: 2, signal, onLead, log }).catch(() => null));
-      tasks.push(scrapeDeepWebSerp({ category: q, city: fullLoc, country: cc, maxPages: 2, onLead, signal }).catch(() => null));
+      dirJobs.push({ category: q, city: fullLoc, country: cc, engine: 'bing_local', maxPages: 1 });
     }
+    if (dirJobs.length > 0) {
+      tasks.push(scrapeDirectoryBatchTls({ jobs: dirJobs, signal, onLead }).catch(() => null));
+    }
+    tasks.push(scrapeDeepWebSerp({ category: intlQueries[0] || category, city: fullLoc, country: cc, maxPages: 1, onLead, signal }).catch(() => null));
   }
 
   // QLever OSM Commercial POIs active in every zone for high-density spatial POI harvest

@@ -206,7 +206,7 @@ SELECT DISTINCT ?name ?tagVal ?phone ?cphone ?cmobile ?website ?cwebsite ?email 
   const localOnly = process.env.GEO_LOCAL_ONLY === '1' || process.env.GEO_EXTERNAL_DISABLED === '1';
   const qleverUrl = geoConfig().qlever || (!qleverExplicitOff && !localOnly ? 'https://qlever.cs.uni-freiburg.de/api/osm-planet' : '');
   if (!qleverUrl) throw new Error('QLever disabled (QLEVER_URL=off)');
-  const timeoutSig = AbortSignal.timeout(15000);
+  const timeoutSig = AbortSignal.timeout(8000);
   const res = await fetch(qleverUrl + '?query=' + encodeURIComponent(sparql), {
     headers: { Accept: 'application/sparql-results+json', 'User-Agent': geoUserAgent() },
     signal: signal ? AbortSignal.any([signal, timeoutSig]) : timeoutSig
@@ -243,15 +243,16 @@ async function fetchOverpassRows(clauses, box, signal) {
     const cleanTags = c.tags.map((t) => t.replace(/^"|"$/g, '')).join('|');
     parts.push(`nwr["${c.key}"~"^(${cleanTags})$"]["name"](${s},${w},${n},${e});`);
   }
-  const ql = `[out:json][timeout:14];(${parts.join('')});out center 600;`;
+  const ql = `[out:json][timeout:8];(${parts.join('')});out center 600;`;
   const { overpass: mirrors } = geoConfig();
   const localOnly = process.env.GEO_LOCAL_ONLY === '1' || process.env.GEO_EXTERNAL_DISABLED === '1';
-  for (let i = 0; i < mirrors.length; i++) {
+  const maxAttempts = Math.min(2, mirrors.length);
+  for (let i = 0; i < maxAttempts; i++) {
     if (signal?.aborted) return [];
     const mirrorUrl = mirrors[(_overpassMirrorIdx + i) % mirrors.length];
     if (localOnly && !require('../../geo/geoFetch').isSelfHostedUrl(mirrorUrl)) continue;
     try {
-      const timeoutSig = AbortSignal.timeout(14000);
+      const timeoutSig = AbortSignal.timeout(7500);
       const res = await fetch(mirrorUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', 'User-Agent': geoUserAgent() },

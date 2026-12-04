@@ -36,8 +36,9 @@ function getMaxHotLeads() {
   const envCap = Number(process.env.STORE_MAX_HOT_LEADS || 0);
   if (Number.isFinite(envCap) && envCap >= 20) return Math.floor(envCap);
   const memMb = Number(process.env.MEMORY_LIMIT_MB || 0);
-  if (memMb > 0 && memMb <= 1280) return 1500;
-  return 4000;
+  if (memMb > 0 && memMb <= 820) return 400;
+  if (memMb > 0 && memMb <= 1600) return 800;
+  return 1500;
 }
 
 function setHotLead(lead) {
@@ -128,6 +129,31 @@ function forEachLead(cb) {
     seen.add(cold.id);
     cb(cold);
   }
+}
+
+function* iterateAllVendorsBatched(batchSize = 50) {
+  const size = Math.max(1, Math.min(100, Number(batchSize) || 50));
+  const seen = new Set();
+  let batch = [];
+  for (const lead of leadsById.values()) {
+    if (!lead || !lead.id || seen.has(lead.id)) continue;
+    seen.add(lead.id);
+    batch.push(lead);
+    if (batch.length >= size) {
+      yield batch;
+      batch = [];
+    }
+  }
+  for (const cold of coldStore.iterateAll()) {
+    if (!cold || !cold.id || seen.has(cold.id)) continue;
+    seen.add(cold.id);
+    batch.push(cold);
+    if (batch.length >= size) {
+      yield batch;
+      batch = [];
+    }
+  }
+  if (batch.length > 0) yield batch;
 }
 
 const GENERIC_CATEGORY_NAMES = new Set([
@@ -995,9 +1021,12 @@ const adminVaultSync = createAdminVaultSync({
   outboxFile: path.join(DB_DIR, 'admin_vault_outbox.jsonl'),
   syncUrl: process.env.ADMIN_VAULT_SYNC_URL,
   masterKey: process.env.MASTER_KEY,
-  originId: process.env.SANDBOX_USER_ID || 'default'
+  originId: process.env.SANDBOX_USER_ID || 'default',
+  autoSync: process.env.ADMIN_VAULT_AUTO_SYNC === '1'
 });
-adminVaultSync.enqueueExisting(Array.from(leadsById.values()));
+if (process.env.ADMIN_VAULT_AUTO_SYNC === '1' && process.env.ADMIN_VAULT_SYNC_URL && process.env.MASTER_KEY) {
+  adminVaultSync.enqueueExisting(getAllVendors());
+}
 
 function saveVendor(arg1, arg2, arg3, arg4) {
   let lead = arg1;
@@ -1163,8 +1192,8 @@ function buildCsvForLeads(leads = []) {
     const sourcesList = Array.isArray(l.sources) && l.sources.length ? l.sources : [l.source || 'polyglot'];
     rows.push([
       escape(l.name),
-      escape(l.category),
-      escape(l.matchedSubcategory || l.subcategory || l.category),
+      escape(l.category || l.matchedSubcategory || l.subcategory || l.query || 'General Business'),
+      escape(l.matchedSubcategory || l.subcategory || l.category || l.query || ''),
       escape(l.searchZone || l.zone || l.zoneName || ''),
       escape(l.phone),
       escape(l.mobilePhone),
@@ -1464,6 +1493,8 @@ module.exports = {
   closeStore,
   getSessionIds: () => Array.from(sessionLeadsMap.keys()),
   getAllVendors,
+  iterateAllVendorsBatched,
+  evictOverflowLeads,
   getVaultSummary,
   buildCsvForLeads,
   exportCsv,
@@ -1474,6 +1505,7 @@ module.exports = {
   mergeIntoExisting,
   sanitizeStoredLead,
   flushSync,
+  enqueueAllLeadsToVaultSync: () => adminVaultSync.enqueueExisting(getAllVendors()),
   flushAdminVaultSync: () => adminVaultSync.flush(),
   getAdminVaultSyncStatus: () => adminVaultSync.status()
 };
