@@ -60,15 +60,20 @@ export function readBrowserMemoryTelemetry() {
   const ramGb = Number(navigator.deviceMemory) > 0 ? Number(navigator.deviceMemory) : (isMobile ? 4 : 8);
   const cores = Number(navigator.hardwareConcurrency) > 0 ? Number(navigator.hardwareConcurrency) : 4;
   let heapUsedMb = 0;
+  let heapLimitMb = 0;
   try {
     if (performance?.memory?.usedJSHeapSize) {
       heapUsedMb = Math.round(performance.memory.usedJSHeapSize / (1024 * 1024));
+      heapLimitMb = Math.round((performance.memory.jsHeapSizeLimit || 0) / (1024 * 1024));
     }
   } catch (_) {}
-  const workerThreads = isMobile
-    ? (ramGb <= 3 ? 1 : 2)
-    : (ramGb >= 16 ? Math.min(6, Math.max(3, Math.floor(cores / 2))) : Math.min(4, Math.max(2, Math.floor(cores / 2))));
-  return { ramGb, cores, isAndroid, isMobile, heapUsedMb, workerThreads };
+  const crashGuardActive = heapLimitMb > 0 && (heapUsedMb / heapLimitMb) > 0.74;
+  const workerThreads = crashGuardActive
+    ? 1
+    : (isMobile
+      ? (ramGb <= 3 ? 1 : (ramGb >= 6 ? Math.min(4, Math.max(2, Math.floor(cores / 2))) : 2))
+      : (ramGb >= 8 ? Math.min(8, Math.max(4, Math.floor(cores / 2))) : Math.min(4, Math.max(2, Math.floor(cores / 2)))));
+  return { ramGb, cores, isAndroid, isMobile, heapUsedMb, heapLimitMb, crashGuardActive, workerThreads };
 }
 
 export function createBrowserRamPool() {
@@ -91,7 +96,7 @@ export function createBrowserRamPool() {
   try {
     const blob = new Blob([WORKER_SCRIPT], { type: 'application/javascript' });
     blobUrl = URL.createObjectURL(blob);
-    const poolSize = Math.max(1, Math.min(6, stats.workerThreads || 2));
+    const poolSize = Math.max(1, Math.min(8, stats.workerThreads || 2));
     for (let i = 0; i < poolSize; i += 1) {
       const w = new Worker(blobUrl);
       w.onmessage = (ev) => {

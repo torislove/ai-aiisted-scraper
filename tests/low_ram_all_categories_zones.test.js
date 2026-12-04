@@ -197,3 +197,28 @@ test('Premature completion guard and false-complete Ahmedabad folder self-heal o
   assert.ok(orchSrc.includes('partial_interrupted'));
   assert.ok(orchSrc.includes('catch (zoneErr)'));
 });
+
+test('Zero browser popups, safe hardware-scaled RAM caps, and animated RamGuidanceStrip', () => {
+  const popupHostSrc = fs.readFileSync(path.join(__dirname, '..', 'shared', 'popups', 'AdminSitePopupHost.jsx'), 'utf8');
+  assert.ok(popupHostSrc.includes('return null'), 'AdminSitePopupHost must stay suppressed');
+
+  const sheetsSrc = fs.readFileSync(path.join(__dirname, '..', 'shared', 'utils', 'googleSheetsLauncher.js'), 'utf8');
+  assert.ok(!sheetsSrc.includes("saved === null) return true"), 'Google Sheets auto-open must default to false');
+
+  const modalSrc = fs.readFileSync(path.join(__dirname, '..', 'shared', 'folders', 'ScrapedFoldersModal.jsx'), 'utf8');
+  const vaultSrc = fs.readFileSync(path.join(__dirname, '..', 'shared', 'pages', 'FoldersVaultPage.jsx'), 'utf8');
+  assert.ok(!modalSrc.includes('window.confirm('), 'ScrapedFoldersModal must not use blocking window.confirm popups');
+  assert.ok(!vaultSrc.includes('window.confirm('), 'FoldersVaultPage must not use blocking window.confirm popups');
+
+  const hudSrc = fs.readFileSync(path.join(__dirname, '..', 'shared', 'cockpit', 'ZoneActivityHud.jsx'), 'utf8');
+  assert.ok(hudSrc.includes('RamGuidanceStrip'), 'ZoneActivityHud must render inline animated RamGuidanceStrip');
+
+  const deviceDetectSrc = fs.readFileSync(path.join(__dirname, '..', 'shared', 'utils', 'deviceDetect.js'), 'utf8');
+  assert.ok(deviceDetectSrc.includes('crashGuardActive') && deviceDetectSrc.includes('12000'));
+
+  const workerSrc = fs.readFileSync(path.join(__dirname, '..', 'shared', 'utils', 'browserRamWorker.js'), 'utf8');
+  assert.ok(workerSrc.includes('heapLimitMb') && workerSrc.includes('crashGuardActive') && workerSrc.includes('Math.min(8,'));
+
+  const relaySrc = fs.readFileSync(path.join(__dirname, '..', 'client', 'src', 'v2', 'utils', 'relayAgent.js'), 'utf8');
+  assert.ok(relaySrc.includes('crashGuard') && relaySrc.includes('Math.min(20,'));
+});

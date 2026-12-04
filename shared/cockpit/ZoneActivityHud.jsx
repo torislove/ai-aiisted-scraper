@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Radio, Download, RotateCcw, Cpu, CheckCircle2, MapPin, ShieldCheck, Gauge, PauseCircle } from 'lucide-react';
 import LiquidButton from '../ui/LiquidButton';
+import RamGuidanceStrip from './RamGuidanceStrip';
 
 function formatEta(sec) {
   const s = Math.max(0, Math.round(Number(sec) || 0));
@@ -249,6 +250,14 @@ export default function ZoneActivityHud({
           }}
         />
       </div>
+      <RamGuidanceStrip
+        scanning={scanning}
+        isComplete={isComplete}
+        stopped={stopped}
+        totalLeads={totalLeads}
+        doneUnits={doneUnits}
+        totalUnits={totalUnits}
+      />
     </div>
   );
 }

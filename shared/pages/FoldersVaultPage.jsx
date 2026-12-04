@@ -27,6 +27,7 @@ export default function FoldersVaultPage() {
   const [previewFolder, setPreviewFolder] = useState(null);
   const [previewLeads, setPreviewLeads] = useState([]);
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
   const filteredFolders = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -58,13 +59,17 @@ export default function FoldersVaultPage() {
     }
   };
 
-  const handleDelete = async (folderId, title) => {
-    if (window.confirm(`Are you sure you want to delete folder "${title || 'this folder'}"?`)) {
-      await deleteFolder(folderId);
-      if (previewFolder?.id === folderId) {
-        setPreviewFolder(null);
-        setPreviewLeads([]);
-      }
+  const handleDelete = async (folderId) => {
+    if (confirmDeleteId !== folderId) {
+      setConfirmDeleteId(folderId);
+      setTimeout(() => setConfirmDeleteId((prev) => (prev === folderId ? null : prev)), 4000);
+      return;
+    }
+    setConfirmDeleteId(null);
+    await deleteFolder(folderId);
+    if (previewFolder?.id === folderId) {
+      setPreviewFolder(null);
+      setPreviewLeads([]);
     }
   };
 
@@ -263,11 +268,27 @@ export default function FoldersVaultPage() {
                         </LiquidButton>
                         <button
                           type="button"
-                          onClick={() => handleDelete(f.id, title)}
-                          title="Delete folder"
-                          style={{ width: 28, height: 28, borderRadius: 7, border: '1px solid #fecaca', background: '#fef2f2', color: '#dc2626', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                          onClick={() => handleDelete(f.id)}
+                          title={confirmDeleteId === f.id ? 'Click again to confirm deletion' : 'Delete folder'}
+                          style={{
+                            width: confirmDeleteId === f.id ? 'auto' : 28,
+                            height: 28,
+                            padding: confirmDeleteId === f.id ? '0 8px' : 0,
+                            borderRadius: 7,
+                            border: confirmDeleteId === f.id ? '1px solid #b91c1c' : '1px solid #fecaca',
+                            background: confirmDeleteId === f.id ? '#dc2626' : '#fef2f2',
+                            color: confirmDeleteId === f.id ? '#ffffff' : '#dc2626',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 4,
+                            fontSize: 10.5,
+                            fontWeight: 700,
+                            cursor: 'pointer'
+                          }}
                         >
                           <Trash2 size={13} />
+                          {confirmDeleteId === f.id ? 'Confirm?' : null}
                         </button>
                       </div>
                     </div>

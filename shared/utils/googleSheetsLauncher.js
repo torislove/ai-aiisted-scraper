@@ -41,10 +41,10 @@ export const LAST_CSV_STORAGE_KEY = 'scraper.lastCsvExport.v1';
 export function getAutoOpenGoogleSheets() {
   try {
     const raw = localStorage.getItem(AUTO_SHEETS_STORAGE_KEY);
-    if (raw === null) return true;
+    if (raw === null) return false;
     return raw === '1' || raw === 'true';
   } catch (_) {
-    return true;
+    return false;
   }
 }
 

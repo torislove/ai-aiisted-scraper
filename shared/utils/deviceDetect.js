@@ -16,18 +16,34 @@ export function isMobileDevice() {
 }
 
 export function getMobileRamProfile(hardware = {}) {
+  let heapUsedMb = 0;
+  let heapLimitMb = 0;
+  let crashGuardActive = false;
+  try {
+    if (typeof performance !== 'undefined' && performance?.memory?.jsHeapSizeLimit) {
+      heapUsedMb = Math.round(performance.memory.usedJSHeapSize / (1024 * 1024));
+      heapLimitMb = Math.round(performance.memory.jsHeapSizeLimit / (1024 * 1024));
+      crashGuardActive = heapLimitMb > 0 && (heapUsedMb / heapLimitMb) > 0.74;
+    }
+  } catch (_) {}
+
   if (!isMobileDevice()) {
     const cores = Number(hardware.cpuCores || (typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : 4) || 4);
     const ramGb = Number(hardware.ramGb || (typeof navigator !== 'undefined' && Number(navigator.deviceMemory) > 0 ? navigator.deviceMemory : 8));
+    const safeCap = crashGuardActive ? 1500 : (ramGb >= 16 ? 12000 : (ramGb >= 8 ? 8000 : 4500));
+    const workers = crashGuardActive ? 4 : (ramGb >= 8 ? Math.min(20, Math.max(8, cores)) : 6);
     return {
       isMobile: false,
       ramGb,
       cpuCores: cores,
+      heapUsedMb,
+      heapLimitMb,
+      crashGuardActive,
       tier: 'desktop_extension',
-      tierLabel: `Desktop Turbo RAM (${ramGb} GB · IndexedDB Spill Guard)`,
-      inMemoryCap: ramGb >= 16 ? 2500 : 1500,
-      workerConcurrency: hardware.parallelZones || Math.min(8, Math.max(4, Math.floor(cores / 2))),
-      scrollWindow: 150
+      tierLabel: `Using Your System RAM (~${ramGb} GB · IndexedDB Crash-Guard)`,
+      inMemoryCap: safeCap,
+      workerConcurrency: hardware.parallelZones || workers,
+      scrollWindow: 250
     };
   }
 
@@ -36,16 +52,19 @@ export function getMobileRamProfile(hardware = {}) {
   const cores = Number(hardware.cpuCores || (typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : 4) || 4);
   const saveData = Boolean(typeof navigator !== 'undefined' && navigator.connection?.saveData);
 
-  if (saveData || ramGb <= 2 || cores <= 2) {
+  if (saveData || crashGuardActive || ramGb <= 2 || cores <= 2) {
     return {
       isMobile: true,
       ramGb,
       cpuCores: cores,
+      heapUsedMb,
+      heapLimitMb,
+      crashGuardActive,
       tier: 'mobile_lite',
-      tierLabel: 'Mobile Lite RAM (200 In-RAM + IDB Vault)',
-      inMemoryCap: 200,
+      tierLabel: 'Mobile Lite RAM (250 In-RAM + IDB Vault)',
+      inMemoryCap: 250,
       workerConcurrency: 2,
-      scrollWindow: 35
+      scrollWindow: 40
     };
   }
 
@@ -54,11 +73,14 @@ export function getMobileRamProfile(hardware = {}) {
       isMobile: true,
       ramGb,
       cpuCores: cores,
+      heapUsedMb,
+      heapLimitMb,
+      crashGuardActive,
       tier: 'mobile_mid',
-      tierLabel: 'Mobile Balanced RAM (300 In-RAM + IDB Vault)',
-      inMemoryCap: 300,
-      workerConcurrency: 2,
-      scrollWindow: 50
+      tierLabel: `Using Mobile RAM (${ramGb} GB · 600 In-RAM + IDB Guard)`,
+      inMemoryCap: 600,
+      workerConcurrency: 3,
+      scrollWindow: 60
     };
   }
 
@@ -66,10 +88,13 @@ export function getMobileRamProfile(hardware = {}) {
     isMobile: true,
     ramGb,
     cpuCores: cores,
+    heapUsedMb,
+    heapLimitMb,
+    crashGuardActive,
     tier: 'mobile_turbo',
-    tierLabel: 'Mobile Turbo RAM (600 In-RAM + IDB Vault)',
-    inMemoryCap: 600,
-    workerConcurrency: 3,
-    scrollWindow: 75
+    tierLabel: `Using Mobile Turbo RAM (${ramGb} GB · 1500 In-RAM + IDB Guard)`,
+    inMemoryCap: 1500,
+    workerConcurrency: Math.min(5, Math.max(3, Math.floor(cores / 2))),
+    scrollWindow: 90
   };
 }

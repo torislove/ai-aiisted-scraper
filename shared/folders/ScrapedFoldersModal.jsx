@@ -54,6 +54,7 @@ export default function ScrapedFoldersModal({
   const [folderQuery, setFolderQuery] = useState('');
   const [subQuery, setSubQuery] = useState('');
   const [pickedSegment, setPickedSegment] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
   useEffect(() => {
     if (isOpen) onRefresh?.();
@@ -284,13 +285,31 @@ export default function ScrapedFoldersModal({
                       <button
                         type="button"
                         onClick={async () => {
-                          if (!window.confirm(`Archive folder "${activeFolder.title || activeFolder.query}" from your workspace? (Scraped leads remain safely backed up.)`)) return;
+                          if (confirmDeleteId !== activeFolder.id) {
+                            setConfirmDeleteId(activeFolder.id);
+                            setTimeout(() => setConfirmDeleteId((prev) => (prev === activeFolder.id ? null : prev)), 4000);
+                            return;
+                          }
+                          setConfirmDeleteId(null);
                           try { await onDeleteFolder?.(activeFolder.id); } catch (_) {}
                         }}
-                        title="Delete Folder"
-                        style={{ padding: '6px 9px', borderRadius: 10, background: '#fff1f2', color: '#be123c', border: '1px solid rgba(225,29,72,0.2)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, fontWeight: 700 }}
+                        title={confirmDeleteId === activeFolder.id ? 'Click again to permanently delete folder' : 'Delete Folder'}
+                        style={{
+                          padding: confirmDeleteId === activeFolder.id ? '6px 10px' : '6px 9px',
+                          borderRadius: 10,
+                          background: confirmDeleteId === activeFolder.id ? '#dc2626' : '#fff1f2',
+                          color: confirmDeleteId === activeFolder.id ? '#ffffff' : '#be123c',
+                          border: confirmDeleteId === activeFolder.id ? '1px solid #b91c1c' : '1px solid rgba(225,29,72,0.2)',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          fontSize: 11.5,
+                          fontWeight: 700
+                        }}
                       >
                         <Trash2 size={13} />
+                        {confirmDeleteId === activeFolder.id ? 'Confirm?' : null}
                       </button>
                     </div>
                   </div>

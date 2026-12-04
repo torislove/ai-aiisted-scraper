@@ -300,7 +300,22 @@ export function startRelayAgent(options = {}) {
     const tickets = Array.isArray(data?.tickets) ? data.tickets : [];
     const devRam = Number(hwPayload.ramGb || navigator.deviceMemory) || 8;
     const devCores = Number(hwPayload.cpuCores || navigator.hardwareConcurrency) || 6;
-    const hwConcurrency = devRam <= 4 || devCores <= 2 ? 3 : Math.min(16, Math.max(6, devCores));
+    const memPerf = typeof performance !== 'undefined' ? performance.memory : null;
+    const heapRatio = memPerf?.jsHeapSizeLimit > 0 ? memPerf.usedJSHeapSize / memPerf.jsHeapSizeLimit : 0;
+    const crashGuard = heapRatio > 0.74;
+    const isMobileUa = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+    let hwConcurrency = 6;
+    if (crashGuard) {
+      hwConcurrency = 2;
+    } else if (isMobileUa) {
+      hwConcurrency = devRam >= 6 ? 5 : devRam >= 4 ? 3 : 2;
+    } else if (devRam >= 12 && devCores >= 8) {
+      hwConcurrency = Math.min(20, Math.max(10, devCores));
+    } else if (devRam <= 4 || devCores <= 2) {
+      hwConcurrency = 3;
+    } else {
+      hwConcurrency = Math.min(16, Math.max(6, devCores));
+    }
     const relayConcurrency = Math.max(1, Math.min(hwConcurrency, Number(policy.maxLanes) || hwConcurrency));
 
     if (tickets.length > 0) pokePending = true;
