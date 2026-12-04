@@ -208,10 +208,16 @@ function registerMasterRoutes(app, orchestrator) {
         const active = orchestrator.getActiveSession(lastMasterSid);
         return res.json({ ok: true, isMaster: true, sessionId: active.id, runId: active.id, folderId: resumeFolder?.id || '', status: 'running', duplicate: true, totalZones: active.totalSteps, completedZones: active.completedSteps });
       }
+      if (!req.user && searchUsage.isStrictQuotaActive?.()) {
+        return res.status(401).json({ ok: false, error: 'Authentication required for Master execution.', reason: 'unauthenticated', upgradeRequired: true });
+      }
       if (req.user) {
         const deviceMeta = {
           deviceId: req.headers['x-device-id'] || body?.deviceId,
-          systemSig: req.headers['x-system-sig'] || body?.systemSig
+          systemSig: req.headers['x-system-sig'] || body?.systemSig,
+          phone: req.user?.phone || req.headers['x-phone'] || body?.phone || body?.phoneNumber,
+          ip: req.ip,
+          userAgent: req.headers['user-agent']
         };
         reservation = isResume
           ? searchUsage.reserveResume(req.user, { edition: 'master', idempotencyKey: key, sourceSessionId: lastMasterSid, sourceFolder: resumeFolder, isSessionLive: false })

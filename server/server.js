@@ -119,6 +119,7 @@ const LOCAL_DEV_USER = Object.freeze({
 
 function isLocalDevBypass(req) {
   return process.env.NODE_ENV !== 'production'
+    && process.env.ENFORCE_LOCAL_QUOTA === '0'
     && process.env.ENFORCE_LOCAL_AUTH !== '1'
     && isRealLoopback(req);
 }
@@ -309,7 +310,14 @@ app.post('/api/auth/plan-request', requireAuth, (req, res) => {
 
 app.post('/api/auth/login', authRateLimiter, (req, res) => {
   try {
-    const result = auth.login(req.body);
+    const deviceMeta = {
+      deviceId: req.headers['x-device-id'] || req.body?.deviceId,
+      systemSig: req.headers['x-system-sig'] || req.body?.systemSig,
+      phone: req.headers['x-phone'] || req.body?.phone || req.body?.phoneNumber,
+      ip: req.ip,
+      userAgent: req.headers['user-agent']
+    };
+    const result = auth.login(req.body, { deviceMeta });
     setSessionCookie(res, req, result.token);
     res.json(result);
   } catch (err) {
@@ -319,12 +327,15 @@ app.post('/api/auth/login', authRateLimiter, (req, res) => {
 
 app.post('/api/auth/register', authRateLimiter, (req, res) => {
   try {
-    const { name, email, password, company, remember, deviceId, systemSig } = req.body || {};
+    const { name, email, password, phone, phoneNumber, company, remember, deviceId, systemSig } = req.body || {};
     const deviceMeta = {
       deviceId: req.headers['x-device-id'] || deviceId,
-      systemSig: req.headers['x-system-sig'] || systemSig
+      systemSig: req.headers['x-system-sig'] || systemSig,
+      phone: req.headers['x-phone'] || phone || phoneNumber,
+      ip: req.ip,
+      userAgent: req.headers['user-agent']
     };
-    const result = auth.register({ name, email, password, company, remember, plan: 'starter' }, { deviceMeta });
+    const result = auth.register({ name, email, password, phone: phone || phoneNumber, company, remember, plan: 'starter' }, { deviceMeta });
     setSessionCookie(res, req, result.token);
     res.json(result);
   } catch (err) {
@@ -336,7 +347,10 @@ app.post('/api/auth/firebase', authRateLimiter, async (req, res) => {
   try {
     const deviceMeta = {
       deviceId: req.headers['x-device-id'] || req.body?.deviceId,
-      systemSig: req.headers['x-system-sig'] || req.body?.systemSig
+      systemSig: req.headers['x-system-sig'] || req.body?.systemSig,
+      phone: req.headers['x-phone'] || req.body?.phone || req.body?.phoneNumber,
+      ip: req.ip,
+      userAgent: req.headers['user-agent']
     };
     const result = await auth.loginWithFirebase(req.body, { deviceMeta });
     setSessionCookie(res, req, result.token);
@@ -671,6 +685,9 @@ const handleStartScrape = async (req, res) => {
 
     const usageUserId = requesterId(req);
     const usageUser = req.user || (usageUserId ? auth.ensurePlanState(usageUserId) : null);
+    if (!usageUser && searchUsage.isStrictQuotaActive?.()) {
+      return res.status(401).json({ ok: false, error: 'Authentication required to start a scrape.', reason: 'unauthenticated' });
+    }
     const resumeSid = String(resumeSessionId || '').trim();
     const resumeRequested = Boolean(resumeSid || resumeFolderId);
     const resumeFolder = resumeRequested ? folderStore.getFolderDetail(resumeFolderId || resumeSid)?.folder : null;
@@ -696,7 +713,10 @@ const handleStartScrape = async (req, res) => {
       (resumeRequested ? `client-resume:${resumeFolderId || resumeSid}:${Number(startZoneIndex || 0)}` : '')).trim();
     const deviceMeta = {
       deviceId: req.headers['x-device-id'] || req.body?.deviceId,
-      systemSig: req.headers['x-system-sig'] || req.body?.systemSig
+      systemSig: req.headers['x-system-sig'] || req.body?.systemSig,
+      phone: usageUser?.phone || req.headers['x-phone'] || req.body?.phone || req.body?.phoneNumber,
+      ip: req.ip,
+      userAgent: req.headers['user-agent']
     };
     const reservation = usageUser
       ? (resumeRequested
@@ -897,6 +917,9 @@ app.post('/api/scrape/resume', async (req, res) => {
     }
     const usageUserId = requesterId(req);
     const usageUser = req.user || (usageUserId ? auth.ensurePlanState(usageUserId) : null);
+    if (!usageUser && searchUsage.isStrictQuotaActive?.()) {
+      return res.status(401).json({ ok: false, error: 'Authentication required to start a scrape.', reason: 'unauthenticated' });
+    }
     const isResumeMaster = Boolean(f.isMaster);
     let resumeKey = `${isResumeMaster ? 'master' : 'client'}-resume:${f.id}:${nextZone}`;
     const reservation = usageUser

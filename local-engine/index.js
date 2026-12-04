@@ -17,7 +17,7 @@ function createLocalEngineApp() {
     const origin = req.headers.origin;
     if (origin) res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Master-Key');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Master-Key, X-Device-Id, X-System-Sig, X-Phone');
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     next();
   });
@@ -39,7 +39,40 @@ function createLocalEngineApp() {
 
   app.post('/api/local-engine/start', async (req, res) => {
     try {
-      const out = await runner.startSweep(req.body || {});
+      const body = req.body || {};
+      const bearerToken = String(body.bearerToken || (req.headers.authorization || '').replace(/^Bearer\s+/i, '')).trim();
+      const targetServerUrl = String(body.targetServerUrl || `http://127.0.0.1:${process.env.PORT || 5002}`).replace(/\/+$/, '');
+      if (process.env.ENFORCE_LOCAL_QUOTA !== '0' && !body.resumeFolderId) {
+        const authResp = await fetch(`${targetServerUrl}/api/local-uplink/authorize-scrape`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}),
+            ...(req.headers['x-device-id'] ? { 'x-device-id': req.headers['x-device-id'] } : {}),
+            ...(req.headers['x-system-sig'] ? { 'x-system-sig': req.headers['x-system-sig'] } : {}),
+            ...(req.headers['x-phone'] ? { 'x-phone': req.headers['x-phone'] } : {})
+          },
+          body: JSON.stringify({
+            edition: (body.scope === 'district' || body.scope === 'state') ? 'master' : 'client',
+            scope: body.scope || 'auto',
+            idempotencyKey: body.idempotencyKey || '',
+            deviceId: body.deviceId || req.headers['x-device-id'] || '',
+            systemSig: body.systemSig || req.headers['x-system-sig'] || '',
+            phone: body.phone || body.phoneNumber || ''
+          }),
+          signal: AbortSignal.timeout(5000)
+        });
+        const authData = await authResp.json().catch(() => ({}));
+        if (!authResp.ok || !authData.ok) {
+          return res.status(authResp.status || 403).json({
+            ok: false,
+            error: authData.error || 'Quota or authentication check failed.',
+            reason: authData.reason || 'upgrade_required',
+            upgradeRequired: Boolean(authData.upgradeRequired)
+          });
+        }
+      }
+      const out = await runner.startSweep({ ...body, bearerToken });
       res.json(out);
     } catch (err) {
       res.status(400).json({ ok: false, error: err.message });

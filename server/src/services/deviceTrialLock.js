@@ -39,14 +39,29 @@ function hashKey(kind, raw) {
   return crypto.createHash('sha256').update(`${kind}:${raw}`).digest('hex');
 }
 
+function cleanPhone(val) {
+  const digits = String(val || '').replace(/\D/g, '');
+  if (digits.length < 8) return '';
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
 function extractDeviceKeys(source = {}) {
   const headers = source?.headers || {};
   const body = source?.body || {};
   const deviceId = cleanToken(source?.deviceId || headers['x-device-id'] || body?.deviceId);
   const systemSig = cleanToken(source?.systemSig || headers['x-system-sig'] || body?.systemSig);
+  const phone = cleanPhone(source?.phone || source?.phoneNumber || headers['x-phone'] || body?.phone || body?.phoneNumber);
   const keys = [];
   if (deviceId) keys.push({ kind: 'device', hash: hashKey('device', deviceId) });
   if (systemSig) keys.push({ kind: 'system', hash: hashKey('system', systemSig) });
+  if (phone) keys.push({ kind: 'phone', hash: hashKey('phone', phone) });
+  if (keys.length === 0) {
+    const ip = String(source?.ip || headers['x-forwarded-for'] || '').split(',')[0].trim();
+    const ua = String(source?.userAgent || headers['user-agent'] || '').trim();
+    if (ip && ua && ua.length >= 8) {
+      keys.push({ kind: 'ipua', hash: hashKey('ipua', `${ip}::${ua.slice(0, 120)}`) });
+    }
+  }
   return keys;
 }
 

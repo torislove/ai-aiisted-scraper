@@ -319,7 +319,19 @@ function changePassword(userId, currentPassword, newPassword) {
   return issueTokenForUser(user, true);
 }
 
-function login({ email, username, password, remember = true }) {
+function enforceDeviceTrialOnUser(user, deviceMeta) {
+  if (!user || user.role === 'admin' || user.role === 'superadmin') return;
+  if (String(user.plan || 'starter').toLowerCase() !== 'starter') return;
+  const mergedMeta = { ...(deviceMeta || {}), phone: user.phone || deviceMeta?.phone || '' };
+  const claim = deviceTrialLock.checkAndClaimFreeTrial(user.id, mergedMeta);
+  if (!claim.allowed) {
+    user.deviceTrialBlocked = true;
+    user.clientSearchesRemaining = 0;
+    user.masterSampleSearchesRemaining = 0;
+  }
+}
+
+function login({ email, username, password, remember = true }, options = {}) {
   const idStr = String(email || username || '').toLowerCase().trim();
   if (!idStr || !password) throw new Error('Email and password are required');
   const user = Array.from(users.values()).find(
@@ -328,6 +340,7 @@ function login({ email, username, password, remember = true }) {
   if (!verifyPasswordForUser(password, user)) {
     throw new Error('Invalid email or password');
   }
+  enforceDeviceTrialOnUser(user, options.deviceMeta);
   const durationMs = remember ? 30 * 86400000 : 7 * 86400000;
   const tokenData = generateToken({ uid: user.id, email: user.email, role: user.role, tv: user.tokenVersion || 1 }, durationMs);
   user.lastLogin = new Date().toISOString();
@@ -349,7 +362,7 @@ function normalizePlanChoice(plan, allowElevated = false) {
   return ['starter', 'hourly', 'pro', 'enterprise'].includes(mapped) ? mapped : 'starter';
 }
 
-function register({ name, email, password, company = '', plan = 'starter', remember = true }, options = {}) {
+function register({ name, email, password, phone = '', company = '', plan = 'starter', remember = true }, options = {}) {
   const cleanEmail = String(email || '').toLowerCase().trim();
   if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
     throw new Error('Valid email address is required');
@@ -365,10 +378,11 @@ function register({ name, email, password, company = '', plan = 'starter', remem
   const creditsByPlan = { starter: 5000, pro: 50000, enterprise: 500000 };
   const salt = crypto.randomBytes(16).toString('hex');
   const userId = `usr_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+  const cleanPhone = String(phone || options.deviceMeta?.phone || '').trim().slice(0, 32);
   let trialFields = safePlan === 'starter' ? starterTrialFields() : {};
   let deviceTrialBlocked = false;
-  if (safePlan === 'starter' && options.deviceMeta) {
-    const claim = deviceTrialLock.checkAndClaimFreeTrial(userId, options.deviceMeta);
+  if (safePlan === 'starter' && (options.deviceMeta || cleanPhone)) {
+    const claim = deviceTrialLock.checkAndClaimFreeTrial(userId, { ...(options.deviceMeta || {}), phone: cleanPhone });
     if (!claim.allowed) {
       deviceTrialBlocked = true;
       trialFields = { ...trialFields, clientSearchesRemaining: 0, masterSampleSearchesRemaining: 0 };
@@ -377,6 +391,7 @@ function register({ name, email, password, company = '', plan = 'starter', remem
   const newUser = {
     ...trialFields,
     ...(deviceTrialBlocked ? { deviceTrialBlocked: true } : {}),
+    ...(cleanPhone ? { phone: cleanPhone } : {}),
     id: userId,
     name: String(name || cleanEmail.split('@')[0]).trim().slice(0, 80),
     email: cleanEmail,
@@ -542,6 +557,8 @@ async function loginWithFirebase({ idToken, name, company = '', plan = 'starter'
   } else if (founderAdmin && (user.role !== 'admin' || user.plan !== 'premium_server')) {
     user.role = 'admin';
     user.plan = 'premium_server';
+  } else {
+    enforceDeviceTrialOnUser(user, options.deviceMeta);
   }
   user.lastLogin = new Date().toISOString();
   saveUsersToDisk();
@@ -559,6 +576,10 @@ function selectPlanForUser(userId, planId = 'starter') {
     user.plan = 'starter';
     user.planSelected = true;
     ensureStarterTrialFields(user);
+    if (user.deviceTrialBlocked) {
+      user.clientSearchesRemaining = 0;
+      user.masterSampleSearchesRemaining = 0;
+    }
     saveUsersToDisk();
     return sanitizeUser(user);
   }

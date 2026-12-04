@@ -125,13 +125,7 @@ function getStarterFreeLimits() {
 
 function isStrictQuotaActive() {
   if (process.env.ENFORCE_LOCAL_QUOTA === '0') return false;
-  if (process.env.NODE_ENV === 'production' || process.env.ENFORCE_LOCAL_QUOTA === '1') return true;
-  try {
-    const siteConfigStore = require('./siteConfigStore');
-    return siteConfigStore.getSiteConfig()?.pricing?.strictQuotaMode !== false;
-  } catch (_) {
-    return true;
-  }
+  return true;
 }
 
 const PAID_PLANS = new Set(Object.keys(PAID_PLAN_SPECS));
@@ -209,6 +203,13 @@ function reserve(user, { edition = 'client', idempotencyKey = '', deviceMeta = n
         throw Object.assign(new Error(msg), { statusCode: 403, reason, upgradeRequired: true });
       }
       db.prepare(`UPDATE search_allowances SET ${field}=?, updated_at=? WHERE user_id=?`).run(remaining - 1, now, userId);
+      try {
+        const authMod = require('../auth');
+        const userField = lane === 'master' ? 'masterSampleSearchesRemaining' : 'clientSearchesRemaining';
+        if (typeof authMod.updateUser === 'function') {
+          authMod.updateUser(userId, { [userField]: remaining - 1 });
+        }
+      } catch (_) {}
     } else if (strictPaid) {
       const spec = PAID_PLAN_SPECS[plan];
       const existing = db.prepare('SELECT * FROM plan_quotas WHERE user_id=?').get(userId);
@@ -235,6 +236,12 @@ function reserve(user, { edition = 'client', idempotencyKey = '', deviceMeta = n
         });
       }
       db.prepare('UPDATE plan_quotas SET remaining_scrapes=?, updated_at=? WHERE user_id=?').run(remaining - 1, now, userId);
+      try {
+        const authMod = require('../auth');
+        if (typeof authMod.updateUser === 'function') {
+          authMod.updateUser(userId, { scrapesRemaining: remaining - 1 });
+        }
+      } catch (_) {}
     }
 
     db.prepare(`INSERT INTO search_reservations
@@ -421,4 +428,4 @@ function grantBonusScrapes(userId, { clientScrapes = 0, masterScrapes = 0 } = {}
   return db.prepare('SELECT * FROM search_allowances WHERE user_id=?').get(cleanId);
 }
 
-module.exports = { reserve, reserveResume, getReservation, setLimits, complete, release, getUsage, findAcceptedBySession, linkSession, grantBonusScrapes };
+module.exports = { reserve, reserveResume, getReservation, setLimits, complete, release, getUsage, findAcceptedBySession, linkSession, grantBonusScrapes, isStrictQuotaActive };

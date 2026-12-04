@@ -23,7 +23,7 @@ const DB_DIR = process.env.STORAGE_ROOT
   ? require('path').resolve(process.env.STORAGE_ROOT, 'db')
   : path.resolve(__dirname, '../../db');
 const CACHE_FILE = path.join(DB_DIR, 'geo_cache.json');
-const GEO_CACHE_VERSION = 6;
+const GEO_CACHE_VERSION = 7;
 
 const memoryCache = new Map();
 const inFlight = new Map();
@@ -39,7 +39,7 @@ function loadDiskCache() {
         }
       }
     }
-  } catch (_) {}
+  } catch (_) { }
 }
 
 function saveDiskCache() {
@@ -48,7 +48,7 @@ function saveDiskCache() {
     const obj = {};
     for (const [k, v] of memoryCache.entries()) obj[k] = v;
     fs.writeFileSync(CACHE_FILE, JSON.stringify(obj), 'utf8');
-  } catch (_) {}
+  } catch (_) { }
 }
 
 loadDiskCache();
@@ -209,10 +209,10 @@ async function resolveDynamicCity(
     const center = boundary?.center || curatedCity?.center || validPin || offlineCenter || safeFallback;
     const curatedBounds = curatedCity?.bounds
       ? {
-          ...curatedCity.bounds,
-          heightKm: Math.abs(curatedCity.bounds.maxLat - curatedCity.bounds.minLat) * 111,
-          widthKm: Math.abs(curatedCity.bounds.maxLng - curatedCity.bounds.minLng) * 111 * Math.cos(((curatedCity.center?.lat || center.lat) * Math.PI) / 180)
-        }
+        ...curatedCity.bounds,
+        heightKm: Math.abs(curatedCity.bounds.maxLat - curatedCity.bounds.minLat) * 111,
+        widthKm: Math.abs(curatedCity.bounds.maxLng - curatedCity.bounds.minLng) * 111 * Math.cos(((curatedCity.center?.lat || center.lat) * Math.PI) / 180)
+      }
       : null;
     if (curatedBounds) {
       curatedBounds.areaKm2 = Math.round(curatedBounds.heightKm * curatedBounds.widthKm);
@@ -229,14 +229,14 @@ async function resolveDynamicCity(
     let bounds = useCuratedMetroBounds
       ? curatedBounds
       : boundary?.bounds || {
-          minLat: center.lat - fallbackDeg,
-          maxLat: center.lat + fallbackDeg,
-          minLng: center.lng - fallbackDeg,
-          maxLng: center.lng + fallbackDeg,
-          heightKm: fallbackKm,
-          widthKm: fallbackKm,
-          areaKm2: fallbackKm * fallbackKm
-        };
+        minLat: center.lat - fallbackDeg,
+        maxLat: center.lat + fallbackDeg,
+        minLng: center.lng - fallbackDeg,
+        maxLng: center.lng + fallbackDeg,
+        heightKm: fallbackKm,
+        widthKm: fallbackKm,
+        areaKm2: fallbackKm * fallbackKm
+      };
     if (!useCuratedMetroBounds && fallbackPop >= 250000 && Number(bounds.areaKm2 || 0) < (fallbackPop >= 1000000 ? 450 : 180)) {
       const minDeg = fallbackPop >= 1000000 ? 0.20 : 0.14;
       bounds = {
@@ -349,7 +349,7 @@ async function resolveDynamicCity(
           smartZones: entry.smartZones,
           source: qlever.length > 0 ? 'qlever_osm' : 'offline_places'
         });
-      } catch (_) {}
+      } catch (_) { }
     }
     return entry;
   })();
@@ -380,12 +380,12 @@ function getCachedCity(location, countryCode, zoneMode = 'all') {
 function clearDynamicZoneCache() {
   memoryCache.clear();
   inFlight.clear();
-  try { zoneTopologyStore.closeZoneTopologyStore(); } catch (_) {}
+  try { zoneTopologyStore.closeZoneTopologyStore(); } catch (_) { }
   for (const fname of ['geo_cache.json', 'master_geo_cache.json', 'zones_topology.sqlite']) {
     try {
       const f = path.join(DB_DIR, fname);
       if (fs.existsSync(f)) fs.unlinkSync(f);
-    } catch (_) {}
+    } catch (_) { }
   }
 }
 

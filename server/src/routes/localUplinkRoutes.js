@@ -11,6 +11,7 @@ const crypto = require('crypto');
 const auth = require('../auth');
 const store = require('../store');
 const folderStore = require('../folderStore');
+const searchUsage = require('../services/searchUsage');
 const { assertCountryEnabled } = require('../countryRegistry');
 
 function isMasterKeyValid(req) {
@@ -42,6 +43,40 @@ function registerLocalUplinkRoutes(app) {
 
   app.get('/api/local-uplink/status', authorizeUplink, (req, res) => {
     res.json({ ok: true, mode: 'lead_only_ingest', maxBatch: 100 });
+  });
+
+  app.post('/api/local-uplink/authorize-scrape', (req, res) => {
+    try {
+      if (!searchUsage.isStrictQuotaActive?.()) {
+        return res.json({ ok: true, bypass: true });
+      }
+      const h = String(req.headers.authorization || '').trim();
+      const token = h.toLowerCase().startsWith('bearer ') ? h.slice(7).trim() : String(req.body?.bearerToken || '').trim();
+      const payload = token ? auth.verifyToken(token) : null;
+      const user = payload?.uid ? auth.getUserById(payload.uid) : null;
+      if (!user) {
+        return res.status(401).json({ ok: false, error: 'Authentication required to start a scrape.', reason: 'unauthenticated' });
+      }
+      const edition = (req.body?.scope === 'district' || req.body?.scope === 'state' || req.body?.edition === 'master') ? 'master' : 'client';
+      const idempotencyKey = String(req.body?.idempotencyKey || `local_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`).trim();
+      const deviceMeta = {
+        deviceId: req.headers['x-device-id'] || req.body?.deviceId,
+        systemSig: req.headers['x-system-sig'] || req.body?.systemSig,
+        phone: user.phone || req.headers['x-phone'] || req.body?.phone || req.body?.phoneNumber,
+        ip: req.ip,
+        userAgent: req.headers['user-agent']
+      };
+      const reservation = searchUsage.reserve(user, { edition, idempotencyKey, deviceMeta });
+      searchUsage.complete(user.id, reservation.idempotencyKey || idempotencyKey, { source: 'local_engine' });
+      return res.json({ ok: true, userId: user.id, allowance: { edition, remaining: reservation.remaining, trial: reservation.trial } });
+    } catch (err) {
+      return res.status(err.statusCode || 403).json({
+        ok: false,
+        error: err.message,
+        reason: err.reason || 'upgrade_required',
+        upgradeRequired: Boolean(err.upgradeRequired)
+      });
+    }
   });
 
   app.post('/api/local-uplink/session-start', authorizeUplink, (req, res) => {
