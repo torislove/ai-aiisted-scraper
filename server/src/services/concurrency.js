@@ -51,16 +51,16 @@ function createSemaphore(maxConcurrent = 4) {
 const gosomSemaphore = createSemaphore(1);
 const gmapRpcSemaphore = createSemaphore(2);
 const rescueRpcSemaphore = createSemaphore(1);
-const justdialSemaphore = createSemaphore(2);
-const serpSemaphore = createSemaphore(2);
+const justdialSemaphore = createSemaphore(4);
+const serpSemaphore = createSemaphore(3);
 const osmSemaphore = createSemaphore(1);
 
 function applyResourceProfile(profile = {}) {
   gosomSemaphore.setLimit(Math.max(2, Number(profile.gosomConcurrency) || 2));
   gmapRpcSemaphore.setLimit(Math.max(2, Number(profile.gmapDirectConcurrency) || 2));
   rescueRpcSemaphore.setLimit(Math.max(1, Number(profile.huntWorkers) || 1));
-  justdialSemaphore.setLimit(Math.max(2, Math.min(5, Number(profile.directoryConcurrency) || 2)));
-  serpSemaphore.setLimit(Math.max(2, Math.min(5, Number(profile.directoryConcurrency) || 2)));
+  justdialSemaphore.setLimit(Math.max(3, Math.min(8, (Number(profile.directoryConcurrency) || 2) + 2)));
+  serpSemaphore.setLimit(Math.max(3, Math.min(8, (Number(profile.directoryConcurrency) || 2) + 2)));
   osmSemaphore.setLimit(Math.max(1, Math.min(3, Number(profile.directoryConcurrency) || 1)));
 }
 

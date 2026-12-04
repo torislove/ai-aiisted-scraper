@@ -19,8 +19,8 @@ const { resolveSafePublicHost } = require('../../middleware/security');
 let activeLightpanda = 0;
 const MAX_LIGHTPANDA_CONCURRENT = 2;
 
-const IGNORE_IG = new Set(['p', 'reel', 'reels', 'stories', 'explore', 'about', 'legal', 'accounts', 'developer', 'directory', 'o1']);
-const IGNORE_FB = new Set(['2008', 'people', 'p', 'sharer', 'sharer.php', 'share', 'share.php', 'wordpresscom', 'groups', 'events', 'help', 'pages', 'tr', 'plugins', 'dialog', 'privacy', 'policies', 'login', 'recover', 'watch', 'marketplace', 'pg']);
+const IGNORE_IG = new Set(['p', 'reel', 'reels', 'stories', 'explore', 'popular', 'tags', 'hashtag', 'directory', 'search', 'about', 'legal', 'accounts', 'developer', 'o1']);
+const IGNORE_FB = new Set(['2008', 'people', 'p', 'sharer', 'sharer.php', 'share', 'share.php', 'wordpresscom', 'groups', 'events', 'help', 'pages', 'tr', 'plugins', 'dialog', 'privacy', 'policies', 'login', 'recover', 'watch', 'marketplace', 'pg', 'directory', 'hashtag', 'search']);
 const IGNORE_EMAIL_RE = /\.(png|jpe?g|webp|gif|svg|css|js)$|sentry|example\.com|wixpress|domain\.com|noreply@|john@email\.com|robert@broofa\.com|@broofa\.com|@email\.com|@crazygames\.com|@test\.com|@yourdomain|@company\.com/i;
 
 function normalizeUrl(targetUrl) {
@@ -286,7 +286,7 @@ function parseContactDataFromHtml(html, countryCode = 'IN') {
 
   const extraLinksText = ldSignals.links.join('\n');
   const igHandle = matchSocialHandle(html, extraLinksText, /instagram\.com\/([a-zA-Z0-9_.-]+)/gi, IGNORE_IG);
-  const fbHandle = matchSocialHandle(html, extraLinksText, /facebook\.com\/([a-zA-Z0-9_.-]+)/gi, IGNORE_FB);
+  const fbHandle = matchSocialHandle(html, extraLinksText, /(?:www\.|m\.|mbasic\.)?(?:facebook|fb)\.com\/([a-zA-Z0-9_.-]+)/gi, IGNORE_FB);
   const liMatch = `${extraLinksText}\n${html}`.match(/linkedin\.com\/((?:company|in)\/[a-zA-Z0-9_.-]+)/i);
   const twMatch = `${extraLinksText}\n${html}`.match(/(?:twitter|x)\.com\/([a-zA-Z0-9_]{2,})/i);
   const ytMatch = `${extraLinksText}\n${html}`.match(/youtube\.com\/(?:@|channel\/|c\/)([a-zA-Z0-9_.-]+)/i);

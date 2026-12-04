@@ -211,16 +211,22 @@ function parseBingCards(html) {
 function parseYahooCards(html) {
   const items = [];
   if (!html) return items;
-  const blocks = html.split(/class=["'][^"']*\bcompTitle\b[^"']*["']/i);
+  const blocks = html.split(/<div[^>]+class=["'][^"']*\balgo-sr\b[^"']*["']/i);
   for (let i = 1; i < blocks.length; i++) {
-    const b = blocks[i].slice(0, 1800);
-    const linkMatch = b.match(/<a[^>]*href=["'](https?:\/\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
+    const b = blocks[i].slice(0, 3500);
+    const linkMatch = b.match(/<a[^>]+data-matarget=["']algo["'][^>]*href=["'](https?:\/\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/i)
+      || b.match(/<a[^>]+href=["'](https?:\/\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
     if (!linkMatch) continue;
     const rawUrl = linkMatch[1];
-    const title = linkMatch[2].replace(/<[^>]+>/g, '').trim();
+    const resolved = unwrapSerpUrl(rawUrl);
+    if (!resolved || /yahoo\.com\/search|yimg\.com|yahoo\.uservoice\.com/i.test(resolved)) continue;
+    const h3 = linkMatch[2].match(/<h3[^>]*>([\s\S]*?)<\/h3>/i)?.[1]
+      || b.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i)?.[1]
+      || linkMatch[2];
+    const title = h3.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
     const snipMatch = b.match(/class=["'][^"']*\bcompText\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
-    const snippet = snipMatch ? snipMatch[1].replace(/<[^>]+>/g, '').trim() : '';
-    if (title && rawUrl && !/yahoo\.com\/search/i.test(rawUrl)) items.push({ rawUrl, title, snippet });
+    const snippet = snipMatch ? snipMatch[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : '';
+    if (title && rawUrl) items.push({ rawUrl, title, snippet });
   }
   return items;
 }
@@ -392,16 +398,16 @@ async function scrapeDeepWebSerp({
 }
 
 async function searchSerpCards(query, page = 0) {
-  const [yahooHtml, ddgLiteHtml, spHtml] = await Promise.all([
-    fetchYahooPage(query, page).catch(() => ''),
+  const yahooHtml = await fetchYahooPage(query, page).catch(() => '');
+  const yahooCards = parseYahooCards(yahooHtml);
+  if (yahooCards.length > 0) {
+    return yahooCards.map((c) => ({ ...c, url: unwrapSerpUrl(c.rawUrl) }));
+  }
+  const [ddgLiteHtml, ddgHtml] = await Promise.all([
     fetchDdgLiteSerpPage(query).catch(() => ''),
-    fetchStartpagePage(query, page).catch(() => '')
+    fetchDdgSerpPage(query).catch(() => '')
   ]);
-  const rawCards = [
-    ...parseYahooCards(yahooHtml),
-    ...parseDdgLiteCards(ddgLiteHtml),
-    ...parseStartpageCards(spHtml)
-  ];
+  const rawCards = [...parseDdgLiteCards(ddgLiteHtml), ...parseDdgCards(ddgHtml)];
   return rawCards.map((c) => ({ ...c, url: unwrapSerpUrl(c.rawUrl) }));
 }
 

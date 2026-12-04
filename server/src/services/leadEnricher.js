@@ -54,8 +54,10 @@ function parseSerpCardsForLead(cards = [], lead = {}, country = 'IN') {
       if (ig) out.instagram = sanitizeSocialUrl(`https://instagram.com/${ig[1]}`, 'instagram') || '';
     }
     if (!out.facebook) {
-      const fb = socialHay.match(/https?:\/\/(?:www\.)?facebook\.com\/([a-zA-Z0-9_.-]+)/i);
-      if (fb) out.facebook = sanitizeSocialUrl(`https://facebook.com/${fb[1]}`, 'facebook') || '';
+      const fb = socialHay.match(/https?:\/\/(?:www\.|m\.|mbasic\.)?(?:facebook|fb)\.com\/([a-zA-Z0-9_.-]+)/i);
+      if (fb && !/^(?:popular|explore|hashtag|tags|groups|events|pages|sharer|share|login|watch|marketplace|directory|search)$/i.test(fb[1])) {
+        out.facebook = sanitizeSocialUrl(`https://facebook.com/${fb[1]}`, 'facebook') || '';
+      }
     }
     if (!out.linkedin) {
       const li = socialHay.match(/https?:\/\/(?:www\.)?linkedin\.com\/((?:company|in)\/[a-zA-Z0-9_.-]+)/i);
@@ -317,12 +319,29 @@ async function rescuePhoneAndBasics(lead, country = 'IN') {
   res.phones = Array.from(phonesMap.values());
   res.phone = res.mobilePhone || res.landlinePhone || res.phones[0] || '';
 
-  // Domain-locked: never query blind Bing if website exists or for Web SERP leads
+  // Domain-locked: never query blind SERP if website exists or for Web SERP leads
   if (res.mobilePhone || lead.website || lead.source === 'deep_web_serp') return res;
 
   const qPhone = `"${name}" ${city} phone OR mobile OR contact`;
+  const phoneCards = await searchSerpCards(qPhone, 0).catch(() => []);
+  if (phoneCards.length > 0) {
+    const parsed = parseSerpCardsForLead(phoneCards, lead, cc);
+    if (parsed.phone || parsed.mobilePhone || parsed.instagram || parsed.facebook || parsed.email) {
+      const mergedPhones = Array.from(new Set([...(res.phones || []), ...(parsed.phones || [])]));
+      const phone = res.mobilePhone || res.landlinePhone || res.phone || parsed.mobilePhone || parsed.phone || mergedPhones[0] || '';
+      return {
+        ...parsed,
+        ...res,
+        phones: mergedPhones,
+        phone,
+        mobilePhone: res.mobilePhone || parsed.mobilePhone || '',
+        landlinePhone: res.landlinePhone || parsed.landlinePhone || '',
+        whatsappLink: res.whatsappLink || parsed.whatsappLink || ''
+      };
+    }
+  }
   const bingHtml = await httpsGetText(`https://www.bing.com/search?adlt=strict&q=${encodeURIComponent(qPhone)}`, 3800);
-  if (bingHtml && bingMatchesLeadIdentity(bingHtml, lead)) {
+  if (bingHtml && !/lowyat\.net|answers\.microsoft\.com/i.test(bingHtml) && bingMatchesLeadIdentity(bingHtml, lead)) {
     const parsed = parseDossierHtml(bingHtml, cc);
     const mergedPhones = Array.from(new Set([...(res.phones || []), ...(parsed.phones || [])]));
     const phone = res.mobilePhone || res.landlinePhone || res.phone || parsed.mobilePhone || parsed.phone || mergedPhones[0] || '';
@@ -429,27 +448,41 @@ async function huntOnlineDossier(name, locality, city, country = 'IN', website =
     else if (mxOk === true) res.emailVerified = true;
   }
 
-  if (website || (res.mobilePhone && res.instagram && res.email)) return res;
+  if (website && res.mobilePhone && res.instagram && res.facebook && res.email) return res;
 
-  const queryStr = `"${name}" ${city} (instagram OR facebook OR linkedin OR phone)`;
-  const bingHtml = await httpsGetText(`https://www.bing.com/search?adlt=strict&q=${encodeURIComponent(queryStr)}`, 3800);
-  if (bingHtml && bingMatchesLeadIdentity(bingHtml, { ...leadContext, name, city, country: cc, phone: res.phone || leadContext.phone })) {
-    const parsed = parseDossierHtml(bingHtml, cc);
-    const mergedPhones = Array.from(new Set([...(res.phones || []), ...(parsed.phones || [])]));
-    const phone = res.mobilePhone || res.landlinePhone || res.phone || parsed.mobilePhone || parsed.phone || mergedPhones[0] || '';
-    return {
-      ...parsed,
-      ...res,
-      phones: mergedPhones,
-      phone,
-      mobilePhone: res.mobilePhone || parsed.mobilePhone || '',
-      landlinePhone: res.landlinePhone || parsed.landlinePhone || '',
-      whatsappLink: res.whatsappLink || parsed.whatsappLink || ''
-    };
-  }
+  // Query working Yahoo + TLS SERP first (plain Node Bing gets honeypot decoys / JS shells)
   const serpRes = await rescueEmailAndWebsiteViaSerp({ ...leadContext, name, city, country: cc, phone: res.phone || leadContext.phone }, cc);
   const mergedPhones = Array.from(new Set([...(res.phones || []), ...(serpRes.phones || [])]));
   const phone = res.mobilePhone || res.landlinePhone || res.phone || serpRes.mobilePhone || serpRes.phone || mergedPhones[0] || '';
+  if (serpRes.instagram || serpRes.facebook || serpRes.email || serpRes.website || serpRes.mobilePhone) {
+    return {
+      ...serpRes,
+      ...res,
+      phones: mergedPhones,
+      phone,
+      mobilePhone: res.mobilePhone || serpRes.mobilePhone || '',
+      landlinePhone: res.landlinePhone || serpRes.landlinePhone || '',
+      whatsappLink: res.whatsappLink || serpRes.whatsappLink || ''
+    };
+  }
+
+  const queryStr = `"${name}" ${city} (instagram OR facebook OR linkedin OR phone)`;
+  const bingHtml = await httpsGetText(`https://www.bing.com/search?adlt=strict&q=${encodeURIComponent(queryStr)}`, 3800);
+  if (bingHtml && !/lowyat\.net|answers\.microsoft\.com/i.test(bingHtml) && bingMatchesLeadIdentity(bingHtml, { ...leadContext, name, city, country: cc, phone: res.phone || leadContext.phone })) {
+    const parsed = parseDossierHtml(bingHtml, cc);
+    const allMergedPhones = Array.from(new Set([...mergedPhones, ...(parsed.phones || [])]));
+    const bestPhone = phone || parsed.mobilePhone || parsed.phone || allMergedPhones[0] || '';
+    return {
+      ...parsed,
+      ...serpRes,
+      ...res,
+      phones: allMergedPhones,
+      phone: bestPhone,
+      mobilePhone: res.mobilePhone || serpRes.mobilePhone || parsed.mobilePhone || '',
+      landlinePhone: res.landlinePhone || serpRes.landlinePhone || parsed.landlinePhone || '',
+      whatsappLink: res.whatsappLink || serpRes.whatsappLink || parsed.whatsappLink || ''
+    };
+  }
   return {
     ...serpRes,
     ...res,
@@ -630,7 +663,7 @@ function getQueueLimits(profOverride = null) {
       maxWeb: 350,
       maxZeroPhone: 250,
       maxUpgradePhone: 120,
-      maxSocial: 100,
+      maxSocial: 150,
       socialDeferZeroThreshold: 35
     };
   }
@@ -639,7 +672,7 @@ function getQueueLimits(profOverride = null) {
       maxWeb: 900,
       maxZeroPhone: 450,
       maxUpgradePhone: 250,
-      maxSocial: 200,
+      maxSocial: 350,
       socialDeferZeroThreshold: 150
     };
   }
@@ -647,7 +680,7 @@ function getQueueLimits(profOverride = null) {
     maxWeb: 2500,
     maxZeroPhone: 800,
     maxUpgradePhone: 500,
-    maxSocial: 400,
+    maxSocial: 1200,
     socialDeferZeroThreshold: 350
   };
 }
@@ -695,7 +728,7 @@ function pumpWebsiteQueue() {
         const limits = getQueueLimits();
         if (!lead.mobilePhone) {
           enqueuePhoneRescue(item, lead);
-        } else if ((!lead.email || !lead.instagram) && socialEnrichQueue.length < limits.maxSocial) {
+        } else if ((!lead.email || !lead.instagram || !lead.facebook) && socialEnrichQueue.length < limits.maxSocial) {
           socialEnrichQueue.push(item);
           pumpSocialQueue();
         }

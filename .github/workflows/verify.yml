@@ -230,6 +230,7 @@ jobs:
           node tests/all_zones_delhi_ram_worker.test.js
           node tests/low_ram_512mb_high_speed.test.js
           node tests/delhi_audit_phone_aggregator_csv_fix.test.js
+          node tests/justdial_social_full_zone.test.js
 
       - name: Optional Desktop syntax check
         run: |

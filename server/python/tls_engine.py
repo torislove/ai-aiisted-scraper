@@ -114,43 +114,61 @@ def _is_public_http_url(raw):
 def _tls_fetch_text(url, impersonate="chrome", impersonate_os="windows", timeout=5):
     if not _is_public_http_url(url):
         return 0, ""
-    try:
-        if curl_requests is not None:
-            sess = getattr(_HTTP_LOCAL, "curl_sess", None)
-            if sess is None:
-                sess = curl_requests.Session(impersonate=impersonate)
-                _HTTP_LOCAL.curl_sess = sess
-            r = sess.get(url, timeout=timeout)
-            return r.status_code, r.text
-        if primp is not None:
-            c = primp.Client(impersonate=impersonate, impersonate_os=impersonate_os)
-            r = c.get(url, timeout=timeout)
-            return r.status_code, r.text
-    except Exception:
-        pass
+    is_justdial = "justdial.com" in url.lower()
+    for attempt in range(2):
+        try:
+            if curl_requests is not None:
+                sess = getattr(_HTTP_LOCAL, "curl_sess", None)
+                if sess is None or attempt > 0:
+                    sess = curl_requests.Session(impersonate="chrome124" if attempt > 0 else impersonate)
+                    _HTTP_LOCAL.curl_sess = sess
+                r = sess.get(url, timeout=timeout)
+                if r.status_code == 200 and not (is_justdial and len(r.text or "") < 500):
+                    return r.status_code, r.text
+            if primp is not None:
+                c = primp.Client(impersonate=impersonate, impersonate_os=impersonate_os)
+                r = c.get(url, timeout=timeout)
+                if r.status_code == 200 and not (is_justdial and len(r.text or "") < 500):
+                    return r.status_code, r.text
+        except Exception:
+            pass
     return 0, ""
 
 
 def unwrap_bing_urls(html):
-    """Decodes Bing ck/a base64 redirect URLs inline so social/website extractors see real URLs."""
-    if not html or "bing.com/ck/a" not in html:
-        return html or ""
+    """Decodes Bing ck/a base64 and Yahoo RU percent-encoded redirect URLs inline."""
+    if not html:
+        return ""
+    out = html
+    if "bing.com/ck/a" in out:
+        def _repl(m):
+            raw = m.group(0).replace("&amp;", "&")
+            try:
+                u = urllib.parse.parse_qs(urllib.parse.urlparse(raw).query).get("u", [""])[0]
+                if u.startswith("a1"):
+                    b64 = u[2:].replace("-", "+").replace("_", "/")
+                    b64 += "=" * (-len(b64) % 4)
+                    decoded = base64.b64decode(b64).decode("utf-8", "ignore")
+                    if decoded.startswith("http"):
+                        return decoded
+            except Exception:
+                pass
+            return raw
 
-    def _repl(m):
-        raw = m.group(0).replace("&amp;", "&")
-        try:
-            u = urllib.parse.parse_qs(urllib.parse.urlparse(raw).query).get("u", [""])[0]
-            if u.startswith("a1"):
-                b64 = u[2:].replace("-", "+").replace("_", "/")
-                b64 += "=" * (-len(b64) % 4)
-                decoded = base64.b64decode(b64).decode("utf-8", "ignore")
+        out = re.sub(r'https?://(?:www\.)?bing\.com/ck/a\?[^"\'\s<>]+', _repl, out, flags=re.I)
+
+    if "/RU=" in out:
+        def _yrepl(m):
+            try:
+                decoded = urllib.parse.unquote(m.group(1))
                 if decoded.startswith("http"):
                     return decoded
-        except Exception:
-            pass
-        return raw
+            except Exception:
+                pass
+            return m.group(0)
 
-    return re.sub(r'https?://(?:www\.)?bing\.com/ck/a\?[^"\'\s<>]+', _repl, html, flags=re.I)
+        out = re.sub(r'https?://r\.search\.yahoo\.com/[^"\'\s<>]*?/RU=([^/"\'\s<>]+)/[^"\'\s<>]*', _yrepl, out, flags=re.I)
+    return out
 
 
 def extract_contacts_from_html(html, base_url=""):
@@ -184,15 +202,15 @@ def extract_contacts_from_html(html, base_url=""):
             break
 
     fb_bad = {'2008', 'people', 'p', 'sharer', 'sharer.php', 'share', 'share.php', 'wordpresscom', 'groups', 'events', 'help', 'pages', 'tr', 'plugins', 'dialog', 'privacy', 'policies', 'login', 'recover', 'watch', 'pg'} | _AGGREGATOR_SOCIAL_HANDLES
-    for fb_m in re.finditer(r'https?://(?:www\.)?facebook\.com/([a-zA-Z0-9_.-]+)', html, re.I):
+    for fb_m in re.finditer(r'https?://(?:www\.|m\.)?(?:facebook|fb)\.com/([a-zA-Z0-9_.-]+)', html, re.I):
         h = fb_m.group(1).strip()
         if len(h) >= 3 and h.lower() not in fb_bad:
             socials['facebook'] = f"https://facebook.com/{h}"
             break
 
-    li_m = re.search(r'https?://(?:www\.)?linkedin\.com/company/([a-zA-Z0-9_.-]{3,})', html, re.I)
-    if li_m and li_m.group(1).lower() not in _AGGREGATOR_SOCIAL_HANDLES:
-        socials['linkedin'] = f"https://linkedin.com/company/{li_m.group(1)}"
+    li_m = re.search(r'https?://(?:www\.)?linkedin\.com/((?:company|in)/[a-zA-Z0-9_.-]{3,})', html, re.I)
+    if li_m and li_m.group(1).split('/', 1)[-1].lower() not in _AGGREGATOR_SOCIAL_HANDLES:
+        socials['linkedin'] = f"https://linkedin.com/{li_m.group(1)}"
 
     yt_m = re.search(r'https?://(?:www\.)?youtube\.com/(?:@|channel/|c/)([a-zA-Z0-9_.-]{3,})', html, re.I)
     if yt_m:
@@ -287,19 +305,27 @@ def enrich_lead_dossier(name, locality, city, country="IN", website=""):
         except Exception:
             pass
 
-    # 2. Search Online Dossier in parallel (Bing + DuckDuckGo w/ ck/a unwrapping -> real IG/FB/LI/Email/Phones)
+    # 2. Search Online Dossier in parallel (Yahoo SERP first with /RU= unwrapping, Bing TLS only if clean)
     queries = [
         f'"{name}" "{city}" phone OR mobile OR contact OR email',
         f'"{name}" "{city}" (site:instagram.com OR site:facebook.com OR site:linkedin.com)'
     ]
 
-    def _run_bing(q):
-        url = f"https://www.bing.com/search?adlt=strict&q={urllib.parse.quote(q)}"
-        _, raw_html = _tls_fetch_text(url, timeout=4.5)
-        return unwrap_bing_urls(raw_html)
+    def _run_search(q):
+        y_url = f"https://search.yahoo.com/search?p={urllib.parse.quote(q)}"
+        _, y_raw = _tls_fetch_text(y_url, timeout=4.5)
+        y_unwrapped = unwrap_bing_urls(y_raw)
+        if y_unwrapped and ("compTitle" in y_unwrapped or 'class="dd algo' in y_unwrapped or "instagram.com/" in y_unwrapped or "facebook.com/" in y_unwrapped):
+            return y_unwrapped
+        b_url = f"https://www.bing.com/search?adlt=strict&q={urllib.parse.quote(q)}"
+        _, b_raw = _tls_fetch_text(b_url, timeout=4.5)
+        b_unwrapped = unwrap_bing_urls(b_raw)
+        if b_unwrapped and "lowyat.net" not in b_unwrapped and "answers.microsoft.com" not in b_unwrapped:
+            return b_unwrapped
+        return y_unwrapped or ""
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        html_pages = list(pool.map(_run_bing, queries))
+        html_pages = list(pool.map(_run_search, queries))
 
     for html in html_pages:
         try:
@@ -521,20 +547,24 @@ class TLSEngineHandler(BaseHTTPRequestHandler):
                 # curl_cffi first: primp receives DuckDuckGo's HTTP 202 challenge
                 # (15 KB shell) where curl_cffi gets the full 200 result page.
                 resp = None
-                if curl_requests:
-                    try:
-                        sess = getattr(_HTTP_LOCAL, "curl_sess", None)
-                        if sess is None:
-                            sess = curl_requests.Session(impersonate=impersonate)
-                            _HTTP_LOCAL.curl_sess = sess
-                        resp = sess.get(url, timeout=timeout)
-                    except Exception:
-                        resp = None
-                if (resp is None or resp.status_code >= 400 or (resp.status_code == 202 and len(resp.text or "") < 20000)) and primp:
-                    alt = primp.Client(impersonate=impersonate, impersonate_os=impersonate_os)
-                    alt_resp = alt.get(url, timeout=timeout)
-                    if resp is None or alt_resp.status_code == 200 or len(alt_resp.text or "") > len(resp.text or ""):
-                        resp = alt_resp
+                is_justdial_target = "justdial.com" in str(url).lower()
+                for jd_attempt in range(2 if is_justdial_target else 1):
+                    if curl_requests:
+                        try:
+                            sess = getattr(_HTTP_LOCAL, "curl_sess", None)
+                            if sess is None or jd_attempt > 0:
+                                sess = curl_requests.Session(impersonate="chrome124" if jd_attempt > 0 else impersonate)
+                                _HTTP_LOCAL.curl_sess = sess
+                            resp = sess.get(url, timeout=timeout)
+                        except Exception:
+                            resp = None
+                    if (resp is None or resp.status_code >= 400 or (resp.status_code == 202 and len(resp.text or "") < 20000) or (is_justdial_target and len(resp.text or "") < 500)) and primp:
+                        alt = primp.Client(impersonate="chrome124" if jd_attempt > 0 else impersonate, impersonate_os=impersonate_os)
+                        alt_resp = alt.get(url, timeout=timeout)
+                        if resp is None or (alt_resp.status_code == 200 and len(alt_resp.text or "") > len(resp.text or "")):
+                            resp = alt_resp
+                    if resp is not None and (not is_justdial_target or len(resp.text or "") >= 500):
+                        break
                 if resp is None:
                     self._send_json(500, {"error": "Neither primp nor curl_cffi is available"})
                     return
@@ -641,15 +671,23 @@ class TLSEngineHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 self._send_json(500, {"success": False, "error": str(e)})
 
-        # 4. Justdial High-Speed Directory Scrape (India, Paginated TLS)
+        # 4. Justdial High-Speed Directory Scrape (India, Paginated TLS __NEXT_DATA__)
         elif endpoint == '/scrape/justdial':
             category = payload.get('category', '').strip()
             city = payload.get('city', '').strip()
+            ncatid = payload.get('ncatid') or None
+            zone = str(payload.get('zone', '') or '').strip()
             if not category or not city:
                 self._send_json(400, {"error": "category and city are required"})
                 return
             try:
-                leads = scrape_justdial_web_tls(category, city, max_pages=int(payload.get('maxPages', 3) or 3))
+                leads = scrape_justdial_web_tls(
+                    category,
+                    city,
+                    max_pages=int(payload.get('maxPages', 3) or 3),
+                    ncatid=ncatid,
+                    zone=zone
+                )
                 self._send_json(200, {"success": True, "count": len(leads), "leads": leads})
             except Exception as e:
                 self._send_json(500, {"success": False, "error": str(e), "leads": []})

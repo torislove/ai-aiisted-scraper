@@ -17,6 +17,11 @@ except ImportError:
     curl_requests = None
 
 try:
+    import primp
+except ImportError:
+    primp = None
+
+try:
     from bs4 import BeautifulSoup
 except ImportError:
     BeautifulSoup = None
@@ -75,14 +80,23 @@ def _get_session():
 
 
 def _http_get(url, timeout=6):
-    sess = _get_session()
-    if sess is None:
-        return ""
-    try:
-        r = sess.get(url, timeout=timeout)
-        return r.text if r.status_code == 200 else ""
-    except Exception:
-        return ""
+    is_jd = "justdial.com" in str(url).lower()
+    for attempt in range(2 if is_jd else 1):
+        try:
+            if curl_requests is not None:
+                sess = _get_session() if attempt == 0 else curl_requests.Session(impersonate="chrome124")
+                if attempt > 0:
+                    _TLS_LOCAL.session = sess
+                r = sess.get(url, timeout=timeout)
+                if r.status_code == 200 and not (is_jd and len(r.text or "") < 500):
+                    return r.text
+            if primp is not None:
+                r2 = primp.Client(impersonate="chrome", impersonate_os="windows").get(url, timeout=timeout)
+                if r2.status_code == 200 and not (is_jd and len(r2.text or "") < 500):
+                    return r2.text
+        except Exception:
+            pass
+    return ""
 
 
 _IN_MOBILE_FALLBACK_RE = re.compile(r'(?:(?:\+|00)?91|0)[\s.-]*([6-9]\d{4}[\s.-]?\d{5}|[6-9]\d{9})\b')
@@ -423,22 +437,96 @@ def lookup_gmap_place(name, locality="", city="", lat=None, lng=None, country="I
     return best if (best.get("phone") or best.get("website") or best.get("mapsLink")) else None
 
 
-def scrape_justdial_web_tls(category, city, max_pages=3):
+def _jd_slug(text):
+    return re.sub(r"^-+|-+$", "", re.sub(r"[^a-zA-Z0-9]+", "-", str(text or "").strip()))
+
+
+def _parse_justdial_next_data_rows(html, city, category, zone=""):
+    import json as _json
+    m = re.search(r'<script[^>]+id=["\']__NEXT_DATA__["\'][^>]*>([\s\S]*?)</script>', html or "", re.I)
+    if not m:
+        return [], 0
+    try:
+        nd = _json.loads(m.group(1))
+        ld = nd.get("props", {}).get("pageProps", {}).get("listData", {}) or {}
+        rows = ld.get("results", {}).get("data", []) or []
+        total = int(ld.get("totalNumberofResults") or 0) if str(ld.get("totalNumberofResults") or "").isdigit() else 0
+    except Exception:
+        return [], 0
+
+    out = []
+    for row in rows:
+        if not isinstance(row, list) or len(row) < 16:
+            continue
+        name = str(row[1] or "").strip()
+        if not name or len(name) < 2 or re.match(r"^(?:results|sponsored|top results)$", name, re.I):
+            continue
+        docid = str(row[0] or "").strip()
+        r23 = row[23] if len(row) > 23 and isinstance(row[23], dict) else {}
+        r51 = row[51] if len(row) > 51 and isinstance(row[51], dict) else {}
+        raw_phones = [row[15], r23.get("m"), r23.get("t"), r23.get("l"), r51.get("contactdial"), r51.get("contactdisplay")]
+        phones = [p.strip() for v in raw_phones if v for p in re.split(r"[,;\n|/]+", str(v)) if len(p.strip()) >= 7]
+        phone = phones[0] if phones else ""
+        addr = str(row[3] or "").strip()
+        area = str(row[12] or zone or city).strip()
+        raw_site = next((u for u in (row[28] if len(row) > 28 else "", row[36] if len(row) > 36 else "", r51.get("website"), r51.get("url")) if isinstance(u, str) and u.startswith("http") and "justdial.com" not in u.lower()), "")
+        thumb = next((u for u in (row[19] if len(row) > 19 else "", row[18] if len(row) > 18 else "", r51.get("thumbnail")) if isinstance(u, str) and u.startswith("http")), "")
+        lat = float(row[4]) if row[4] not in (None, "", 0, "0") and re.match(r"^-?\d+(\.\d+)?$", str(row[4])) else None
+        lng = float(row[5]) if row[5] not in (None, "", 0, "0") and re.match(r"^-?\d+(\.\d+)?$", str(row[5])) else None
+        rating = float(row[7]) if row[7] not in (None, "") and re.match(r"^\d+(\.\d+)?$", str(row[7])) else None
+        rev_raw = row[16] or (row[20] if len(row) > 20 else "")
+        reviews = int(rev_raw) if str(rev_raw).isdigit() else None
+        out.append({
+            "jdDocId": docid,
+            "name": name,
+            "phone": phone,
+            "phones": phones,
+            "website": raw_site,
+            "address": f"{addr}, {city}" if addr else f"{area}, {city}",
+            "locality": area or city,
+            "city": city,
+            "country": "IN",
+            "lat": lat,
+            "lng": lng,
+            "category": str(row[14] or "").strip(),
+            "matchedSubcategory": category,
+            "rating": rating,
+            "reviewsCount": reviews,
+            "photo": thumb,
+            "logo": thumb,
+            "photos": [thumb] if thumb else [],
+            "source": "justdial_turbo",
+            "_rawRow": row,
+        })
+    return out, total
+
+
+def scrape_justdial_web_tls(category, city, max_pages=3, ncatid=None, zone=""):
     leads = []
-    if not category or not city or curl_requests is None or BeautifulSoup is None:
+    if not category or not city or curl_requests is None:
         return leads
-    clean_cat = urllib.parse.quote(category.replace(" ", "-"))
-    clean_city = urllib.parse.quote(city.replace(" ", "-"))
+    city_slug = _jd_slug(city)
+    cat_slug = _jd_slug(category)
+    zone_slug = _jd_slug(zone)
     seen = set()
 
+    def build_url(page_no):
+        base = f"https://www.justdial.com/{city_slug}/{cat_slug}-in-{zone_slug}" if (zone_slug and zone_slug.lower() != city_slug.lower()) else f"https://www.justdial.com/{city_slug}/{cat_slug}"
+        nct = f"/nct-{ncatid}" if ncatid else ""
+        return f"{base}{nct}?page={page_no}"
+
     def fetch_page(page_no):
-        suffix = f"/page-{page_no}" if page_no > 1 else ""
-        url = f"https://www.justdial.com/{clean_city}/{clean_cat}{suffix}"
+        url = build_url(page_no)
         html = _http_get(url, timeout=9)
+        if not html or len(html) < 500 or "__NEXT_DATA__" not in html:
+            # Retry once with fresh impersonation when Akamai returns a 14-byte soft block
+            html = _http_get(url, timeout=10)
         if not html:
             return []
+        out, _ = _parse_justdial_next_data_rows(html, city, category, zone=zone)
+        if out or not BeautifulSoup:
+            return out
         soup = BeautifulSoup(html, "html.parser")
-        out = []
         for card in soup.select(".resultbox, .jsx-1647039535, li.cntanr"):
             name_el = card.select_one(".resultbox_title_anchor, .lng_cont_name, a.resultbox_title")
             if not name_el:
@@ -447,35 +535,32 @@ def scrape_justdial_web_tls(category, city, max_pages=3):
             if not name or len(name) < 2:
                 continue
             phone_el = card.select_one('.callcontent, .contact-info, a[href^="tel:"]')
-            phone = ""
-            if phone_el:
-                phone = (phone_el.get("href") or "").replace("tel:", "").strip() or phone_el.get_text(strip=True)
+            phone = ((phone_el.get("href") or "").replace("tel:", "").strip() or phone_el.get_text(strip=True)) if phone_el else ""
             addr_el = card.select_one(".resultbox_address, .cont_fl_addr, .address-info")
             address = addr_el.get_text(strip=True) if addr_el else city
             rating_el = card.select_one(".resultbox_totalrate, .star_val")
             r_txt = rating_el.get_text(strip=True) if rating_el else ""
             rating = float(r_txt) if re.match(r"^\d+(\.\d+)?$", r_txt) else None
-
             img_el = card.select_one("img.resultbox_image, img.comp-logo, img.thumb, .resultbox_image img, img[data-src]")
-            img_url = ""
-            if img_el:
-                img_url = img_el.get("data-src") or img_el.get("src") or ""
-                if img_url.startswith("//"):
-                    img_url = "https:" + img_url
-
+            img_url = (img_el.get("data-src") or img_el.get("src") or "") if img_el else ""
+            if img_url.startswith("//"):
+                img_url = "https:" + img_url
             out.append({
                 "name": name, "phone": phone, "address": address,
-                "locality": city, "city": city, "country": "IN",
+                "locality": zone or city, "city": city, "country": "IN",
                 "category": "", "matchedSubcategory": category, "rating": rating,
                 "photo": img_url, "logo": img_url, "photos": [img_url] if img_url else [],
                 "source": "justdial_tls",
             })
         return out
 
-    with ThreadPoolExecutor(max_workers=min(3, max_pages)) as pool:
-        for batch in pool.map(fetch_page, range(1, max(1, min(4, int(max_pages))) + 1)):
+    capped_pages = max(1, min(18, int(max_pages)))
+    with ThreadPoolExecutor(max_workers=min(4, capped_pages)) as pool:
+        for batch in pool.map(fetch_page, range(1, capped_pages + 1)):
+            if not batch:
+                continue
             for item in batch:
-                k = f"{item['name'].lower()}::{item['phone']}"
+                k = item.get("jdDocId") or f"{item['name'].lower()}::{item['phone']}"
                 if k not in seen:
                     seen.add(k)
                     leads.append(item)

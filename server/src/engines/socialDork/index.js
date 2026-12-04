@@ -61,7 +61,13 @@ async function fetchSidecarHtml(url, timeoutSec = 8) {
   }
 }
 
-// Short cooldown on DDG 429/challenge (45s instead of 10m), with direct + Startpage + Yahoo failover
+const IGNORED_SOCIAL_SEGMENTS = new Set([
+  'p', 'reel', 'reels', 'stories', 'explore', 'popular', 'tags', 'hashtag', 'directory',
+  'about', 'legal', 'accounts', 'developer', 'sharer', 'sharer.php', 'share', 'share.php',
+  'pages', 'groups', 'events', 'watch', 'marketplace', 'help', 'privacy', 'policies', 'login', 'search'
+]);
+
+// Short cooldown on DDG 429/challenge, with Yahoo-first + TLS Sidecar routing
 let ddgBlockedUntil = 0;
 let ddgProbe = null;
 
@@ -84,28 +90,55 @@ async function ddgSearchHtml(url) {
   ddgProbe = (async () => {
     let html = await fetchSidecarHtml(url, 4);
     if (!html || !html.includes('result__a')) {
-      html = await directFetchSocialHtml(url, 4500);
+      html = await directFetchSocialHtml(url, 4000);
     }
-    if (!html || !html.includes('result__a')) ddgBlockedUntil = Date.now() + 45 * 1000;
+    if (!html || !html.includes('result__a')) ddgBlockedUntil = Date.now() + 90 * 1000;
     return html || '';
   })().finally(() => { ddgProbe = null; });
   return ddgProbe;
 }
 
-async function searchSocialEngineHtml(query) {
+async function searchSocialEngineHtml(query, page = 0) {
   return serpSemaphore.run(async () => {
-    const ddgLiteUrl = `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`;
-    const ddgLiteHtml = await fetchSidecarHtml(ddgLiteUrl, 4) || await directFetchSocialHtml(ddgLiteUrl, 4500);
-    if (ddgLiteHtml && ddgLiteHtml.includes('result-link')) return ddgLiteHtml;
-    const ddgUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
-    const ddgHtml = await ddgSearchHtml(ddgUrl);
-    if (ddgHtml && ddgHtml.includes('result__a')) return ddgHtml;
-    const spUrl = `https://www.startpage.com/sp/search?query=${encodeURIComponent(query)}`;
-    const spHtml = await fetchSidecarHtml(spUrl, 4) || await directFetchSocialHtml(spUrl, 4500);
-    if (spHtml && spHtml.includes('w-gl__result')) return spHtml;
-    const yahooUrl = `https://search.yahoo.com/search?p=${encodeURIComponent(query)}`;
-    return (await fetchSidecarHtml(yahooUrl, 4)) || (await directFetchSocialHtml(yahooUrl, 4500));
+    const b = Math.max(0, Number(page) || 0) * 10 + 1;
+    const yahooUrl = `https://search.yahoo.com/search?p=${encodeURIComponent(query)}&b=${b}`;
+    const yahooHtml = (await fetchSidecarHtml(yahooUrl, 5)) || (await directFetchSocialHtml(yahooUrl, 4500));
+    if (yahooHtml && (yahooHtml.includes('class="dd algo') || yahooHtml.includes('algo-sr'))) {
+      return yahooHtml;
+    }
+    if (page === 0) {
+      const ddgLiteUrl = `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`;
+      const ddgLiteHtml = (Date.now() >= ddgBlockedUntil ? await fetchSidecarHtml(ddgLiteUrl, 4) : '') || '';
+      if (ddgLiteHtml && ddgLiteHtml.includes('result-link')) return ddgLiteHtml;
+      const ddgUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
+      const ddgHtml = await ddgSearchHtml(ddgUrl);
+      if (ddgHtml && ddgHtml.includes('result__a')) return ddgHtml;
+    }
+    return yahooHtml || '';
   });
+}
+
+function parseYahooSocialBlocks(html) {
+  const results = [];
+  if (!html) return results;
+  const blocks = html.split(/<div[^>]+class=["'][^"']*\balgo-sr\b[^"']*["']/i);
+  for (let i = 1; i < blocks.length; i++) {
+    const b = blocks[i].slice(0, 3500);
+    const linkMatch = b.match(/<a[^>]+data-matarget=["']algo["'][^>]*href=["'](https?:\/\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/i)
+      || b.match(/<a[^>]+href=["'](https?:\/\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
+    if (!linkMatch) continue;
+    const rawUrl = linkMatch[1];
+    const resolved = unwrapSearchUrl(rawUrl);
+    if (!resolved || /yahoo\.com\/|yimg\.com|yahoo\.uservoice\.com/i.test(resolved)) continue;
+    const h3 = linkMatch[2].match(/<h3[^>]*>([\s\S]*?)<\/h3>/i)?.[1]
+      || b.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i)?.[1]
+      || linkMatch[2];
+    const title = h3.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const snipMatch = b.match(/class=["'][^"']*\bcompText\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
+    const snippet = snipMatch ? snipMatch[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : '';
+    if (title && rawUrl) results.push({ rawUrl, title, snippet });
+  }
+  return results;
 }
 
 function parseSocialCards(html) {
@@ -121,7 +154,7 @@ function parseSocialCards(html) {
     let m;
     let idx = 0;
     while ((m = linkRe.exec(html)) !== null && idx < 30) {
-      let url = unwrapSerpUrl(m[1].replace(/&amp;/g, '&'));
+      let url = unwrapSearchUrl(m[1].replace(/&amp;/g, '&'));
       if (url.includes('uddg=')) {
         try {
           const u = new URL(url.startsWith('//') ? `https:${url}` : (url.startsWith('/') ? `https://lite.duckduckgo.com${url}` : url)).searchParams.get('uddg');
@@ -129,10 +162,15 @@ function parseSocialCards(html) {
         } catch (_) {}
       }
       const title = m[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-      if (title && url && /^https?:\/\//i.test(url)) results.push({ title, url, snippet: snippets[idx] || '' });
+      if (title && url && /^https?:\/\//i.test(url)) results.push({ title, rawUrl: url, snippet: snippets[idx] || '' });
       idx += 1;
     }
     if (results.length > 0) return results;
+  }
+
+  if (html.includes('algo-sr') || html.includes('class="dd algo')) {
+    const yCards = parseYahooSocialBlocks(html);
+    if (yCards.length > 0) return yCards;
   }
 
   if (html.includes('b_algo')) {
@@ -172,19 +210,8 @@ function parseSocialCards(html) {
   }
 
   if (html.includes('compTitle')) {
-    const blocks = html.split(/class=["'][^"']*\bcompTitle\b[^"']*["']/i);
-    for (let i = 1; i < blocks.length; i++) {
-      const b = blocks[i].slice(0, 1800);
-      const linkMatch = b.match(/<a[^>]*href=["'](https?:\/\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
-      const snipMatch = b.match(/class=["'][^"']*\bcompText\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
-      if (linkMatch) {
-        results.push({
-          rawUrl: linkMatch[1],
-          title: linkMatch[2].replace(/<[^>]+>/g, '').trim(),
-          snippet: snipMatch ? snipMatch[1].replace(/<[^>]+>/g, '').trim() : ''
-        });
-      }
-    }
+    const yCards = parseYahooSocialBlocks(html);
+    if (yCards.length > 0) return yCards;
   }
   if (html.includes('w-gl__result')) {
     const blocks = html.split(/class=["'][^"']*\bw-gl__result\b[^"']*["']/i);
@@ -221,10 +248,13 @@ async function scrapeSocialDorks({
   category,
   location,
   countryCode = 'IN',
+  maxPages = 1,
   onLead,
   signal
 }) {
-  const baseCity = String(location || '').split(',')[0].trim();
+  const parts = String(location || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const zoneToken = parts.length > 1 ? parts[0] : '';
+  const baseCity = parts.length > 1 ? parts[parts.length - 1] : (parts[0] || '');
   const puritySpec = classifyQuery(category, countryCode);
   const isIndividual = /(?:doctor|dentist|surgeon|physician|pediatr|gynecol|cardiolog|dermatol|photographer|cinematographer|investor|partner|advocate|lawyer|cpa|architect)/i.test(category);
   const platforms = [
@@ -232,75 +262,91 @@ async function scrapeSocialDorks({
     { name: 'Facebook', site: 'facebook.com', field: 'facebook' },
     { name: 'LinkedIn', site: isIndividual ? 'linkedin.com/in' : 'linkedin.com/company', field: 'linkedin' }
   ];
+  const pagesCap = Math.max(1, Math.min(3, Number(maxPages) || 1));
+  const seenUrls = new Set();
 
   await Promise.all(
     platforms.map(async (plat) => {
-      if (signal?.aborted) return;
-      const query = `site:${plat.site} ${category} ${baseCity}`.trim();
-      const html = await searchSocialEngineHtml(query);
-      if (!html) return;
-
-      const cards = parseSocialCards(html);
-      for (const card of cards) {
+      for (let pg = 0; pg < pagesCap; pg++) {
         if (signal?.aborted) break;
-        const { title, rawUrl, snippet } = card;
-        if (!title || title.length < 3) continue;
-        const targetUrl = unwrapSearchUrl(rawUrl);
-        if (BLOCKED_NOISE_RE.test(title) || BLOCKED_NOISE_RE.test(targetUrl) || /bing\.com\/ck\/a/i.test(targetUrl)) continue;
+        const locQuery = zoneToken ? `${zoneToken} ${baseCity}` : baseCity;
+        const query = `site:${plat.site} ${category} ${locQuery}`.trim();
+        const html = await searchSocialEngineHtml(query, pg);
+        if (!html) break;
 
-        const cleanName = title
-          .split('•')[0]
-          .split('|')[0]
-          .split('(@')[0]
-          .replace(new RegExp(`-\\s*${plat.name}.*`, 'i'), '')
-          .trim();
+        const cards = parseSocialCards(html);
+        if (cards.length === 0) break;
+        let emittedOnPage = 0;
 
-        if (!cleanName || cleanName.length < 3 || /^(home|log in|explore|photos|linkedin)$/i.test(cleanName) || SPAM_ARTICLE_TITLE_RE.test(cleanName)) continue;
+        for (const card of cards) {
+          if (signal?.aborted) break;
+          const { title, rawUrl, snippet } = card;
+          if (!title || title.length < 3) continue;
+          const targetUrl = unwrapSearchUrl(rawUrl || card.url);
+          if (BLOCKED_NOISE_RE.test(title) || BLOCKED_NOISE_RE.test(targetUrl) || /bing\.com\/ck\/a/i.test(targetUrl)) continue;
 
-        const combinedText = `${title} ${snippet}`;
-        const phoneInfo = extractInternationalPhone(combinedText, countryCode);
-        const emailMatch = (combinedText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,15}/g) || []).find(isValidBusinessEmail);
+          const cleanName = title
+            .split('•')[0]
+            .split('|')[0]
+            .split('(@')[0]
+            .replace(/\s*-\s*(?:Instagram|Facebook|LinkedIn|Photos and Videos).*$/i, '')
+            .replace(new RegExp(`-\\s*${plat.name}.*`, 'i'), '')
+            .trim();
 
-        let cleanUrl = '';
-        if (plat.field === 'linkedin') {
-          const lm = targetUrl.match(/linkedin\.com\/((?:company|in)\/[a-zA-Z0-9_.-]+)/i);
-          if (lm) cleanUrl = `https://linkedin.com/${lm[1]}`;
-        } else {
-          const urlMatch = targetUrl.match(new RegExp(`https?://(?:www\\.)?${plat.site}/([a-zA-Z0-9_.-]+)`, 'i'));
-          if (urlMatch && !['p', 'reel', 'reels', 'stories', 'explore', 'sharer', 'pages'].includes(urlMatch[1].toLowerCase())) {
-            cleanUrl = `https://${plat.site}/${urlMatch[1]}`;
+          if (!cleanName || cleanName.length < 3 || /^(home|log in|explore|photos|linkedin)$/i.test(cleanName) || SPAM_ARTICLE_TITLE_RE.test(cleanName)) continue;
+
+          const combinedText = `${title} ${snippet}`;
+          const phoneInfo = extractInternationalPhone(combinedText, countryCode);
+          const emailMatch = (combinedText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,15}/g) || []).find(isValidBusinessEmail);
+
+          let cleanUrl = '';
+          if (plat.field === 'linkedin') {
+            const lm = targetUrl.match(/linkedin\.com\/((?:company|in)\/[a-zA-Z0-9_.-]+)/i);
+            if (lm) cleanUrl = `https://linkedin.com/${lm[1]}`;
+          } else if (plat.field === 'facebook') {
+            const fbMatch = targetUrl.match(/https?:\/\/(?:www\.|m\.|mbasic\.)?(?:facebook|fb)\.com\/([a-zA-Z0-9_.-]+)/i);
+            if (fbMatch && !IGNORED_SOCIAL_SEGMENTS.has(fbMatch[1].toLowerCase())) {
+              cleanUrl = `https://facebook.com/${fbMatch[1]}`;
+            }
+          } else {
+            const urlMatch = targetUrl.match(new RegExp(`https?://(?:www\\.|m\\.)?${plat.site}/([a-zA-Z0-9_.-]+)`, 'i'));
+            if (urlMatch && !IGNORED_SOCIAL_SEGMENTS.has(urlMatch[1].toLowerCase())) {
+              cleanUrl = `https://${plat.site}/${urlMatch[1]}`;
+            }
           }
+          if (!cleanUrl || seenUrls.has(cleanUrl.toLowerCase())) continue;
+          // Strict authenticity gate + decoy/irrelevant filter
+          const catStems = String(category || '').toLowerCase().split(/\s+/).filter((w) => w.length >= 4 && !SOCIAL_STOP_TOKENS.has(w)).map((w) => w.slice(0, 5));
+          const relevanceText = `${cleanName} ${snippet} ${targetUrl}`.toLowerCase();
+          if (catStems.length > 0 && !catStems.some((s) => relevanceText.includes(s))) continue;
+
+          seenUrls.add(cleanUrl.toLowerCase());
+          const lead = normalizeLead({
+            name: cleanName,
+            phone: phoneInfo.primary,
+            mobilePhone: phoneInfo.mobile,
+            landlinePhone: phoneInfo.landline,
+            isMobile: phoneInfo.isMobile,
+            whatsappAvailable: Boolean(phoneInfo.whatsapp),
+            whatsappLink: phoneInfo.whatsapp,
+            email: emailMatch ? emailMatch.toLowerCase() : '',
+            emails: emailMatch ? [emailMatch.toLowerCase()] : [],
+            address: zoneToken ? `${zoneToken}, ${baseCity}` : baseCity,
+            locality: zoneToken || baseCity,
+            city: baseCity,
+            country: countryCode,
+            category: '',
+            matchedSubcategory: category,
+            [plat.field]: cleanUrl,
+            source: `social_${plat.field}`,
+            verified: Boolean(phoneInfo.primary)
+          }, `social_${plat.field}`);
+          if (isUnsafeLeadOrUrl(lead) || !passesUniversalPurityGate(lead, puritySpec)) continue;
+
+          emittedOnPage++;
+          if (typeof onLead === 'function') onLead(lead);
         }
-        // Strict authenticity gate: social engine only emits real verified profiles on that social platform
-        if (!cleanUrl) continue;
-        // Guard against Bing honeypot/unrelated results: require city or domain category stem in title/snippet/url
-        const catStems = String(category || '').toLowerCase().split(/\s+/).filter((w) => w.length >= 4 && !SOCIAL_STOP_TOKENS.has(w)).map((w) => w.slice(0, 5));
-        const relevanceText = `${cleanName} ${snippet} ${targetUrl}`.toLowerCase();
-        if (catStems.length > 0 && !catStems.some((s) => relevanceText.includes(s))) continue;
-
-        const lead = normalizeLead({
-          name: cleanName,
-          phone: phoneInfo.primary,
-          mobilePhone: phoneInfo.mobile,
-          landlinePhone: phoneInfo.landline,
-          isMobile: phoneInfo.isMobile,
-          whatsappAvailable: Boolean(phoneInfo.whatsapp),
-          whatsappLink: phoneInfo.whatsapp,
-          email: emailMatch ? emailMatch.toLowerCase() : '',
-          emails: emailMatch ? [emailMatch.toLowerCase()] : [],
-          address: baseCity,
-          locality: baseCity,
-          city: baseCity,
-          country: countryCode,
-          category: '',
-          matchedSubcategory: category,
-          [plat.field]: cleanUrl,
-          source: `social_${plat.field}`,
-          verified: Boolean(phoneInfo.primary)
-        }, `social_${plat.field}`);
-        if (isUnsafeLeadOrUrl(lead) || !passesUniversalPurityGate(lead, puritySpec)) continue;
-
-        if (typeof onLead === 'function') onLead(lead);
+        if (emittedOnPage === 0) break;
       }
     })
   );
@@ -308,5 +354,7 @@ async function scrapeSocialDorks({
 
 module.exports = {
   scrapeSocialDorks,
-  extractInternationalPhone
+  extractInternationalPhone,
+  parseSocialCards,
+  unwrapSearchUrl
 };

@@ -706,6 +706,7 @@ class PolyglotOrchestrator {
             category: primarySplit,
             location: wave0City,
             countryCode: cc,
+            maxPages: 3,
             signal,
             onLead: (raw) => safeOnLead(raw, wave0City, primarySplit)
           }),
@@ -856,7 +857,7 @@ class PolyglotOrchestrator {
                 zone,
                 zoneIndex: zIdx,
                 intentType: specificity.intentType || 'service',
-                subcategories: tier1Queries,
+                subcategories: queriesToRun.slice(0, 6),
                 signal: zoneSignal,
                 onLead: (raw) => zoneOnLead(raw, raw.matchedSubcategory || tier1Queries[0] || cleanQuery)
               })
@@ -865,17 +866,18 @@ class PolyglotOrchestrator {
               zoneTasks.unshift(runFastGosomWave());
             }
 
-            if (zIdx < 5) {
-              zoneTasks.push(
-                scrapeSocialDorks({
-                  category: tier1Queries[0] || cleanQuery,
-                  location: `${zone.name}, ${zoneBaseLoc}`,
-                  countryCode: cc,
-                  signal: zoneSignal,
-                  onLead: (raw) => zoneOnLead(raw, tier1Queries[0] || cleanQuery)
-                }).catch(() => null)
-              );
-            }
+            // Zone-wide social discovery (Instagram, Facebook, LinkedIn) across EVERY zone without the old zIdx < 5 cap
+            const socialQuery = queriesToRun[zIdx % Math.min(3, queriesToRun.length)] || tier1Queries[0] || cleanQuery;
+            zoneTasks.push(
+              scrapeSocialDorks({
+                category: socialQuery,
+                location: `${zone.name}, ${zoneBaseLoc}`,
+                countryCode: cc,
+                maxPages: zIdx < 15 ? 2 : 1,
+                signal: zoneSignal,
+                onLead: (raw) => zoneOnLead(raw, socialQuery)
+              }).catch(() => null)
+            );
 
             let zoneTimer;
             let zoneTimedOut = false;

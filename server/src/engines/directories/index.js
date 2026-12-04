@@ -101,7 +101,7 @@ async function scrapeSovereignDirectory({
       ...topQueries.slice(0, 3).map((q) =>
         scrapeSulekha({ category: q, city, maxPages: 5, onLead, signal }).catch(() => null)
       ),
-      scrapeJustdialTurbo({ category, city, district, subcategories: topQueries, zones: zones.slice(0, 24), onLead, signal, ownerUserId }).catch(() => null)
+      scrapeJustdialTurbo({ category, city, district, subcategories: topQueries, zones: zones.slice(0, 60), onLead, signal, ownerUserId }).catch(() => null)
     ]);
     return { success: true };
   }
