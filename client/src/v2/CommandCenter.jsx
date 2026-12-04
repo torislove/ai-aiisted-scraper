@@ -26,6 +26,7 @@ import PromoTopBar from '@shared/search/PromoTopBar';
 import PlanExhaustedBanner from '@shared/components/PlanExhaustedBanner';
 import MobileBottomNav from '@shared/mobile/MobileBottomNav';
 import { openPublishContactsModal } from '@shared/ui/PublishContactsModal';
+import { fetchPostScrapeQuotaInfo } from '@shared/utils/quotaReminder';
 
 const PENDING_LAUNCH_KEY = 'lp_pending_launch';
 
@@ -137,7 +138,8 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       const doneZ = Number(payload?.overallCompletedMandals ?? 0), totalZ = Number(payload?.totalMandalsAcrossAll ?? 0);
       if (st === 'target_reached' || ((st === 'complete' || st === 'completed') && (totalZ <= 1 || doneZ >= totalZ))) {
         toast.success(`Sweep complete: ${syncedCount} unique leads saved to Folders.`);
-        setMissionCompleteRun({ query, city, leadsCount: syncedCount, mobilesCount: vault.metrics.mobiles });
+        const quotaInfo = await fetchPostScrapeQuotaInfo({ isMaster: Boolean(edition.isMaster) });
+        setMissionCompleteRun({ query, city, leadsCount: syncedCount, mobilesCount: vault.metrics.mobiles, quotaInfo });
       } else { toast(`Sweep paused (${doneZ}/${totalZ || '?'} zones) — ${syncedCount} leads saved. Click Resume to continue.`); }
       refreshSessions();
       scrapedFolders.refreshFolders();
@@ -481,7 +483,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       )}
 
       {missionCompleteRun && (
-        <MissionCompleteDrawer isOpen={Boolean(missionCompleteRun)} leadsCount={missionCompleteRun.leadsCount} mobilesCount={missionCompleteRun.mobilesCount} whatsappCount={vault.metrics.whatsapps} onExportCsv={() => vault.exportCsv(`${query}_${city}_leads.csv`)} onOpenFolder={() => { setMissionCompleteRun(null); setIsFoldersModalOpen(true); }} onClose={() => setMissionCompleteRun(null)} />
+        <MissionCompleteDrawer isOpen={Boolean(missionCompleteRun)} leadsCount={missionCompleteRun.leadsCount} mobilesCount={missionCompleteRun.mobilesCount} whatsappCount={vault.metrics.whatsapps} quotaInfo={missionCompleteRun.quotaInfo} onUpgradePlan={() => { setMissionCompleteRun(null); navigate('/pricing?upgrade=1'); }} onExportCsv={() => vault.exportCsv(`${query}_${city}_leads.csv`)} onOpenFolder={() => { setMissionCompleteRun(null); setIsFoldersModalOpen(true); }} onClose={() => setMissionCompleteRun(null)} />
       )}
       <MobileBottomNav mode="cockpit" tone="light" activeTab={activeTab} leadsCount={vault.metrics.total} onSelectTab={setActiveTab} onOpenFolders={() => setIsFoldersModalOpen(true)} onFocusSearch={() => { setCockpitSearchOpen(true); window.setTimeout(() => window.dispatchEvent(new Event('scraper:focus-search')), 60); }} />
       <AdminSitePopupHost isMaster={Boolean(edition.isMaster)} />

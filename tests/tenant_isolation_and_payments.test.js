@@ -122,6 +122,17 @@ async function main() {
     assert.strictEqual(res.trial, false);
     assert.strictEqual(res.remaining, 39);
 
+    // 3. Dev server bypasses quota/popups cleanly while production always enforces strict quota + gateways
+    const prevQuota = process.env.ENFORCE_LOCAL_QUOTA;
+    const prevEnv = process.env.NODE_ENV;
+    delete process.env.ENFORCE_LOCAL_QUOTA;
+    process.env.NODE_ENV = 'development';
+    assert.strictEqual(searchUsage.isStrictQuotaActive(), false, 'Dev server must not enforce quota by default');
+    process.env.NODE_ENV = 'production';
+    assert.strictEqual(searchUsage.isStrictQuotaActive(), true, 'Production must strictly enforce quota & payment gateways');
+    if (prevQuota !== undefined) process.env.ENFORCE_LOCAL_QUOTA = prevQuota;
+    if (prevEnv !== undefined) process.env.NODE_ENV = prevEnv; else delete process.env.NODE_ENV;
+
     console.log('[PASS] tests/tenant_isolation_and_payments.test.js');
   } finally {
     try { fs.rmSync(TMP_ROOT, { recursive: true, force: true }); } catch (_) {}

@@ -47,7 +47,15 @@ process.on('uncaughtException', (err) => {
 });
 
 app.disable('x-powered-by');
+app.set('etag', false);
 if (process.env.NODE_ENV === 'production') app.set('trust proxy', 1);
+app.use('/api', (req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  res.setHeader('Surrogate-Control', 'no-store');
+  next();
+});
 const corsMiddleware = cors(buildCorsOptions());
 app.use(securityHeaders);
 app.use(corsMiddleware);
@@ -152,7 +160,7 @@ function requireAuth(req, res, next) {
       }
       return res.status(401).json({ ok: false, success: false, message: 'User not found' });
     }
-    const allowDevUnlimited = localBypass && process.env.ENFORCE_LOCAL_QUOTA === '0';
+    const allowDevUnlimited = localBypass && process.env.ENFORCE_LOCAL_QUOTA !== '1';
     req.user = allowDevUnlimited ? { ...user, role: 'admin', plan: 'premium_server', isLocalDev: true } : user;
     return next();
   }
@@ -293,10 +301,24 @@ app.get('/api/diagnostics/selftest', requireAdmin, async (req, res) => {
 // 2. Authentication System (Client, Master, Admin)
 // -----------------------------------------------------------------------------
 app.get('/api/auth/config', (req, res) => {
-  res.json({ authRequired: true, allowSelfSignup: true, firebaseAuthEnabled: true, googleEnabled: false, freeTrialDays: planAccess.STARTER_TRIAL_DAYS, paymentRequired: false });
+  const rzpReady = Boolean(String(process.env.RAZORPAY_KEY_ID || '').trim() && String(process.env.RAZORPAY_KEY_SECRET || '').trim());
+  const stripeReady = Boolean(String(process.env.STRIPE_SECRET_KEY || '').trim());
+  const strictQuota = searchUsage.isStrictQuotaActive();
+  res.json({
+    authRequired: true,
+    allowSelfSignup: true,
+    firebaseAuthEnabled: true,
+    googleEnabled: false,
+    freeTrialDays: planAccess.STARTER_TRIAL_DAYS,
+    paymentRequired: strictQuota,
+    paymentEnabled: rzpReady || stripeReady
+  });
 });
 
 app.get('/api/auth/plan', requireAuth, (req, res) => {
+  if (req.user?.isLocalDev) {
+    return res.json({ ok: true, user: req.user, usage: null, paymentEnabled: false, isLocalDev: true });
+  }
   const user = auth.ensurePlanState(requesterId(req));
   const usage = searchUsage.getUsage(requesterId(req), user);
   const currentUser = usage ? {
@@ -304,7 +326,9 @@ app.get('/api/auth/plan', requireAuth, (req, res) => {
     clientSearchesRemaining: usage.client_remaining,
     masterSampleSearchesRemaining: usage.master_remaining
   } : user;
-  res.json({ ok: true, user: currentUser, usage, paymentEnabled: false });
+  const rzpReady = Boolean(String(process.env.RAZORPAY_KEY_ID || '').trim() && String(process.env.RAZORPAY_KEY_SECRET || '').trim());
+  const stripeReady = Boolean(String(process.env.STRIPE_SECRET_KEY || '').trim());
+  res.json({ ok: true, user: currentUser, usage, paymentEnabled: rzpReady || stripeReady });
 });
 
 app.post('/api/auth/plan-request', requireAuth, (req, res) => {
@@ -475,7 +499,17 @@ app.post('/api/auth/select-plan', requireAuth, (req, res) => {
     if (req.user?.isLocalDev) {
       return res.json({ ok: true, success: true, user: { ...req.user, planSelected: true } });
     }
-    const updated = auth.selectPlanForUser(req.user.id, req.body?.planId || 'starter');
+    const cleanPlan = String(req.body?.planId || 'starter').toLowerCase().trim();
+    if (cleanPlan !== 'starter' && searchUsage.isStrictQuotaActive()) {
+      auth.selectPlanForUser(req.user.id, cleanPlan);
+      return res.status(402).json({
+        ok: false,
+        success: false,
+        paymentRequired: true,
+        message: 'Paid plans require verified checkout through Razorpay or Stripe.'
+      });
+    }
+    const updated = auth.selectPlanForUser(req.user.id, cleanPlan);
     res.json({ ok: true, success: true, user: updated });
   } catch (err) {
     res.status(400).json({ ok: false, success: false, message: err.message });

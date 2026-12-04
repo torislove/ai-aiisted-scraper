@@ -56,6 +56,7 @@ export default function PricingPage() {
       setActivatingTrial(true);
       const res = await fetch(`${API_URL}/auth/select-plan`, {
         method: 'POST',
+        cache: 'no-store',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${parsed.token}` },
         body: JSON.stringify({ planId: 'starter' })
@@ -89,6 +90,7 @@ export default function PricingPage() {
       if (country === 'IN') {
         const ordRes = await fetch(`${API_URL}/payments/razorpay/create-order`, {
           method: 'POST',
+          cache: 'no-store',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${parsed.token}` },
           body: JSON.stringify({ planId, country, promoCode: promo })
@@ -114,6 +116,7 @@ export default function PricingPage() {
           handler: async (resp) => {
             const vRes = await fetch(`${API_URL}/payments/razorpay/verify`, {
               method: 'POST',
+              cache: 'no-store',
               credentials: 'include',
               headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${parsed.token}` },
               body: JSON.stringify(resp)
@@ -131,6 +134,7 @@ export default function PricingPage() {
       }
       const stRes = await fetch(`${API_URL}/payments/stripe/create-session`, {
         method: 'POST',
+        cache: 'no-store',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${parsed.token}` },
         body: JSON.stringify({ planId, country, promoCode: promo })
@@ -452,7 +456,7 @@ export default function PricingPage() {
                       }}
                       style={{ marginTop: 6, padding: '10px 14px', borderRadius: 10, border: (!isFree && paidComingSoon) ? '1px solid #cbd5e1' : 'none', background: (!isFree && paidComingSoon) ? '#f1f5f9' : (plan.popular ? '#d97706' : '#0b1220'), color: (!isFree && paidComingSoon) ? '#64748b' : '#ffffff', fontSize: 12.5, fontWeight: 800, cursor: (!isFree && paidComingSoon) ? 'default' : 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
                     >
-                      <span>{finalAmount === 0 ? (activatingTrial ? 'Activating...' : 'Start Free (5 Client + 1 Master)') : (paidComingSoon ? 'Coming Soon · Opening Shortly' : (checkoutPlanId === plan.id ? 'Opening Checkout...' : `Unlock ${plan.name}`))}</span>
+                      <span>{finalAmount === 0 ? (activatingTrial ? 'Activating...' : 'Start Free (5 Client + 1 Master)') : (paidComingSoon ? 'Coming Soon · Opening Shortly' : (checkoutPlanId === plan.id ? 'Opening Checkout...' : `Pay via ${country === 'IN' ? 'Razorpay' : 'Stripe'}`))}</span>
                       {(finalAmount === 0 || !paidComingSoon) && <ArrowRight size={14} />}
                     </button>
                   </article>

@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { API_URL, getAuthToken } from './apiConfig';
 
-const api = axios.create({ baseURL: API_URL, timeout: 25000, withCredentials: true });
+const api = axios.create({ baseURL: API_URL, timeout: 25000, withCredentials: true, headers: { 'Cache-Control': 'no-cache' } });
 api.interceptors.request.use((config) => {
   try {
     const token = getAuthToken() || localStorage.getItem('scraper.session.v1') && JSON.parse(localStorage.getItem('scraper.session.v1'))?.token;

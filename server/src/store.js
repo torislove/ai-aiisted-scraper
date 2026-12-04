@@ -630,15 +630,22 @@ const pendingJournalLines = [];
 let journalFlushTimer = null;
 let isCompacting = false;
 let journalWriteChain = Promise.resolve();
+let journalWritesSinceCompact = 0;
 
 function flushPendingJournal() {
   if (journalFlushTimer) { clearTimeout(journalFlushTimer); journalFlushTimer = null; }
   if (pendingJournalLines.length === 0) return;
-  const chunk = pendingJournalLines.splice(0, pendingJournalLines.length).join('');
+  const lineCount = pendingJournalLines.length;
+  const chunk = pendingJournalLines.splice(0, lineCount).join('');
   journalWriteChain = journalWriteChain.then(async () => {
     try {
       if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
       await fs.promises.appendFile(JOURNAL_FILE, chunk, 'utf8');
+      journalWritesSinceCompact += lineCount;
+      if (coldStore.hasDbFile?.() && journalWritesSinceCompact >= 1500 && !isCompacting) {
+        journalWritesSinceCompact = 0;
+        setImmediate(() => compactJournal());
+      }
     } catch (_) { }
   });
 }

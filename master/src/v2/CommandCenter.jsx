@@ -33,6 +33,7 @@ import PromoTopBar from '@shared/search/PromoTopBar';
 import PlanExhaustedBanner from '@shared/components/PlanExhaustedBanner';
 import MobileBottomNav from '@shared/mobile/MobileBottomNav';
 import { openPublishContactsModal } from '@shared/ui/PublishContactsModal';
+import { fetchPostScrapeQuotaInfo } from '@shared/utils/quotaReminder';
 
 export default function CommandCenter() {
   const navigate = useNavigate();
@@ -132,12 +133,13 @@ export default function CommandCenter() {
       }
       if (hasExecutedRef.current || scanningRef.current) vault.ingestLead(vendor);
     }, [vault]),
-    onSweepFinished: useCallback((payload) => {
+    onSweepFinished: useCallback(async (payload) => {
       scanningRef.current = false;
       refreshSessions();
       scrapedFolders.refreshFolders();
-      if (payload?.status === 'complete' || payload?.status === 'completed') {
-        setMissionCompleteRun(payload);
+      if (payload?.status === 'complete' || payload?.status === 'completed' || payload?.status === 'target_reached') {
+        const quotaInfo = await fetchPostScrapeQuotaInfo({ isMaster: true });
+        setMissionCompleteRun({ ...payload, quotaInfo });
         toast.success(`Master territory sweep complete: ${vault.metrics.total.toLocaleString()} leads saved.`);
       }
     }, [refreshSessions, scrapedFolders, vault.metrics.total])
@@ -470,6 +472,8 @@ export default function CommandCenter() {
         leadsCount={vault.metrics.total}
         mobilesCount={vault.metrics.mobiles}
         whatsappCount={vault.metrics.whatsapps}
+        quotaInfo={missionCompleteRun?.quotaInfo || null}
+        onUpgradePlan={() => { setMissionCompleteRun(null); navigate('/pricing?upgrade=1'); }}
         onExportCsv={() => vault.exportCsv(`${query || 'master'}_${city || 'territory'}_leads.csv`)}
         onOpenFolder={() => setIsFoldersModalOpen(true)}
         onClose={() => setMissionCompleteRun(null)}

@@ -146,6 +146,7 @@ export function withStreamToken(url) {
 async function request(path, options = {}) {
   const fetchOpts = {
     credentials: 'include',
+    cache: 'no-store',
     ...options,
     headers: {
       'Content-Type': 'application/json',
@@ -189,10 +190,6 @@ async function request(path, options = {}) {
 }
 
 export function getCachedAuthConfig() {
-  try {
-    const raw = sessionStorage.getItem(CONFIG_CACHE_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch (_) { /* ignore */ }
   return {
     authRequired: AUTH_REQUIRED,
     allowSelfSignup: true,
@@ -204,11 +201,7 @@ export function getCachedAuthConfig() {
 }
 
 export async function fetchAuthConfig() {
-  const cfg = await request('/auth/config');
-  try {
-    sessionStorage.setItem(CONFIG_CACHE_KEY, JSON.stringify(cfg));
-  } catch (_) { /* ignore */ }
-  return cfg;
+  return request('/auth/config');
 }
 
 export async function loginWithFirebaseIdToken(idToken, { name = '', company = '', plan = 'starter', remember = true } = {}) {

@@ -326,7 +326,13 @@ function changePassword(userId, currentPassword, newPassword) {
   return issueTokenForUser(user, true);
 }
 
+function isQuotaEnforced() {
+  if (process.env.ENFORCE_LOCAL_QUOTA === '0') return false;
+  return Boolean(process.env.NODE_ENV === 'production' || process.env.RAILWAY_ENVIRONMENT || process.env.ENFORCE_LOCAL_QUOTA === '1');
+}
+
 function enforceDeviceTrialOnUser(user, deviceMeta) {
+  if (!isQuotaEnforced()) return;
   if (!user || user.role === 'admin' || user.role === 'superadmin') return;
   if (String(user.plan || 'starter').toLowerCase() !== 'starter') return;
   const mergedMeta = { ...(deviceMeta || {}), phone: user.phone || deviceMeta?.phone || '' };
@@ -391,7 +397,7 @@ function register({ name, email, password, phone = '', company = '', plan = 'sta
   const cleanPhone = String(phone || options.deviceMeta?.phone || '').trim().slice(0, 32);
   let trialFields = safePlan === 'starter' ? starterTrialFields() : {};
   let deviceTrialBlocked = false;
-  if (safePlan === 'starter' && (options.deviceMeta || cleanPhone)) {
+  if (isQuotaEnforced() && safePlan === 'starter' && (options.deviceMeta || cleanPhone)) {
     const claim = deviceTrialLock.checkAndClaimFreeTrial(userId, { ...(options.deviceMeta || {}), phone: cleanPhone });
     if (!claim.allowed) {
       deviceTrialBlocked = true;

@@ -331,17 +331,9 @@ async function resolveDynamicCity(
 }
 
 function getCachedCity(location, countryCode, zoneMode = 'all') {
-  const key = cacheKey(location, countryCode);
-  let entry = memoryCache.get(key);
-  if (!entry) {
-    const cc = String(countryCode || 'IN').toUpperCase();
-    entry = zoneTopologyStore.getTerritory({ scope: 'city', country: cc, name: location });
-    if (entry) {
-      if (memoryCache.size >= 100) memoryCache.delete(memoryCache.keys().next().value);
-      memoryCache.set(key, entry);
-    }
-  }
-  return entry ? formatModeResult(entry, zoneMode, true) : null;
+  const cc = String(countryCode || 'IN').toUpperCase();
+  const entry = zoneTopologyStore.getTerritory({ scope: 'city', country: cc, name: location });
+  return entry ? formatModeResult(entry, zoneMode, false) : null;
 }
 
 function clearDynamicZoneCache() {

@@ -1,12 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { resolveCityZones, getCountriesOverview } from '../utils/foldersGeoApi';
 
-const clientCache = new Map();
-
-function keyFor(city, country, mode) {
-  return `${String(country || 'IN').toUpperCase()}:${String(city || '').toLowerCase().trim()}:${mode}`;
-}
-
 export function useCityZones({ city = '', country = 'IN', initialMode = 'all' } = {}) {
   const [zoneMode, setZoneMode] = useState(initialMode);
   const [zoneData, setZoneData] = useState(null);
@@ -37,14 +31,6 @@ export function useCityZones({ city = '', country = 'IN', initialMode = 'all' } 
       return;
     }
 
-    const k = keyFor(cleanCity, country, zoneMode);
-    if (clientCache.has(k)) {
-      setZoneData(clientCache.get(k));
-      setSelectedZoneNames(null);
-      setLoading(false);
-      return;
-    }
-
     const timer = setTimeout(async () => {
       if (abortRef.current) abortRef.current.abort();
       const ctrl = new AbortController();
@@ -53,7 +39,6 @@ export function useCityZones({ city = '', country = 'IN', initialMode = 'all' } 
       try {
         const res = await resolveCityZones(cleanCity, country, zoneMode, { signal: ctrl.signal });
         if (res?.ok) {
-          clientCache.set(k, res);
           setZoneData(res);
           setSelectedZoneNames(null);
           refreshOverview();

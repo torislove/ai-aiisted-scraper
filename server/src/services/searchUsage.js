@@ -125,7 +125,10 @@ function getStarterFreeLimits() {
 
 function isStrictQuotaActive() {
   if (process.env.ENFORCE_LOCAL_QUOTA === '0') return false;
-  return true;
+  if (process.env.NODE_ENV === 'production' || process.env.RAILWAY_ENVIRONMENT || process.env.ENFORCE_LOCAL_QUOTA === '1') {
+    return true;
+  }
+  return false;
 }
 
 const PAID_PLANS = new Set(Object.keys(PAID_PLAN_SPECS));

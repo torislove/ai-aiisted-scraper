@@ -21,7 +21,7 @@ const PLANS = [
     id: 'pro',
     name: 'Pro',
     price: 'Local currency',
-    cadence: 'Coming Soon',
+    cadence: '40 Scrapes / mo',
     icon: Rocket,
     tone: '#d97706',
     isPaid: true,
@@ -30,8 +30,8 @@ const PLANS = [
   {
     id: 'enterprise',
     name: 'Enterprise',
-    price: 'Custom',
-    cadence: 'Coming Soon',
+    price: 'Full Suite',
+    cadence: '150 Scrapes / mo',
     icon: Building2,
     tone: '#0f172a',
     isPaid: true,
@@ -54,10 +54,12 @@ export default function PricingSection() {
         transition={{ duration: 0.45 }}
       >
         <span className="lv-eyebrow"><Sparkles size={12} /> Pricing</span>
-        <h2 className="lv-title">Start free. Paid tiers opening soon.</h2>
+        <h2 className="lv-title">{paidComingSoon ? 'Start free. Paid tiers opening soon.' : 'Start free. Upgrade securely via Razorpay or Stripe.'}</h2>
         <p className="lv-sub">
           Transparent local pricing for India, the US, the UK, Australia and the UAE.
-          Start immediately with 5 free Client scrapes + 1 free Master scrape — all paid plans are marked Coming Soon.
+          {paidComingSoon
+            ? ' Start immediately with 5 free Client scrapes + 1 free Master scrape — all paid plans are marked Coming Soon.'
+            : ' Start with 5 free Client scrapes + 1 free Master scrape. Paid plans activate strictly after verified Razorpay or Stripe checkout.'}
         </p>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 16 }} aria-label="Supported markets">
           {MARKET_CODES.map((code) => <FlagSphere key={code} code={code} size={22} />)}

@@ -1,18 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Sparkles, Download, Folder, X, CheckCircle2, Phone, MessageSquare } from 'lucide-react';
+import { Sparkles, Download, Folder, X, Phone, MessageSquare, ArrowRight, Crown } from 'lucide-react';
 
 /**
  * MissionCompleteDrawer.jsx
  * Non-disruptive, glassmorphic post-mission card docked at the bottom-right.
- * Appears 1.5s after a search finishes if leads were found.
- * Never blocks interaction with the map or table.
+ * Shows discovered contact metrics + production free-scrape remaining reminder & upgrade CTA.
  */
 export default function MissionCompleteDrawer({
   isOpen,
   leadsCount = 0,
   mobilesCount = 0,
   whatsappCount = 0,
+  quotaInfo = null,
+  onUpgradePlan,
   onExportCsv,
   onOpenFolder,
   onClose
@@ -25,7 +26,13 @@ export default function MissionCompleteDrawer({
     }
   }, [isOpen]);
 
-  if (!isOpen || dismissed || leadsCount === 0) return null;
+  const showReminder = Boolean(quotaInfo?.show);
+  if (!isOpen || dismissed || (leadsCount === 0 && !showReminder)) return null;
+
+  const laneRemaining = quotaInfo?.isStarter
+    ? (quotaInfo.isMaster ? quotaInfo.masterRemaining : quotaInfo.clientRemaining)
+    : quotaInfo?.scrapesRemaining;
+  const isExhausted = showReminder && (quotaInfo?.deviceTrialBlocked || Number(laneRemaining ?? 0) <= 0);
 
   return (
     <AnimatePresence>
@@ -83,8 +90,38 @@ export default function MissionCompleteDrawer({
           </div>
         </div>
 
+        {showReminder && (
+          <div className="mb-3 p-2.5 rounded-xl bg-amber-950/50 border border-amber-500/40 text-xs">
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <span className="inline-flex items-center gap-1 font-bold text-amber-300">
+                <Crown size={12} /> {quotaInfo.isStarter ? 'Free Trial Allowance' : 'Plan Allowance'}
+              </span>
+              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 font-bold text-[10px]">
+                {Math.max(0, Number(laneRemaining ?? 0))} LEFT
+              </span>
+            </div>
+            <div className="text-[11px] text-amber-100/90 leading-snug mb-2">
+              {quotaInfo.isStarter
+                ? (isExhausted
+                  ? 'All free scrapes on this account are now used. Upgrade via Razorpay or Stripe to continue.'
+                  : `${quotaInfo.clientRemaining} free Client · ${quotaInfo.masterRemaining} free Master scrape(s) remaining.`)
+                : `${laneRemaining} scrape(s) remaining on your ${quotaInfo.plan} plan.`}
+            </div>
+            {onUpgradePlan && (
+              <button
+                type="button"
+                onClick={onUpgradePlan}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs transition-colors cursor-pointer"
+              >
+                <span>{isExhausted ? 'Upgrade Plan Now' : 'Upgrade to Paid Plan'}</span>
+                <ArrowRight size={13} />
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="flex items-center gap-2">
-          {onExportCsv && (
+          {onExportCsv && leadsCount > 0 && (
             <button
               type="button"
               onClick={onExportCsv}

@@ -59,13 +59,20 @@ function makeFolderTitle(query, city, country) {
 
 function flushToDisk() {
   saveTimer = null;
+  let tmp = '';
   try {
     if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
     const list = Array.from(foldersMap.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-    const tmp = `${FOLDERS_FILE}.${process.pid}.${Date.now()}.tmp`;
+    tmp = `${FOLDERS_FILE}.${process.pid}.${Date.now()}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify({ version: 2, folders: list }, null, 2), 'utf8');
     fs.renameSync(tmp, FOLDERS_FILE);
-  } catch (_) { }
+    tmp = '';
+  } catch (_) {
+  } finally {
+    if (tmp) {
+      try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch (_) { }
+    }
+  }
 }
 
 function scheduleSave(immediate = false) {
@@ -238,6 +245,13 @@ function backfillFromStore() {
 function initFolderStore() {
   try {
     if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
+    try {
+      for (const name of fs.readdirSync(DB_DIR)) {
+        if (name.startsWith('scrape_folders.json.') && name.endsWith('.tmp')) {
+          try { fs.unlinkSync(path.join(DB_DIR, name)); } catch (_) { }
+        }
+      }
+    } catch (_) { }
     if (fs.existsSync(FOLDERS_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(FOLDERS_FILE, 'utf8'));
       const list = Array.isArray(parsed?.folders) ? parsed.folders : [];

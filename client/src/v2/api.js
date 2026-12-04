@@ -9,7 +9,7 @@ const client = axios.create({
   baseURL: API_URL,
   timeout: 30000,
   withCredentials: true,
-  headers: { 'Content-Type': 'application/json' }
+  headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' }
 });
 
 // Client request interceptor: attach persistent client identifier and client role

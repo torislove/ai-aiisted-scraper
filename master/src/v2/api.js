@@ -9,6 +9,7 @@ const client = axios.create({
   withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
+    'Cache-Control': 'no-cache',
     'x-workspace-scope': 'master',
     'x-user-id': 'master'
   }
