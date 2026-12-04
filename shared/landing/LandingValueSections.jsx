@@ -102,7 +102,7 @@ export default function LandingValueSections({
           <span className="lv-eyebrow"><Sparkles size={12} /> Coverage</span>
           <h2 className="lv-title">Public business intelligence, without the noise.</h2>
           <p className="lv-sub">
-            Scraper.co.in turns a single search into a verified list of businesses you can actually reach —
+            Scraper turns a single search into a verified list of businesses you can actually reach —
             across the five markets that matter to your pipeline.
           </p>
 
@@ -241,7 +241,7 @@ export default function LandingValueSections({
         </section>
 
         <footer className="lv-foot">
-          <span>© {new Date().getFullYear()} Scraper.co.in — public commercial data only.</span>
+          <span>© {new Date().getFullYear()} Scraper — public commercial data only.</span>
           <span>
             <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/#coverage">Coverage</a>
           </span>

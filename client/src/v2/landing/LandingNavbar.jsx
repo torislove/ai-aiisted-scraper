@@ -124,7 +124,7 @@ export default function LandingNavbar() {
               </button>
             </>
           )}
-          <Link to="/#overview" className="ln-logo" aria-label="Scraper.co.in home">
+          <Link to="/#overview" className="ln-logo" aria-label="Scraper home">
             <BrandLogo size={isCompactNav ? 24 : 28} variant="compact" theme="light" />
           </Link>
         </div>

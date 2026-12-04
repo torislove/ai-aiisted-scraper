@@ -132,7 +132,7 @@ export default function SinglePageLanding({
             }}
           >
             <div style={{ position: 'sticky', top: 0, zIndex: 5, display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 18px', background: '#ffffff', borderBottom: '1px solid #e2e8f0' }}>
-              <strong style={{ fontSize: 14, color: '#0b1220' }}>LocIntel Architecture &amp; Coverage</strong>
+              <strong style={{ fontSize: 14, color: '#0b1220' }}>Scraper Architecture &amp; Coverage</strong>
               <button
                 type="button"
                 onClick={() => setShowOverview(false)}

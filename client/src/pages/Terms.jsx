@@ -35,7 +35,7 @@ export default function Terms() {
               1. Platform Nature &amp; The Public Data Playbook
             </h2>
             <p>
-              Scraper.co.in ("Platform", "we", "us") operates as an automated, cloud-based data discovery and extraction infrastructure utility. Our technology is strictly engineered to retrieve publicly available factual data on the open web—including business names, registered addresses, phone numbers, ratings, public social media metadata, and business hours.
+              Scraper ("Platform", "we", "us") operates as an automated, cloud-based data discovery and extraction infrastructure utility. Our technology is strictly engineered to retrieve publicly available factual data on the open web—including business names, registered addresses, phone numbers, ratings, public social media metadata, and business hours.
             </p>
             <div className="mt-3 p-4 bg-emerald-50 rounded-xl border border-emerald-200 text-emerald-900 text-xs">
               <strong>Core Operational Standards:</strong>
@@ -57,7 +57,7 @@ export default function Terms() {
             </p>
             <ul className="list-disc pl-5 mt-2 space-y-2">
               <li>
-                <strong>Scraper.co.in acts strictly as a neutral Data Processor / Infrastructure Provider:</strong> We provide the computing automation and scraping engines that extract publicly indexed web data at the user’s direction.
+                <strong>Scraper acts strictly as a neutral Data Processor / Infrastructure Provider:</strong> We provide the computing automation and scraping engines that extract publicly indexed web data at the user’s direction.
               </li>
               <li>
                 <strong>You (The User) act as the Data Controller:</strong> You retain complete responsibility and legal liability for how you store, filter, use, and communicate with the contact information gathered. You are required to observe all applicable anti-spam and telemarketing regulations (such as CAN-SPAM, TCPA, and TRAI regulations) when reaching out to any discovered business contact.
@@ -89,7 +89,7 @@ export default function Terms() {
               4. Social Media Extraction Terms
             </h2>
             <p>
-              Social media enrichment for Instagram, Facebook, X (Twitter), and TikTok extracts publicly displayed metadata (e.g. public bio text, link-in-bio URLs, follower counts, and public business email/phone buttons). Scraper.co.in does not store user account credentials, does not execute private account interactions, and does not access non-public private messaging or locked profiles.
+              Social media enrichment for Instagram, Facebook, X (Twitter), and TikTok extracts publicly displayed metadata (e.g. public bio text, link-in-bio URLs, follower counts, and public business email/phone buttons). Scraper does not store user account credentials, does not execute private account interactions, and does not access non-public private messaging or locked profiles.
             </p>
           </div>
 

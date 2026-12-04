@@ -9,7 +9,7 @@
 const crmService = require('../services/crmService');
 const { sanitizeSafeUrl, resolveSafePublicHost } = require('../middleware/security');
 
-const SHEETS_BRAND_NAME = 'Scraper.co.in';
+const SHEETS_BRAND_NAME = 'Scraper';
 const SHEETS_BRAND_URL = 'https://scraper.co.in';
 
 function registerGoogleSheetsRoutes(app) {

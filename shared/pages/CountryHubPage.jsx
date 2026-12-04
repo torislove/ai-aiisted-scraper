@@ -52,7 +52,7 @@ export default function CountryHubPage({ apiBase = '/api', suggestFn }) {
   // Route-specific metadata stays aligned with the generated static SEO pages.
   useEffect(() => {
     const canonicalUrl = `https://scraper.co.in${seoPage?.path || `/leads/${country.code.toLowerCase()}`}`;
-    const title = seoPage?.title || `${country.name} Business Search Markets — Scraper.co.in`;
+    const title = seoPage?.title || `${country.name} Business Search Markets — Scraper`;
     const description = seoPage?.description || `Explore supported business-search locations, local industry terminology and search workflows for ${country.name}. Results depend on available public sources and are not guaranteed to be complete or independently verified.`;
     const previousTitle = document.title;
     document.title = title;

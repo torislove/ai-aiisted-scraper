@@ -6,12 +6,12 @@ export function absoluteCanonical(path = '/') {
 }
 
 export function buildPageMetadata({
-  title = 'Scraper.co.in — Made in India B2B Lead Extraction & Hyperlocal Map Scraper (IN, US, GB, AU, AE)',
+  title = 'Scraper — Made in India B2B Lead Extraction & Hyperlocal Map Scraper (IN, US, GB, AU, AE)',
   description = 'Proudly Made in India (~80 MB Zero-Chromium engine, 40x lighter than headless Chrome). Full ward, town, mandal & village lead extraction across India, US, UK, Australia & UAE. 1 scrape = full city, free resumes, Developer API v1, CSV & Google Sheets export.',
   path = '/',
   robots = 'index,follow',
   image = `${SITE_ORIGIN}/og-image.png`,
-  keywords = 'business lead scraper, Google Maps scraper India, Made in India SaaS, B2B contact extractor, WhatsApp business finder, Outscraper alternative, Apollo alternative, Apify alternative, developer lead API'
+  keywords = 'Scraper, business lead scraper, Google Maps scraper India, Made in India SaaS, B2B contact extractor, WhatsApp business finder, Outscraper alternative, Apollo alternative, Apify alternative, developer lead API'
 } = {}) {
   const canonical = absoluteCanonical(path);
   return { title, description, canonical, robots, image, keywords };
@@ -22,7 +22,7 @@ export function buildDefaultJsonLd(meta, extra = null) {
     {
       '@type': 'Organization',
       '@id': `${SITE_ORIGIN}/#org`,
-      name: 'Scraper.co.in',
+      name: 'Scraper',
       url: SITE_ORIGIN,
       foundingLocation: { '@type': 'Country', name: 'India' },
       description: 'Proudly Made in India hyperlocal & enterprise B2B intelligence platform covering India, US, UK, Australia & UAE.'
@@ -30,7 +30,7 @@ export function buildDefaultJsonLd(meta, extra = null) {
     {
       '@type': 'SoftwareApplication',
       '@id': `${SITE_ORIGIN}/#software`,
-      name: 'Scraper.co.in (LocIntel Client & Master)',
+      name: 'Scraper (Client & Master)',
       applicationCategory: 'BusinessApplication',
       operatingSystem: 'Web, Chrome, Edge, Firefox, Windows Desktop',
       url: SITE_ORIGIN,
@@ -40,7 +40,7 @@ export function buildDefaultJsonLd(meta, extra = null) {
         '@type': 'Offer',
         price: '0',
         priceCurrency: 'INR',
-        description: '5 Free Client City Scrapes + 1 Free Master District/State Scrape (Paid plans coming soon)'
+        description: '5 Free Client City Scrapes + 1 Free Master District/State Scrape (Paid plans via Razorpay & Stripe)'
       }
     },
     {

@@ -254,7 +254,7 @@ function buildShareUrls(share, fallbackOrigin = '') {
     csvUrl: `${base}/api/public/shares/${enc}/export?format=csv`,
     vcfUrl: `${base}/api/public/shares/${enc}/export?format=vcf`,
     jsonUrl: `${base}/api/public/shares/${enc}/export?format=json`,
-    platform: 'Scraper.co.in',
+    platform: 'Scraper',
     platformUrl: 'https://scraper.co.in'
   };
 }

@@ -115,7 +115,7 @@ function registerShareRoutes(app) {
     return res.json({
       ok: true,
       portalOrigin: shareStore.PUBLIC_CONTACTS_ORIGIN,
-      platform: 'Scraper.co.in',
+      platform: 'Scraper',
       platformUrl: 'https://scraper.co.in',
       directories
     });
@@ -227,7 +227,7 @@ function registerShareRoutes(app) {
       res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     }
     if (format === 'json') {
-      return res.json({ ok: true, platform: 'Scraper.co.in', platformUrl: 'https://scraper.co.in', count: resolved.leads.length, leads: resolved.leads });
+      return res.json({ ok: true, platform: 'Scraper', platformUrl: 'https://scraper.co.in', count: resolved.leads.length, leads: resolved.leads });
     }
     if (format === 'vcf') {
       const vcf = shareStore.buildVcfFromLeads(resolved.leads);

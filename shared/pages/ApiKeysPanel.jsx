@@ -16,7 +16,7 @@ export function ApiMyKeysPanel({
     <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'grid', gridTemplateColumns: 'minmax(300px, 430px) minmax(0, 1fr)', gap: 14, alignItems: 'start' }}>
       <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 7 }}>
-          <KeyRound size={16} color="#059669" /> Generate Scraper.co.in API Key
+          <KeyRound size={16} color="#059669" /> Generate Scraper API Key
         </h2>
         <p style={{ margin: 0, fontSize: 12, color: '#475569', lineHeight: 1.5 }}>
           Signed-in Client and Master users can generate keys immediately, view Admin-approved keys, and test them live in the Playground.
@@ -112,7 +112,7 @@ export function ApiRequestKeyPanel({ form, setForm, submitKeyRequest, reqMsg }) 
   return (
     <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'grid', gridTemplateColumns: 'minmax(300px, 500px) minmax(260px, 1fr)', gap: 14, alignItems: 'start' }}>
       <form onSubmit={submitKeyRequest} style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>Ask for a Scraper.co.in Developer API Key</h2>
+        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>Ask for a Scraper Developer API Key</h2>
         <p style={{ margin: 0, fontSize: 12, color: '#64748b', lineHeight: 1.5 }}>
           Tell us what you are building — Admin approves requests in 1 click and activates your key for <code>https://api.scraper.co.in</code>.
         </p>

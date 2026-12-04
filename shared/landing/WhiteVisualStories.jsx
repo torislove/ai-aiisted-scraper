@@ -65,7 +65,7 @@ export default function WhiteVisualStories({ country = 'IN', onOpenClient, onOpe
             <span className="lv-eyebrow"><Sparkles size={12} /> Visual Pipeline</span>
             <h2 className="lv-title" style={{ marginBottom: 4 }}>From one search to verified buyer contacts in seconds.</h2>
             <p className="lv-sub" style={{ margin: 0 }}>
-              Watch how Scraper.co.in sweeps micro-zones, enriches contacts, and feeds every downstream channel.
+              Watch how Scraper sweeps micro-zones, enriches contacts, and feeds every downstream channel.
             </p>
           </div>
           <span style={{ fontSize: 11.5, fontWeight: 750, padding: '5px 10px', borderRadius: 999, background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0' }}>
@@ -152,7 +152,7 @@ export default function WhiteVisualStories({ country = 'IN', onOpenClient, onOpe
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
           <div>
             <span className="lv-eyebrow"><CheckCircle2 size={12} /> 30-Second CRM Sync</span>
-            <h2 className="lv-title" style={{ marginBottom: 4 }}>Connect Scraper.co.in to every major CRM &amp; automation tool.</h2>
+            <h2 className="lv-title" style={{ marginBottom: 4 }}>Connect Scraper to every major CRM &amp; automation tool.</h2>
             <p className="lv-sub" style={{ margin: 0 }}>
               Built-in field mapping, HMAC-SHA256 signing &amp; step-by-step guides — sync saved folders or auto-push on completion.
             </p>

@@ -110,7 +110,7 @@ export default function PricingPage() {
           key: ord.keyId,
           amount: ord.amount,
           currency: ord.currency,
-          name: 'Scraper.co.in',
+          name: 'Scraper',
           description: ord.planName || planId,
           order_id: ord.orderId,
           handler: async (resp) => {
@@ -283,7 +283,7 @@ export default function PricingPage() {
       headerRight={headerRight}
     >
       <SeoHead
-        title="Per-Scrape & Hourly Pricing — Never Per Lead | Scraper.co.in"
+        title="Per-Scrape & Hourly Pricing — Never Per Lead | Scraper"
         description="We charge per scrape, never per lead. Client and Master included."
         path="/pricing"
       />
@@ -358,7 +358,7 @@ export default function PricingPage() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               <div style={{ padding: '12px 16px', borderRadius: 14, background: '#ffffff', border: '1px solid #e2e8f0', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
                 <div style={{ minWidth: 0, flex: '1 1 240px' }}>
-                  <strong style={{ fontSize: 13.5, color: '#0b1220' }}>Scraper.co.in Developer API v1 — Per-Scrape Metering</strong>
+                  <strong style={{ fontSize: 13.5, color: '#0b1220' }}>Scraper Developer API v1 — Per-Scrape Metering</strong>
                   <div style={{ fontSize: 12, color: '#475569', marginTop: 2, wordBreak: 'break-word' }}>
                     Call <code>POST /api/v1/search</code> (Client Cities) or <code>POST /api/v1/master/search</code> (Districts/Counties/States) · 1 Credit = full territory with unlimited contacts inside.
                   </div>
@@ -478,7 +478,7 @@ export default function PricingPage() {
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                     <div style={{ padding: 12, borderRadius: 10, background: '#ecfdf5', border: '1px solid #a7f3d0' }}>
-                      <div style={{ fontSize: 10.5, fontWeight: 800, color: '#047857' }}>LOCINTEL (1 SCRAPE)</div>
+                      <div style={{ fontSize: 10.5, fontWeight: 800, color: '#047857' }}>SCRAPER (1 SCRAPE)</div>
                       <div style={{ fontSize: 20, fontWeight: 900, color: '#0b1220', marginTop: 2 }}>{proof.ourCost[country] || proof.ourCost.US}</div>
                     </div>
                     <div style={{ padding: 12, borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca' }}>

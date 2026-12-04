@@ -26,7 +26,7 @@ const LAUNCHPAD_TILES = [
   { to: '/api-docs', label: 'Developer API', desc: 'Generate Client/Master keys & test API', icon: Code2, accent: '#1d4ed8', bg: '#eff6ff' },
   { to: '/pricing', label: 'Pricing & Plans', desc: 'Pay per scrape — unlimited contacts inside', icon: CreditCard, accent: '#334155', bg: '#f8fafc' },
   { to: '/extensions', label: 'Browser Extension', desc: 'Connect Chrome, Edge, or Firefox lanes', icon: Puzzle, accent: '#0369a1', bg: '#f0f9ff' },
-  { to: '/why-us', label: 'Why LocIntel', desc: 'Speed, coverage & cost comparison', icon: Sparkles, accent: '#334155', bg: '#f8fafc' }
+  { to: '/why-us', label: 'Why Scraper', desc: 'Speed, coverage & cost comparison', icon: Sparkles, accent: '#334155', bg: '#f8fafc' }
 ];
 
 export default function AuroraLandingHero({

@@ -386,7 +386,7 @@ export default function AdminConsole({ onLogout }) {
               </ConsoleBoundary>
             </div>
             <footer className="ac-footer">
-              <span>Scraper.co.in · Sovereign admin</span>
+              <span>Scraper · Sovereign admin</span>
               <span>Single-screen deck · keys 1–5 · 5s telemetry · 45s registry sync</span>
             </footer>
           </div>

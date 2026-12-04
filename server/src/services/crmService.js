@@ -250,7 +250,7 @@ function mapLeadForConnector(lead, fieldMap = {}, connectorId = '') {
   }
   const base = Object.keys(mapped).length === 0 ? { ...(lead || {}) } : mapped;
   if (connectorId !== 'hubspot') {
-    base.sourcePlatform = base.sourcePlatform || 'Scraper.co.in';
+    base.sourcePlatform = base.sourcePlatform || 'Scraper';
     base.platformUrl = base.platformUrl || 'https://scraper.co.in';
   }
   return base;
@@ -261,15 +261,15 @@ function buildDeliveryPayload(conn, mappedLeads, meta = {}) {
     return { inputs: mappedLeads.map((props) => ({ properties: { ...props, hs_lead_status: props.hs_lead_status || 'NEW' } })) };
   }
   if (conn.connectorId === 'zoho') {
-    return { data: mappedLeads.map((r) => ({ ...r, Lead_Source: r.Lead_Source || 'Scraper.co.in (https://scraper.co.in)' })) };
+    return { data: mappedLeads.map((r) => ({ ...r, Lead_Source: r.Lead_Source || 'Scraper (https://scraper.co.in)' })) };
   }
   if (conn.connectorId === 'salesforce' || conn.connectorId === 'pipedrive' || conn.connectorId === 'freshsales') {
-    return mappedLeads.length === 1 ? mappedLeads[0] : { contact: mappedLeads[0], records: mappedLeads, platform: 'Scraper.co.in', platformUrl: 'https://scraper.co.in' };
+    return mappedLeads.length === 1 ? mappedLeads[0] : { contact: mappedLeads[0], records: mappedLeads, platform: 'Scraper', platformUrl: 'https://scraper.co.in' };
   }
   return {
     event: 'leads.pushed',
-    source: 'Scraper.co.in',
-    sourcePlatform: 'Scraper.co.in',
+    source: 'Scraper',
+    sourcePlatform: 'Scraper',
     platformUrl: 'https://scraper.co.in',
     query: meta.query || '',
     city: meta.city || '',

@@ -305,7 +305,7 @@ function registerFolderRoutes(app, orchestrator) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          source: 'Scraper.co.in Admin Vault',
+          source: 'Scraper Admin Vault',
           folderId: detail.folder?.id,
           title: detail.folder?.title,
           query: detail.folder?.query,

@@ -37,7 +37,7 @@ async function run() {
   const lines = csv.split('\r\n').filter(Boolean);
   assert.strictEqual(lines.length, 2, 'Embedded newlines in address must flatten into 1 clean CSV row');
   assert(lines[0].includes('Source Platform') && lines[0].includes('Platform Link'), 'CSV header must include branding columns');
-  assert(lines[1].includes('Scraper.co.in') && lines[1].includes('https://scraper.co.in'), 'CSV row must include Scraper.co.in & link');
+  assert(lines[1].includes('Scraper') && lines[1].includes('https://scraper.co.in'), 'CSV row must include Scraper & link');
   assert(lines[1].includes('Shop 4, Brodipet Main Rd, Guntur'), 'Address newlines must flatten cleanly');
 
   // 2. Verify Share URLs include auto Google Sheets URL + CORS=* public CSV export for IMPORTDATA
@@ -64,13 +64,13 @@ async function run() {
     }, { store });
 
     assert(share.googleSheetsUrl && share.googleSheetsUrl.includes('?auto=sheets'), 'Share record must expose ?auto=sheets launcher URL');
-    assert.strictEqual(share.platform, 'Scraper.co.in');
+    assert.strictEqual(share.platform, 'Scraper');
     assert.strictEqual(share.platformUrl, 'https://scraper.co.in');
 
     const csvRes = await requestJson(baseUrl, 'GET', `/api/public/shares/${encodeURIComponent(share.token)}/export?format=csv`);
     assert.strictEqual(csvRes.status, 200);
     assert.strictEqual(csvRes.headers.get('access-control-allow-origin'), '*', 'Public CSV export must expose CORS * for Google IMPORTDATA');
-    assert(csvRes.text.includes('Scraper.co.in') && csvRes.text.includes('https://scraper.co.in'));
+    assert(csvRes.text.includes('Scraper') && csvRes.text.includes('https://scraper.co.in'));
 
     const sheetsRes = await requestJson(baseUrl, 'POST', '/api/google-sheets/create', {
       title: 'Guntur Leads',
@@ -79,16 +79,16 @@ async function run() {
     assert.strictEqual(sheetsRes.status, 200);
     assert.strictEqual(sheetsRes.json?.ok, true);
     assert.strictEqual(sheetsRes.json?.mode, 'clipboard_sheets_new');
-    assert.strictEqual(sheetsRes.json?.platform, 'Scraper.co.in');
+    assert.strictEqual(sheetsRes.json?.platform, 'Scraper');
     assert.strictEqual(sheetsRes.json?.platformUrl, 'https://scraper.co.in');
 
-    // 3. Verify CRM Sync / Webhook payload includes Scraper.co.in attribution
+    // 3. Verify CRM Sync / Webhook payload includes Scraper attribution
     const mapped = crmService.mapLeadForConnector({ name: 'Test Lead', phone: '+91 98480 00001' }, { name: 'name', phone: 'phone' }, 'google_sheets');
-    assert.strictEqual(mapped.sourcePlatform, 'Scraper.co.in');
+    assert.strictEqual(mapped.sourcePlatform, 'Scraper');
     assert.strictEqual(mapped.platformUrl, 'https://scraper.co.in');
 
     const envelope = crmService.buildDeliveryPayload({ connectorId: 'custom_webhook' }, [mapped], { query: 'jewellery', city: 'Guntur' });
-    assert.strictEqual(envelope.sourcePlatform, 'Scraper.co.in');
+    assert.strictEqual(envelope.sourcePlatform, 'Scraper');
     assert.strictEqual(envelope.platformUrl, 'https://scraper.co.in');
   } finally {
     await new Promise((resolve) => server.close(resolve));

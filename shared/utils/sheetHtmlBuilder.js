@@ -4,7 +4,7 @@
  * (zero DOM/import.meta dependencies so both browsers and Node tests run cleanly).
  */
 
-export const BRAND_NAME = 'Scraper.co.in';
+export const BRAND_NAME = 'Scraper';
 export const BRAND_URL = 'https://scraper.co.in';
 export const SHEETS_CREATE_URL = 'https://docs.google.com/spreadsheets/create';
 

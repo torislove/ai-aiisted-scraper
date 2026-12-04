@@ -258,9 +258,9 @@ function initUsers() {
         'No default admin password is ever generated or printed.'
       );
     }
-    seed('usr_admin_001', adminEmail, 'admin', 'System Administrator', 'admin', 'enterprise', 999999, bootstrapPass, 'Scraper.co.in');
+    seed('usr_admin_001', adminEmail, 'admin', 'System Administrator', 'admin', 'enterprise', 999999, bootstrapPass, 'Scraper');
   } else if (!IS_PROD) {
-    seed('usr_admin_001', adminEmail, 'admin', 'System Administrator', 'admin', 'enterprise', 999999, process.env.ADMIN_PASSWORD || 'admin123', 'Scraper.co.in');
+    seed('usr_admin_001', adminEmail, 'admin', 'System Administrator', 'admin', 'enterprise', 999999, process.env.ADMIN_PASSWORD || 'admin123', 'Scraper');
   }
 
   if (!IS_PROD) {

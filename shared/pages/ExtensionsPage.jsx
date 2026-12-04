@@ -109,7 +109,7 @@ export default function ExtensionsPage() {
       )}
     >
       <SeoHead
-        title="Browser Extensions, Device RAM & PWA | Scraper.co.in"
+        title="Browser Extensions, Device RAM & PWA | Scraper"
         description="Run on Chrome & Android with built-in Browser RAM, install Edge/Firefox add-ons, or install the Desktop/Android PWA."
         path="/extensions"
       />

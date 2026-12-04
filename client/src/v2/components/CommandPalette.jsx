@@ -124,7 +124,7 @@ export default function CommandPalette({ workspaceActions = null }) {
       {
         id: 'nav-why',
         group: 'Single-Screen Workspace',
-        label: 'Why LocIntel — Benchmarks & Speed',
+        label: 'Why Scraper — Benchmarks & Speed',
         hint: '/why-us',
         icon: Sparkles,
         run: () => navigate('/why-us')

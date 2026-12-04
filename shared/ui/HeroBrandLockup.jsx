@@ -20,7 +20,7 @@ export default function HeroBrandLockup({ onClick, theme = 'light' }) {
       className={`hero-lockup${theme === 'dark' ? ' hero-lockup--dark' : ''}${onClick ? ' is-clickable' : ''}`}
       role={onClick ? 'button' : undefined}
       tabIndex={onClick ? 0 : undefined}
-      aria-label="Scraper.co.in"
+      aria-label="Scraper"
       onKeyDown={onClick ? (e) => { if (e.key === 'Enter' || e.key === ' ') onClick(e); } : undefined}
     >
       <svg
@@ -77,7 +77,7 @@ export default function HeroBrandLockup({ onClick, theme = 'light' }) {
       </svg>
 
       <span className="hero-lockup__wordmark">
-        Scraper<span className="hero-lockup__tld">.co.in</span>
+        Scraper
       </span>
     </div>
   );

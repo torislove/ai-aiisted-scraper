@@ -167,7 +167,7 @@ export default function ApiDocsPage() {
 
   return (
     <SingleScreenShell
-      title="Scraper.co.in Developer API (v1)"
+      title="Scraper Developer API (v1)"
       subtitle="Plain-English REST & Live Streaming API for Client city sweeps, Master district/state sweeps, CSV/vCard exports, Share links & CRM sync"
       badge="api.scraper.co.in"
       headerRight={(
@@ -201,7 +201,7 @@ export default function ApiDocsPage() {
       )}
     >
       <SeoHead
-        title="Developer API v1 & Playground (Client, Master, Zones, SSE, CRM) | Scraper.co.in"
+        title="Developer API v1 & Playground (Client, Master, Zones, SSE, CRM) | Scraper"
         description="Made in India Zero-Chromium B2B Scraper API v1: POST /api/v1/search (City), POST /api/v1/master/search (District/State), live SSE streams, CSV/vCard exports, and CRM webhooks across IN, US, GB, AU & AE."
         path="/api-docs"
       />

@@ -18,7 +18,7 @@ export const API_ENDPOINTS = [
     desc: 'Verify API key status, API tier, scrape credits remaining, rate-limit quota, and capabilities.',
     params: 'Headers: x-api-key: sk_live_... (or Authorization: Bearer sk_live_...)',
     fields: [
-      { name: 'x-api-key', req: 'Required', meaning: 'Your secret Scraper.co.in API key (starts with sk_live_).' }
+      { name: 'x-api-key', req: 'Required', meaning: 'Your secret Scraper API key (starts with sk_live_).' }
     ],
     response: `{
   "ok": true,

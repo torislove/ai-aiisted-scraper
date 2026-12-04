@@ -247,7 +247,7 @@ export default function ThreeBrandLogo({
       ref={mountRef}
       className={`inline-flex items-center justify-center select-none ${className}`}
       style={{ width: size, height: size }}
-      aria-label="Scraper.co.in 3D Pin"
+      aria-label="Scraper 3D Pin"
     >
       {webglFailed && <FallbackPinSvg size={size} />}
     </div>

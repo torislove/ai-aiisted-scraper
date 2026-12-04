@@ -1234,7 +1234,7 @@ function buildCsvForLeads(leads = []) {
         ? `https://www.google.com/maps/place/?q=place_id:${l.placeId}`
         : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([l.name, l.locality || l.zone, l.city].filter(Boolean).join(', '))}`)),
       escape(sourcesList.join(' | ')),
-      escape('Scraper.co.in'),
+      escape('Scraper'),
       escape('https://scraper.co.in')
     ].join(','));
   }

@@ -46,7 +46,7 @@ const LEGAL_PILLARS = [
     tag: 'GDPR / CCPA / DPDP Safe',
     color: '#8b5cf6',
     bg: '#f5f3ff',
-    desc: 'Scraper.co.in operates strictly as an infrastructure utility (Data Processor). The customer acts as the Data Controller, deciding how extracted leads are stored, contacted, and processed in compliance with global privacy regulations.'
+    desc: 'Scraper operates strictly as an infrastructure utility (Data Processor). The customer acts as the Data Controller, deciding how extracted leads are stored, contacted, and processed in compliance with global privacy regulations.'
   }
 ];
 
@@ -137,7 +137,7 @@ export default function LegalTrustPlaybook() {
       </h2>
 
       <p style={{ fontSize: 12.5, color: '#475569', maxWidth: '72ch', margin: '0 auto 18px', lineHeight: 1.5 }}>
-        Like industry pioneers Apify, Bright Data, and SerpApi, Scraper.co.in operates completely in the open. Public web data belongs to the public, and our technology is strictly engineered to stay within established legal and ethical boundaries.
+        Like industry pioneers Apify, Bright Data, and SerpApi, Scraper operates completely in the open. Public web data belongs to the public, and our technology is strictly engineered to stay within established legal and ethical boundaries.
       </p>
 
       {/* 3. The 4 Legal Pillars Grid */}

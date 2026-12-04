@@ -34,8 +34,8 @@ const KEY_GUIDES = {
   },
   google_sheets: {
     where: 'In Google Sheet: Extensions -> Apps Script -> Deploy as Web App (Anyone access).',
-    needs: 'Creates styled Scraper.co.in spreadsheets automatically OR appends CRM rows cleanly.',
-    snippet: 'function doPost(e){ const p=JSON.parse(e.postData.contents); if(p.action==="create_styled_sheet"&&p.csv){ const ss=SpreadsheetApp.create(p.title||"Scraper.co.in Leads"); const sh=ss.getActiveSheet(); sh.appendRow(["Scraper.co.in — Verified Contacts","https://scraper.co.in"]); const rows=Utilities.parseCsv(p.csv); sh.getRange(2,1,rows.length,rows[0].length).setValues(rows); sh.getRange(1,1,1,rows[0].length).setBackground("#0B1220").setFontColor("#FBBF24").setFontWeight("bold"); sh.getRange(2,1,1,rows[0].length).setBackground("#1E293B").setFontColor("#FFFFFF").setFontWeight("bold"); sh.setFrozenRows(2); sh.autoResizeColumns(1,rows[0].length); return ContentService.createTextOutput(JSON.stringify({ok:true,spreadsheetUrl:ss.getUrl()})).setMimeType(ContentService.MimeType.JSON); } const s=SpreadsheetApp.getActiveSheet(); (p.leads||[]).forEach(l=>s.appendRow([l.name,l.phone,l.email,l.city,"Scraper.co.in","https://scraper.co.in"])); return ContentService.createTextOutput("ok"); }'
+    needs: 'Creates styled Scraper spreadsheets automatically OR appends CRM rows cleanly.',
+    snippet: 'function doPost(e){ const p=JSON.parse(e.postData.contents); if(p.action==="create_styled_sheet"&&p.csv){ const ss=SpreadsheetApp.create(p.title||"Scraper Leads"); const sh=ss.getActiveSheet(); sh.appendRow(["Scraper — Verified Contacts","https://scraper.co.in"]); const rows=Utilities.parseCsv(p.csv); sh.getRange(2,1,rows.length,rows[0].length).setValues(rows); sh.getRange(1,1,1,rows[0].length).setBackground("#0B1220").setFontColor("#FBBF24").setFontWeight("bold"); sh.getRange(2,1,1,rows[0].length).setBackground("#1E293B").setFontColor("#FFFFFF").setFontWeight("bold"); sh.setFrozenRows(2); sh.autoResizeColumns(1,rows[0].length); return ContentService.createTextOutput(JSON.stringify({ok:true,spreadsheetUrl:ss.getUrl()})).setMimeType(ContentService.MimeType.JSON); } const s=SpreadsheetApp.getActiveSheet(); (p.leads||[]).forEach(l=>s.appendRow([l.name,l.phone,l.email,l.city,"Scraper","https://scraper.co.in"])); return ContentService.createTextOutput("ok"); }'
   },
   automation: {
     where: 'Create a Catch Hook / Webhook trigger in Zapier, Make.com, or n8n and copy the URL.',
@@ -195,7 +195,7 @@ export default function CrmIntegrationsPage() {
 
   return (
     <SingleScreenShell
-      title="Scraper.co.in + CRM Integrations"
+      title="Scraper + CRM Integrations"
       subtitle="Connect verified leads directly into HubSpot, Salesforce, Zoho, Pipedrive, Freshsales, LeadSquared, Google Sheets, Zapier/Make/n8n & HMAC Webhooks"
       badge={`${connections.length} connected`}
       headerRight={(
@@ -217,11 +217,11 @@ export default function CrmIntegrationsPage() {
         </div>
       )}
     >
-      {/* Animated Scraper.co.in + Selected CRM Hero Flow */}
+      {/* Animated Scraper + Selected CRM Hero Flow */}
       <div style={{ padding: '10px 14px', borderRadius: 14, background: '#ffffff', border: '1px solid #e2e8f0', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 10 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <ScraperHubLogo size={28} />
-          <span style={{ fontSize: 12.5, fontWeight: 850, color: '#0b1220' }}>Scraper.co.in</span>
+          <span style={{ fontSize: 12.5, fontWeight: 850, color: '#0b1220' }}>Scraper</span>
           <span style={{ width: 20, height: 20, borderRadius: 99, background: '#fffbeb', border: '1px solid #fde68a', color: '#d97706', display: 'inline-grid', placeItems: 'center', fontWeight: 900, fontSize: 12 }}>
             <Plus size={12} />
           </span>

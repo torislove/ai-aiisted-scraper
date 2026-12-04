@@ -1,7 +1,7 @@
 /**
  * shared/utils/googleSheetsLauncher.js
  * Universal Google Sheets auto-open engine (Mobile & Desktop) + Populated Sheet Viewer
- * + CSV/TSV/HTML formatters with consistent Scraper.co.in (https://scraper.co.in) branding.
+ * + CSV/TSV/HTML formatters with consistent Scraper (https://scraper.co.in) branding.
  */
 
 import { API_URL } from './apiConfig';
@@ -90,7 +90,7 @@ export function downloadPortableHtmlSheet(csvText, filename = 'leads_sheet', { t
 
 export async function launchCsvInGoogleSheets({
   csvText = '',
-  title = 'Scraper.co.in Leads',
+  title = 'Scraper Leads',
   shareUrl = '',
   publicCsvUrl = '',
   authToken = '',

@@ -2,7 +2,7 @@ import React from 'react';
 
 /**
  * shared/ui/CrmLogos.jsx
- * Crisp inline SVG brand emblems + visual setup story specs for all 9 Scraper.co.in CRM connectors.
+ * Crisp inline SVG brand emblems + visual setup story specs for all 9 Scraper CRM connectors.
  */
 
 export const CRM_VISUAL_META = {
@@ -31,7 +31,7 @@ export const CRM_VISUAL_META = {
     steps: [
       'Open Setup -> App Manager -> Connected App -> copy OAuth Token.',
       'Replace "your-instance" with your Salesforce My Domain subdomain.',
-      'Save & Test Ping — leads map to Company, Phone, Email & Scraper.co.in source.'
+      'Save & Test Ping — leads map to Company, Phone, Email & Scraper source.'
     ]
   },
   zoho: {
@@ -92,7 +92,7 @@ export const CRM_VISUAL_META = {
   },
   google_sheets: {
     name: 'Google Sheets Webhook',
-    tagline: 'Auto-append or generate styled Scraper.co.in sheets live',
+    tagline: 'Auto-append or generate styled Scraper sheets live',
     setupTime: '40 sec',
     authBadge: 'Apps Script WebApp',
     accent: '#0f9d58',

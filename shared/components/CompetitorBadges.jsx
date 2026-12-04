@@ -2,7 +2,7 @@ import React from 'react';
 
 const BRAND_SPECS = {
   scraper: {
-    name: 'Scraper.co.in',
+    name: 'Scraper',
     bg: 'linear-gradient(135deg, #059669, #10b981)',
     fg: '#ffffff',
     ring: 'rgba(16,185,129,0.45)',

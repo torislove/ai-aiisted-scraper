@@ -229,7 +229,7 @@ function registerDeveloperApiRoutes(app, { orchestrator, store, geo, suggestFn }
         exportCsvUrl: `/api/v1/jobs/${jobId}/export?format=csv`,
         openInGoogleSheetsUrl: `/command?session=${encodeURIComponent(jobId)}&auto=sheets`,
         streamUrl: `/api/v1/stream/${jobId}`,
-        platform: 'Scraper.co.in',
+        platform: 'Scraper',
         platformUrl: 'https://scraper.co.in'
       });
     } catch (err) {

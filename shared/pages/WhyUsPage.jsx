@@ -39,7 +39,7 @@ const SOLVED_PAINS = [
 ];
 
 const RAM_BENCHMARKS = [
-  { brand: 'scraper', label: 'Scraper.co.in / LocIntel (Zero-Chromium Engine)', mb: 82, maxMb: 3400, color: '#10b981', tag: '40x LIGHTER' },
+  { brand: 'scraper', label: 'Scraper (Zero-Chromium Engine)', mb: 82, maxMb: 3400, color: '#10b981', tag: '40x LIGHTER' },
   { brand: 'instantdata', label: 'Browser Tab Extensions (DOM)', mb: 950, maxMb: 3400, color: '#64748b', tag: 'SINGLE TAB' },
   { brand: 'phantombuster', label: 'PhantomBuster Cloud Browser', mb: 1850, maxMb: 3400, color: '#f97316', tag: 'CLOUD QUEUE' },
   { brand: 'apify', label: 'Apify Playwright / Puppeteer', mb: 2650, maxMb: 3400, color: '#14b8a6', tag: 'HIGH COMPUTE' },
@@ -61,7 +61,7 @@ export default function WhyUsPage() {
 
   return (
     <SingleScreenShell
-      title="Why Scraper.co.in (Made in India)"
+      title="Why Scraper (Made in India)"
       badge="Zero-Chromium ~80 MB RAM · 40x Lighter"
       subtitle="Full India & Global 5-Market zone scale vs Apollo, Outscraper, Apify & PhantomBuster"
       headerRight={(
@@ -75,7 +75,7 @@ export default function WhyUsPage() {
       )}
     >
       <SeoHead
-        title="Why Scraper.co.in (Made in India) vs Apollo, Outscraper, Apify & PhantomBuster"
+        title="Why Scraper (Made in India) vs Apollo, Outscraper, Apify & PhantomBuster"
         description="Built in India for global B2B extraction scale: compare ~80 MB zero-Chromium speed, 100% free zone resumes, full ward/town/mandal/village coverage, Developer API v1, and per-scrape economics against Apollo.io, Outscraper, Apify & PhantomBuster."
         path="/why-us"
       />
@@ -127,7 +127,7 @@ export default function WhyUsPage() {
                       <strong>Old way:</strong> {item.problem}
                     </div>
                     <div style={{ fontSize: 12.5, color: '#065f46', background: '#ecfdf5', padding: '9px 11px', borderRadius: 9, lineHeight: 1.5, marginTop: 'auto' }}>
-                      <strong>LocIntel:</strong> {item.solution}
+                      <strong>Scraper:</strong> {item.solution}
                     </div>
                   </article>
                 );

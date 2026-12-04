@@ -185,7 +185,7 @@ export default function AdminLogin({ onLoginSuccess }) {
       </main>
 
       <footer className="al-footer">
-        <span>Scraper.co.in · sovereign lead infrastructure</span>
+        <span>Scraper · sovereign lead infrastructure</span>
         <span>Admin console v2</span>
       </footer>
     </div>

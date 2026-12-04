@@ -16,12 +16,12 @@ export default function CrmSetupPanel({
           <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
             <CrmBrandLogo id={selectedConnectorId} size={34} />
             <div>
-              <div style={{ fontWeight: 850, fontSize: 14.5, color: '#0b1220' }}>Connect {selectedSpec.name || visual.name} to Scraper.co.in</div>
+              <div style={{ fontWeight: 850, fontSize: 14.5, color: '#0b1220' }}>Connect {selectedSpec.name || visual.name} to Scraper</div>
               <div style={{ fontSize: 11.5, color: '#64748b' }}>{visual.tagline}</div>
             </div>
           </div>
           <span style={{ fontSize: 10.5, fontWeight: 800, padding: '3px 9px', borderRadius: 999, background: '#ffffff', border: '1px solid #cbd5e1', color: '#0b1220', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <ShieldCheck size={11} color="#059669" /> Tags source: Scraper.co.in
+            <ShieldCheck size={11} color="#059669" /> Tags source: Scraper
           </span>
         </div>
 

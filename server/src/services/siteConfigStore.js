@@ -25,7 +25,7 @@ function buildDefaultConfig() {
     popups: [
       {
         id: 'pop_auto_extension_center',
-        title: 'Install Scraper.co.in Browser Accelerator',
+        title: 'Install Scraper Browser Accelerator',
         message: 'Boost your scraping speed for free using your PC RAM with our official Microsoft Edge & Firefox extension — or skip extensions completely with Premium Server Access.',
         badgeText: 'AUTO-DETECTED BROWSER',
         ctaLabel: 'Install Extension Free',

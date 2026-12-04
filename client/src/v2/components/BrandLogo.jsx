@@ -1,7 +1,7 @@
 import React, { useId } from 'react';
 
 /**
- * Scraper.co.in brand mark: a map pin with a bold "S".
+ * Scraper brand mark: a map pin with a bold "S".
  *
  * Two shapes only — the pin says "location", the S says the brand — so it stays
  * legible at 16 px in a browser tab, which a busier mark cannot do.
@@ -134,7 +134,7 @@ export default function BrandLogo({
         textDecoration: 'none',
         ...style
       }}
-      aria-label="Scraper.co.in"
+      aria-label="Scraper"
     >
       <BrandIcon size={iconSize} />
 
@@ -153,19 +153,6 @@ export default function BrandLogo({
             }}
           >
             <span>Scraper</span>
-            <span
-              style={{
-                background: 'linear-gradient(125deg, #92400E 0%, #D97706 42%, #F59E0B 76%, #FBBF24 100%)',
-                WebkitBackgroundClip: 'text',
-                backgroundClip: 'text',
-                WebkitTextFillColor: 'transparent',
-                fontWeight: 800,
-                letterSpacing: '-0.02em',
-                marginLeft: '1px'
-              }}
-            >
-              .co.in
-            </span>
           </span>
 
           {showTagline && (

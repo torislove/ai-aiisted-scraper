@@ -62,17 +62,6 @@ export default function BrandLogo({ size = 30, onDark = false }) {
           }}
         >
           Scraper
-          <span
-            style={{
-              background: 'linear-gradient(125deg, #92400E 0%, #D97706 42%, #F59E0B 76%, #FBBF24 100%)',
-              WebkitBackgroundClip: 'text',
-              backgroundClip: 'text',
-              WebkitTextFillColor: 'transparent',
-              marginLeft: '1px'
-            }}
-          >
-            .co.in
-          </span>
         </span>
         <span
           style={{

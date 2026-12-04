@@ -34,7 +34,7 @@ function createPage(country, city, category, state) {
     category,
     categorySlug,
     path: `/leads/${countrySlug}/${stateSlug}/${citySlug}/${categorySlug}`,
-    title: `${category} in ${city}, ${state} | ${country.name} — Scraper.co.in`,
+    title: `${category} in ${city}, ${state} | ${country.name} — Scraper`,
     description: `Explore how to search publicly listed ${category.toLowerCase()} in ${city}, ${state}, ${country.name}. Search scope and results depend on available sources; listings are not guaranteed to be complete or independently verified.`,
     hierarchy: country.adminHierarchy
   };

@@ -35,7 +35,7 @@ export default function Privacy() {
               1. Information We Process: Public Web Data
             </h2>
             <p>
-              Scraper.co.in collects and indexes publicly available commercial information published on the open web by businesses, service providers, and institutions. This includes:
+              Scraper collects and indexes publicly available commercial information published on the open web by businesses, service providers, and institutions. This includes:
             </p>
             <ul className="list-disc pl-5 mt-2 space-y-1">
               <li>Commercial enterprise names, physical addresses, postal codes, and geocoordinates.</li>

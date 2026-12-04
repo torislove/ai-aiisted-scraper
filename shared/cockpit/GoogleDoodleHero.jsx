@@ -22,11 +22,10 @@ export default function GoogleDoodleHero({ country = 'IN', isMaster = false, onP
           <span style={{ background: 'linear-gradient(135deg, #92400e 0%, #d97706 45%, #f59e0b 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
             Scraper
           </span>
-          <span style={{ fontSize: '0.78em', fontWeight: 700, color: 'var(--lp-ink-2)' }}>.co.in</span>
         </h1>
       </div>
 
-      {/* Top Sovereign UI Strip directly below Scraper.co.in */}
+      {/* Top Sovereign UI Strip directly below Scraper */}
       <div
         className="lp-glass-subtle"
         style={{
