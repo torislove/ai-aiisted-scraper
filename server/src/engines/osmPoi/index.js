@@ -302,9 +302,11 @@ async function queryOsmWithMirrors(clauses, box, city, signal) {
       } catch (err) {
         if (signal?.aborted) return [];
         _qleverFailures += 1;
-        if (_qleverFailures >= 2) {
-          _qleverCooldownUntil = Date.now() + 60 * 1000;
-          console.warn(`[OSM POI] QLever paused 60s for ${city} (${err?.name || 'error'}) — failing over to Overpass mirrors.`);
+        const alreadyCooling = Date.now() < _qleverCooldownUntil;
+        const cooldownMs = (err?.name === 'TypeError' || err?.name === 'TimeoutError') ? 5 * 60 * 1000 : 60 * 1000;
+        _qleverCooldownUntil = Date.now() + cooldownMs;
+        if (!alreadyCooling) {
+          console.warn(`[OSM POI] QLever paused ${Math.round(cooldownMs / 1000)}s for ${city} (${err?.name || 'error'}) — failing over to Overpass mirrors.`);
         }
       }
     }

@@ -788,16 +788,25 @@ class PolyglotOrchestrator {
           })
         ]);
 
-        // Parallel Zone Worker Pool: execute ONLY uncompleted zone indices with automatic tail-retry on timeout/0-lead drops
+        // Parallel Zone Worker Pool: execute ONLY uncompleted zone indices with worker-barrier coordination
+        // so sibling workers never exit while tail retries are queued and every processed zone settles cleanly.
         let queuePos = 0;
+        let inFlightWorkers = 0;
         let completedZonesCount = completedZoneSet.size;
         const zoneRetryCounts = new Map();
 
         const runSingleZoneWorker = async (workerId) => {
           while (!signal.aborted && !(maxLeads > 0 && session.verifiedLeadsHarvested >= maxLeads)) {
-            if (queuePos >= pendingZoneIndices.length) break;
+            if (queuePos >= pendingZoneIndices.length) {
+              if (inFlightWorkers > 0) {
+                await new Promise((r) => setTimeout(r, 80));
+                continue;
+              }
+              break;
+            }
             const zIdx = pendingZoneIndices[queuePos];
             queuePos += 1;
+            inFlightWorkers += 1;
 
             const zone = zones[zIdx];
             const zoneBaseLoc = zone.searchLocation || resolvedCity;
@@ -899,87 +908,98 @@ class PolyglotOrchestrator {
             };
 
             const runAllCategoryChunks = async () => {
-              const chunks = Array.isArray(categoryChunks) && categoryChunks.length > 0
+              const rawChunks = Array.isArray(categoryChunks) && categoryChunks.length > 0
                 ? categoryChunks
                 : [gmapZoneQueries];
-              for (let cIdx = 0; cIdx < chunks.length; cIdx++) {
+              const chunks = isVillageZone ? rawChunks.slice(0, 1) : rawChunks;
+              const chunkStride = isVillageZone ? 1 : (compactContainer ? 2 : 3);
+              for (let startIdx = 0; startIdx < chunks.length; startIdx += chunkStride) {
                 if (zoneSignal.aborted || signal.aborted) break;
-                if (cIdx > 0) await HardwareSafetyEngine.enforceSafetyPause();
-                const chunkQueries = chunks[cIdx];
-                if (!chunkQueries || chunkQueries.length === 0) continue;
+                if (startIdx > 0) await HardwareSafetyEngine.enforceSafetyPause();
+                const burstTasks = [];
+                for (let offset = 0; offset < chunkStride && (startIdx + offset) < chunks.length; offset++) {
+                  const cIdx = startIdx + offset;
+                  const chunkQueries = chunks[cIdx];
+                  if (!chunkQueries || chunkQueries.length === 0) continue;
 
-                const chunkTasks = [
-                  scrapeDirectGoogleMapsBatch({
-                    queries: chunkQueries,
-                    zone,
-                    baseCity: zoneBaseLoc,
-                    countryCode: cc,
-                    radius: Math.max(4000, zoneRadiusM),
-                    maxPages: cIdx === 0 ? gmapPages : Math.max(1, gmapSecondaryPages),
-                    secondaryMaxPages: gmapSecondaryPages,
-                    concurrency: gmapDirectConcurrency,
-                    signal: zoneSignal,
-                    onLead: (raw) => zoneOnLead(raw, raw.matchedSubcategory || chunkQueries[0] || cleanQuery)
-                  })
-                ];
-
-                if (cIdx === 0) {
-                  chunkTasks.push(
-                    scrapeSovereignSingleZone({
-                      country: cc,
-                      ownerUserId: cleanOwnerId,
-                      category: chunkQueries[0] || cleanQuery,
-                      city: zoneBaseLoc,
-                      district: geoData?.district || '',
-                      zoneName: zone.name,
+                  burstTasks.push(
+                    scrapeDirectGoogleMapsBatch({
+                      queries: chunkQueries,
                       zone,
-                      zoneIndex: zIdx,
-                      intentType: specificity.intentType || 'service',
-                      subcategories: queriesToRun.slice(0, 8),
-                      signal: zoneSignal,
-                      sessionSeenDocIds,
-                      onLead: (raw) => zoneOnLead(raw, raw.matchedSubcategory || chunkQueries[0] || cleanQuery)
-                    })
-                  );
-                  if (enableGosomPrimary) {
-                    chunkTasks.unshift(runFastGosomWave());
-                  }
-                } else if (cc === 'US' || cc === 'GB' || cc === 'AU' || cc === 'AE') {
-                  chunkTasks.push(
-                    scrapeSovereignSingleZone({
-                      country: cc,
-                      ownerUserId: cleanOwnerId,
-                      category: chunkQueries[0] || cleanQuery,
-                      city: zoneBaseLoc,
-                      district: geoData?.district || '',
-                      zoneName: zone.name,
-                      zone: null,
-                      zoneIndex: zIdx,
-                      intentType: specificity.intentType || 'service',
-                      subcategories: chunkQueries,
-                      signal: zoneSignal,
-                      sessionSeenDocIds,
-                      onLead: (raw) => zoneOnLead(raw, raw.matchedSubcategory || chunkQueries[0] || cleanQuery)
-                    })
-                  );
-                }
-
-                // Run Social Dorks for the active category chunk (all zones covered without stalls)
-                if (cIdx === 0 || (cIdx === 1 && zIdx < 20)) {
-                  const socialQuery = chunkQueries[zIdx % chunkQueries.length] || chunkQueries[0] || cleanQuery;
-                  chunkTasks.push(
-                    scrapeSocialDorks({
-                      category: socialQuery,
-                      location: `${zone.name}, ${zoneBaseLoc}`,
+                      baseCity: zoneBaseLoc,
                       countryCode: cc,
-                      maxPages: cIdx === 0 && zIdx < 15 ? 2 : 1,
+                      radius: Math.max(4000, zoneRadiusM),
+                      maxPages: cIdx === 0 ? gmapPages : Math.max(1, gmapSecondaryPages),
+                      secondaryMaxPages: gmapSecondaryPages,
+                      concurrency: gmapDirectConcurrency,
                       signal: zoneSignal,
-                      onLead: (raw) => zoneOnLead(raw, socialQuery)
-                    }).catch(() => null)
+                      onLead: (raw) => zoneOnLead(raw, raw.matchedSubcategory || chunkQueries[0] || cleanQuery)
+                    })
                   );
-                }
 
-                await Promise.allSettled(chunkTasks);
+                  if (cIdx === 0) {
+                    burstTasks.push(
+                      scrapeSovereignSingleZone({
+                        country: cc,
+                        ownerUserId: cleanOwnerId,
+                        category: chunkQueries[0] || cleanQuery,
+                        city: zoneBaseLoc,
+                        district: geoData?.district || '',
+                        zoneName: zone.name,
+                        zone,
+                        zoneIndex: zIdx,
+                        intentType: specificity.intentType || 'service',
+                        subcategories: queriesToRun.slice(0, 8),
+                        signal: zoneSignal,
+                        sessionSeenDocIds,
+                        onLead: (raw) => zoneOnLead(raw, raw.matchedSubcategory || chunkQueries[0] || cleanQuery)
+                      })
+                    );
+                    if (enableGosomPrimary) {
+                      burstTasks.unshift(runFastGosomWave());
+                    }
+                  } else if (cc === 'US' || cc === 'GB' || cc === 'AU' || cc === 'AE') {
+                    burstTasks.push(
+                      scrapeSovereignSingleZone({
+                        country: cc,
+                        ownerUserId: cleanOwnerId,
+                        category: chunkQueries[0] || cleanQuery,
+                        city: zoneBaseLoc,
+                        district: geoData?.district || '',
+                        zoneName: zone.name,
+                        zone: null,
+                        zoneIndex: zIdx,
+                        intentType: specificity.intentType || 'service',
+                        subcategories: chunkQueries,
+                        signal: zoneSignal,
+                        sessionSeenDocIds,
+                        onLead: (raw) => zoneOnLead(raw, raw.matchedSubcategory || chunkQueries[0] || cleanQuery)
+                      })
+                    );
+                  }
+
+                  // Run Social Dorks for high-value non-village chunks only
+                  if (!isVillageZone && (cIdx === 0 || (cIdx === 1 && zIdx < 20))) {
+                    const socialQuery = chunkQueries[zIdx % chunkQueries.length] || chunkQueries[0] || cleanQuery;
+                    burstTasks.push(
+                      scrapeSocialDorks({
+                        category: socialQuery,
+                        location: `${zone.name}, ${zoneBaseLoc}`,
+                        countryCode: cc,
+                        maxPages: cIdx === 0 && zIdx < 15 ? 2 : 1,
+                        signal: zoneSignal,
+                        onLead: (raw) => zoneOnLead(raw, socialQuery)
+                      }).catch(() => null)
+                    );
+                  }
+                }
+                await Promise.allSettled(burstTasks);
+              }
+              if (!isVillageZone && !enableGosomPrimary && !zoneSignal.aborted && !signal.aborted && zoneLeadsHarvested < 5) {
+                await Promise.race([
+                  runFastGosomWave(),
+                  new Promise((resolve) => setTimeout(resolve, 6500))
+                ]);
               }
             };
 
@@ -996,12 +1016,6 @@ class PolyglotOrchestrator {
                   }, zoneDeadlineMs);
                 })
               ]);
-              if (!enableGosomPrimary && !zoneTimedOut && !zoneSignal.aborted && !signal.aborted && zoneLeadsHarvested < 5) {
-                await Promise.race([
-                  runFastGosomWave(),
-                  new Promise((resolve) => setTimeout(resolve, 9000))
-                ]);
-              }
             } finally {
               clearTimeout(zoneTimer);
               signal.removeEventListener('abort', onParentAbort);
@@ -1009,15 +1023,15 @@ class PolyglotOrchestrator {
             }
             if (signal.aborted && !session.targetReached) break;
 
-            // Automatic tail retry (1 pass) if a zone timed out with 0 leads before marking complete
+            // Automatic tail retry (1 pass) if a zone timed out with 0 leads before finalizing
             if (zoneTimedOut && zoneLeadsHarvested === 0 && (zoneRetryCounts.get(zIdx) || 0) < 1) {
               zoneRetryCounts.set(zIdx, 1);
               pendingZoneIndices.push(zIdx);
               continue;
             }
 
-            // Proactive SQLite eviction + journal compaction every 5 zones (25 zones under 6-10GB local turbo)
-            const compactStride = isLocalTurboTier ? 25 : 5;
+            // Proactive SQLite eviction + journal compaction every 3 zones on 512MB cloud (25 zones under 6-10GB local turbo)
+            const compactStride = isLocalTurboTier ? 25 : ((Number(safetyProfile.totalGb) || 1) <= 0.8 ? 3 : 5);
             if (completedZonesCount > 0 && completedZonesCount % compactStride === 0) {
               store.evictOverflowLeads?.();
               store.compactJournal();
@@ -1085,7 +1099,13 @@ class PolyglotOrchestrator {
               if (!signal.aborted && (zoneRetryCounts.get(zIdx) || 0) < 1) {
                 zoneRetryCounts.set(zIdx, 1);
                 pendingZoneIndices.push(zIdx);
+              } else if (!signal.aborted) {
+                completedZoneSet.add(zIdx);
+                completedZonesCount = completedZoneSet.size;
+                session.completedSteps = completedZonesCount;
               }
+            } finally {
+              inFlightWorkers = Math.max(0, inFlightWorkers - 1);
             }
           }
         };
@@ -1113,7 +1133,7 @@ class PolyglotOrchestrator {
               message: 'Zones complete. Finalizing contact enrichment...'
             }, sessionId, sseAudience);
           }
-          await drainSessionEnrichment(sessionId, isTargetStop ? 2000 : 6000);
+          await drainSessionEnrichment(sessionId, isTargetStop ? 1500 : 2500);
         }
 
         const wasUserStopped = signal.aborted && !isTargetStop;
@@ -1242,13 +1262,13 @@ function buildZoneExecutionPlan({
   const gmapSecondaryPages = (!compactContainer && !isVillageZone) ? 2 : 1;
 
   const zoneDeadlineMs = isVillageZone
-    ? 11000
+    ? (compactContainer ? 7500 : 9000)
     : (isDenseUrbanGrid
-      ? (compactContainer ? 13000 : 15000)
-      : (isMasterCoreZone ? 20000 : (isMasterMandalZone ? 16000 : (zoneMode === 'all' ? 22000 : 17000))));
+      ? (compactContainer ? 11000 : 13500)
+      : (isMasterCoreZone ? 16000 : (isMasterMandalZone ? 13000 : (zoneMode === 'all' ? 18000 : 14000))));
 
   const gosomHubCutoff = compactContainer ? 12 : 25;
-  const enableGosomPrimary = !isDenseUrbanGrid || zoneIndex < gosomHubCutoff;
+  const enableGosomPrimary = !isVillageZone && (!isDenseUrbanGrid || zoneIndex < gosomHubCutoff);
 
   return {
     isVillageZone,

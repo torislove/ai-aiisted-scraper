@@ -235,8 +235,10 @@ async function getDistrictSettlementsFromIndiaExtras(districtName, stateName = '
 
   const matchesRow = (rowDist, rowState, lat, lng) => {
     const nd = _normAdminName(rowDist);
-    if (targetDist && nd && (nd === targetDist || nd.includes(targetDist) || targetDist.includes(nd))) {
-      return true;
+    // Strict district isolation: if a settlement/PIN record explicitly names a district,
+    // NEVER fall back to bounding-box matching (prevents neighboring district leakage).
+    if (targetDist && nd) {
+      return nd === targetDist || nd.includes(targetDist) || targetDist.includes(nd);
     }
     if (bounds && _inBounds(lat, lng, bounds)) {
       if (!targetState) return true;

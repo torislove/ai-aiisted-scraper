@@ -25,7 +25,7 @@ const {
   getPlacesInBbox5,
   searchAdminInPlaces5
 } = require('../geo/places5Index');
-const { lookupIndiaPin, lookupIndiaPinPrefix, getDistrictSettlementsFromIndiaExtras } = require('../geo/indiaExtrasIndex');
+const { lookupIndiaPin, lookupIndiaPinPrefix, lookupIndiaAlphaExact, getDistrictSettlementsFromIndiaExtras } = require('../geo/indiaExtrasIndex');
 const { queryNearbyPlaces } = require('../geo/geonamesIndex');
 
 const CACHE_FILE = process.env.STORAGE_ROOT
@@ -712,6 +712,7 @@ async function buildDistrictPlan(districtMeta, cc, labels) {
     });
   }
 
+  const compactedDist = compactVillageCatchments(zones, 4.5);
   return {
     scope: 'district',
     districtName: distName,
@@ -721,14 +722,14 @@ async function buildDistrictPlan(districtMeta, cc, labels) {
     bounds: districtBbox,
     counts: {
       hqWards: hqZones.length,
-      towns: zones.filter((z) => z.stage === 'towns').length,
-      mandals: zones.filter((z) => z.stage === 'mandals').length,
-      villages: zones.filter((z) => z.stage === 'villages').length,
+      towns: compactedDist.zones.filter((z) => z.stage === 'towns').length,
+      mandals: compactedDist.zones.filter((z) => z.stage === 'mandals').length,
+      villages: compactedDist.villageCount,
       unresolvedTowns: townNames.filter((name) => !osmTownMap.has(normKey(name)) && !p5TownMap.has(normKey(name)) && !inTownMap.has(normKey(name)) && !gnVillageMap.has(normKey(name)) && !missingTownMap.has(normKey(name))).length,
       unresolvedMandals: mandalNames.filter((name) => !osmMandalMap.has(normKey(name)) && !inMandalMap.has(normKey(name)) && !osmVillageMap.has(normKey(name)) && !inVillageMap.has(normKey(name)) && !gnVillageMap.has(normKey(name)) && !missingMandalMap.has(normKey(name))).length,
-      total: zones.length
+      total: compactedDist.zones.length
     },
-    zones
+    zones: compactedDist.zones
   };
 }
 
@@ -924,7 +925,8 @@ function scheduleBackgroundStateHydration(stateName, districtNames, cc, labels, 
           total: plan.zones.length
         };
       }
-      const allZones = districtPlans.flatMap((d) => d.zones);
+      const compactedState = compactVillageCatchments(districtPlans.flatMap((d) => d.zones), 4.5);
+    const allZones = compactedState.zones;
       const primary = districtPlans[0]?.center || { lat: 20.5937, lng: 78.9629 };
       const fullPayload = {
         country: cc,
@@ -975,6 +977,125 @@ function scheduleBackgroundStateHydration(stateName, districtNames, cc, labels, 
   });
 }
 
+async function filterForeignIndiaDistrictZones(zones = [], targetDistrictName = '', stateName = '') {
+  if (!Array.isArray(zones) || zones.length === 0) return zones;
+  const normDist = (s) => String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\b(district|dist\.?|zilla)\b/gi, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  const targetNorm = normDist(targetDistrictName);
+  if (!targetNorm) return zones;
+
+  const cleanUnit = (s) => String(s || '')
+    .replace(/\s*\([^)]*\)\s*$/g, '')
+    .replace(/\s*·.*$/g, '')
+    .replace(/\b(mandal|tehsil|taluk|town|hq)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const unitCache = new Map();
+  const lookupUnit = async (name) => {
+    const k = name.toLowerCase();
+    if (unitCache.has(k)) return unitCache.get(k);
+    let hits = await lookupIndiaAlphaExact(name, stateName, 10).catch(() => []);
+    if ((!hits || hits.length === 0) && /\b(rural|urban)\b/i.test(name)) {
+      const stripped = name.replace(/\b(rural|urban)\b/gi, '').replace(/\s+/g, ' ').trim();
+      if (stripped.length >= 3) hits = await lookupIndiaAlphaExact(stripped, stateName, 10).catch(() => []);
+    }
+    unitCache.set(k, hits || []);
+    return hits || [];
+  };
+
+  const out = [];
+  for (const z of zones) {
+    if (!z || z.stage === 'hq_wards') {
+      out.push(z);
+      continue;
+    }
+    const unitName = cleanUnit(z.parentTown || z.rawUnitName || z.name);
+    if (!unitName || unitName.length < 3 || unitName.includes(',')) {
+      out.push(z);
+      continue;
+    }
+    const hits = await lookupUnit(unitName);
+    if (!hits.length) {
+      out.push(z);
+      continue;
+    }
+    const hasCoords = Number.isFinite(Number(z.lat)) && Number.isFinite(Number(z.lng));
+    const nearby = hasCoords
+      ? hits.filter((h) => Number.isFinite(h.lat) && Number.isFinite(h.lng) && haversineKm(Number(z.lat), Number(z.lng), h.lat, h.lng) <= 18)
+      : hits;
+    const pool = nearby.length > 0 ? nearby : hits;
+    const hasTargetMatch = pool.some((h) => {
+      const hd = normDist(h.district);
+      return !hd || hd === targetNorm || hd.includes(targetNorm) || targetNorm.includes(hd);
+    });
+    if (hasTargetMatch) {
+      out.push(z);
+    }
+  }
+  return out;
+}
+
+function compactVillageCatchments(zones = [], minGapKm = 4.5) {
+  if (!Array.isArray(zones) || zones.length === 0) return { zones: [], villageCount: 0 };
+  const core = [];
+  const villages = [];
+  for (const z of zones) {
+    if (z?.stage === 'villages') villages.push(z);
+    else core.push(z);
+  }
+  if (villages.length <= 120) {
+    return { zones, villageCount: villages.length };
+  }
+  const cellDeg = 0.05;
+  const buckets = new Map();
+  const addBucket = (z) => {
+    const lat = Number(z.lat);
+    const lng = Number(z.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    const key = `${Math.floor(lat / cellDeg)}|${Math.floor(lng / cellDeg)}`;
+    let arr = buckets.get(key);
+    if (!arr) { arr = []; buckets.set(key, arr); }
+    arr.push(z);
+  };
+  for (const c of core) addBucket(c);
+
+  const kept = [...core];
+  let villageCount = 0;
+  for (const v of villages) {
+    const vLat = Number(v.lat);
+    const vLng = Number(v.lng);
+    if (!Number.isFinite(vLat) || !Number.isFinite(vLng)) continue;
+    const cy = Math.floor(vLat / cellDeg);
+    const cx = Math.floor(vLng / cellDeg);
+    let tooClose = false;
+    for (let dy = -1; dy <= 1 && !tooClose; dy++) {
+      for (let dx = -1; dx <= 1 && !tooClose; dx++) {
+        const arr = buckets.get(`${cy + dy}|${cx + dx}`);
+        if (!arr) continue;
+        for (let i = 0; i < arr.length; i++) {
+          const k = arr[i];
+          if (haversineKm(vLat, vLng, Number(k.lat), Number(k.lng)) < minGapKm) {
+            tooClose = true;
+            break;
+          }
+        }
+      }
+    }
+    if (tooClose) continue;
+    villageCount += 1;
+    const hub = { ...v, radiusKm: Math.max(5.5, Number(v.radiusKm) || 5.5) };
+    kept.push(hub);
+    addBucket(hub);
+  }
+  return { zones: kept, villageCount };
+}
+
 async function resolveMasterTerritoryAsync(rawLocation, countryCode = 'IN', { maxStateDistricts = 0, instantStateFast = true } = {}) {
   const cc = String(countryCode || 'IN').toUpperCase();
   const labels = getCountryAdminLabels(cc);
@@ -983,7 +1104,7 @@ async function resolveMasterTerritoryAsync(rawLocation, countryCode = 'IN', { ma
     return { ok: false, code: validation.code, error: validation.error, suggestions: validation.suggestions, labels };
   }
 
-  const cacheKey = `v13:${cc}:${validation.scope}:${slugLower(validation.canonicalName)}`;
+  const cacheKey = `v14:${cc}:${validation.scope}:${slugLower(validation.canonicalName)}`;
   // Persistent SQLite / Bundled Atlas lookup (<3ms, 0 HTTP)
   const storedHit = zoneTopologyStore.getTerritory({ scope: validation.scope, country: cc, name: validation.canonicalName });
   const isSparseAtlasDistrict = Boolean(
@@ -1004,6 +1125,39 @@ async function resolveMasterTerritoryAsync(rawLocation, countryCode = 'IN', { ma
   );
   if (storedHit && !isSparseAtlasDistrict && Array.isArray(storedHit.allZones) && storedHit.allZones.length > 0) {
     if (validation.scope !== 'state' || maxStateDistricts === 0 || (storedHit.districts?.length || 0) <= maxStateDistricts) {
+      let baseZones = storedHit.allZones;
+      if (cc === 'IN' && validation.scope === 'district') {
+        baseZones = await filterForeignIndiaDistrictZones(
+          baseZones,
+          storedHit.locationName || validation.canonicalName,
+          storedHit.stateName || validation.stateName || ''
+        );
+      }
+      const compacted = compactVillageCatchments(baseZones, 4.5);
+      const counts = {
+        ...(storedHit.counts || {}),
+        hqWards: compacted.zones.filter((z) => z.stage === 'hq_wards').length,
+        towns: compacted.zones.filter((z) => z.stage === 'towns').length,
+        mandals: compacted.zones.filter((z) => z.stage === 'mandals').length,
+        villages: compacted.villageCount,
+        total: compacted.zones.length
+      };
+      const keptSet = new Set(compacted.zones);
+      const districtsOut = Array.isArray(storedHit.districts)
+        ? storedHit.districts.map((d) => {
+            if (!Array.isArray(d.zones)) return d;
+            const dz = d.zones.filter((z) => keptSet.has(z) || z.stage !== 'villages');
+            return {
+              ...d,
+              zones: dz,
+              counts: {
+                ...(d.counts || {}),
+                villages: dz.filter((z) => z.stage === 'villages').length,
+                total: dz.length
+              }
+            };
+          })
+        : [];
       return {
         ok: true,
         country: cc,
@@ -1014,9 +1168,9 @@ async function resolveMasterTerritoryAsync(rawLocation, countryCode = 'IN', { ma
         labels,
         center: storedHit.center,
         bounds: storedHit.bounds,
-        counts: storedHit.counts,
-        districts: storedHit.districts || [],
-        zones: storedHit.allZones,
+        counts,
+        districts: districtsOut,
+        zones: compacted.zones,
         cached: true,
         progressiveHydrating: storedHit.source === 'wave0_instant'
       };
@@ -1111,7 +1265,8 @@ async function resolveMasterTerritoryAsync(rawLocation, countryCode = 'IN', { ma
         total: plan.zones.length
       };
     }
-    const allZones = districtPlans.flatMap((d) => d.zones);
+    const compactedState = compactVillageCatchments(districtPlans.flatMap((d) => d.zones), 4.5);
+    const allZones = compactedState.zones;
     const primary = districtPlans[0]?.center || { lat: 20.5937, lng: 78.9629 };
     payload = {
       country: cc,

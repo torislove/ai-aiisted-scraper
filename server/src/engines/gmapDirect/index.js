@@ -14,11 +14,27 @@ const { gmapRpcSemaphore, rescueRpcSemaphore, localHttpAgent } = require('../../
 const { isTlsSidecarHealthy } = require('../tlsSidecar');
 
 const SIDECAR_URL = new URL(process.env.TLS_SIDECAR_URL || 'http://127.0.0.1:5003');
-function postSidecarJson(pathName, payload, timeoutMs = 12000) {
+function postSidecarJson(pathName, payload, timeoutMs = 12000, signal = null) {
   return new Promise((resolve) => {
+    if (signal?.aborted) return resolve(null);
+    let settled = false;
+    let req = null;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      try { req?.destroy(); } catch (_) {}
+      resolve(null);
+    };
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      if (signal) signal.removeEventListener('abort', onAbort);
+      resolve(val);
+    };
     try {
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
       const body = JSON.stringify(payload);
-      const req = http.request({
+      req = http.request({
         hostname: SIDECAR_URL.hostname,
         port: Number(SIDECAR_URL.port) || 5003,
         path: pathName,
@@ -30,15 +46,15 @@ function postSidecarJson(pathName, payload, timeoutMs = 12000) {
         let data = '';
         res.on('data', (c) => { data += c; });
         res.on('end', () => {
-          try { resolve(JSON.parse(data)); } catch (_) { resolve(null); }
+          try { finish(JSON.parse(data)); } catch (_) { finish(null); }
         });
       });
-      req.on('error', () => resolve(null));
-      req.on('timeout', () => { req.destroy(); resolve(null); });
+      req.on('error', () => finish(null));
+      req.on('timeout', () => { req.destroy(); finish(null); });
       req.write(body);
       req.end();
     } catch (_) {
-      resolve(null);
+      finish(null);
     }
   });
 }
@@ -144,7 +160,7 @@ async function scrapeDirectGoogleMapsBatch({
           country: cc,
           maxPages,
           secondaryMaxPages
-        }, 12500);
+        }, 12500, signal);
       });
       if (Array.isArray(batchRes?.leads)) {
         for (const raw of batchRes.leads) {
@@ -177,7 +193,7 @@ async function scrapeDirectGoogleMapsBatch({
           radius,
           country: cc,
           maxPages: pagesForQuery
-        }, 11000);
+        }, 11000, signal);
       });
 
       for (const raw of res?.leads || []) {

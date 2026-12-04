@@ -99,9 +99,15 @@ function dedupeByRadius(zones, minDistKm, center, maxKeep = 220) {
       kept.push({ ...cand, radiusKm: Number((cand.radiusKm || 2.0).toFixed(2)) });
     }
   }
-  return kept.sort(
-    (a, b) => haversineKm(a.lat, a.lng, center.lat, center.lng) - haversineKm(b.lat, b.lng, center.lat, center.lng)
-  );
+  return kept.sort((a, b) => {
+    const aMajor = a.source === 'curated' || MUNICIPAL_TAGS.has(a.placeTag) ? 1 : 0;
+    const bMajor = b.source === 'curated' || MUNICIPAL_TAGS.has(b.placeTag) ? 1 : 0;
+    const dA = haversineKm(a.lat, a.lng, center.lat, center.lng);
+    const dB = haversineKm(b.lat, b.lng, center.lat, center.lng);
+    // Prioritize genuine commercial wards/suburbs inside the metro core first
+    if (dA <= 8 && dB <= 8 && aMajor !== bMajor) return bMajor - aMajor;
+    return dA - dB;
+  });
 }
 
 function selectSmartCoverage(allZones, center) {

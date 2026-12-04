@@ -182,7 +182,7 @@ class HardwareSafetyEngine {
       try { global.gc(); } catch (_) {}
     }
     if (profile.tier === 'emergency_throttle' || Number(profile.freeGb) < pauseMinFreeGb) {
-      await new Promise((resolve) => setTimeout(resolve, rssMb > (is10Gb ? 8800 : (isLocalTurbo ? 5100 : 650)) ? 600 : 350));
+      await new Promise((resolve) => setTimeout(resolve, rssMb > (is10Gb ? 8800 : (isLocalTurbo ? 5100 : 650)) ? 250 : 150));
       return true;
     }
     return false;
