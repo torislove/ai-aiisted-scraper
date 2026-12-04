@@ -470,8 +470,10 @@ function canAccessFolder(folder, viewerUserId = null, isAdmin = false) {
   if (!folder) return false;
   if (isAdmin) return true;
   const uid = String(viewerUserId || '').trim();
-  if (!uid) return false;
-  return String(folder.ownerUserId || 'default') === uid;
+  if (!uid || uid === 'default' || uid === '__unowned__') return false;
+  const folderOwner = String(folder.ownerUserId || '').trim();
+  if (!folderOwner || folderOwner === 'default') return false;
+  return folderOwner === uid;
 }
 
 function canAccessFolderById(idOrSession, viewerUserId = null, isAdmin = false) {

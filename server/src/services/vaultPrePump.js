@@ -106,6 +106,7 @@ function pumpMatchingVaultLeads({
   queriesToRun = [],
   sessionId,
   ownerUserId = 'default',
+  isAdmin = false,
   searchSandboxId = '',
   sseAudience = {},
   maxPump = 2500,
@@ -113,8 +114,12 @@ function pumpMatchingVaultLeads({
   onLeadPumped = null
 } = {}) {
   if (!query || !city || !sessionId) return { pumpedCount: 0, pumpedLeads: [] };
+  const cleanOwner = String(ownerUserId || '').trim();
+  if (!isAdmin && (!cleanOwner || cleanOwner === 'default')) {
+    return { pumpedCount: 0, pumpedLeads: [] };
+  }
 
-  const allVaultLeads = store.getAllVendors({ includeHidden: true });
+  const allVaultLeads = store.getAllVendors({ includeHidden: Boolean(isAdmin) });
   if (!Array.isArray(allVaultLeads) || allVaultLeads.length === 0) {
     return { pumpedCount: 0, pumpedLeads: [] };
   }
@@ -124,11 +129,12 @@ function pumpMatchingVaultLeads({
   const seen = new Set();
   const pumpedLeads = [];
 
-  // Iterate newest-first so the freshest verified vault leads pump first
+  // Iterate newest-first; non-admin tenants only ever see their own previously scraped leads
   for (let i = allVaultLeads.length - 1; i >= 0; i--) {
     const candidate = allVaultLeads[i];
     if (pumpedLeads.length >= maxPump) break;
     if (!candidate || !candidate.name) continue;
+    if (!isAdmin && (candidate.userHidden || String(candidate.ownerUserId || '') !== cleanOwner)) continue;
     if (!cityMatches(candidate, city, country)) continue;
     if (typeof withinBoundsFn === 'function' && !withinBoundsFn(candidate)) continue;
     if (!matchesCategoryTree(candidate, specificity, tokens)) continue;
@@ -186,11 +192,15 @@ function collectMatchingVaultLeads({
   country = 'IN',
   queriesToRun = [],
   extraCities = [],
+  ownerUserId = 'default',
+  isAdmin = false,
   maxPump = 2500,
   withinBoundsFn = null
 } = {}) {
   if (!query || !city) return [];
-  const allVaultLeads = store.getAllVendors({ includeHidden: true });
+  const cleanOwner = String(ownerUserId || '').trim();
+  if (!isAdmin && (!cleanOwner || cleanOwner === 'default')) return [];
+  const allVaultLeads = store.getAllVendors({ includeHidden: Boolean(isAdmin) });
   if (!Array.isArray(allVaultLeads) || allVaultLeads.length === 0) return [];
   const tokens = buildCategoryMatchTokens(query, queriesToRun);
   const specificity = typeof classifyQuery === 'function' ? classifyQuery(query, country) : null;
@@ -200,6 +210,7 @@ function collectMatchingVaultLeads({
     const candidate = allVaultLeads[i];
     if (matched.length >= maxPump) break;
     if (!candidate || !candidate.name) continue;
+    if (!isAdmin && (candidate.userHidden || String(candidate.ownerUserId || '') !== cleanOwner)) continue;
     const okCity = cityMatches(candidate, city, country, extraCities);
     if (!okCity && !(typeof withinBoundsFn === 'function' && withinBoundsFn(candidate))) continue;
     if (!matchesCategoryTree(candidate, specificity, tokens)) continue;
@@ -219,6 +230,7 @@ async function pumpMatchingVaultLeadsOrganic({
   extraCities = [],
   sessionId,
   ownerUserId = 'default',
+  isAdmin = false,
   searchSandboxId = '',
   sseAudience = {},
   maxPump = 2500,
@@ -229,7 +241,7 @@ async function pumpMatchingVaultLeadsOrganic({
   onLeadPumped = null
 } = {}) {
   if (!query || !city || !sessionId) return { pumpedCount: 0, pumpedLeads: [] };
-  const matched = collectMatchingVaultLeads({ query, city, country, queriesToRun, extraCities, maxPump, withinBoundsFn });
+  const matched = collectMatchingVaultLeads({ query, city, country, queriesToRun, extraCities, ownerUserId, isAdmin, maxPump, withinBoundsFn });
   if (matched.length === 0) return { pumpedCount: 0, pumpedLeads: [] };
 
   const presentSubcategory = Array.isArray(queriesToRun) && queriesToRun[0] ? queriesToRun[0] : query;

@@ -52,7 +52,14 @@ const corsMiddleware = cors(buildCorsOptions());
 app.use(securityHeaders);
 app.use(corsMiddleware);
 app.options('*', corsMiddleware);
-app.use(express.json({ limit: '16mb' }));
+app.use(express.json({
+  limit: '16mb',
+  verify: (req, _res, buf) => {
+    if (req.originalUrl && req.originalUrl.includes('/api/payments/')) {
+      req.rawBody = buf.toString('utf8');
+    }
+  }
+}));
 app.use(express.urlencoded({ extended: true, limit: '16mb' }));
 
 if (typeof sse.registerActiveSessionResolver === 'function') {
@@ -195,7 +202,7 @@ const { registerMasterRoutes } = require('./src/master/masterRoutes');
 const { registerExtensionRoutes } = require('./src/routes/extensionRoutes');
 
 // Protect operational & data routes cleanly before sub-routers mount
-    app.use([
+app.use([
   '/api/scrape/start', '/api/sweep/start', '/api/scrape/omni', '/api/scrape/auto',
   '/api/scrape/jobs', '/api/auto', '/api/omni', '/api/start',
   '/api/scrape/stop', '/api/sweep/stop', '/api/stop', '/api/scrape/resume',
@@ -216,6 +223,7 @@ require('./src/routes/shareRoutes').registerShareRoutes(app);
 require('./src/routes/crmRoutes').registerCrmRoutes(app);
 require('./src/routes/googleSheetsRoutes').registerGoogleSheetsRoutes(app);
 require('./src/routes/localUplinkRoutes').registerLocalUplinkRoutes(app);
+require('./src/routes/paymentRoutes').registerPaymentRoutes(app, { requireAuth });
 
 app.get('/api/health', async (req, res) => {
   let healthy;
@@ -1746,7 +1754,7 @@ function autoBootLocalSidecar(sidecarUrl) {
           }
         }
         folderStore.scheduleSave(true);
-      } catch (_) {}
+      } catch (_) { }
       if (_spawnedSidecar && !_spawnedSidecar.killed) { try { _spawnedSidecar.kill('SIGTERM'); } catch { /* ignore */ } }
     };
     process.once('SIGINT', flushAndExitCleanup);

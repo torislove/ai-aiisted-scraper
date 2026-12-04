@@ -35,6 +35,8 @@ export default function PricingPage() {
   const [billingMode, setBillingMode] = useState(initialTab); // 'subscriptions' | 'passes' | 'scrapes' | 'api' | 'proof'
   const [annualBilling, setAnnualBilling] = useState(false);
   const [activatingTrial, setActivatingTrial] = useState(false);
+  const [checkoutPlanId, setCheckoutPlanId] = useState('');
+  const [checkoutError, setCheckoutError] = useState('');
   const [promoCodeInput, setPromoCodeInput] = useState('');
   const [appliedPromo, setAppliedPromo] = useState(() => {
     try { return JSON.parse(sessionStorage.getItem('lp_active_promo') || 'null'); } catch (_) { return null; }
@@ -70,6 +72,76 @@ export default function PricingPage() {
       navigate('/?focus=search');
     } finally {
       setActivatingTrial(false);
+    }
+  };
+
+  const handlePaidCheckout = async (planId) => {
+    setCheckoutError('');
+    const raw = localStorage.getItem('scraper.session.v1') || sessionStorage.getItem('scraper.session.v1');
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (!parsed?.token) {
+      navigate(`/signup?plan=${encodeURIComponent(planId)}&billing=${annualBilling ? 'annual' : 'monthly'}&country=${encodeURIComponent(country)}`);
+      return;
+    }
+    const promo = activePromoForCc?.code || '';
+    try {
+      setCheckoutPlanId(planId);
+      if (country === 'IN') {
+        const ordRes = await fetch(`${API_URL}/payments/razorpay/create-order`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${parsed.token}` },
+          body: JSON.stringify({ planId, country, promoCode: promo })
+        });
+        const ord = await ordRes.json();
+        if (!ordRes.ok || !ord.orderId) throw new Error(ord.error || 'Could not initialize Razorpay checkout.');
+        if (!window.Razorpay) {
+          await new Promise((resolve, reject) => {
+            const s = document.createElement('script');
+            s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+            s.onload = resolve;
+            s.onerror = () => reject(new Error('Failed to load Razorpay SDK'));
+            document.head.appendChild(s);
+          });
+        }
+        const rzp = new window.Razorpay({
+          key: ord.keyId,
+          amount: ord.amount,
+          currency: ord.currency,
+          name: 'Scraper.co.in',
+          description: ord.planName || planId,
+          order_id: ord.orderId,
+          handler: async (resp) => {
+            const vRes = await fetch(`${API_URL}/payments/razorpay/verify`, {
+              method: 'POST',
+              credentials: 'include',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${parsed.token}` },
+              body: JSON.stringify(resp)
+            });
+            const vData = await vRes.json();
+            if (!vRes.ok || !vData.verified) { setCheckoutError(vData.error || 'Payment verification failed'); return; }
+            const updated = { ...parsed, user: { ...(parsed.user || {}), ...(vData.user || {}), planSelected: true } };
+            (localStorage.getItem('scraper.session.v1') ? localStorage : sessionStorage).setItem('scraper.session.v1', JSON.stringify(updated));
+            window.dispatchEvent(new CustomEvent('scraper:auth-changed', { detail: updated }));
+            navigate('/?focus=search');
+          }
+        });
+        rzp.open();
+        return;
+      }
+      const stRes = await fetch(`${API_URL}/payments/stripe/create-session`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${parsed.token}` },
+        body: JSON.stringify({ planId, country, promoCode: promo })
+      });
+      const st = await stRes.json();
+      if (!stRes.ok || !st.url) throw new Error(st.error || 'Could not initialize Stripe checkout.');
+      window.location.href = st.url;
+    } catch (err) {
+      setCheckoutError(err.message || 'Checkout failed.');
+    } finally {
+      setCheckoutPlanId('');
     }
   };
 
@@ -187,7 +259,7 @@ export default function PricingPage() {
             <button
               type="button"
               disabled={paidComingSoon}
-              onClick={() => !paidComingSoon && navigate(`/signup?pack=${encodeURIComponent(item.id)}&country=${encodeURIComponent(country)}`)}
+              onClick={() => !paidComingSoon && handlePaidCheckout(item.id)}
               style={{ marginTop: 6, padding: '10px 14px', borderRadius: 10, border: paidComingSoon ? '1px solid #cbd5e1' : 'none', background: paidComingSoon ? '#f1f5f9' : '#0b1220', color: paidComingSoon ? '#64748b' : '#ffffff', fontSize: 12.5, fontWeight: 800, cursor: paidComingSoon ? 'default' : 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
             >
               <span>{paidComingSoon ? 'Coming Soon' : `Get ${item.name}`}</span>
@@ -226,6 +298,11 @@ export default function PricingPage() {
               <input value={promoCodeInput} onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase())} placeholder={offer.couponCode || 'PROMO CODE'} style={{ width: 110, height: 26, padding: '0 8px', borderRadius: 6, border: '1px solid #d97706', background: '#ffffff', fontSize: 11, fontFamily: 'monospace', fontWeight: 800 }} />
               <button type="submit" style={{ height: 26, padding: '0 10px', borderRadius: 6, border: 'none', background: '#0b1220', color: '#ffffff', fontSize: 11, fontWeight: 800, cursor: 'pointer' }}>Apply</button>
             </form>
+          </div>
+        )}
+        {checkoutError && (
+          <div style={{ padding: '8px 14px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontSize: 12.5, fontWeight: 700 }}>
+            {checkoutError}
           </div>
         )}
 
@@ -309,7 +386,7 @@ export default function PricingPage() {
                           </li>
                         ))}
                       </ul>
-                      <button type="button" disabled={paidComingSoon} onClick={() => !paidComingSoon && navigate(`/signup?plan=${encodeURIComponent(ap.id)}&country=${encodeURIComponent(country)}`)} style={{ marginTop: 8, padding: '10px 14px', borderRadius: 10, border: paidComingSoon ? '1px solid #cbd5e1' : 'none', background: paidComingSoon ? '#f1f5f9' : (ap.popular ? '#d97706' : '#0b1220'), color: paidComingSoon ? '#64748b' : '#ffffff', fontSize: 12.5, fontWeight: 800, cursor: paidComingSoon ? 'default' : 'pointer' }}>
+                      <button type="button" disabled={paidComingSoon || checkoutPlanId === ap.id} onClick={() => !paidComingSoon && handlePaidCheckout(ap.id)} style={{ marginTop: 8, padding: '10px 14px', borderRadius: 10, border: paidComingSoon ? '1px solid #cbd5e1' : 'none', background: paidComingSoon ? '#f1f5f9' : (ap.popular ? '#d97706' : '#0b1220'), color: paidComingSoon ? '#64748b' : '#ffffff', fontSize: 12.5, fontWeight: 800, cursor: paidComingSoon ? 'default' : 'pointer' }}>
                         {paidComingSoon ? 'Coming Soon' : `Get ${ap.name}`}
                       </button>
                     </article>
@@ -368,14 +445,14 @@ export default function PricingPage() {
                     </ul>
                     <button
                       type="button"
-                      disabled={(finalAmount === 0 && activatingTrial) || (!isFree && paidComingSoon)}
+                      disabled={(finalAmount === 0 && activatingTrial) || (!isFree && (paidComingSoon || checkoutPlanId === plan.id))}
                       onClick={() => {
                         if (finalAmount === 0) handleStartFreeTrial();
-                        else if (!paidComingSoon) navigate(`/signup?plan=${encodeURIComponent(plan.id)}&billing=${annualBilling ? 'annual' : 'monthly'}&country=${encodeURIComponent(country)}`);
+                        else if (!paidComingSoon) handlePaidCheckout(plan.id);
                       }}
                       style={{ marginTop: 6, padding: '10px 14px', borderRadius: 10, border: (!isFree && paidComingSoon) ? '1px solid #cbd5e1' : 'none', background: (!isFree && paidComingSoon) ? '#f1f5f9' : (plan.popular ? '#d97706' : '#0b1220'), color: (!isFree && paidComingSoon) ? '#64748b' : '#ffffff', fontSize: 12.5, fontWeight: 800, cursor: (!isFree && paidComingSoon) ? 'default' : 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
                     >
-                      <span>{finalAmount === 0 ? (activatingTrial ? 'Activating...' : 'Start Free (5 Client + 1 Master)') : (paidComingSoon ? 'Coming Soon · Opening Shortly' : `Unlock ${plan.name}`)}</span>
+                      <span>{finalAmount === 0 ? (activatingTrial ? 'Activating...' : 'Start Free (5 Client + 1 Master)') : (paidComingSoon ? 'Coming Soon · Opening Shortly' : (checkoutPlanId === plan.id ? 'Opening Checkout...' : `Unlock ${plan.name}`))}</span>
                       {(finalAmount === 0 || !paidComingSoon) && <ArrowRight size={14} />}
                     </button>
                   </article>

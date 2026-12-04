@@ -15,7 +15,7 @@ const { pushBatchesDirect } = require('../services/adminVaultSync');
 const { safeContentDispositionFilename } = require('../middleware/security');
 
 function viewerId(req) {
-  return req.user?.id || req.user?.uid || (process.env.NODE_ENV !== 'production' ? 'default' : null);
+  return req.user?.id || req.user?.uid || null;
 }
 
 function canAccess(req, folder) {
@@ -23,10 +23,11 @@ function canAccess(req, folder) {
 }
 
 function registerFolderRoutes(app, orchestrator) {
-  // List auto-saved Root Folders scoped cleanly to requester workspace (admin sees all non-archived unless using /api/admin/folders/all)
+  // List auto-saved Root Folders scoped strictly to requester workspace (legacy/unowned folders stay Admin-only)
   app.get('/api/folders', (req, res) => {
-    const uid = req.user?.id || req.user?.uid || 'default';
+    const uid = viewerId(req);
     const isAdmin = req.user?.role === 'admin' || req.user?.role === 'superadmin';
+    if (!uid && !isAdmin) return res.json({ ok: true, folders: [] });
     const folders = folderStore.listFolders(uid, isAdmin);
     res.json({ ok: true, folders });
   });

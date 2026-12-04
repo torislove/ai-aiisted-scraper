@@ -359,7 +359,10 @@ function normalizePlanChoice(plan, allowElevated = false) {
   const raw = String(plan || 'starter').toLowerCase().trim();
   const mapped = raw === 'standard' ? 'starter' : raw === 'dedicated' ? 'pro' : raw === 'unlimited' ? 'enterprise' : raw;
   if (!allowElevated) return 'starter';
-  return ['starter', 'hourly', 'pro', 'enterprise'].includes(mapped) ? mapped : 'starter';
+  return [
+    'starter', 'hourly', 'pass_1h', 'sprint_5h', 'pass_5h', 'weekly', 'pass_1w',
+    'pro', 'enterprise', 'premium_server', 'pack_5_scrapes', 'pack_20_scrapes', 'pack_100_scrapes'
+  ].includes(mapped) ? mapped : 'starter';
 }
 
 function register({ name, email, password, phone = '', company = '', plan = 'starter', remember = true }, options = {}) {
@@ -716,6 +719,13 @@ function updateUser(id, updates = {}) {
   if (updates.masterSampleSearchesRemaining !== undefined && Number.isFinite(Number(updates.masterSampleSearchesRemaining))) {
     user.masterSampleSearchesRemaining = Math.max(0, Math.floor(Number(updates.masterSampleSearchesRemaining)));
   }
+  if (updates.scrapesRemaining !== undefined && Number.isFinite(Number(updates.scrapesRemaining))) {
+    user.scrapesRemaining = Math.max(0, Math.floor(Number(updates.scrapesRemaining)));
+  }
+  if (updates.planExpiresAt !== undefined) user.planExpiresAt = String(updates.planExpiresAt || '');
+  if (updates.planSelected !== undefined) user.planSelected = Boolean(updates.planSelected);
+  if (updates.deviceTrialBlocked !== undefined) user.deviceTrialBlocked = Boolean(updates.deviceTrialBlocked);
+  if (updates.requestedPlan === '') user.requestedPlan = '';
   saveUsersToDisk();
   return sanitizeUser(user);
 }

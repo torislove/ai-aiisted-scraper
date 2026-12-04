@@ -15,9 +15,9 @@ const { registerSiteConfigRoutes } = require('../server/src/routes/siteConfigRou
 async function main() {
   let srv;
   try {
-    // 1. paidPlansComingSoon defaults to true and can be toggled cleanly by Admin
+    // 1. paidPlansComingSoon defaults to false (live payment gateways) and can be toggled cleanly by Admin
     const pubBefore = siteConfigStore.getPublicSiteConfig();
-    assert.strictEqual(pubBefore.pricing.paidPlansComingSoon, true, 'paidPlansComingSoon must default to true');
+    assert.strictEqual(pubBefore.pricing.paidPlansComingSoon, false, 'paidPlansComingSoon must default to false when payment gateways are active');
 
     const app = express();
     app.use(express.json());

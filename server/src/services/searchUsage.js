@@ -430,4 +430,22 @@ function grantBonusScrapes(userId, { clientScrapes = 0, masterScrapes = 0 } = {}
   return db.prepare('SELECT * FROM search_allowances WHERE user_id=?').get(cleanId);
 }
 
-module.exports = { reserve, reserveResume, getReservation, setLimits, complete, release, getUsage, findAcceptedBySession, linkSession, grantBonusScrapes, isStrictQuotaActive };
+function activatePaidPlan(userId, planId) {
+  const cleanId = String(userId || '').trim();
+  const cleanPlan = String(planId || '').toLowerCase().trim();
+  const spec = PAID_PLAN_SPECS[cleanPlan];
+  if (!cleanId || !spec) return null;
+  const now = new Date().toISOString();
+  const expiresAt = spec.durationMs > 0 ? new Date(Date.now() + spec.durationMs).toISOString() : '';
+  const existing = db.prepare('SELECT * FROM plan_quotas WHERE user_id=?').get(cleanId);
+  const nextScrapes = (!existing || existing.plan_id !== cleanPlan || spec.durationMs > 0)
+    ? spec.scrapes
+    : (Number(existing.remaining_scrapes || 0) + spec.scrapes);
+  db.prepare(`INSERT INTO plan_quotas(user_id, plan_id, remaining_scrapes, expires_at, updated_at)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET plan_id=excluded.plan_id, remaining_scrapes=excluded.remaining_scrapes, expires_at=excluded.expires_at, updated_at=excluded.updated_at`)
+    .run(cleanId, cleanPlan, nextScrapes, expiresAt, now);
+  return db.prepare('SELECT * FROM plan_quotas WHERE user_id=?').get(cleanId);
+}
+
+module.exports = { reserve, reserveResume, getReservation, setLimits, complete, release, getUsage, findAcceptedBySession, linkSession, grantBonusScrapes, activatePaidPlan, isStrictQuotaActive };

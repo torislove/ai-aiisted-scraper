@@ -46,7 +46,7 @@ function buildDefaultConfig() {
     pricing: {
       pricingVersion: 5,
       strictQuotaMode: true,
-      paidPlansComingSoon: true,
+      paidPlansComingSoon: false,
       freeQuota: { clientScrapes: 5, masterScrapes: 1 },
       offerBanner: {
         enabled: true,
