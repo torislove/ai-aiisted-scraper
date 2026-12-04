@@ -96,6 +96,18 @@ function registerFolderRoutes(app, orchestrator) {
           duplicate: true
         });
       }
+      if (req.user && req.user.role !== 'admin' && req.user.role !== 'superadmin' && !req.user.isLocalDev && uid) {
+        const runningForUser = orchestrator.findActiveSessionForUser?.(uid);
+        if (runningForUser && runningForUser.id !== lastRunSid) {
+          return res.status(409).json({
+            ok: false,
+            error: `Only one active scrape per account is allowed at a time ("${runningForUser.query} · ${runningForUser.location}" is still running). Stop or finish it first.`,
+            reason: 'active_scrape_in_progress',
+            activeSessionId: runningForUser.id,
+            folderId: runningForUser.folderId || ''
+          });
+        }
+      }
       const nextZone = folderStore.firstUncompletedZoneIndex(f);
       resumeKey = `${f.isMaster ? 'master' : 'client'}-resume:${f.id}:${nextZone}`;
       if (req.user) {

@@ -30,7 +30,7 @@ export function getMobileRamProfile(hardware = {}) {
   if (!isMobileDevice()) {
     const cores = Number(hardware.cpuCores || (typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : 4) || 4);
     const ramGb = Number(hardware.ramGb || (typeof navigator !== 'undefined' && Number(navigator.deviceMemory) > 0 ? navigator.deviceMemory : 8));
-    const safeCap = crashGuardActive ? 1500 : (ramGb >= 16 ? 12000 : (ramGb >= 8 ? 8000 : 4500));
+    const safeCap = crashGuardActive ? 2500 : (ramGb >= 16 ? 20000 : (ramGb >= 8 ? 12000 : 6000));
     const workers = crashGuardActive ? 4 : (ramGb >= 8 ? Math.min(20, Math.max(8, cores)) : 6);
     return {
       isMobile: false,

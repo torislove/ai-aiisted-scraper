@@ -59,16 +59,17 @@ const osmSemaphore = createSemaphore(3);
 function applyResourceProfile(profile = {}) {
   const effectiveGb = Number(profile.totalGb) || 1;
   const isCompact = effectiveGb <= 1.2 || Boolean(profile.isThrottled);
-  const gmapCap = Math.max(2, Number(profile.gmapDirectConcurrency) || 2);
-  gosomSemaphore.setLimit(Math.max(2, Number(profile.gosomConcurrency) || 2));
+  const gmapCap = Math.max(isCompact ? 8 : 2, Number(profile.gmapDirectConcurrency) || (isCompact ? 8 : 2));
+  gosomSemaphore.setLimit(isCompact ? Math.min(3, Math.max(2, Number(profile.gosomConcurrency) || 2)) : Math.max(2, Number(profile.gosomConcurrency) || 2));
   gmapRpcSemaphore.setLimit(gmapCap);
-  rescueRpcSemaphore.setLimit(Math.max(1, Number(profile.huntWorkers) || 1));
+  rescueRpcSemaphore.setLimit(Math.max(isCompact ? 2 : 1, Number(profile.huntWorkers) || 2));
   const isLocal10Gb = profile.tier === 'local_10gb_ultraturbo';
   const isLocalTurbo = isLocal10Gb || profile.tier === 'local_6gb_ultraturbo';
-  justdialSemaphore.setLimit(isCompact ? 4 : (isLocal10Gb ? 28 : (isLocalTurbo ? 18 : Math.max(8, Math.min(16, (Number(profile.directoryConcurrency) || 4) * 3)))));
-  serpSemaphore.setLimit(isCompact ? 4 : (isLocal10Gb ? 28 : (isLocalTurbo ? 18 : Math.max(8, Math.min(16, (Number(profile.directoryConcurrency) || 4) * 3)))));
-  tlsSemaphore.setLimit(isCompact ? 4 : (isLocal10Gb ? 40 : (isLocalTurbo ? 28 : Math.max(10, Math.min(24, (Number(profile.directoryConcurrency) || 4) * 4)))));
-  osmSemaphore.setLimit(isCompact ? 2 : (isLocal10Gb ? 16 : (isLocalTurbo ? 10 : Math.max(4, Math.min(8, Number(profile.directoryConcurrency) || 4)))));
+  // Keep lightweight async HTTP/TLS semaphores high enough for parallel multi-user sweeps on 512MB containers
+  justdialSemaphore.setLimit(isCompact ? 18 : (isLocal10Gb ? 28 : (isLocalTurbo ? 18 : Math.max(12, Math.min(20, (Number(profile.directoryConcurrency) || 4) * 3)))));
+  serpSemaphore.setLimit(isCompact ? 18 : (isLocal10Gb ? 28 : (isLocalTurbo ? 18 : Math.max(12, Math.min(20, (Number(profile.directoryConcurrency) || 4) * 3)))));
+  tlsSemaphore.setLimit(isCompact ? 28 : (isLocal10Gb ? 40 : (isLocalTurbo ? 28 : Math.max(14, Math.min(28, (Number(profile.directoryConcurrency) || 4) * 4)))));
+  osmSemaphore.setLimit(isCompact ? 6 : (isLocal10Gb ? 16 : (isLocalTurbo ? 10 : Math.max(4, Math.min(8, Number(profile.directoryConcurrency) || 4)))));
 }
 
 const localHttpAgent = new http.Agent({ keepAlive: true, maxSockets: 96, maxFreeSockets: 48 });

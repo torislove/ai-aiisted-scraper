@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createLiveStream } from '../liveStream';
-import { streamUrl, fallbackStreamUrl, getHealth, getScrapeJobs, getScrapeJobStatus, startAuto, stopAllScrapes, setActiveStreamSessionId, getActiveStreamSessionId } from '../api';
+import { streamUrl, fallbackStreamUrl, getHealth, getScrapeJobs, getScrapeJobStatus, getVendors, startAuto, stopAllScrapes, setActiveStreamSessionId, getActiveStreamSessionId } from '../api';
 
 /**
  * useSweepStream.js
@@ -27,10 +27,21 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
   const stoppingRef = useRef(false);
   const mountedRef = useRef(true);
   const lastDoneKeyRef = useRef('');
+  const wasConnectedRef = useRef(false);
 
   // Store latest callbacks in a stable ref synchronously each render
   const callbacksRef = useRef({ onVendorReceived, onActivePoint, onSweepFinished });
   callbacksRef.current = { onVendorReceived, onActivePoint, onSweepFinished };
+
+  const reconcileSessionLeads = useCallback(async (sid) => {
+    if (!sid) return;
+    try {
+      const list = await getVendors({ session: sid });
+      if (mountedRef.current && Array.isArray(list)) {
+        for (const lead of list) callbacksRef.current.onVendorReceived?.(lead, sid);
+      }
+    } catch (_) {}
+  }, []);
 
   const finalizeIfTerminal = useCallback((payload) => {
     const st = String(payload?.status || '').toLowerCase();
@@ -42,8 +53,10 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
     const doneKey = `${payload?.sessionId || 'active'}:${st}`;
     if (lastDoneKeyRef.current === doneKey) return;
     lastDoneKeyRef.current = doneKey;
+    const sid = payload?.sessionId || activeSessionIdRef.current;
+    if (sid) void reconcileSessionLeads(sid);
     callbacksRef.current.onSweepFinished?.(payload);
-  }, []);
+  }, [reconcileSessionLeads]);
 
   // Poll server health gently
   const checkServerHealth = useCallback(async () => {
@@ -154,7 +167,13 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
       onStatus: (st) => {
         if (!mountedRef.current) return;
         setSseStatus(st);
-        if (st === 'open') checkServerHealth();
+        if (st === 'open') {
+          checkServerHealth();
+          if (wasConnectedRef.current && activeSessionIdRef.current) {
+            void reconcileSessionLeads(activeSessionIdRef.current);
+          }
+          wasConnectedRef.current = true;
+        }
       },
       onAttempt: (count) => {
         if (mountedRef.current) setReconnectAttempts(count);
@@ -172,7 +191,7 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
       clearInterval(healthTimer);
       stream.stop();
     };
-  }, [checkServerHealth, finalizeIfTerminal]);
+  }, [checkServerHealth, finalizeIfTerminal, reconcileSessionLeads]);
 
   // Authoritative 2s status reconciliation poll while scanning so zone progress & auto-stop never stall on missed SSE
   useEffect(() => {

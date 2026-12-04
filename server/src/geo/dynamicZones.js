@@ -129,27 +129,9 @@ async function resolveDynamicCity(
   }
 
   const key = cacheKey(cleanCity, cc);
-  const putMemory = (entryObj) => {
-    if (memoryCache.has(key)) memoryCache.delete(key);
-    if (memoryCache.size >= 100) memoryCache.delete(memoryCache.keys().next().value);
-    memoryCache.set(key, entryObj);
+  const putMemory = () => {
+    // Zone caching disabled: resolve via live topology store or fresh computation
   };
-
-  if (memoryCache.has(key)) {
-    const cachedEntry = memoryCache.get(key);
-    const p5Mem = (cachedEntry?.allZones?.length || 0) < 45 ? findPlaceCoords5(cleanCity, cc) : null;
-    const isSparseMem = (cachedEntry?.allZones?.length || 0) < 45 && (
-      (p5Mem && Number(p5Mem.pop || 0) >= 150000) ||
-      (cachedEntry?.source === 'places5_atlas' && (cachedEntry?.allZones?.length || 0) <= 30)
-    );
-    const cachedDistKm = validPin && cachedEntry?.center
-      ? Math.hypot((cachedEntry.center.lat - validPin.lat) * 111, (cachedEntry.center.lng - validPin.lng) * 111 * Math.cos((validPin.lat * Math.PI) / 180))
-      : 0;
-    if (!isSparseMem && (!validPin || cachedDistKm <= 50)) {
-      const entry = mergeCuratedIntoEntry(cachedEntry, curatedCity);
-      return formatModeResult(entry, zoneMode, true);
-    }
-  }
 
   const baseCityName = cleanCity.includes(',') ? cleanCity.split(',')[0].trim() : cleanCity;
   // Persistent SQLite / bundled Gzip Atlas check (<3ms across localhost & Railway deploys)
@@ -157,10 +139,10 @@ async function resolveDynamicCity(
     || (baseCityName !== cleanCity ? zoneTopologyStore.getTerritory({ scope: 'city', country: cc, name: baseCityName }) : null);
   if (storedEntry && Array.isArray(storedEntry.allZones) && storedEntry.allZones.length > 0) {
     const storedCount = storedEntry.allZones.length;
-    const p5Stored = storedCount < 45 ? findPlaceCoords5(cleanCity, cc) : null;
-    const isSparseStored = storedCount < 45 && (
-      (p5Stored && Number(p5Stored.pop || 0) >= 150000) ||
-      ((storedEntry.source === 'places5_atlas' || storedEntry.source === 'atlas') && storedCount <= 40)
+    const p5Stored = storedCount < 55 ? (findPlaceCoords5(cleanCity, cc) || (baseCityName !== cleanCity ? findPlaceCoords5(baseCityName, cc) : null)) : null;
+    const isSparseStored = storedCount < 55 && (
+      (p5Stored && Number(p5Stored.pop || 0) >= 100000) ||
+      ((storedEntry.source === 'places5_atlas' || storedEntry.source === 'atlas') && storedCount <= 48)
     );
     const storedDistKm = validPin && storedEntry?.center
       ? Math.hypot((storedEntry.center.lat - validPin.lat) * 111, (storedEntry.center.lng - validPin.lng) * 111 * Math.cos((validPin.lat * Math.PI) / 180))

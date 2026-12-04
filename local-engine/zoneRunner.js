@@ -65,6 +65,7 @@ class LocalZoneRunner extends EventEmitter {
     const session = {
       id: sessionId,
       status: 'running',
+      ownerUserId: String(ownerUserId || 'default').trim(),
       profile,
       query: dispatchPlan.query,
       location: dispatchPlan.locationName,
@@ -197,6 +198,15 @@ class LocalZoneRunner extends EventEmitter {
     s.abortController.abort();
     s.status = 'stopped';
     return { ok: true, sessionId, status: 'stopped', completedZones: s.completedZones, leadsFound: s.leadsFound };
+  }
+
+  findActiveSessionForUser(ownerUserId) {
+    const cleanId = String(ownerUserId || '').trim();
+    if (!cleanId) return null;
+    for (const s of this.sessions.values()) {
+      if (s && s.status === 'running' && String(s.ownerUserId || '') === cleanId) return s;
+    }
+    return null;
   }
 
   getStatus(sessionId) {

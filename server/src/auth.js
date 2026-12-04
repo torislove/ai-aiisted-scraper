@@ -219,7 +219,14 @@ function initUsers() {
       const data = JSON.parse(fs.readFileSync(USERS_FILE, 'utf8'));
       for (const u of data) {
         if (u && u.id) {
+          if (u.role !== 'admin' && u.role !== 'superadmin' && u.plan) {
+            u.plan = normalizePlanChoice(u.plan, u.plan !== 'standard');
+          }
           ensureStarterTrialFields(u);
+          if (u.deviceTrialBlocked) {
+            u.clientSearchesRemaining = 0;
+            u.masterSampleSearchesRemaining = 0;
+          }
           users.set(u.id, u);
         }
       }

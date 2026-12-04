@@ -43,6 +43,22 @@ function createLocalEngineApp() {
       const bearerToken = String(body.bearerToken || (req.headers.authorization || '').replace(/^Bearer\s+/i, '')).trim();
       const targetServerUrl = String(body.targetServerUrl || `http://127.0.0.1:${process.env.PORT || 5002}`).replace(/\/+$/, '');
       if (process.env.ENFORCE_LOCAL_QUOTA !== '0' && !body.resumeFolderId) {
+        let tokenUid = '';
+        try {
+          if (bearerToken.includes('.')) {
+            tokenUid = String(JSON.parse(Buffer.from(bearerToken.split('.')[1], 'base64url').toString('utf8'))?.uid || '');
+          }
+        } catch (_) {}
+        const ownerCheckId = String(body.ownerUserId || tokenUid || '').trim();
+        const activeLocal = ownerCheckId ? runner.findActiveSessionForUser?.(ownerCheckId) : null;
+        if (activeLocal) {
+          return res.status(409).json({
+            ok: false,
+            error: `Only one active scrape per account is allowed at a time ("${activeLocal.query} · ${activeLocal.location}" is still running).`,
+            reason: 'active_scrape_in_progress',
+            activeSessionId: activeLocal.id
+          });
+        }
         const authResp = await fetch(`${targetServerUrl}/api/local-uplink/authorize-scrape`, {
           method: 'POST',
           headers: {

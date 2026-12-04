@@ -208,6 +208,20 @@ function registerMasterRoutes(app, orchestrator) {
         const active = orchestrator.getActiveSession(lastMasterSid);
         return res.json({ ok: true, isMaster: true, sessionId: active.id, runId: active.id, folderId: resumeFolder?.id || '', status: 'running', duplicate: true, totalZones: active.totalSteps, completedZones: active.completedSteps });
       }
+      if (req.user && req.user.role !== 'admin' && req.user.role !== 'superadmin' && !req.user.isLocalDev) {
+        const runningForUser = orchestrator.findActiveSessionForUser?.(uid);
+        if (runningForUser && (!isResume || runningForUser.id !== lastMasterSid)) {
+          return res.status(409).json({
+            ok: false,
+            error: `Only one active scrape per account is allowed at a time ("${runningForUser.query} · ${runningForUser.location}" is still running). Stop or finish it first.`,
+            reason: 'active_scrape_in_progress',
+            activeSessionId: runningForUser.id,
+            folderId: runningForUser.folderId || '',
+            query: runningForUser.query,
+            location: runningForUser.location
+          });
+        }
+      }
       if ((!req.user || req.user.isLocalDev) && searchUsage.isStrictQuotaActive?.()) {
         return res.status(401).json({ ok: false, error: 'Authentication required for Master execution.', reason: 'unauthenticated', upgradeRequired: true });
       }

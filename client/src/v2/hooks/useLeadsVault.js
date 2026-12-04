@@ -100,6 +100,7 @@ export function useLeadsVault({ country = 'IN' } = {}) {
   const mountedRef = useRef(true);
   const ramPoolRef = useRef(null);
   const spilledRef = useRef(false);
+  const activeVaultKeyRef = useRef(`cockpit_${country}`);
 
   const flushBuffer = useCallback(() => {
     rafIdRef.current = 0;
@@ -190,7 +191,9 @@ export function useLeadsVault({ country = 'IN' } = {}) {
         if (ramProfile.inMemoryCap && combined.length > ramProfile.inMemoryCap) {
           const overflow = combined.slice(ramProfile.inMemoryCap);
           spilledRef.current = true;
-          void spillLeadsToVault(`cockpit_${country}`, overflow);
+          const sid = safeStr(brandNew[0]?.sessionId || updatedPrev[0]?.sessionId);
+          if (sid) activeVaultKeyRef.current = `cockpit_${sid}`;
+          void spillLeadsToVault(activeVaultKeyRef.current, overflow);
           return combined.slice(0, ramProfile.inMemoryCap);
         }
         return combined;
@@ -242,11 +245,17 @@ export function useLeadsVault({ country = 'IN' } = {}) {
 
   const loadSessionLeads = useCallback(async (sessionId) => {
     try {
+      if (sessionId) activeVaultKeyRef.current = `cockpit_${sessionId}`;
       const data = await getSessionVault(sessionId);
-      if (Array.isArray(data?.vendors)) setVendors(dedupeLeadArray(data.vendors));
-      else {
-        const fallback = await getVendors({ session: sessionId });
-        if (Array.isArray(fallback)) setVendors(dedupeLeadArray(fallback));
+      const rawList = Array.isArray(data?.vendors) ? data.vendors : await getVendors({ session: sessionId });
+      if (Array.isArray(rawList)) {
+        const clean = dedupeLeadArray(rawList);
+        setVendors(clean);
+        if (ramPoolRef.current?.active && rawList.length >= 20) {
+          void ramPoolRef.current.dedupeBatch(clean).then((workerClean) => {
+            if (mountedRef.current && Array.isArray(workerClean) && workerClean.length) setVendors(workerClean);
+          });
+        }
       }
       setCurrentPage(1);
       setSyncNonce((n) => n + 1);
@@ -376,7 +385,7 @@ export function useLeadsVault({ country = 'IN' } = {}) {
   const exportCsv = useCallback(async (filename = 'leads_export.csv') => {
     if (spilledRef.current) {
       try {
-        const extra = await readVaultLeads(`cockpit_${country}`);
+        const extra = await readVaultLeads(activeVaultKeyRef.current);
         if (Array.isArray(extra) && extra.length > 0) {
           const full = dedupeLeadArray([...filteredVendors, ...extra]);
           downloadLeadCsv(full, filename);
@@ -385,7 +394,7 @@ export function useLeadsVault({ country = 'IN' } = {}) {
       } catch (_) { /* fall back to visible RAM rows */ }
     }
     downloadLeadCsv(filteredVendors, filename);
-  }, [filteredVendors, country]);
+  }, [filteredVendors]);
 
   const exportVcf = useCallback((filename = 'leads_contacts.vcf') => {
     exportLeadsToVcf(filteredVendors, filename);
@@ -394,7 +403,8 @@ export function useLeadsVault({ country = 'IN' } = {}) {
   const clearVault = useCallback(() => {
     pendingBufferRef.current = [];
     spilledRef.current = false;
-    void clearVaultFolder(`cockpit_${country}`);
+    void clearVaultFolder(activeVaultKeyRef.current);
+    activeVaultKeyRef.current = `cockpit_${country}`;
     setVendors([]);
     setCurrentPage(1);
     setSyncNonce((n) => n + 1);
@@ -404,10 +414,12 @@ export function useLeadsVault({ country = 'IN' } = {}) {
     pendingBufferRef.current = [];
     spilledRef.current = false;
     const deduped = dedupeLeadArray(list);
+    const sid = safeStr(deduped[0]?.sessionId);
+    activeVaultKeyRef.current = sid ? `cockpit_${sid}` : `cockpit_${country}`;
     const cap = getMobileRamProfile().inMemoryCap;
     if (cap && deduped.length > cap) {
       spilledRef.current = true;
-      void spillLeadsToVault(`cockpit_${country}`, deduped.slice(cap));
+      void spillLeadsToVault(activeVaultKeyRef.current, deduped.slice(cap));
       setVendors(deduped.slice(0, cap));
     } else {
       setVendors(deduped);

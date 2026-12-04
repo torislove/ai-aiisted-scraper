@@ -1351,6 +1351,16 @@ function computePendingResumePlan({ zones = [], existingFolder = null, priorLead
 }
 
 const orchestratorInstance = new PolyglotOrchestrator();
+orchestratorInstance.findActiveSessionForUser = function findActiveSessionForUser(ownerUserId) {
+  const cleanId = String(ownerUserId || '').trim();
+  if (!cleanId) return null;
+  for (const s of this.activeSessions.values()) {
+    if (s && s.status === 'running' && String(s.ownerUserId || '') === cleanId) {
+      return s;
+    }
+  }
+  return null;
+};
 orchestratorInstance.buildZoneExecutionPlan = buildZoneExecutionPlan;
 orchestratorInstance.computePendingResumePlan = computePendingResumePlan;
 module.exports = orchestratorInstance;

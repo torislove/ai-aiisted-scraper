@@ -696,6 +696,20 @@ const handleStartScrape = async (req, res) => {
     if ((!usageUser || usageUser.isLocalDev) && searchUsage.isStrictQuotaActive?.()) {
       return res.status(401).json({ ok: false, error: 'Authentication required to start a scrape.', reason: 'unauthenticated' });
     }
+    if (!hasAdminRole(req) && !usageUser?.isLocalDev && usageUserId) {
+      const runningForUser = orchestrator.findActiveSessionForUser?.(usageUserId);
+      if (runningForUser && runningForUser.id !== lastRunSid) {
+        return res.status(409).json({
+          ok: false,
+          error: `Only one active scrape per account is allowed at a time ("${runningForUser.query} · ${runningForUser.location}" is still running). Stop or finish it first.`,
+          reason: 'active_scrape_in_progress',
+          activeSessionId: runningForUser.id,
+          folderId: runningForUser.folderId || '',
+          query: runningForUser.query,
+          location: runningForUser.location
+        });
+      }
+    }
     const resumeSid = String(resumeSessionId || '').trim();
     const resumeRequested = Boolean(resumeSid || resumeFolderId);
     const resumeFolder = resumeRequested ? folderStore.getFolderDetail(resumeFolderId || resumeSid)?.folder : null;
@@ -716,6 +730,20 @@ const handleStartScrape = async (req, res) => {
         normalizedQuery: query,
         normalizedLocation: location
       });
+    }
+    if (!hasAdminRole(req) && !usageUser?.isLocalDev && usageUserId) {
+      const runningForUser = orchestrator.findActiveSessionForUser?.(usageUserId);
+      if (runningForUser && (!resumeRequested || runningForUser.id !== lastRunSid)) {
+        return res.status(409).json({
+          ok: false,
+          error: `Only one active scrape per account is allowed at a time ("${runningForUser.query} · ${runningForUser.location}" is still running). Stop or finish it first.`,
+          reason: 'active_scrape_in_progress',
+          activeSessionId: runningForUser.id,
+          folderId: runningForUser.folderId || '',
+          query: runningForUser.query,
+          location: runningForUser.location
+        });
+      }
     }
     let usageKey = String(req.get('Idempotency-Key') || req.body?.idempotencyKey ||
       (resumeRequested ? `client-resume:${resumeFolderId || resumeSid}:${Number(startZoneIndex || 0)}` : '')).trim();
@@ -927,6 +955,20 @@ app.post('/api/scrape/resume', async (req, res) => {
     const usageUser = req.user || (usageUserId ? auth.ensurePlanState(usageUserId) : null);
     if ((!usageUser || usageUser.isLocalDev) && searchUsage.isStrictQuotaActive?.()) {
       return res.status(401).json({ ok: false, error: 'Authentication required to start a scrape.', reason: 'unauthenticated' });
+    }
+    if (!hasAdminRole(req) && !usageUser?.isLocalDev && usageUserId) {
+      const runningForUser = orchestrator.findActiveSessionForUser?.(usageUserId);
+      if (runningForUser && runningForUser.id !== lastRunSid) {
+        return res.status(409).json({
+          ok: false,
+          error: `Only one active scrape per account is allowed at a time ("${runningForUser.query} · ${runningForUser.location}" is still running). Stop or finish it first.`,
+          reason: 'active_scrape_in_progress',
+          activeSessionId: runningForUser.id,
+          folderId: runningForUser.folderId || '',
+          query: runningForUser.query,
+          location: runningForUser.location
+        });
+      }
     }
     const isResumeMaster = Boolean(f.isMaster);
     let resumeKey = `${isResumeMaster ? 'master' : 'client'}-resume:${f.id}:${nextZone}`;

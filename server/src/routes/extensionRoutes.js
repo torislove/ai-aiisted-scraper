@@ -419,7 +419,11 @@ function registerExtensionRoutes(app) {
       const city = String(req.body?.city || '').trim();
       const cc = assertCountryEnabled(req.body?.country || 'IN');
       const sid = String(req.body?.sessionId || `ram_${Date.now().toString(36)}`).trim();
-      const ownerUserId = req.user?.id || req.user?.uid || 'default';
+      const ownerUserId = String(req.user?.id || req.user?.uid || '').trim();
+      const allowDev = Boolean(req.user?.isLocalDev && process.env.ENFORCE_LOCAL_QUOTA === '0');
+      if ((!ownerUserId || ownerUserId === 'default' || req.user?.isLocalDev) && !allowDev) {
+        return res.status(401).json({ ok: false, error: 'Authentication required for lead ingest.' });
+      }
       const specificity = classifyQuery(query, cc);
       let ingested = 0;
       for (const raw of items) {
@@ -431,7 +435,7 @@ function registerExtensionRoutes(app) {
         norm.intentType = specificity.intentType || 'service';
         const saved = store.saveVendor(norm, sid);
         if (saved?.lead && (saved.isNewForSession || saved.enriched)) {
-          sse.broadcastVendor(saved.lead, sid);
+          sse.broadcastVendor(saved.lead, sid, { ownerUserId });
           ingested += 1;
         }
       }
@@ -442,8 +446,12 @@ function registerExtensionRoutes(app) {
   });
 
   app.post('/api/scrape/extension-sync-offline', (req, res) => {
+    const ownerUserId = String(req.user?.id || req.user?.uid || '').trim();
+    const allowDev = Boolean(req.user?.isLocalDev && process.env.ENFORCE_LOCAL_QUOTA === '0');
+    if ((!ownerUserId || ownerUserId === 'default' || req.user?.isLocalDev) && !allowDev) {
+      return res.status(401).json({ ok: false, error: 'Authentication required for extension sync.' });
+    }
     const items = Array.isArray(req.body?.items) ? req.body.items.slice(0, 200) : [];
-    const ownerUserId = req.user?.id || req.user?.uid || String(req.headers['x-user-id'] || '').trim() || 'default';
     let imported = 0;
     for (const raw of items) {
       const leadName = String(raw?.name || raw?.title || '').trim();
