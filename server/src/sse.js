@@ -23,12 +23,23 @@ let telemetryTimer = null;
 let telemetryProvider = null;
 let activeSessionResolver = null;
 let lastHeartbeatAt = 0;
+let lastKeepaliveAt = 0;
 
 const MAX_BUFFERED_BYTES = 8 * 1024 * 1024; // 8 MB per client
 const CLIENT_IDLE_TIMEOUT_MS = 15 * 60 * 1000;
+const KEEPALIVE_INTERVAL_MS = 8000;
+
+function sendKeepalives(now = Date.now()) {
+  if (clients.size === 0) return 0;
+  let sent = 0;
+  for (const client of clients) {
+    if (writeToClient(client, ':keepalive\n\n', now)) sent++;
+  }
+  return sent;
+}
 
 function ensureTelemetryLoop() {
-  if (telemetryTimer || clients.size === 0 || typeof telemetryProvider !== 'function') return;
+  if (telemetryTimer || clients.size === 0) return;
   telemetryTimer = setInterval(() => {
     if (clients.size === 0) {
       clearInterval(telemetryTimer);
@@ -40,6 +51,10 @@ function ensureTelemetryLoop() {
       if (typeof telemetryProvider === 'function') {
         broadcast('telemetry', telemetryProvider());
       }
+      if (now - lastKeepaliveAt >= KEEPALIVE_INTERVAL_MS) {
+        lastKeepaliveAt = now;
+        sendKeepalives(now);
+      }
       if (now - lastHeartbeatAt >= 10000) {
         lastHeartbeatAt = now;
         broadcast('heartbeat', { ts: now });
@@ -47,6 +62,7 @@ function ensureTelemetryLoop() {
       reapIdleClients(now);
     } catch (_) {}
   }, 2000);
+  if (typeof telemetryTimer.unref === 'function') telemetryTimer.unref();
 }
 
 function reapIdleClients(now = Date.now()) {
@@ -306,6 +322,7 @@ module.exports = {
   broadcastActivePoint,
   broadcastGridPoints,
   getClientStats,
+  sendKeepalives,
   // Backward compatibility alias
   broadcastEvent: broadcast
 };

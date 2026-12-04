@@ -15,19 +15,118 @@ const { trustRank, tokenSetRatio, extractBrandCore, computeQualityScore, compute
 const { parseAddress } = require('./services/addressParser');
 const { sanitizeCsvCell } = require('./middleware/security');
 const { createAdminVaultSync } = require('./services/adminVaultSync');
+const { createColdStore } = require('./coldStore');
 
 const SANDBOX_SLUG = String(process.env.SANDBOX_USER_ID || '').replace(/[^a-zA-Z0-9_-]/g, '');
 const DB_DIR = process.env.STORAGE_ROOT
   ? path.resolve(process.env.STORAGE_ROOT, SANDBOX_SLUG || 'default', 'db')
   : path.resolve(__dirname, '../db');
 const JOURNAL_FILE = path.join(DB_DIR, 'vendors_journal.jsonl');
+const coldStore = createColdStore(DB_DIR);
 
-const leadsById = new Map();       // canonical lead.id -> lead
+const leadsById = new Map();       // LRU-ordered hot lead.id -> lead (overflow spills to SQLite coldStore)
 const dedupeIndex = new Map();     // secondary dedupe key -> canonical lead.id
 const geoBuckets = new Map();      // lat/lng spatial grid -> Set of lead.id (~550m cells)
 const cityIndex = new Map();       // normalized city -> Set of canonical lead.id
 const sessionLeadsMap = new Map(); // sessionId -> Set of canonical lead.id
+const activeSessionIds = new Set();// live sweep sessionIds protected from premature LRU eviction
 const changeListeners = new Set();
+
+function getMaxHotLeads() {
+  const envCap = Number(process.env.STORE_MAX_HOT_LEADS || 0);
+  if (Number.isFinite(envCap) && envCap >= 20) return Math.floor(envCap);
+  const memMb = Number(process.env.MEMORY_LIMIT_MB || 0);
+  if (memMb > 0 && memMb <= 1280) return 1500;
+  return 4000;
+}
+
+function setHotLead(lead) {
+  if (!lead || !lead.id) return;
+  leadsById.delete(lead.id);
+  leadsById.set(lead.id, lead);
+}
+
+function getLeadRaw(id, { promote = false } = {}) {
+  if (!id) return null;
+  const sid = String(id);
+  const hot = leadsById.get(sid);
+  if (hot) return hot;
+  const cold = coldStore.getById(sid);
+  if (cold && promote) setHotLead(cold);
+  return cold || null;
+}
+
+function leadIsInActiveSession(lead) {
+  if (!lead || activeSessionIds.size === 0) return false;
+  if (lead.sessionId && activeSessionIds.has(lead.sessionId)) return true;
+  if (Array.isArray(lead.sessionIds)) {
+    for (const sid of lead.sessionIds) {
+      if (activeSessionIds.has(sid)) return true;
+    }
+  }
+  return false;
+}
+
+function evictOverflowLeads() {
+  if (!coldStore.isAvailable()) return 0;
+  const maxHot = getMaxHotLeads();
+  if (leadsById.size <= maxHot) return 0;
+
+  const targetEvict = Math.max(100, (leadsById.size - maxHot) + Math.min(200, Math.floor(maxHot * 0.15)));
+  const candidates = [];
+
+  // Pass 1: evict cold leads from inactive/completed sessions first (oldest MRU order)
+  for (const [id, lead] of leadsById.entries()) {
+    if (candidates.length >= targetEvict) break;
+    if (!leadIsInActiveSession(lead)) candidates.push(lead);
+  }
+  // Pass 2: if a single giant sweep exceeds maxHot + 15%, spill oldest entries to SQLite too
+  const hardCeiling = Math.ceil(maxHot * 1.15);
+  if (leadsById.size - candidates.length > hardCeiling) {
+    const extraNeed = (leadsById.size - candidates.length) - maxHot;
+    let added = 0;
+    for (const [id, lead] of leadsById.entries()) {
+      if (added >= extraNeed) break;
+      if (leadIsInActiveSession(lead)) {
+        candidates.push(lead);
+        added++;
+      }
+    }
+  }
+
+  if (candidates.length === 0) return 0;
+  const saved = coldStore.upsertMany(candidates);
+  if (saved > 0) {
+    for (const lead of candidates) {
+      leadsById.delete(lead.id);
+    }
+  }
+  return saved;
+}
+
+function markSessionActive(sessionId, active = true) {
+  if (!sessionId) return;
+  if (active) {
+    activeSessionIds.add(sessionId);
+  } else {
+    activeSessionIds.delete(sessionId);
+    evictOverflowLeads();
+  }
+}
+
+function forEachLead(cb) {
+  const seen = new Set();
+  for (const lead of leadsById.values()) {
+    if (!lead || !lead.id || seen.has(lead.id)) continue;
+    seen.add(lead.id);
+    cb(lead);
+  }
+  for (const cold of coldStore.iterateAll()) {
+    if (!cold || !cold.id || seen.has(cold.id)) continue;
+    seen.add(cold.id);
+    cb(cold);
+  }
+}
 
 const GENERIC_CATEGORY_NAMES = new Set([
   'plumber', 'plumbers', 'plumbing', 'hospital', 'hospitals', 'clinic', 'clinics',
@@ -134,17 +233,18 @@ function findExistingLead(lead) {
   // Pass 1: Hard ID Match (placeId)
   const pid = String(lead.placeId || lead.place_id || '').trim();
   if (pid && dedupeIndex.has(`place:${pid}`)) {
-    const found = leadsById.get(dedupeIndex.get(`place:${pid}`));
+    const found = getLeadRaw(dedupeIndex.get(`place:${pid}`), { promote: true });
     if (found) return found;
   }
 
   // Pass 2: Strong Contact Match (E.164 Phone/STD OR non-directory Root Domain across OSM + Maps)
   const mob10 = lastDigits(lead.mobilePhone, 10) || (lead.isMobile ? lastDigits(lead.phone, 10) : '');
   if (mob10 && !isDummyPhoneDigits(mob10) && !isTollFreeNumber(mob10) && dedupeIndex.has(`mob:${mob10}`)) {
-    const found = leadsById.get(dedupeIndex.get(`mob:${mob10}`));
+    const found = getLeadRaw(dedupeIndex.get(`mob:${mob10}`), { promote: false });
     if (found) {
       const sim = tokenSetRatio(lead.name, found.name);
       if (sim >= 0.55 || !lead.name || !found.name) {
+        setHotLead(found);
         return found;
       }
     }
@@ -152,8 +252,9 @@ function findExistingLead(lead) {
   const hasCoords = Number.isFinite(Number(lead.lat)) && Number.isFinite(Number(lead.lng)) && (Number(lead.lat) !== 0 || Number(lead.lng) !== 0);
   for (const k of getAllDedupeKeys(lead)) {
     const id = dedupeIndex.get(k);
-    if (id && leadsById.has(id)) {
-      const cand = leadsById.get(id);
+    if (id) {
+      const cand = getLeadRaw(id, { promote: false });
+      if (!cand) continue;
       if (k.startsWith('dom:') || k.startsWith('ph:')) {
         const nameSim = tokenSetRatio(lead.name, cand.name);
         // If business names are completely different (< 0.50), never merge across distinct businesses
@@ -164,6 +265,7 @@ function findExistingLead(lead) {
           if (km > 0.6 && nameSim < 0.72) continue;
         }
       }
+      setHotLead(cand);
       return cand;
     }
   }
@@ -179,11 +281,12 @@ function findExistingLead(lead) {
         const bucket = geoBuckets.get(`${gx + dx}_${gy + dy}`);
         if (!bucket) continue;
         for (const cid of bucket) {
-          const cand = leadsById.get(cid);
+          const cand = getLeadRaw(cid, { promote: false });
           if (!cand || !Number.isFinite(Number(cand.lat))) continue;
           const distKm = haversineKm(lat, lng, Number(cand.lat), Number(cand.lng));
           const nameSim = tokenSetRatio(lead.name, cand.name);
           if ((distKm <= 0.15 && nameSim >= 0.88) || (distKm <= 0.50 && nameSim >= 0.84)) {
+            setHotLead(cand);
             return cand;
           }
         }
@@ -196,10 +299,13 @@ function findExistingLead(lead) {
   if (nameStem && nameStem.length >= 5 && city && !isGenericBusinessName(lead.name)) {
     const key = `nc:${nameStem}_${city}`;
     if (dedupeIndex.has(key)) {
-      const cand = leadsById.get(dedupeIndex.get(key));
+      const cand = getLeadRaw(dedupeIndex.get(key), { promote: false });
       if (cand) {
         const sim = tokenSetRatio(lead.name, cand.name);
-        if (sim >= 0.84) return cand;
+        if (sim >= 0.84) {
+          setHotLead(cand);
+          return cand;
+        }
       }
     }
   }
@@ -209,19 +315,21 @@ function findExistingLead(lead) {
   if (brandCore && brandCore.length >= 3 && city && !isGenericBusinessName(lead.name)) {
     const key = `bc:${brandCore}_${city}`;
     if (dedupeIndex.has(key)) {
-      const cand = leadsById.get(dedupeIndex.get(key));
+      const cand = getLeadRaw(dedupeIndex.get(key), { promote: false });
       if (cand) {
         const candHasCoords = Number.isFinite(Number(cand.lat)) && Number.isFinite(Number(cand.lng)) && (Number(cand.lat) !== 0 || Number(cand.lng) !== 0);
         const leadHasCoords = Number.isFinite(Number(lead.lat)) && Number.isFinite(Number(lead.lng)) && (Number(lead.lat) !== 0 || Number(lead.lng) !== 0);
 
         // If either lead has no coordinates (e.g. JustDial directory hit), merge by Brand Core + City
         if (!candHasCoords || !leadHasCoords) {
+          setHotLead(cand);
           return cand;
         }
 
         // If both have coordinates, merge only if within campus/cluster radius (<= 1.2km)
         const km = haversineKm(Number(lead.lat), Number(lead.lng), Number(cand.lat), Number(cand.lng));
         if (km <= 1.2) {
+          setHotLead(cand);
           return cand;
         }
       }
@@ -516,14 +624,35 @@ function enqueueJournalWrite(lead) {
   } catch (_) { }
 }
 
+function writeAllLeadsChunkedSync(targetPath) {
+  let fd = fs.openSync(targetPath, 'w');
+  try {
+    let buf = [];
+    forEachLead((l) => {
+      buf.push(JSON.stringify(l));
+      if (buf.length >= 200) {
+        fs.writeSync(fd, buf.join('\n') + '\n', null, 'utf8');
+        buf = [];
+      }
+    });
+    if (buf.length > 0) {
+      fs.writeSync(fd, buf.join('\n') + '\n', null, 'utf8');
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 function flushSync() {
   if (journalFlushTimer) { clearTimeout(journalFlushTimer); journalFlushTimer = null; }
   try {
     if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
     pendingJournalLines.splice(0, pendingJournalLines.length);
-    const lines = Array.from(leadsById.values()).map((l) => JSON.stringify(l)).join('\n');
+    if (leadsById.size > 0 && (coldStore.hasDbFile?.() || leadsById.size > getMaxHotLeads())) {
+      coldStore.upsertMany(Array.from(leadsById.values()));
+    }
     const tmp = `${JOURNAL_FILE}.${process.pid}.${Date.now()}.tmp`;
-    fs.writeFileSync(tmp, lines ? lines + '\n' : '', 'utf8');
+    writeAllLeadsChunkedSync(tmp);
     fs.renameSync(tmp, JOURNAL_FILE);
   } catch (_) { }
 }
@@ -535,11 +664,11 @@ function compactJournal() {
   journalWriteChain = journalWriteChain.then(async () => {
     try {
       if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
+      evictOverflowLeads();
       // Drain any lines queued while waiting on previous append
       pendingJournalLines.splice(0, pendingJournalLines.length);
-      const lines = Array.from(leadsById.values()).map((l) => JSON.stringify(l)).join('\n');
       const tmp = `${JOURNAL_FILE}.${process.pid}.${Date.now()}.tmp`;
-      await fs.promises.writeFile(tmp, lines ? lines + '\n' : '', 'utf8');
+      writeAllLeadsChunkedSync(tmp);
       fs.renameSync(tmp, JOURNAL_FILE);
     } catch (_) {
     } finally {
@@ -676,55 +805,73 @@ function sanitizeStoredLead(lead) {
   return dirty;
 }
 
+function ingestBootLead(lead, state) {
+  if (!lead || isUnsafeLeadOrUrl(lead)) { state.scrubbedAny = true; return; }
+  state.parsedCount++;
+  if (sanitizeStoredLead(lead)) state.scrubbedAny = true;
+  if (!lead.id) lead.id = `vnd_${Math.random().toString(36).slice(2, 10)}`;
+  const dupTarget = findExistingLead(lead);
+  const byId = getLeadRaw(lead.id, { promote: true });
+  const existing = byId || dupTarget;
+  let target = existing || lead;
+  if (existing) {
+    mergeIntoExisting(existing, lead);
+    if (byId && dupTarget && dupTarget.id !== byId.id) {
+      mergeIntoExisting(dupTarget, byId);
+      leadsById.delete(byId.id);
+      coldStore.deleteByIds([byId.id]);
+      for (const sSet of sessionLeadsMap.values()) {
+        if (sSet.delete(byId.id)) sSet.add(dupTarget.id);
+      }
+      dupTarget.sessionIds = Array.from(new Set([...(dupTarget.sessionIds || []), ...(byId.sessionIds || [])]));
+      target = dupTarget;
+    }
+    if (sanitizeStoredLead(target)) state.scrubbedAny = true;
+  } else {
+    setHotLead(lead);
+    indexLeadKeys(lead);
+  }
+  const sids = Array.from(new Set([
+    ...(Array.isArray(target.sessionIds) ? target.sessionIds : []),
+    ...(Array.isArray(lead.sessionIds) ? lead.sessionIds : []),
+    ...(target.sessionId ? [target.sessionId] : []),
+    ...(lead.sessionId ? [lead.sessionId] : [])
+  ].filter(Boolean)));
+  if (sids.length) target.sessionIds = sids;
+  for (const sid of sids) {
+    if (!sessionLeadsMap.has(sid)) sessionLeadsMap.set(sid, new Set());
+    sessionLeadsMap.get(sid).add(target.id);
+  }
+  if (leadsById.size > getMaxHotLeads() * 1.15) {
+    evictOverflowLeads();
+  }
+}
+
 function initStore() {
   try {
     if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
-    if (!fs.existsSync(JOURNAL_FILE)) return;
-    const rawLines = fs.readFileSync(JOURNAL_FILE, 'utf8').split('\n');
-    let parsedCount = 0;
-    let scrubbedAny = false;
-    for (const line of rawLines) {
-      if (!line.trim()) continue;
-      try {
-        const lead = JSON.parse(line);
-        if (isUnsafeLeadOrUrl(lead)) { scrubbedAny = true; continue; }
-        parsedCount++;
-        if (sanitizeStoredLead(lead)) scrubbedAny = true;
-        if (!lead.id) lead.id = `vnd_${Math.random().toString(36).slice(2, 10)}`;
-        const dupTarget = findExistingLead(lead);
-        const byId = leadsById.get(lead.id);
-        const existing = byId || dupTarget;
-        let target = existing || lead;
-        if (existing) {
-          mergeIntoExisting(existing, lead);
-          if (byId && dupTarget && dupTarget.id !== byId.id) {
-            mergeIntoExisting(dupTarget, byId);
-            leadsById.delete(byId.id);
-            for (const sSet of sessionLeadsMap.values()) {
-              if (sSet.delete(byId.id)) sSet.add(dupTarget.id);
-            }
-            dupTarget.sessionIds = Array.from(new Set([...(dupTarget.sessionIds || []), ...(byId.sessionIds || [])]));
-            target = dupTarget;
-          }
-          if (sanitizeStoredLead(target)) scrubbedAny = true;
-        } else {
-          leadsById.set(lead.id, lead);
-          indexLeadKeys(lead);
-        }
-        const sids = Array.from(new Set([
-          ...(Array.isArray(target.sessionIds) ? target.sessionIds : []),
-          ...(Array.isArray(lead.sessionIds) ? lead.sessionIds : []),
-          ...(target.sessionId ? [target.sessionId] : []),
-          ...(lead.sessionId ? [lead.sessionId] : [])
-        ].filter(Boolean)));
-        if (sids.length) target.sessionIds = sids;
-        for (const sid of sids) {
-          if (!sessionLeadsMap.has(sid)) sessionLeadsMap.set(sid, new Set());
-          sessionLeadsMap.get(sid).add(target.id);
-        }
-      } catch (_) { }
+    const state = { parsedCount: 0, scrubbedAny: false };
+    // 1. Hydrate indexes from durable SQLite cold storage first (keeps V8 heap capped)
+    for (const coldLead of coldStore.iterateAll()) {
+      ingestBootLead(coldLead, state);
     }
-    if (scrubbedAny || parsedCount > leadsById.size * 1.2) {
+    // 2. Replay incremental JSONL journal writes on top
+    if (fs.existsSync(JOURNAL_FILE)) {
+      const rawLines = fs.readFileSync(JOURNAL_FILE, 'utf8').split('\n');
+      for (const line of rawLines) {
+        if (!line.trim()) continue;
+        try {
+          ingestBootLead(JSON.parse(line), state);
+        } catch (_) { }
+      }
+    }
+    evictOverflowLeads();
+    const totalCount = sessionLeadsMap.size ? (() => {
+      const uniq = new Set();
+      for (const s of sessionLeadsMap.values()) for (const id of s) uniq.add(id);
+      return Math.max(uniq.size, leadsById.size);
+    })() : leadsById.size;
+    if (state.scrubbedAny || state.parsedCount > totalCount * 1.25) {
       compactJournal();
     }
   } catch (_) { }
@@ -769,7 +916,7 @@ function saveVendor(arg1, arg2, arg3, arg4) {
   if (sessionId) lead.sessionId = sessionId;
   if (!lead.id) lead.id = `vnd_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 
-  const existing = leadsById.get(lead.id) || findExistingLead(lead);
+  const existing = getLeadRaw(lead.id, { promote: true }) || findExistingLead(lead);
   if (existing) {
     const enriched = mergeIntoExisting(existing, lead);
     let isNewForSession = false;
@@ -795,7 +942,7 @@ function saveVendor(arg1, arg2, arg3, arg4) {
     };
   }
 
-  leadsById.set(lead.id, lead);
+  setHotLead(lead);
   indexLeadKeys(lead);
   if (lead.sessionId) {
     if (!sessionLeadsMap.has(lead.sessionId)) sessionLeadsMap.set(lead.sessionId, new Set());
@@ -806,6 +953,9 @@ function saveVendor(arg1, arg2, arg3, arg4) {
   notifyChange([lead.sessionId]);
   enqueueJournalWrite(lead);
   if (!options.skipVaultSync) adminVaultSync.enqueue(lead);
+  if (leadsById.size > getMaxHotLeads()) {
+    evictOverflowLeads();
+  }
 
   return {
     isNew: true,
@@ -814,13 +964,26 @@ function saveVendor(arg1, arg2, arg3, arg4) {
   };
 }
 
+function resolveBatchMap(ids) {
+  const coldIds = [];
+  for (const id of ids) {
+    if (!leadsById.has(id)) coldIds.push(id);
+  }
+  return coldIds.length > 0 ? coldStore.getByIds(coldIds) : new Map();
+}
+
 function getVendorsBySession(sessionId) {
-  if (!sessionId) return Array.from(leadsById.values());
+  if (!sessionId) {
+    const out = [];
+    forEachLead((l) => out.push(l));
+    return out;
+  }
   const ids = sessionLeadsMap.get(sessionId);
   if (!ids) return [];
+  const coldMap = resolveBatchMap(ids);
   const results = [];
   for (const id of ids) {
-    const lead = leadsById.get(id);
+    const lead = leadsById.get(id) || coldMap.get(id);
     if (lead) results.push(projectLeadForSession(lead, sessionId));
   }
   return results;
@@ -829,6 +992,15 @@ function getVendorsBySession(sessionId) {
 function getVendorsBySessionIds(sessionIds = []) {
   const list = Array.isArray(sessionIds) ? sessionIds.filter(Boolean) : [];
   if (list.length === 0) return [];
+  const neededColdIds = [];
+  for (const sid of list) {
+    const ids = sessionLeadsMap.get(sid);
+    if (!ids) continue;
+    for (const id of ids) {
+      if (!leadsById.has(id)) neededColdIds.push(id);
+    }
+  }
+  const coldMap = neededColdIds.length > 0 ? coldStore.getByIds(Array.from(new Set(neededColdIds))) : new Map();
   const uniqueIds = new Set();
   const results = [];
   for (const sid of list) {
@@ -837,7 +1009,7 @@ function getVendorsBySessionIds(sessionIds = []) {
     for (const id of ids) {
       if (uniqueIds.has(id)) continue;
       uniqueIds.add(id);
-      const lead = leadsById.get(id);
+      const lead = leadsById.get(id) || coldMap.get(id);
       if (lead) results.push(projectLeadForSession(lead, sid));
     }
   }
@@ -847,15 +1019,20 @@ function getVendorsBySessionIds(sessionIds = []) {
 function getVendorById(id) {
   if (!id) return null;
   const idStr = String(id);
-  if (leadsById.has(idStr)) return leadsById.get(idStr);
+  const direct = getLeadRaw(idStr, { promote: true });
+  if (direct) return direct;
   const byPlace = dedupeIndex.get(`place:${idStr}`);
-  if (byPlace && leadsById.has(byPlace)) return leadsById.get(byPlace);
+  if (byPlace) return getLeadRaw(byPlace, { promote: true });
   return null;
 }
 
 function getAllVendors(filters = {}) {
   const sid = filters.sessionId || filters.session;
-  const base = sid ? getVendorsBySession(sid) : Array.from(leadsById.values());
+  const base = sid ? getVendorsBySession(sid) : (() => {
+    const out = [];
+    forEachLead((l) => out.push(l));
+    return out;
+  })();
   return applyUniversalFilters(base, filters);
 }
 
@@ -914,7 +1091,11 @@ function buildCsvForLeads(leads = []) {
 }
 
 function exportCsv(sessionId = null, filters = {}) {
-  const base = sessionId ? getVendorsBySession(sessionId) : Array.from(leadsById.values());
+  const base = sessionId ? getVendorsBySession(sessionId) : (() => {
+    const out = [];
+    forEachLead((l) => out.push(l));
+    return out;
+  })();
   const effectiveFilters = { filterRelevance: true, ...filters };
   const filtered = Object.keys(effectiveFilters || {}).length ? applyUniversalFilters(base, effectiveFilters) : base;
   return buildCsvForLeads(filtered);
@@ -924,14 +1105,19 @@ function deleteSession(sessionId) {
   if (!sessionId) return false;
   const ids = sessionLeadsMap.get(sessionId);
   if (ids) {
+    const coldMap = resolveBatchMap(ids);
+    const coldUpdates = [];
+    const now = Date.now();
     for (const id of ids) {
-      const lead = leadsById.get(id);
+      const lead = leadsById.get(id) || coldMap.get(id);
       if (!lead) continue;
       // Hide from the user's session view, but persist and sync the immutable Admin copy.
       lead.userHidden = true;
-      lead.archivedAt = Date.now();
+      lead.archivedAt = now;
+      if (!leadsById.has(id)) coldUpdates.push(lead);
       persistVendorUpdate(lead);
     }
+    if (coldUpdates.length > 0) coldStore.upsertMany(coldUpdates);
   }
   return true;
 }
@@ -941,7 +1127,7 @@ function rebuildAllIndexes() {
   geoBuckets.clear();
   cityIndex.clear();
   sessionLeadsMap.clear();
-  for (const lead of leadsById.values()) {
+  forEachLead((lead) => {
     indexLeadKeys(lead);
     const sids = Array.isArray(lead.sessionIds) && lead.sessionIds.length
       ? lead.sessionIds
@@ -951,7 +1137,7 @@ function rebuildAllIndexes() {
       if (!sessionLeadsMap.has(sid)) sessionLeadsMap.set(sid, new Set());
       sessionLeadsMap.get(sid).add(lead.id);
     }
-  }
+  });
 }
 
 function purgeLeadsByQuery(rawQuery, { forcePermanentDelete = false } = {}) {
@@ -962,19 +1148,20 @@ function purgeLeadsByQuery(rawQuery, { forcePermanentDelete = false } = {}) {
   if (!qTarget) return { removedCount: 0, affectedSessions: [] };
   const affectedSessions = new Set();
   const toDelete = [];
-  for (const [id, lead] of leadsById.entries()) {
+  forEachLead((lead) => {
     const qLead = String(lead?.query || lead?.searchCategory || '').trim().toLowerCase();
     const subLead = String(lead?.matchedSubcategory || lead?.subcategory || '').trim().toLowerCase();
     if (qLead === qTarget || qLead.includes(qTarget) || subLead.includes(qTarget)) {
-      toDelete.push(id);
+      toDelete.push(lead.id);
       if (lead.sessionId) affectedSessions.add(lead.sessionId);
       if (Array.isArray(lead.sessionIds)) {
         for (const s of lead.sessionIds) affectedSessions.add(s);
       }
     }
-  }
+  });
   for (const id of toDelete) leadsById.delete(id);
   if (toDelete.length > 0) {
+    coldStore.deleteByIds(toDelete);
     rebuildAllIndexes();
     flushSync();
     notifyChange(Array.from(affectedSessions));
@@ -991,6 +1178,8 @@ function resetLeads({ forcePermanentDelete = false } = {}) {
   geoBuckets.clear();
   cityIndex.clear();
   sessionLeadsMap.clear();
+  activeSessionIds.clear();
+  coldStore.clear();
   try {
     if (fs.existsSync(JOURNAL_FILE)) fs.unlinkSync(JOURNAL_FILE);
   } catch (_) { }
@@ -998,15 +1187,17 @@ function resetLeads({ forcePermanentDelete = false } = {}) {
 }
 
 function getVaultSummary({ recentLimit = 30 } = {}) {
+  let totalLeads = 0;
   let totalPhones = 0;
   let totalMobiles = 0;
   let whatsappCount = 0;
   let emailCount = 0;
   const countries = new Set();
   const categories = new Set();
-  const allArr = Array.from(leadsById.values());
+  const recentBuf = [];
 
-  for (const l of allArr) {
+  forEachLead((l) => {
+    totalLeads++;
     const hasMob = Boolean(l.mobilePhone || l.isMobile || l.mobileVerified === 'Yes');
     const hasAnyPh = Boolean(hasMob || l.phone || l.landlinePhone);
     if (hasAnyPh) totalPhones++;
@@ -1015,18 +1206,22 @@ function getVaultSummary({ recentLimit = 30 } = {}) {
     if (l.email || (Array.isArray(l.emails) && l.emails.length > 0)) emailCount++;
     if (l.country) countries.add(String(l.country).toUpperCase());
     if (l.category) categories.add(l.category);
-  }
+    if (recentLimit > 0) {
+      recentBuf.push(l);
+      if (recentBuf.length > recentLimit) recentBuf.shift();
+    }
+  });
 
   return {
-    totalLeads: allArr.length,
+    totalLeads,
     totalPhones,
     totalMobiles,
     whatsappCount,
     emailCount,
     countriesCount: countries.size,
     categoriesCount: categories.size,
-    phoneRate: allArr.length > 0 ? Math.round((totalPhones / allArr.length) * 100) : 0,
-    recentLeads: recentLimit > 0 ? allArr.slice(-recentLimit).reverse() : []
+    phoneRate: totalLeads > 0 ? Math.round((totalPhones / totalLeads) * 100) : 0,
+    recentLeads: recentBuf.reverse()
   };
 }
 
@@ -1054,10 +1249,11 @@ function findExistingLeadsForSearch({ city, query = '', umbrellaKey = '', countr
     }
   }
 
+  const coldMap = resolveBatchMap(candidateIds);
   const results = [];
   const seenLeadIds = new Set();
   for (const id of candidateIds) {
-    const lead = leadsById.get(id);
+    const lead = leadsById.get(id) || coldMap.get(id);
     if (!lead || !lead.id || seenLeadIds.has(lead.id)) continue;
     const leadCat = String(lead.category || '').toLowerCase();
     const leadName = String(lead.name || '').toLowerCase();
@@ -1094,27 +1290,50 @@ function bindLeadsToSession(sessionId, leadIds = [], context = {}) {
   if (!sessionLeadsMap.has(sessionId)) sessionLeadsMap.set(sessionId, new Set());
   const set = sessionLeadsMap.get(sessionId);
   const hasContext = context && typeof context === 'object' && Object.keys(extractSessionMeta(context)).length > 0;
+  const coldMap = resolveBatchMap(leadIds);
+  const coldUpdates = [];
   let added = 0;
   for (const id of leadIds) {
     if (!set.has(id)) {
       set.add(id);
       added++;
-      const lead = leadsById.get(id);
+      const lead = leadsById.get(id) || coldMap.get(id);
       if (lead) {
         if (!Array.isArray(lead.sessionIds)) lead.sessionIds = [lead.sessionId || sessionId];
         if (!lead.sessionIds.includes(sessionId)) lead.sessionIds.push(sessionId);
         recordSessionMeta(lead, sessionId, hasContext ? context : lead, { higherTrust: Boolean(hasContext) });
+        if (!leadsById.has(id)) coldUpdates.push(lead);
       }
     }
   }
+  if (coldUpdates.length > 0) coldStore.upsertMany(coldUpdates);
   return added;
 }
 
 function persistVendorUpdate(lead, { skipVaultSync = false } = {}) {
   if (!lead) return;
   indexLeadKeys(lead);
+  if (leadsById.has(lead.id)) {
+    setHotLead(lead);
+  } else if (coldStore.isAvailable()) {
+    coldStore.upsertMany([lead]);
+  }
   enqueueJournalWrite(lead);
   if (!skipVaultSync) adminVaultSync.enqueue(lead);
+}
+
+function getStoreStats() {
+  return {
+    hotLeads: leadsById.size,
+    coldLeads: coldStore.count(),
+    maxHotLeads: getMaxHotLeads(),
+    sqliteEnabled: coldStore.isAvailable()
+  };
+}
+
+function closeStore() {
+  flushSync();
+  coldStore.close();
 }
 
 module.exports = {
@@ -1127,6 +1346,10 @@ module.exports = {
   getVendorsBySessionIds,
   findExistingLeadsForSearch,
   bindLeadsToSession,
+  markSessionActive,
+  getSessionLeadCount: (sid) => (sessionLeadsMap.get(sid)?.size || 0),
+  getStoreStats,
+  closeStore,
   getSessionIds: () => Array.from(sessionLeadsMap.keys()),
   getAllVendors,
   getVaultSummary,

@@ -314,6 +314,7 @@ class PolyglotOrchestrator {
       abortController
     };
     this.activeSessions.set(sessionId, session);
+    store.markSessionActive?.(sessionId, true);
 
     const isMasterSweep = Boolean(geoData?.isMaster);
     const sseAudience = { isMaster: isMasterSweep, ownerUserId: cleanOwnerId };
@@ -727,24 +728,32 @@ class PolyglotOrchestrator {
               ...etaAtStart, zoneEtaSec: etaAtStart.zoneAvgSec, cityEtaSec: etaAtStart.etaSec, activeSubvectors: queriesToRun
             });
 
-            const isVillageZone = zone.stage === 'villages';
-            const isMasterCoreZone = Boolean(geoOverride?.isMaster) && (zone.stage === 'hq_wards' || zone.stage === 'towns');
-            const isMasterMandalZone = Boolean(geoOverride?.isMaster) && zone.stage === 'mandals';
-            const zoneDeadlineMs = isVillageZone
-              ? 12000
-              : (isMasterCoreZone ? 22000 : (isMasterMandalZone ? 16000 : (zoneMode === 'all' ? 26000 : 18000)));
+            const zonePlan = buildZoneExecutionPlan({
+              zonesCount: zones.length,
+              zoneIndex: zIdx,
+              zoneStage: zone.stage,
+              zoneMode,
+              allQueries: queriesToRun && queriesToRun.length > 0 ? queriesToRun : [cleanQuery],
+              effectiveGb: Number(safetyProfile.totalGb) || 1,
+              isMaster: Boolean(geoOverride?.isMaster)
+            });
+            const {
+              isVillageZone,
+              isMasterCoreZone,
+              isMasterMandalZone,
+              zoneDeadlineMs,
+              tier1Queries,
+              gmapZoneQueries,
+              enableGosomPrimary
+            } = zonePlan;
             const zoneAbort = new AbortController();
             const zoneSignal = zoneAbort.signal;
             const onParentAbort = () => zoneAbort.abort();
             if (signal.aborted) zoneAbort.abort();
             else signal.addEventListener('abort', onParentAbort, { once: true });
 
-            // Blazing Two-Tier Zone Harvest with strict per-zone deadline so progress never stalls:
+            // Blazing Two-Tier Zone Harvest with strict per-zone deadline & dense-grid fast path:
             const zoneRadiusM = Math.max(2500, Math.round((zone.radiusKm || 2.2) * 1400));
-            const allZoneQueries = queriesToRun && queriesToRun.length > 0 ? queriesToRun : [cleanQuery];
-            const tier1Queries = allZoneQueries.slice(0, isVillageZone ? 2 : (isMasterCoreZone ? 4 : (isMasterMandalZone ? 3 : 5)));
-            const tier2Queries = (!isVillageZone && (zIdx === 0 || zIdx === 4)) ? allZoneQueries.slice(3, 5) : [];
-            const gmapZoneQueries = tier2Queries.length > 0 ? [...tier1Queries, ...tier2Queries] : tier1Queries;
 
             const runFastGosomWave = async () => {
               if (zoneSignal.aborted || tier1Queries.length === 0) return;
@@ -767,15 +776,14 @@ class PolyglotOrchestrator {
             };
 
             const zoneTasks = [
-              runFastGosomWave(),
               scrapeDirectGoogleMapsBatch({
                 queries: gmapZoneQueries,
                 zone,
                 baseCity: zoneBaseLoc,
                 countryCode: cc,
                 radius: Math.max(4000, zoneRadiusM),
-                maxPages: isMasterCoreZone ? 3 : (isVillageZone || isMasterMandalZone ? 2 : (zoneMode === 'all' ? 4 : 3)),
-                secondaryMaxPages: (!isVillageZone && !isMasterMandalZone) ? 2 : 1,
+                maxPages: isMasterCoreZone ? 3 : (isVillageZone || isMasterMandalZone ? 2 : (zoneMode === 'all' && zones.length < 120 ? 4 : 3)),
+                secondaryMaxPages: (!isVillageZone && !isMasterMandalZone && zones.length < 120) ? 2 : 1,
                 concurrency: gmapDirectConcurrency,
                 signal: zoneSignal,
                 onLead: (raw) => zoneOnLead(raw, raw.matchedSubcategory || tier1Queries[0] || cleanQuery)
@@ -795,6 +803,9 @@ class PolyglotOrchestrator {
                 onLead: (raw) => zoneOnLead(raw, raw.matchedSubcategory || tier1Queries[0] || cleanQuery)
               })
             ];
+            if (enableGosomPrimary) {
+              zoneTasks.unshift(runFastGosomWave());
+            }
 
             if (zIdx < 5) {
               zoneTasks.push(
@@ -821,6 +832,12 @@ class PolyglotOrchestrator {
                   }, zoneDeadlineMs);
                 })
               ]);
+              if (!enableGosomPrimary && !zoneTimedOut && !zoneSignal.aborted && !signal.aborted && zoneLeadsHarvested < 5) {
+                await Promise.race([
+                  runFastGosomWave(),
+                  new Promise((resolve) => setTimeout(resolve, 9000))
+                ]);
+              }
             } finally {
               clearTimeout(zoneTimer);
               signal.removeEventListener('abort', onParentAbort);
@@ -835,10 +852,13 @@ class PolyglotOrchestrator {
               continue;
             }
 
-            // Proactive memory compaction every 4 zones to keep RSS low across 600+ zone sweeps
-            if (completedZonesCount % 4 === 0) {
+            // Proactive journal compaction every 20 zones (SQLite cold store absorbs evictions continuously)
+            if (completedZonesCount > 0 && completedZonesCount % 20 === 0) {
               store.compactJournal();
-              if (global.gc && (process.memoryUsage().rss > 320 * 1024 * 1024)) {
+            }
+            if (completedZonesCount > 0 && completedZonesCount % 10 === 0 && global.gc) {
+              const gcThresholdBytes = (Number(safetyProfile.totalGb) || 1) <= 0.8 ? 220 * 1024 * 1024 : 320 * 1024 * 1024;
+              if (process.memoryUsage().rss > gcThresholdBytes) {
                 try { global.gc(); } catch (_) {}
               }
             }
@@ -965,6 +985,8 @@ class PolyglotOrchestrator {
           folderStore.updateFolderProgress(session.companionSessionId, { status: 'error', totalZones: zones.length });
         }
         sse.broadcastProgress({ sessionId, status: 'error', error: fatalErr.message }, sessionId, sseAudience);
+      } finally {
+        store.markSessionActive?.(sessionId, false);
       }
     })();
 
@@ -980,4 +1002,56 @@ class PolyglotOrchestrator {
   }
 }
 
-module.exports = new PolyglotOrchestrator();
+function buildZoneExecutionPlan({
+  zonesCount = 1,
+  zoneIndex = 0,
+  zoneStage = '',
+  zoneMode = 'all',
+  allQueries = [],
+  effectiveGb = 1,
+  isMaster = false
+} = {}) {
+  const isVillageZone = zoneStage === 'villages';
+  const isMasterCoreZone = Boolean(isMaster) && (zoneStage === 'hq_wards' || zoneStage === 'towns');
+  const isMasterMandalZone = Boolean(isMaster) && zoneStage === 'mandals';
+  const isDenseUrbanGrid = Number(zonesCount) >= 120 && !isVillageZone && !isMasterMandalZone;
+  const compactContainer = Number(effectiveGb || 1) <= 1.2;
+
+  const list = Array.isArray(allQueries) && allQueries.length > 0 ? allQueries : [];
+  let maxTier1 = 4;
+  if (isVillageZone) maxTier1 = 2;
+  else if (isDenseUrbanGrid) maxTier1 = compactContainer ? 2 : (zoneIndex < 25 ? 3 : 2);
+  else if (isMasterCoreZone) maxTier1 = 4;
+  else if (isMasterMandalZone) maxTier1 = 3;
+  else maxTier1 = compactContainer ? 3 : 5;
+
+  const tier1Queries = list.slice(0, maxTier1);
+  const tier2Queries = (!isVillageZone && !isDenseUrbanGrid && (zoneIndex === 0 || zoneIndex === 4)) ? list.slice(3, 5) : [];
+  const gmapZoneQueries = tier2Queries.length > 0 ? [...tier1Queries, ...tier2Queries] : tier1Queries;
+
+  const zoneDeadlineMs = isVillageZone
+    ? 11000
+    : (isDenseUrbanGrid
+      ? (compactContainer ? 13000 : 15000)
+      : (isMasterCoreZone ? 20000 : (isMasterMandalZone ? 15000 : (zoneMode === 'all' ? 22000 : 17000))));
+
+  const gosomHubCutoff = compactContainer ? 12 : 25;
+  const enableGosomPrimary = !isDenseUrbanGrid || zoneIndex < gosomHubCutoff;
+
+  return {
+    isVillageZone,
+    isMasterCoreZone,
+    isMasterMandalZone,
+    isDenseUrbanGrid,
+    compactContainer,
+    zoneDeadlineMs,
+    tier1Queries,
+    tier2Queries,
+    gmapZoneQueries,
+    enableGosomPrimary
+  };
+}
+
+const orchestratorInstance = new PolyglotOrchestrator();
+orchestratorInstance.buildZoneExecutionPlan = buildZoneExecutionPlan;
+module.exports = orchestratorInstance;

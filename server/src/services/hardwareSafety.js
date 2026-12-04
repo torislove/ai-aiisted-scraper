@@ -43,15 +43,33 @@ function calculateProfile({ totalBytes, freeBytes, rssBytes, cpuCores, memoryLim
   const rssMb = Math.round(rss / MIB);
   const cores = Math.max(1, Number(cpuCores) || 4);
 
-  // True OOM guard: only throttle to 1 slot when genuinely low on free RAM (< 185 MB) or RSS > 82% of container limit.
-  // Zero-Chromium Node + HTTP workers typically use ~75-180 MB RSS, so a 1 GB Railway container with ~800 MB free
-  // can safely run 4 concurrent lightweight zones without ever triggering emergency_throttle.
-  if (freeGb < 0.18 || freeRatio < 0.10 || rss > effectiveBytes * 0.82) {
+  // True OOM guard calibrated for both 512 MB Railway Starter containers and 2 GB+ Pro/host machines.
+  const compact512 = effectiveGb <= 0.8;
+  const minEmergencyFreeGb = compact512 ? 0.085 : 0.16;
+  const maxEmergencyRssRatio = compact512 ? 0.80 : 0.82;
+  if (freeGb < minEmergencyFreeGb || freeRatio < 0.08 || rss > effectiveBytes * maxEmergencyRssRatio) {
     return {
       tier: 'emergency_throttle', totalGb: effectiveGb.toFixed(1), freeGb: freeGb.toFixed(1),
       zoneConcurrency: 1, gosomConcurrency: 1, gmapDirectConcurrency: 1,
       directoryConcurrency: 1, webEnrichWorkers: 1, huntWorkers: 1, totalSlots: 1,
       isThrottled: true, message: `Emergency RAM guard (${rssMb} MB RSS, ${freeGb.toFixed(2)} GB available)`
+    };
+  }
+  if (compact512) {
+    const healthy512 = freeGb >= 0.14 && rss <= effectiveBytes * 0.70;
+    if (healthy512) {
+      return {
+        tier: 'cloud_512mb_turbo', totalGb: effectiveGb.toFixed(1), freeGb: freeGb.toFixed(1),
+        zoneConcurrency: 3, gosomConcurrency: 1, gmapDirectConcurrency: 3,
+        directoryConcurrency: 2, webEnrichWorkers: 3, huntWorkers: 1, totalSlots: 3,
+        isThrottled: false, message: `Compact 512MB Turbo (${rssMb} MB RSS, ${freeGb.toFixed(2)} GB free): 3 RPC zones`
+      };
+    }
+    return {
+      tier: 'cloud_compact_guarded', totalGb: effectiveGb.toFixed(1), freeGb: freeGb.toFixed(1),
+      zoneConcurrency: 2, gosomConcurrency: 1, gmapDirectConcurrency: 2,
+      directoryConcurrency: 1, webEnrichWorkers: 2, huntWorkers: 1, totalSlots: 2,
+      isThrottled: false, message: `Compact 512MB Guarded (${rssMb} MB RSS, ${freeGb.toFixed(2)} GB free): 2 zones`
     };
   }
   if (effectiveGb <= 2.5) {
@@ -140,11 +158,14 @@ class HardwareSafetyEngine {
 
   static async enforceSafetyPause() {
     const profile = HardwareSafetyEngine.getProfile();
+    const totalGb = Number(profile.totalGb) || 1;
     const rssMb = Math.round(process.memoryUsage().rss / MIB);
-    if (global.gc && rssMb > 420) {
+    const gcTriggerMb = totalGb <= 0.8 ? 240 : 420;
+    const pauseMinFreeGb = totalGb <= 0.8 ? 0.095 : 0.20;
+    if (global.gc && rssMb > gcTriggerMb) {
       try { global.gc(); } catch (_) {}
     }
-    if (profile.tier === 'emergency_throttle' || Number(profile.freeGb) < 0.22) {
+    if (profile.tier === 'emergency_throttle' || Number(profile.freeGb) < pauseMinFreeGb) {
       await new Promise((resolve) => setTimeout(resolve, rssMb > 650 ? 600 : 350));
       return true;
     }
@@ -157,7 +178,9 @@ class HardwareSafetyEngine {
     const usedBytes = Math.max(0, totalBytes - freeBytes);
     const mem = process.memoryUsage();
     const profile = HardwareSafetyEngine.getProfile();
-    const ramStatus = profile.isThrottled ? 'Warning' : (mem.rss > 700 * MIB ? 'Compacting' : 'Stable');
+    const totalGb = Number(profile.totalGb) || 1;
+    const compactThresholdMb = totalGb <= 0.8 ? 310 : (totalGb <= 2.5 ? 560 : 700);
+    const ramStatus = profile.isThrottled ? 'Warning' : (mem.rss > compactThresholdMb * MIB ? 'Compacting' : 'Stable');
     return {
       timestamp: Date.now(),
       serverRamMb: Math.round(mem.rss / MIB),
@@ -179,3 +202,4 @@ class HardwareSafetyEngine {
 
 module.exports = HardwareSafetyEngine;
 module.exports.calculateProfile = calculateProfile;
+module.exports.readCgroupMemory = readCgroupMemory;

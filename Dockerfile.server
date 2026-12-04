@@ -53,8 +53,7 @@ ENV TLS_SIDECAR_URL=http://127.0.0.1:5003
 ENV STORAGE_ROOT=/storage
 ENV SANDBOX_USER_ID=default
 ENV FREE_TRIAL_DAYS=7
-ENV MEMORY_LIMIT_MB=1024
-ENV NODE_OPTIONS="--max-old-space-size=768"
+# Dynamic cgroup-aware MEMORY_LIMIT_MB and NODE_OPTIONS computed at container startup
 
 EXPOSE 8080
 
@@ -62,4 +61,4 @@ HEALTHCHECK --interval=20s --timeout=4s --start-period=10s --retries=3 \
   CMD sh -c 'curl -f http://127.0.0.1:${PORT:-8080}/api/health || exit 1'
 
 ENTRYPOINT ["/usr/bin/dumb-init", "--"]
-CMD ["sh", "-c", "case \"$TLS_SIDECAR_URL\" in http://127.0.0.1:*|http://localhost:*|\"\") (while true; do python3 -u /app/server/python/tls_engine.py 5003; sleep 2; done) & ;; esac; exec node --expose-gc /app/server/index.js"]
+CMD ["sh", "-c", "CGROUP_BYTES=''; if [ -r /sys/fs/cgroup/memory.max ]; then CGROUP_BYTES=$(cat /sys/fs/cgroup/memory.max 2>/dev/null); elif [ -r /sys/fs/cgroup/memory/memory.limit_in_bytes ]; then CGROUP_BYTES=$(cat /sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null); fi; case \"$CGROUP_BYTES\" in ''|*[!0-9]*) CGROUP_BYTES='' ;; esac; if [ -n \"$CGROUP_BYTES\" ] && [ \"$CGROUP_BYTES\" -gt 0 ] && [ \"$CGROUP_BYTES\" -lt 100000000000 ]; then CGROUP_MB=$((CGROUP_BYTES / 1048576)); else CGROUP_MB=${MEMORY_LIMIT_MB:-2048}; fi; [ \"$CGROUP_MB\" -lt 256 ] && CGROUP_MB=256; HEAP_MB=$((CGROUP_MB * 55 / 100)); [ \"$HEAP_MB\" -lt 224 ] && HEAP_MB=224; [ \"$HEAP_MB\" -gt 4096 ] && HEAP_MB=4096; export MEMORY_LIMIT_MB=\"${MEMORY_LIMIT_MB:-$CGROUP_MB}\"; export NODE_OPTIONS=\"${NODE_OPTIONS:---max-old-space-size=$HEAP_MB}\"; case \"$TLS_SIDECAR_URL\" in http://127.0.0.1:*|http://localhost:*|\"\") (while true; do python3 -u /app/server/python/tls_engine.py 5003; sleep 2; done) & ;; esac; exec node --expose-gc /app/server/index.js"]

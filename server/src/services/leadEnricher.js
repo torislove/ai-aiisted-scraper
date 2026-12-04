@@ -132,7 +132,13 @@ function postJson(url, payload, timeoutMs = 5500) {
         timeout: timeoutMs
       }, (res) => {
         let body = '';
-        res.on('data', chunk => { body += chunk; });
+        res.on('data', chunk => {
+          body += chunk;
+          if (body.length > 1024 * 1024) {
+            res.destroy();
+            resolve(null);
+          }
+        });
         res.on('end', () => { try { resolve(JSON.parse(body)); } catch (_) { resolve(null); } });
       });
       req.on('error', () => resolve(null));
@@ -158,6 +164,7 @@ function httpsGetText(url, timeoutMs = 4000) {
         let d = '';
         res.on('data', chunk => { d += chunk; if (d.length > 220000) { res.destroy(); resolve(d); } });
         res.on('end', () => resolve(d));
+        res.on('error', () => resolve(d || ''));
       });
       req.on('error', () => resolve(''));
       req.on('timeout', () => { req.destroy(); resolve(''); });
@@ -538,8 +545,14 @@ function finalizeEnrichedLead(lead, sessionId) {
   sse.broadcastVendor(lead, sid);
   if (sid) {
     const now = Date.now();
-    if (now - (_lastEnrichEmit.get(sid) || 0) >= 180) {
+    if (_lastEnrichEmit.size > 200) _lastEnrichEmit.clear();
+    if (now - (_lastEnrichEmit.get(sid) || 0) >= 1800) {
       _lastEnrichEmit.set(sid, now);
+      const sessIdsCount = typeof store.getSessionLeadCount === 'function' ? store.getSessionLeadCount(sid) : 0;
+      if (sessIdsCount > 1000) {
+        sse.broadcastProgress({ sessionId: sid, status: 'running', vendorsFound: sessIdsCount, enrichedHeartbeat: true }, sid);
+        return;
+      }
       const sessLeads = store.getVendorsBySession(sid);
       let phonesFound = 0, mobilesFound = 0, landlinesFound = 0, emailsFound = 0;
       for (const l of sessLeads) {
@@ -600,10 +613,35 @@ function getWorkerLimits() {
   };
 }
 
-const MAX_WEB_QUEUE = 20000;
-const MAX_ZERO_PHONE_QUEUE = 1200;
-const MAX_UPGRADE_PHONE_QUEUE = 800;
-const MAX_SOCIAL_QUEUE = 800;
+function getQueueLimits(profOverride = null) {
+  const prof = profOverride || HardwareSafetyEngine.getProfile();
+  const gb = Number(prof.totalGb) || 1;
+  if (gb <= 1.2 || prof.isThrottled) {
+    return {
+      maxWeb: 350,
+      maxZeroPhone: 250,
+      maxUpgradePhone: 120,
+      maxSocial: 100,
+      socialDeferZeroThreshold: 35
+    };
+  }
+  if (gb <= 2.5) {
+    return {
+      maxWeb: 900,
+      maxZeroPhone: 450,
+      maxUpgradePhone: 250,
+      maxSocial: 200,
+      socialDeferZeroThreshold: 150
+    };
+  }
+  return {
+    maxWeb: 2500,
+    maxZeroPhone: 800,
+    maxUpgradePhone: 500,
+    maxSocial: 400,
+    socialDeferZeroThreshold: 350
+  };
+}
 
 function getEnricherStats() {
   return {
@@ -618,15 +656,16 @@ function getEnricherStats() {
 
 function enqueuePhoneRescue(item, lead) {
   if (!item || !lead) return;
+  const limits = getQueueLimits();
   const hasAnyPhone = Boolean(lead.phone || lead.mobilePhone || lead.landlinePhone);
   if (!hasAnyPhone) {
-    if (zeroPhoneRescueQueue.length < MAX_ZERO_PHONE_QUEUE) {
+    if (zeroPhoneRescueQueue.length < limits.maxZeroPhone) {
       zeroPhoneRescueQueue.push(item);
       pumpPhoneRescueQueue();
     }
     return;
   }
-  if (!lead.mobilePhone && phoneRescueQueue.length < MAX_UPGRADE_PHONE_QUEUE) {
+  if (!lead.mobilePhone && phoneRescueQueue.length < limits.maxUpgradePhone) {
     phoneRescueQueue.push(item);
     pumpPhoneRescueQueue();
   }
@@ -644,9 +683,10 @@ function pumpWebsiteQueue() {
         const changed = await extractDeepBusinessContacts(lead, country);
         if (stoppedSessions.has(sessionId)) return;
         if (changed) finalizeEnrichedLead(lead, sessionId);
+        const limits = getQueueLimits();
         if (!lead.mobilePhone) {
           enqueuePhoneRescue(item, lead);
-        } else if ((!lead.email || !lead.instagram) && socialEnrichQueue.length < MAX_SOCIAL_QUEUE) {
+        } else if ((!lead.email || !lead.instagram) && socialEnrichQueue.length < limits.maxSocial) {
           socialEnrichQueue.push(item);
           pumpSocialQueue();
         }
@@ -675,10 +715,11 @@ function pumpPhoneRescueQueue() {
           }
         }
         if (!stoppedSessions.has(sessionId)) {
-          if (lead.website && (!lead.email || !lead.instagram || !lead.facebook) && websiteQueue.length < MAX_WEB_QUEUE) {
+          const limits = getQueueLimits();
+          if (lead.website && (!lead.email || !lead.instagram || !lead.facebook) && websiteQueue.length < limits.maxWeb) {
             websiteQueue.push(item);
             pumpWebsiteQueue();
-          } else if ((!lead.email || !lead.instagram || !lead.facebook) && socialEnrichQueue.length < MAX_SOCIAL_QUEUE) {
+          } else if ((!lead.email || !lead.instagram || !lead.facebook) && socialEnrichQueue.length < limits.maxSocial) {
             socialEnrichQueue.push(item);
             pumpSocialQueue();
           }
@@ -686,16 +727,18 @@ function pumpPhoneRescueQueue() {
       } catch (_) {} finally {
         activeRescueWorkers--;
         pumpPhoneRescueQueue();
-        if (zeroPhoneRescueQueue.length === 0 && phoneRescueQueue.length < 150) pumpSocialQueue();
+        const limits = getQueueLimits();
+        if (zeroPhoneRescueQueue.length === 0 && phoneRescueQueue.length < Math.min(150, limits.maxUpgradePhone)) pumpSocialQueue();
       }
     })();
   }
 }
 
 function pumpSocialQueue() {
-  if (zeroPhoneRescueQueue.length > 400) return;
+  const limits = getQueueLimits();
+  if (zeroPhoneRescueQueue.length > limits.socialDeferZeroThreshold) return;
   const { maxSocial } = getWorkerLimits();
-  const limit = phoneRescueQueue.length > 100 ? Math.min(4, maxSocial) : maxSocial;
+  const limit = phoneRescueQueue.length > 80 ? Math.min(2, maxSocial) : maxSocial;
   while (activeSocialWorkers < limit && socialEnrichQueue.length > 0) {
     const item = socialEnrichQueue.shift();
     if (!item || stoppedSessions.has(item.sessionId)) continue;
@@ -731,17 +774,19 @@ function pumpSocialQueue() {
 
 function queueLeadEnrichment(lead, sessionId, country = 'IN') {
   if (!lead || stoppedSessions.has(sessionId)) return;
+  const limits = getQueueLimits();
+  const hasAnyPhone = Boolean(lead.phone || lead.mobilePhone || lead.landlinePhone);
   const needsWeb = lead.website && (!lead.email || !lead.mobilePhone || !lead.instagram || !lead.facebook || !lead.linkedin || !lead.whatsappLink);
-  if (needsWeb && websiteQueue.length < MAX_WEB_QUEUE) {
+  if (needsWeb && websiteQueue.length < limits.maxWeb) {
     websiteQueue.push({ lead, sessionId, country });
     pumpWebsiteQueue();
     return;
   }
-  if (!lead.mobilePhone || (!lead.phone && !lead.landlinePhone)) {
+  if (!hasAnyPhone || !lead.mobilePhone) {
     enqueuePhoneRescue({ lead, sessionId, country }, lead);
     return;
   }
-  if ((!lead.email || !lead.instagram || !lead.facebook) && socialEnrichQueue.length < MAX_SOCIAL_QUEUE) {
+  if ((!lead.email || !lead.instagram || !lead.facebook) && socialEnrichQueue.length < limits.maxSocial) {
     socialEnrichQueue.push({ lead, sessionId, country });
     pumpSocialQueue();
   }
@@ -765,6 +810,7 @@ async function drainPhoneRescue(sessionId, timeoutMs = 18000) {
 }
 
 async function enrichBatchLeads(ids = [], sessionId = null) {
+  const limits = getQueueLimits();
   const idList = Array.isArray(ids) ? ids.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 250) : [];
   let queuedWeb = 0;
   let queuedHunt = 0;
@@ -773,13 +819,13 @@ async function enrichBatchLeads(ids = [], sessionId = null) {
     if (!lead) continue;
     const country = lead.country || 'IN';
     const sid = lead.sessionId || sessionId || null;
-    if (lead.website) {
+    if (lead.website && websiteQueue.length < limits.maxWeb) {
       websiteQueue.push({ lead, sessionId: sid, country });
       queuedWeb++;
-    } else if (!lead.mobilePhone) {
+    } else if (!lead.mobilePhone && phoneRescueQueue.length < limits.maxUpgradePhone) {
       phoneRescueQueue.push({ lead, sessionId: sid, country });
       queuedHunt++;
-    } else if (socialEnrichQueue.length < 3000) {
+    } else if (socialEnrichQueue.length < limits.maxSocial) {
       socialEnrichQueue.push({ lead, sessionId: sid, country });
       queuedHunt++;
     }
@@ -800,5 +846,6 @@ module.exports = {
   drainSessionEnrichment,
   abortSessionEnrichment,
   enrichBatchLeads,
-  getEnricherStats
+  getEnricherStats,
+  getQueueLimits
 };
