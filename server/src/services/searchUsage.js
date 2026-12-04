@@ -204,9 +204,10 @@ function reserve(user, { edition = 'client', idempotencyKey = '', deviceMeta = n
       }
       db.prepare(`UPDATE search_allowances SET ${field}=?, updated_at=? WHERE user_id=?`).run(remaining - 1, now, userId);
       try {
-        const authMod = require('../auth');
+        const authPath = require.resolve('../auth');
+        const authMod = require.cache[authPath]?.exports;
         const userField = lane === 'master' ? 'masterSampleSearchesRemaining' : 'clientSearchesRemaining';
-        if (typeof authMod.updateUser === 'function') {
+        if (typeof authMod?.updateUser === 'function') {
           authMod.updateUser(userId, { [userField]: remaining - 1 });
         }
       } catch (_) {}
@@ -237,8 +238,9 @@ function reserve(user, { edition = 'client', idempotencyKey = '', deviceMeta = n
       }
       db.prepare('UPDATE plan_quotas SET remaining_scrapes=?, updated_at=? WHERE user_id=?').run(remaining - 1, now, userId);
       try {
-        const authMod = require('../auth');
-        if (typeof authMod.updateUser === 'function') {
+        const authPath = require.resolve('../auth');
+        const authMod = require.cache[authPath]?.exports;
+        if (typeof authMod?.updateUser === 'function') {
           authMod.updateUser(userId, { scrapesRemaining: remaining - 1 });
         }
       } catch (_) {}
