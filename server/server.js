@@ -727,22 +727,9 @@ const handleStartScrape = async (req, res) => {
 
     const usageUserId = requesterId(req);
     const usageUser = req.user || (usageUserId ? auth.ensurePlanState(usageUserId) : null);
-    if ((!usageUser || usageUser.isLocalDev) && searchUsage.isStrictQuotaActive?.()) {
+    const isProdStrict = process.env.NODE_ENV === 'production' || Boolean(process.env.RAILWAY_ENVIRONMENT) || process.env.ENFORCE_LOCAL_QUOTA === '1' || process.env.ENFORCE_LOCAL_AUTH === '1';
+    if (!usageUser || (usageUser.isLocalDev && isProdStrict && searchUsage.isStrictQuotaActive?.())) {
       return res.status(401).json({ ok: false, error: 'Authentication required to start a scrape.', reason: 'unauthenticated' });
-    }
-    if (!hasAdminRole(req) && !usageUser?.isLocalDev && usageUserId) {
-      const runningForUser = orchestrator.findActiveSessionForUser?.(usageUserId);
-      if (runningForUser && runningForUser.id !== lastRunSid) {
-        return res.status(409).json({
-          ok: false,
-          error: `Only one active scrape per account is allowed at a time ("${runningForUser.query} · ${runningForUser.location}" is still running). Stop or finish it first.`,
-          reason: 'active_scrape_in_progress',
-          activeSessionId: runningForUser.id,
-          folderId: runningForUser.folderId || '',
-          query: runningForUser.query,
-          location: runningForUser.location
-        });
-      }
     }
     const resumeSid = String(resumeSessionId || '').trim();
     const resumeRequested = Boolean(resumeSid || resumeFolderId);
@@ -987,7 +974,8 @@ app.post('/api/scrape/resume', async (req, res) => {
     }
     const usageUserId = requesterId(req);
     const usageUser = req.user || (usageUserId ? auth.ensurePlanState(usageUserId) : null);
-    if ((!usageUser || usageUser.isLocalDev) && searchUsage.isStrictQuotaActive?.()) {
+    const isProdStrict = process.env.NODE_ENV === 'production' || Boolean(process.env.RAILWAY_ENVIRONMENT) || process.env.ENFORCE_LOCAL_QUOTA === '1' || process.env.ENFORCE_LOCAL_AUTH === '1';
+    if (!usageUser || (usageUser.isLocalDev && isProdStrict && searchUsage.isStrictQuotaActive?.())) {
       return res.status(401).json({ ok: false, error: 'Authentication required to start a scrape.', reason: 'unauthenticated' });
     }
     if (!hasAdminRole(req) && !usageUser?.isLocalDev && usageUserId) {

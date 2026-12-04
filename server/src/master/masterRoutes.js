@@ -222,7 +222,8 @@ function registerMasterRoutes(app, orchestrator) {
           });
         }
       }
-      if ((!req.user || req.user.isLocalDev) && searchUsage.isStrictQuotaActive?.()) {
+      const isProdStrict = process.env.NODE_ENV === 'production' || Boolean(process.env.RAILWAY_ENVIRONMENT) || process.env.ENFORCE_LOCAL_QUOTA === '1' || process.env.ENFORCE_LOCAL_AUTH === '1';
+      if (!req.user || (req.user.isLocalDev && isProdStrict && searchUsage.isStrictQuotaActive?.())) {
         return res.status(401).json({ ok: false, error: 'Authentication required for Master execution.', reason: 'unauthenticated', upgradeRequired: true });
       }
       if (req.user) {

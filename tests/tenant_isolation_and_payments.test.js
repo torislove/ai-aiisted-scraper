@@ -122,14 +122,16 @@ async function main() {
     assert.strictEqual(res.trial, false);
     assert.strictEqual(res.remaining, 39);
 
-    // 3. Dev server bypasses quota/popups cleanly while production always enforces strict quota + gateways
+    // 3. Dev user (isLocalDev/admin) bypasses quota cleanly while production always enforces strict quota + gateways
     const prevQuota = process.env.ENFORCE_LOCAL_QUOTA;
     const prevEnv = process.env.NODE_ENV;
+    process.env.ENFORCE_LOCAL_QUOTA = '0';
+    assert.strictEqual(searchUsage.isStrictQuotaActive(), false, 'Explicit ENFORCE_LOCAL_QUOTA=0 disables strict quota');
     delete process.env.ENFORCE_LOCAL_QUOTA;
-    process.env.NODE_ENV = 'development';
-    assert.strictEqual(searchUsage.isStrictQuotaActive(), false, 'Dev server must not enforce quota by default');
     process.env.NODE_ENV = 'production';
     assert.strictEqual(searchUsage.isStrictQuotaActive(), true, 'Production must strictly enforce quota & payment gateways');
+    const devRes = searchUsage.reserve({ id: 'local_dev_owner', role: 'admin', plan: 'premium_server', isLocalDev: true }, { edition: 'client', idempotencyKey: `dev_${Date.now()}` });
+    assert.strictEqual(devRes.trial, false, 'Local dev admin/unlimited user must never hit trial limits');
     if (prevQuota !== undefined) process.env.ENFORCE_LOCAL_QUOTA = prevQuota;
     if (prevEnv !== undefined) process.env.NODE_ENV = prevEnv; else delete process.env.NODE_ENV;
 

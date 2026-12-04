@@ -128,7 +128,12 @@ function isStrictQuotaActive() {
   if (process.env.NODE_ENV === 'production' || process.env.RAILWAY_ENVIRONMENT || process.env.ENFORCE_LOCAL_QUOTA === '1') {
     return true;
   }
-  return false;
+  try {
+    const siteConfigStore = require('./siteConfigStore');
+    return siteConfigStore.getSiteConfig()?.pricing?.strictQuotaMode !== false;
+  } catch (_) {
+    return true;
+  }
 }
 
 const PAID_PLANS = new Set(Object.keys(PAID_PLAN_SPECS));
