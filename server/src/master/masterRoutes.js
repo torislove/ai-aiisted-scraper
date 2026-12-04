@@ -208,7 +208,7 @@ function registerMasterRoutes(app, orchestrator) {
         const active = orchestrator.getActiveSession(lastMasterSid);
         return res.json({ ok: true, isMaster: true, sessionId: active.id, runId: active.id, folderId: resumeFolder?.id || '', status: 'running', duplicate: true, totalZones: active.totalSteps, completedZones: active.completedSteps });
       }
-      if (!req.user && searchUsage.isStrictQuotaActive?.()) {
+      if ((!req.user || req.user.isLocalDev) && searchUsage.isStrictQuotaActive?.()) {
         return res.status(401).json({ ok: false, error: 'Authentication required for Master execution.', reason: 'unauthenticated', upgradeRequired: true });
       }
       if (req.user) {

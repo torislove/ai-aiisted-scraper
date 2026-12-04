@@ -29,26 +29,11 @@ const memoryCache = new Map();
 const inFlight = new Map();
 
 function loadDiskCache() {
-  try {
-    if (!fs.existsSync(CACHE_FILE)) return;
-    const raw = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'));
-    if (raw && typeof raw === 'object') {
-      for (const [k, v] of Object.entries(raw)) {
-        if (v && v.cacheVersion === GEO_CACHE_VERSION && Array.isArray(v.smartZones) && v.smartZones.length > 0) {
-          memoryCache.set(k, v);
-        }
-      }
-    }
-  } catch (_) { }
+  // Zone disk caching disabled: always compute or use verified live topology without stale geo_cache.json
 }
 
 function saveDiskCache() {
-  try {
-    if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
-    const obj = {};
-    for (const [k, v] of memoryCache.entries()) obj[k] = v;
-    fs.writeFileSync(CACHE_FILE, JSON.stringify(obj), 'utf8');
-  } catch (_) { }
+  // No-op: never persist stale geo_cache.json
 }
 
 loadDiskCache();
@@ -175,7 +160,7 @@ async function resolveDynamicCity(
     const p5Stored = storedCount < 45 ? findPlaceCoords5(cleanCity, cc) : null;
     const isSparseStored = storedCount < 45 && (
       (p5Stored && Number(p5Stored.pop || 0) >= 150000) ||
-      (storedEntry.source === 'places5_atlas' && storedCount <= 30)
+      ((storedEntry.source === 'places5_atlas' || storedEntry.source === 'atlas') && storedCount <= 40)
     );
     const storedDistKm = validPin && storedEntry?.center
       ? Math.hypot((storedEntry.center.lat - validPin.lat) * 111, (storedEntry.center.lng - validPin.lng) * 111 * Math.cos((validPin.lat * Math.PI) / 180))

@@ -39,26 +39,12 @@ const COUNTRY_NAMES = {
 
 let diskCache = null;
 function loadCache() {
-  if (diskCache) return diskCache;
-  try {
-    if (fs.existsSync(CACHE_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'));
-      if (parsed && parsed.version === 3 && parsed.entries) {
-        diskCache = parsed;
-        return diskCache;
-      }
-    }
-  } catch (_) { }
-  diskCache = { version: 3, entries: {} };
+  diskCache = { version: 4, entries: {} };
   return diskCache;
 }
 
 function saveCache() {
-  try {
-    const dir = path.dirname(CACHE_FILE);
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(CACHE_FILE, JSON.stringify(diskCache, null, 2), 'utf8');
-  } catch (_) { }
+  // No-op: never persist stale master_geo_cache.json
 }
 
 const normKey = (v) => String(v || '')

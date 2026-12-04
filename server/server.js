@@ -119,7 +119,6 @@ const LOCAL_DEV_USER = Object.freeze({
 
 function isLocalDevBypass(req) {
   return process.env.NODE_ENV !== 'production'
-    && process.env.ENFORCE_LOCAL_QUOTA === '0'
     && process.env.ENFORCE_LOCAL_AUTH !== '1'
     && isRealLoopback(req);
 }
@@ -146,7 +145,8 @@ function requireAuth(req, res, next) {
       }
       return res.status(401).json({ ok: false, success: false, message: 'User not found' });
     }
-    req.user = localBypass ? { ...user, role: 'admin', plan: 'premium_server', isLocalDev: true } : user;
+    const allowDevUnlimited = localBypass && process.env.ENFORCE_LOCAL_QUOTA === '0';
+    req.user = allowDevUnlimited ? { ...user, role: 'admin', plan: 'premium_server', isLocalDev: true } : user;
     return next();
   }
 
@@ -685,7 +685,7 @@ const handleStartScrape = async (req, res) => {
 
     const usageUserId = requesterId(req);
     const usageUser = req.user || (usageUserId ? auth.ensurePlanState(usageUserId) : null);
-    if (!usageUser && searchUsage.isStrictQuotaActive?.()) {
+    if ((!usageUser || usageUser.isLocalDev) && searchUsage.isStrictQuotaActive?.()) {
       return res.status(401).json({ ok: false, error: 'Authentication required to start a scrape.', reason: 'unauthenticated' });
     }
     const resumeSid = String(resumeSessionId || '').trim();
@@ -917,7 +917,7 @@ app.post('/api/scrape/resume', async (req, res) => {
     }
     const usageUserId = requesterId(req);
     const usageUser = req.user || (usageUserId ? auth.ensurePlanState(usageUserId) : null);
-    if (!usageUser && searchUsage.isStrictQuotaActive?.()) {
+    if ((!usageUser || usageUser.isLocalDev) && searchUsage.isStrictQuotaActive?.()) {
       return res.status(401).json({ ok: false, error: 'Authentication required to start a scrape.', reason: 'unauthenticated' });
     }
     const isResumeMaster = Boolean(f.isMaster);
