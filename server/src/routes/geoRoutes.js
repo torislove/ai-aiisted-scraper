@@ -7,6 +7,8 @@
 
 const geo = require('../geo');
 const { getCachedCity } = require('../geo/dynamicZones');
+const zoneTopologyStore = require('../geo/zoneTopologyStore');
+const { resolveTargetZones, prepareCategoryZoneDispatch } = require('../services/dispatchPlanner');
 const {
   PRIMARY_CODES,
   assertCountryEnabled,
@@ -46,6 +48,16 @@ function registerGeoRoutes(app) {
       }
 
       const resolved = await geo.resolveZonesAsync(city, country, { zoneMode, lockCountry: true });
+      if (req.query.onlyZones === '1' || req.query.onlyZones === 'true') {
+        return res.json({
+          ok: true,
+          cityName: resolved.cityName,
+          country: resolved.country,
+          totalZones: resolved.zones.length,
+          cached: Boolean(resolved.resolutionMeta?.cached),
+          zones: resolved.zones
+        });
+      }
       res.json({
         ok: true,
         cityName: resolved.cityName,
@@ -95,6 +107,55 @@ function registerGeoRoutes(app) {
     const resolved = await geo.resolveZonesAsync(city, country, { zoneMode: 'all' });
     res.json({ ok: true, ...resolved });
   });
+
+  app.get('/api/zones/lookup', async (req, res) => {
+    try {
+      const t0 = Date.now();
+      const location = String(req.query.q || req.query.location || req.query.city || '').trim();
+      const country = assertCountryEnabled(req.query.country || 'IN');
+      const scope = String(req.query.scope || 'auto').toLowerCase();
+      const zoneMode = String(req.query.zoneMode || 'all').toLowerCase() === 'smart' ? 'smart' : 'all';
+      const out = await resolveTargetZones({ location, country, scope, zoneMode });
+      res.json({ ok: true, resolvedInMs: Date.now() - t0, totalZones: out.zones.length, ...out });
+    } catch (err) {
+      res.status(err.statusCode || 400).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.get('/api/zones/tree', (req, res) => {
+    try {
+      const cc = req.query.country ? assertCountryEnabled(req.query.country) : '';
+      const items = zoneTopologyStore.listTerritoriesTree(cc);
+      res.json({ ok: true, country: cc || 'ALL', count: items.length, territories: items });
+    } catch (err) {
+      res.status(err.statusCode || 400).json({ ok: false, error: err.message });
+    }
+  });
+
+  const handleDispatchPrepare = async (req, res) => {
+    try {
+      const src = req.method === 'POST' ? (req.body || {}) : (req.query || {});
+      const subcats = Array.isArray(src.subcategories)
+        ? src.subcategories
+        : (typeof src.subcategories === 'string' && src.subcategories.trim()
+          ? src.subcategories.split(',').map((s) => s.trim()).filter(Boolean)
+          : []);
+      const out = await prepareCategoryZoneDispatch({
+        query: src.query || src.q || src.category || '',
+        subcategories: subcats,
+        location: src.location || src.city || '',
+        country: src.country || 'IN',
+        scope: src.scope || 'auto',
+        zoneMode: src.zoneMode || 'all',
+        maxZones: Number(src.maxZones || 0) || 0
+      });
+      res.json(out);
+    } catch (err) {
+      res.status(err.statusCode || 400).json({ ok: false, error: err.message });
+    }
+  };
+  app.get('/api/dispatch/prepare', handleDispatchPrepare);
+  app.post('/api/dispatch/prepare', handleDispatchPrepare);
 }
 
 module.exports = { registerGeoRoutes, COUNTRY_CITIES };

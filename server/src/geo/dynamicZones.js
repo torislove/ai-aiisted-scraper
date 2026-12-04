@@ -17,6 +17,7 @@ const { findPlaceCoords5, getPlacesInBbox5 } = require('./places5Index');
 const { fetchQleverOsmZones, fetchOverpassWards, fetchWikipediaPlaces } = require('./externalHarvesters');
 const { buildCityZonePlan } = require('./coveragePlanner');
 const { COUNTRY_CENTROIDS } = require('./worldCountries');
+const zoneTopologyStore = require('./zoneTopologyStore');
 
 const DB_DIR = process.env.STORAGE_ROOT
   ? require('path').resolve(process.env.STORAGE_ROOT, 'db')
@@ -143,6 +144,12 @@ async function resolveDynamicCity(
   }
 
   const key = cacheKey(cleanCity, cc);
+  const putMemory = (entryObj) => {
+    if (memoryCache.has(key)) memoryCache.delete(key);
+    if (memoryCache.size >= 100) memoryCache.delete(memoryCache.keys().next().value);
+    memoryCache.set(key, entryObj);
+  };
+
   if (memoryCache.has(key)) {
     const cachedEntry = memoryCache.get(key);
     const cachedDistKm = validPin && cachedEntry?.center
@@ -150,6 +157,19 @@ async function resolveDynamicCity(
       : 0;
     if (!validPin || cachedDistKm <= 50) {
       const entry = mergeCuratedIntoEntry(cachedEntry, curatedCity);
+      return formatModeResult(entry, zoneMode, true);
+    }
+  }
+
+  // Persistent SQLite / bundled Gzip Atlas check (<3ms across localhost & Railway deploys)
+  const storedEntry = zoneTopologyStore.getTerritory({ scope: 'city', country: cc, name: cleanCity });
+  if (storedEntry && Array.isArray(storedEntry.allZones) && storedEntry.allZones.length > 0) {
+    const storedDistKm = validPin && storedEntry?.center
+      ? Math.hypot((storedEntry.center.lat - validPin.lat) * 111, (storedEntry.center.lng - validPin.lng) * 111 * Math.cos((validPin.lat * Math.PI) / 180))
+      : 0;
+    if (!validPin || storedDistKm <= 50) {
+      const entry = mergeCuratedIntoEntry(storedEntry, curatedCity);
+      putMemory(entry);
       return formatModeResult(entry, zoneMode, true);
     }
   }
@@ -284,10 +304,26 @@ async function resolveDynamicCity(
 
     mergeCuratedIntoEntry(entry, curatedCity);
 
-    // Cache permanently if QLever resolved places OR non-OSM fallback is strong (don't freeze 0-QLever transient failures)
-    if (entry.allZones.length >= 2 && (qlever.length > 0 || !boundary)) {
-      memoryCache.set(key, entry);
+    // Persist into SQLite topology store + bounded memory LRU when strong (>=2 zones with QLever or offline places)
+    if (entry.allZones.length >= 2 && (qlever.length > 0 || !boundary || entry.allZones.length >= 4)) {
+      putMemory(entry);
       saveDiskCache();
+      try {
+        zoneTopologyStore.saveTerritory({
+          scope: 'city',
+          country: cc,
+          name: entry.cityName || cleanCity,
+          stateName: entry.state || '',
+          tier: entry.tier,
+          center: entry.center,
+          bounds: entry.bounds,
+          counts: entry.resolutionMeta?.counts || {},
+          resolutionMeta: entry.resolutionMeta,
+          zones: entry.allZones,
+          smartZones: entry.smartZones,
+          source: qlever.length > 0 ? 'qlever_osm' : 'offline_places'
+        });
+      } catch (_) {}
     }
     return entry;
   })();
@@ -303,14 +339,23 @@ async function resolveDynamicCity(
 
 function getCachedCity(location, countryCode, zoneMode = 'all') {
   const key = cacheKey(location, countryCode);
-  const entry = memoryCache.get(key);
+  let entry = memoryCache.get(key);
+  if (!entry) {
+    const cc = String(countryCode || 'IN').toUpperCase();
+    entry = zoneTopologyStore.getTerritory({ scope: 'city', country: cc, name: location });
+    if (entry) {
+      if (memoryCache.size >= 100) memoryCache.delete(memoryCache.keys().next().value);
+      memoryCache.set(key, entry);
+    }
+  }
   return entry ? formatModeResult(entry, zoneMode, true) : null;
 }
 
 function clearDynamicZoneCache() {
   memoryCache.clear();
   inFlight.clear();
-  for (const fname of ['geo_cache.json', 'master_geo_cache.json']) {
+  try { zoneTopologyStore.closeZoneTopologyStore(); } catch (_) {}
+  for (const fname of ['geo_cache.json', 'master_geo_cache.json', 'zones_topology.sqlite']) {
     try {
       const f = path.join(DB_DIR, fname);
       if (fs.existsSync(f)) fs.unlinkSync(f);

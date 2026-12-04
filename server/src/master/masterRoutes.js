@@ -129,7 +129,21 @@ function registerMasterRoutes(app, orchestrator) {
       const location = String(req.query.location || req.query.city || '').trim();
       const cc = assertCountryEnabled(req.query.country || 'IN');
       const maxStateDistricts = req.query.maxDistricts ? Math.min(100, Math.max(1, Number(req.query.maxDistricts))) : 0;
-      const out = await resolveMasterTerritoryAsync(location, cc, { maxStateDistricts });
+      const instantStateFast = req.query.instant !== '0';
+      const out = await resolveMasterTerritoryAsync(location, cc, { maxStateDistricts, instantStateFast });
+      if (out?.ok && (req.query.onlyZones === '1' || req.query.onlyZones === 'true')) {
+        return res.json({
+          ok: true,
+          scope: out.scope,
+          country: cc,
+          locationName: out.locationName,
+          stateName: out.stateName,
+          totalZones: out.zones?.length || 0,
+          cached: Boolean(out.cached),
+          progressiveHydrating: Boolean(out.progressiveHydrating),
+          zones: out.zones || []
+        });
+      }
       res.status(out.ok ? 200 : 400).json(out);
     } catch (err) {
       res.status(err.statusCode || 400).json({ ok: false, error: err.message });

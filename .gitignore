@@ -18,11 +18,14 @@ desktop/out/
 firebase-debug.log*
 
 # scraped data and local databases (never publish customer leads)
-server/data/
+server/data/*
 server/db/
 /data/
 /db/
 !server/db/india_villages.json
+!server/data/atlas/
+!server/data/atlas/**
+server/data/settings.json
 # Shared data directory containing sovereign places, countries, and taxonomies
 !shared/data/
 !shared/data/**

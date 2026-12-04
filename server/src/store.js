@@ -38,6 +38,7 @@ function getMaxHotLeads() {
   const memMb = Number(process.env.MEMORY_LIMIT_MB || 0);
   if (memMb > 0 && memMb <= 820) return 400;
   if (memMb > 0 && memMb <= 1600) return 800;
+  if (process.env.LOCAL_TURBO_RAM === '1' && !process.env.RAILWAY_ENVIRONMENT && process.env.NODE_ENV !== 'production') return 5000;
   return 1500;
 }
 

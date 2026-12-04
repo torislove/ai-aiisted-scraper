@@ -14,6 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const { MASTER_ADMIN_PACK, getCountryAdminLabels, findParentTerritoryForCity } = require('./adminRegistry');
 const { resolveDynamicCity } = require('../geo/dynamicZones');
+const zoneTopologyStore = require('../geo/zoneTopologyStore');
 const { COUNTRY_CENTROIDS } = require('../geo/worldCountries');
 const { fetchNominatimAdmin, fetchDistrictBoundary, fetchQleverSubdivisions, resolveCoordsForPlaces } = require('./masterOsmFetcher');
 const { haversineKm, isPointInGeoJson } = require('../geo/osmPolygon');
@@ -745,7 +746,250 @@ async function buildDistrictPlan(districtMeta, cc, labels) {
   };
 }
 
-async function resolveMasterTerritoryAsync(rawLocation, countryCode = 'IN', { maxStateDistricts = 0 } = {}) {
+const _hydratingStates = new Set();
+
+function buildInstantStateWave0({ stateName, districtNames = [], cc = 'IN', labels = null } = {}) {
+  const effLabels = labels || getCountryAdminLabels(cc);
+  const districtsOut = [];
+  const allZones = [];
+  const seenKeys = new Set();
+
+  const pushUniqueZone = (z, targetArr) => {
+    const key = `${normKey(z.name)}|${Number(z.lat).toFixed(3)}|${Number(z.lng).toFixed(3)}`;
+    if (!z.name || !Number.isFinite(Number(z.lat)) || !Number.isFinite(Number(z.lng)) || seenKeys.has(key)) return;
+    seenKeys.add(key);
+    targetArr.push(z);
+    allZones.push(z);
+  };
+
+  for (const dName of districtNames) {
+    const staticDist = findStaticDistrict(dName, cc, { strict: false });
+    const hqCity = staticDist?.hq || dName.replace(/\b(District|County|Region|Emirate|Landkreis|Borough)\b/gi, '').trim() || dName;
+    const p5Center = staticDist?.center || findPlaceCoords5(stateName ? `${hqCity}, ${stateName}` : hqCity, cc) || findPlaceCoords5(dName, cc);
+    const inPin = cc === 'IN' ? lookupIndiaPin(hqCity) : null;
+    const center = p5Center?.lat
+      ? { lat: Number(p5Center.lat), lng: Number(p5Center.lng) }
+      : (inPin?.lat ? { lat: Number(inPin.lat), lng: Number(inPin.lng) } : (COUNTRY_CENTROIDS[cc] || { lat: 20.5937, lng: 78.9629 }));
+
+    const dZones = [];
+    // Include pre-stored HQ / hub city wards from SQLite or bundled Atlas (<1ms)
+    const cityHit = zoneTopologyStore.getTerritory({ scope: 'city', country: cc, name: hqCity });
+    if (cityHit && Array.isArray(cityHit.allZones)) {
+      for (const cz of cityHit.allZones) {
+        pushUniqueZone({
+          name: `${cz.name} (${hqCity})`,
+          rawUnitName: cz.name,
+          lat: cz.lat,
+          lng: cz.lng,
+          radiusKm: cz.radiusKm || 2.5,
+          stage: 'hq_wards',
+          stageLabel: effLabels.stageNames?.hq || 'Headquarters Wards',
+          districtName: dName,
+          stateName,
+          searchLocation: `${cz.name}, ${hqCity}, ${stateName}`,
+          priority: 1
+        }, dZones);
+      }
+    }
+    if (dZones.length === 0) {
+      pushUniqueZone({
+        name: `${hqCity} (HQ)`,
+        rawUnitName: hqCity,
+        lat: center.lat,
+        lng: center.lng,
+        radiusKm: 4.0,
+        stage: 'hq_wards',
+        stageLabel: effLabels.stageNames?.hq || 'Headquarters Wards',
+        districtName: dName,
+        stateName,
+        searchLocation: `${hqCity}, ${stateName}`,
+        priority: 1
+      }, dZones);
+    }
+
+    // Add offline towns & mandals from bundled packs + places5 without blocking on network
+    const townNames = Array.isArray(staticDist?.towns) ? staticDist.towns : [];
+    const p5Towns = getDistrictTownsFromPlaces5(dName, stateName, cc, center, 45) || [];
+    const extraIn = cc === 'IN' ? getDistrictSettlementsFromIndiaExtras(dName, stateName, center) : { towns: [], mandals: [] };
+    for (const t of [...townNames.map((n) => ({ name: n })), ...p5Towns, ...(extraIn?.towns || [])]) {
+      const tName = typeof t === 'string' ? t : t.name;
+      if (!tName) continue;
+      const pt = (Number.isFinite(Number(t.lat)) && Number.isFinite(Number(t.lng)))
+        ? { lat: Number(t.lat), lng: Number(t.lng) }
+        : findPlaceCoords5(stateName ? `${tName}, ${stateName}` : tName, cc);
+      if (!pt) continue;
+      pushUniqueZone({
+        name: `${tName} (Town)`,
+        rawUnitName: tName,
+        lat: Number(pt.lat),
+        lng: Number(pt.lng),
+        radiusKm: 4.5,
+        stage: 'towns',
+        stageLabel: effLabels.stageNames?.towns || 'Towns & Municipalities',
+        districtName: dName,
+        stateName,
+        searchLocation: `${tName}, ${dName}, ${stateName}`,
+        priority: 2
+      }, dZones);
+    }
+    for (const m of [...(staticDist?.mandals || []), ...(extraIn?.mandals || []).map((x) => x.name)].slice(0, 24)) {
+      const pt = findPlaceCoords5(stateName ? `${m}, ${stateName}` : m, cc);
+      if (!pt) continue;
+      pushUniqueZone({
+        name: `${m} (${effLabels.level3.split('/')[0].trim()})`,
+        rawUnitName: m,
+        lat: Number(pt.lat),
+        lng: Number(pt.lng),
+        radiusKm: 6.0,
+        stage: 'mandals',
+        stageLabel: effLabels.stageNames?.mandals || effLabels.level3,
+        districtName: dName,
+        stateName,
+        searchLocation: `${m}, ${dName}, ${stateName}`,
+        priority: 3
+      }, dZones);
+    }
+
+    districtsOut.push({
+      districtName: dName,
+      hqCity,
+      center,
+      counts: {
+        hqWards: dZones.filter((z) => z.stage === 'hq_wards').length,
+        towns: dZones.filter((z) => z.stage === 'towns').length,
+        mandals: dZones.filter((z) => z.stage === 'mandals').length,
+        villages: 0,
+        total: dZones.length
+      },
+      zones: dZones
+    });
+  }
+
+  const lats = allZones.map((z) => z.lat).filter(Number.isFinite);
+  const lngs = allZones.map((z) => z.lng).filter(Number.isFinite);
+  const firstCenter = districtsOut[0]?.center || COUNTRY_CENTROIDS[cc] || { lat: 20.5937, lng: 78.9629 };
+  return {
+    country: cc,
+    scope: 'state',
+    locationName: stateName,
+    stateName,
+    hqCity: districtsOut[0]?.hqCity || stateName,
+    labels: effLabels,
+    center: firstCenter,
+    bounds: {
+      minLat: lats.length ? Math.min(...lats) : firstCenter.lat - 1.5,
+      maxLat: lats.length ? Math.max(...lats) : firstCenter.lat + 1.5,
+      minLng: lngs.length ? Math.min(...lngs) : firstCenter.lng - 1.5,
+      maxLng: lngs.length ? Math.max(...lngs) : firstCenter.lng + 1.5
+    },
+    counts: {
+      districts: districtsOut.length,
+      hqWards: allZones.filter((z) => z.stage === 'hq_wards').length,
+      towns: allZones.filter((z) => z.stage === 'towns').length,
+      mandals: allZones.filter((z) => z.stage === 'mandals').length,
+      villages: 0,
+      total: allZones.length
+    },
+    districts: districtsOut.map((d) => ({
+      districtName: d.districtName,
+      hqCity: d.hqCity,
+      center: d.center,
+      counts: d.counts,
+      zones: d.zones
+    })),
+    zones: allZones,
+    progressiveHydrating: true
+  };
+}
+
+function scheduleBackgroundStateHydration(stateName, districtNames, cc, labels, fullCacheKey) {
+  const hKey = `${cc}:${slugLower(stateName)}`;
+  if (_hydratingStates.has(hKey) || !Array.isArray(districtNames) || districtNames.length === 0) return;
+  _hydratingStates.add(hKey);
+  setImmediate(async () => {
+    try {
+      const districtPlans = [];
+      for (let i = 0; i < districtNames.length; i += 2) {
+        const batch = districtNames.slice(i, i + 2);
+        const settled = await Promise.allSettled(batch.map(async (dName) => {
+          const v = await validateMasterLocationAsync(dName, cc);
+          const distMeta = v.ok ? v : { canonicalName: dName, districtName: dName, stateName, hqCity: dName.replace(/\b(District|County)\b/gi, '').trim() };
+          return buildDistrictPlan(distMeta, cc, labels);
+        }));
+        for (const s of settled) {
+          if (s.status === 'fulfilled' && s.value) districtPlans.push(s.value);
+        }
+      }
+      if (districtPlans.length === 0) return;
+      const seenStateZones = new Set();
+      for (const plan of districtPlans) {
+        plan.zones = plan.zones.filter((z) => {
+          const key = `${normKey(z.name)}|${Number(z.lat).toFixed(4)}|${Number(z.lng).toFixed(4)}`;
+          if (seenStateZones.has(key)) return false;
+          seenStateZones.add(key);
+          return true;
+        });
+        plan.counts = {
+          ...plan.counts,
+          hqWards: plan.zones.filter((z) => z.stage === 'hq_wards').length,
+          towns: plan.zones.filter((z) => z.stage === 'towns').length,
+          mandals: plan.zones.filter((z) => z.stage === 'mandals').length,
+          villages: plan.zones.filter((z) => z.stage === 'villages').length,
+          total: plan.zones.length
+        };
+      }
+      const allZones = districtPlans.flatMap((d) => d.zones);
+      const primary = districtPlans[0]?.center || { lat: 20.5937, lng: 78.9629 };
+      const fullPayload = {
+        country: cc,
+        scope: 'state',
+        locationName: stateName,
+        stateName,
+        hqCity: districtPlans[0]?.hqCity || stateName,
+        labels,
+        center: primary,
+        bounds: {
+          minLat: Math.min(...districtPlans.map((d) => d.bounds.minLat)),
+          maxLat: Math.max(...districtPlans.map((d) => d.bounds.maxLat)),
+          minLng: Math.min(...districtPlans.map((d) => d.bounds.minLng)),
+          maxLng: Math.max(...districtPlans.map((d) => d.bounds.maxLng))
+        },
+        counts: {
+          districts: districtPlans.length,
+          hqWards: districtPlans.reduce((s, d) => s + d.counts.hqWards, 0),
+          towns: districtPlans.reduce((s, d) => s + d.counts.towns, 0),
+          mandals: districtPlans.reduce((s, d) => s + d.counts.mandals, 0),
+          villages: districtPlans.reduce((s, d) => s + (d.counts.villages || 0), 0),
+          total: allZones.length
+        },
+        districts: districtPlans.map((d) => ({ districtName: d.districtName, hqCity: d.hqCity, center: d.center, counts: d.counts, zones: d.zones })),
+        zones: allZones,
+        progressiveHydrating: false
+      };
+      zoneTopologyStore.saveTerritory({
+        scope: 'state',
+        country: cc,
+        name: stateName,
+        stateName,
+        hqCity: fullPayload.hqCity,
+        center: fullPayload.center,
+        bounds: fullPayload.bounds,
+        counts: fullPayload.counts,
+        districts: fullPayload.districts,
+        zones: fullPayload.zones,
+        source: 'full_hydrated'
+      });
+      const cache = loadCache();
+      cache.entries[fullCacheKey] = { ts: Date.now(), data: fullPayload };
+      saveCache();
+    } catch (_) {
+    } finally {
+      _hydratingStates.delete(hKey);
+    }
+  });
+}
+
+async function resolveMasterTerritoryAsync(rawLocation, countryCode = 'IN', { maxStateDistricts = 0, instantStateFast = true } = {}) {
   const cc = String(countryCode || 'IN').toUpperCase();
   const labels = getCountryAdminLabels(cc);
   const validation = await validateMasterLocationAsync(rawLocation, cc);
@@ -753,10 +997,33 @@ async function resolveMasterTerritoryAsync(rawLocation, countryCode = 'IN', { ma
     return { ok: false, code: validation.code, error: validation.error, suggestions: validation.suggestions, labels };
   }
 
+  const cacheKey = `v12:${cc}:${validation.scope}:${slugLower(validation.canonicalName)}`;
+  // Persistent SQLite / Bundled Atlas lookup (<3ms, 0 HTTP)
+  const storedHit = zoneTopologyStore.getTerritory({ scope: validation.scope, country: cc, name: validation.canonicalName });
+  if (storedHit && Array.isArray(storedHit.allZones) && storedHit.allZones.length > 0) {
+    if (validation.scope !== 'state' || maxStateDistricts === 0 || (storedHit.districts?.length || 0) <= maxStateDistricts) {
+      return {
+        ok: true,
+        country: cc,
+        scope: validation.scope,
+        locationName: storedHit.locationName || validation.canonicalName,
+        stateName: storedHit.stateName || validation.stateName || '',
+        hqCity: storedHit.hqCity || validation.hqCity || '',
+        labels,
+        center: storedHit.center,
+        bounds: storedHit.bounds,
+        counts: storedHit.counts,
+        districts: storedHit.districts || [],
+        zones: storedHit.allZones,
+        cached: true,
+        progressiveHydrating: storedHit.source === 'wave0_instant'
+      };
+    }
+  }
+
   const cache = loadCache();
   // Bump when the subdivision algorithm changes so a 7-day disk cache can never
   // keep serving fake pins or truncated territories after a deploy.
-  const cacheKey = `v12:${cc}:${validation.scope}:${slugLower(validation.canonicalName)}`;
   const cached = cache.entries[cacheKey];
   if (cached && cached.ts && Date.now() - cached.ts < 7 * 86400 * 1000 && cached.data?.zones?.length > 0) {
     return { ok: true, ...cached.data, cached: true };
@@ -790,13 +1057,38 @@ async function resolveMasterTerritoryAsync(rawLocation, countryCode = 'IN', { ma
       districtNames = p5St?.districts?.length ? p5St.districts : [`${validation.stateName} Central`];
     }
     const targetDistricts = maxStateDistricts > 0 ? districtNames.slice(0, maxStateDistricts) : districtNames;
-    const planPromises = targetDistricts.map(async (dName) => {
-      const v = await validateMasterLocationAsync(dName, cc);
-      const distMeta = v.ok ? v : { canonicalName: dName, districtName: dName, stateName: validation.stateName, hqCity: dName.replace(/\b(District|County)\b/gi, '').trim() };
-      return buildDistrictPlan(distMeta, cc, labels);
-    });
-    const settled = await Promise.allSettled(planPromises);
-    const districtPlans = settled.filter((s) => s.status === 'fulfilled' && s.value).map((s) => s.value);
+    if (instantStateFast !== false && targetDistricts.length > 3) {
+      const wave0 = buildInstantStateWave0({ stateName: validation.stateName, districtNames: targetDistricts, cc, labels });
+      try {
+        zoneTopologyStore.saveTerritory({
+          scope: 'state',
+          country: cc,
+          name: validation.stateName,
+          stateName: validation.stateName,
+          hqCity: wave0.hqCity,
+          center: wave0.center,
+          bounds: wave0.bounds,
+          counts: wave0.counts,
+          districts: wave0.districts.map((d) => ({ districtName: d.districtName, hqCity: d.hqCity, center: d.center, counts: d.counts })),
+          zones: wave0.zones,
+          source: 'wave0_instant'
+        });
+      } catch (_) {}
+      scheduleBackgroundStateHydration(validation.stateName, targetDistricts, cc, labels, cacheKey);
+      return { ok: true, ...wave0, cached: false };
+    }
+    const districtPlans = [];
+    for (let i = 0; i < targetDistricts.length; i += 3) {
+      const batch = targetDistricts.slice(i, i + 3);
+      const settled = await Promise.allSettled(batch.map(async (dName) => {
+        const v = await validateMasterLocationAsync(dName, cc);
+        const distMeta = v.ok ? v : { canonicalName: dName, districtName: dName, stateName: validation.stateName, hqCity: dName.replace(/\b(District|County)\b/gi, '').trim() };
+        return buildDistrictPlan(distMeta, cc, labels);
+      }));
+      for (const s of settled) {
+        if (s.status === 'fulfilled' && s.value) districtPlans.push(s.value);
+      }
+    }
     // Capital/metro districts overlap satellite districts (e.g. Greater Sydney and
     // Parramatta both emit the same ward). Dedupe across the whole state, not only
     // inside one district, or the sweep pays to query and enrich the same pin twice.
@@ -854,6 +1146,22 @@ async function resolveMasterTerritoryAsync(rawLocation, countryCode = 'IN', { ma
     };
   }
 
+  try {
+    zoneTopologyStore.saveTerritory({
+      scope: payload.scope,
+      country: cc,
+      name: payload.locationName || validation.canonicalName,
+      stateName: payload.stateName || '',
+      districtName: payload.scope === 'district' ? (payload.locationName || '') : '',
+      hqCity: payload.hqCity || '',
+      center: payload.center,
+      bounds: payload.bounds,
+      counts: payload.counts,
+      districts: (payload.districts || []).map((d) => ({ districtName: d.districtName, hqCity: d.hqCity, center: d.center, counts: d.counts })),
+      zones: payload.zones || [],
+      source: 'full_hydrated'
+    });
+  } catch (_) {}
   cache.entries[cacheKey] = { ts: Date.now(), data: payload };
   saveCache();
   return { ok: true, ...payload, cached: false };
@@ -862,5 +1170,6 @@ async function resolveMasterTerritoryAsync(rawLocation, countryCode = 'IN', { ma
 module.exports = {
   validateMasterLocationAsync,
   suggestMasterLocations,
-  resolveMasterTerritoryAsync
+  resolveMasterTerritoryAsync,
+  buildInstantStateWave0
 };

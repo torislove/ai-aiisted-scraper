@@ -47,7 +47,7 @@ async function waitForPort(port, timeoutMs = 20000) {
 const os = require('os');
 const UV_POOL = String(Math.min(16, Math.max(4, (os.cpus()?.length || 4))));
 
-function startNode(name, cwd, args, autoRestart = true, portToEnsure = null) {
+function startNode(name, cwd, args, autoRestart = true, portToEnsure = null, extraEnv = {}) {
   const launch = async () => {
     if (shuttingDown) return null;
     if (portToEnsure) {
@@ -59,7 +59,7 @@ function startNode(name, cwd, args, autoRestart = true, portToEnsure = null) {
       stdio: 'inherit',
       shell: false,
       windowsHide: true,
-      env: { ...process.env, FORCE_COLOR: '1', UV_THREADPOOL_SIZE: UV_POOL }
+      env: { ...process.env, FORCE_COLOR: '1', UV_THREADPOOL_SIZE: UV_POOL, ...extraEnv }
     });
 
     child.on('exit', (code, signal) => {
@@ -206,9 +206,12 @@ async function main() {
   startPythonTlsSidecar();
 
   const totalRamGb = os.totalmem() / (1024 * 1024 * 1024);
-  const safeHeapMb = totalRamGb <= 4.5 ? 768 : (totalRamGb <= 10.5 ? 1536 : (totalRamGb <= 22 ? 2048 : 2560));
-  console.log(`[dev.js] Starting Backend Engine on http://localhost:5002 (V8 Heap Cap: ${safeHeapMb}MB, OS RAM: ${totalRamGb.toFixed(1)}GB) ...`);
-  startNode('server', path.join(root, 'server'), ['--expose-gc', `--max-old-space-size=${safeHeapMb}`, 'index.js'], true, 5002);
+  const safeHeapMb = totalRamGb <= 4.5 ? 1024 : (totalRamGb <= 7.5 ? 5120 : 6144);
+  const localTurboEnv = totalRamGb >= 7.5
+    ? { LOCAL_TURBO_RAM: '1', LOCAL_TURBO_HEAP_MB: String(safeHeapMb) }
+    : {};
+  console.log(`[dev.js] Starting Backend Engine on http://localhost:5002 (V8 Heap Cap: ${safeHeapMb}MB, OS RAM: ${totalRamGb.toFixed(1)}GB, Local Turbo: ${localTurboEnv.LOCAL_TURBO_RAM === '1' ? '6GB ULTRA' : 'STANDARD'}) ...`);
+  startNode('server', path.join(root, 'server'), ['--expose-gc', `--max-old-space-size=${safeHeapMb}`, 'index.js'], true, 5002, localTurboEnv);
 
   const backendUp = await waitForHealth(35000);
   if (shuttingDown) return;
