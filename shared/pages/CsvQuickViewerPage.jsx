@@ -8,7 +8,8 @@ import {
   ensureBrandedMatrix,
   matrixToCsv,
   downloadPortableHtmlSheet,
-  launchCsvInGoogleSheets
+  launchCsvInGoogleSheets,
+  loadLastCsvExport
 } from '../utils/googleSheetsLauncher';
 
 export default function CsvQuickViewerPage() {
@@ -30,6 +31,10 @@ export default function CsvQuickViewerPage() {
   };
 
   useEffect(() => {
+    const cached = loadLastCsvExport();
+    if (cached?.csvText && !matrix.length) {
+      loadCsvContent(cached.csvText, cached.title || 'leads.csv', false);
+    }
     if (typeof window === 'undefined' || !('launchQueue' in window)) return;
     try {
       window.launchQueue.setConsumer(async (launchParams) => {

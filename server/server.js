@@ -651,7 +651,7 @@ const handleStartScrape = async (req, res) => {
       extractEmails = true,
       startZoneIndex = 0,
       subcategories,
-      zoneMode = 'smart',
+      zoneMode = 'all',
       selectedZones,
       resumeSessionId,
       resumeFolderId,
@@ -672,7 +672,26 @@ const handleStartScrape = async (req, res) => {
     const usageUser = req.user || (usageUserId ? auth.ensurePlanState(usageUserId) : null);
     const resumeSid = String(resumeSessionId || '').trim();
     const resumeRequested = Boolean(resumeSid || resumeFolderId);
-    const usageKey = String(req.get('Idempotency-Key') || req.body?.idempotencyKey ||
+    const resumeFolder = resumeRequested ? folderStore.getFolderDetail(resumeFolderId || resumeSid)?.folder : null;
+    const lastRunSid = Array.isArray(resumeFolder?.sessionIds) && resumeFolder.sessionIds.length
+      ? resumeFolder.sessionIds[resumeFolder.sessionIds.length - 1]
+      : resumeSid;
+    const activeResumeSess = resumeRequested && lastRunSid ? orchestrator.getActiveSession(lastRunSid) : null;
+    if (activeResumeSess && activeResumeSess.status === 'running') {
+      return res.json({
+        ok: true,
+        sessionId: activeResumeSess.id,
+        runId: activeResumeSess.id,
+        folderId: resumeFolder?.id || '',
+        status: 'running',
+        totalZones: activeResumeSess.totalSteps,
+        completedZones: activeResumeSess.completedSteps,
+        duplicate: true,
+        normalizedQuery: query,
+        normalizedLocation: location
+      });
+    }
+    let usageKey = String(req.get('Idempotency-Key') || req.body?.idempotencyKey ||
       (resumeRequested ? `client-resume:${resumeFolderId || resumeSid}:${Number(startZoneIndex || 0)}` : '')).trim();
     const deviceMeta = {
       deviceId: req.headers['x-device-id'] || req.body?.deviceId,
@@ -680,9 +699,10 @@ const handleStartScrape = async (req, res) => {
     };
     const reservation = usageUser
       ? (resumeRequested
-        ? searchUsage.reserveResume(usageUser, { edition: 'client', idempotencyKey: usageKey, sourceSessionId: resumeSid })
+        ? searchUsage.reserveResume(usageUser, { edition: 'client', idempotencyKey: usageKey, sourceSessionId: lastRunSid, sourceFolder: resumeFolder, isSessionLive: false })
         : searchUsage.reserve(usageUser, { edition: 'client', idempotencyKey: usageKey, deviceMeta }))
       : null;
+    if (reservation?.idempotencyKey) usageKey = reservation.idempotencyKey;
     if (reservation?.duplicate) {
       const prior = reservation.result || {};
       return res.json({
@@ -857,19 +877,36 @@ app.post('/api/scrape/resume', async (req, res) => {
     countryRegistry.assertCountryEnabled(f.country || 'IN');
     const nextZone = Math.min(Math.max(0, f.completedZones || 0), Math.max(0, (f.totalZones || 1) - 1));
     const lastRunSid = Array.isArray(f.sessionIds) && f.sessionIds.length ? f.sessionIds[f.sessionIds.length - 1] : undefined;
+    const liveSess = lastRunSid ? orchestrator.getActiveSession(lastRunSid) : null;
+    if (liveSess && liveSess.status === 'running') {
+      return res.json({
+        ok: true,
+        sessionId: liveSess.id,
+        runId: liveSess.id,
+        folderId: f.id,
+        isMaster: Boolean(f.isMaster),
+        status: 'running',
+        totalZones: liveSess.totalSteps || f.totalZones || 1,
+        completedZones: liveSess.completedSteps || f.completedZones || 0,
+        existingLeadsCount: detail.leads?.length || 0,
+        duplicate: true
+      });
+    }
     const usageUserId = requesterId(req);
     const usageUser = req.user || (usageUserId ? auth.ensurePlanState(usageUserId) : null);
     const isResumeMaster = Boolean(f.isMaster);
-    const resumeKey = `${isResumeMaster ? 'master' : 'client'}-resume:${f.id}:${nextZone}`;
+    let resumeKey = `${isResumeMaster ? 'master' : 'client'}-resume:${f.id}:${nextZone}`;
     const reservation = usageUser
-      ? searchUsage.reserveResume(usageUser, { edition: isResumeMaster ? 'master' : 'client', idempotencyKey: resumeKey, sourceSessionId: lastRunSid || sid })
+      ? searchUsage.reserveResume(usageUser, { edition: isResumeMaster ? 'master' : 'client', idempotencyKey: resumeKey, sourceSessionId: lastRunSid || sid, sourceFolder: f, isSessionLive: false })
       : null;
+    if (reservation?.idempotencyKey) resumeKey = reservation.idempotencyKey;
     if (reservation?.duplicate) return res.json({ ...(reservation.result || {}), ok: true, sessionId: reservation.sessionId, runId: reservation.sessionId, duplicate: true });
     try {
       const limits = reservation?.limits || {};
       const payload = {
         query: f.query, location: f.city, country: f.country,
         subcategories: f.subcategoriesPlanned?.length ? f.subcategoriesPlanned : undefined,
+        zoneMode: f.zoneMode || undefined,
         startZoneIndex: nextZone, resumeFolderId: f.id,
         resumeSessionId: lastRunSid, ownerUserId: usageUserId || 'default',
         maxLeads: Number.isFinite(Number(limits.maxLeads)) ? Number(limits.maxLeads) : 0,
@@ -881,7 +918,7 @@ app.post('/api/scrape/resume', async (req, res) => {
         if (lastRunSid) searchUsage.linkSession(usageUserId, resumeKey, lastRunSid);
         if (accepted?.sessionId) searchUsage.linkSession(usageUserId, resumeKey, accepted.sessionId);
       }
-      res.json(result);
+      res.json({ ...result, existingLeads: detail.leads || [], existingLeadsCount: (detail.leads || []).length });
     } catch (err) {
       if (reservation) searchUsage.release(usageUserId, resumeKey);
       throw err;

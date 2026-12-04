@@ -17,13 +17,17 @@ export function isMobileDevice() {
 
 export function getMobileRamProfile(hardware = {}) {
   if (!isMobileDevice()) {
+    const cores = Number(hardware.cpuCores || (typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : 4) || 4);
+    const ramGb = Number(hardware.ramGb || (typeof navigator !== 'undefined' && Number(navigator.deviceMemory) > 0 ? navigator.deviceMemory : 8));
     return {
       isMobile: false,
+      ramGb,
+      cpuCores: cores,
       tier: 'desktop_extension',
-      tierLabel: 'Desktop Extension Mode (Unlimited Local RAM)',
-      inMemoryCap: null,
-      workerConcurrency: hardware.parallelZones || 5,
-      scrollWindow: 100
+      tierLabel: `Desktop Turbo RAM (${ramGb} GB · IndexedDB Spill Guard)`,
+      inMemoryCap: ramGb >= 16 ? 2500 : 1500,
+      workerConcurrency: hardware.parallelZones || Math.min(8, Math.max(4, Math.floor(cores / 2))),
+      scrollWindow: 150
     };
   }
 

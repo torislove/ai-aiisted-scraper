@@ -11,6 +11,7 @@ import { getAllDisplayPhones, resolveLeadCountry } from '../../utils/phoneClassi
 import {
   BRAND_NAME,
   BRAND_URL,
+  csvToBrandedTsv,
   getAutoOpenGoogleSheets,
   launchCsvInGoogleSheets
 } from '@shared/utils/googleSheetsLauncher';
@@ -337,6 +338,9 @@ export function downloadLeadCsv(leads, filename = `leads_${Date.now()}.csv`, opt
   const shouldOpenSheets = options.openSheets === true
     || (options.skipAutoSheets !== true && getAutoOpenGoogleSheets());
   if (shouldOpenSheets && typeof window !== 'undefined') {
+    if (navigator.clipboard?.writeText) {
+      try { void navigator.clipboard.writeText(csvToBrandedTsv(csv).tsv); } catch (_) { /* ignore */ }
+    }
     const win = window.open('about:blank', '_blank');
     void launchCsvInGoogleSheets({
       csvText: csv,

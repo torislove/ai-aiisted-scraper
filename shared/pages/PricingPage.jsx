@@ -86,6 +86,7 @@ export default function PricingPage() {
     ? config.pricing.apiPlans
     : API_PLANS;
   const offer = config?.pricing?.offerBanner || {};
+  const paidComingSoon = config?.pricing?.paidPlansComingSoon !== false;
   const activePromoForCc = appliedPromo && (!appliedPromo.country || appliedPromo.country === 'ALL' || appliedPromo.country === country)
     ? appliedPromo
     : null;
@@ -157,14 +158,19 @@ export default function PricingPage() {
         const Icon = kind === 'passes' ? Clock : Coins;
         return (
           <article key={item.id} style={{ background: '#ffffff', border: item.popular ? '2px solid #d97706' : '1px solid #e2e8f0', borderRadius: 16, padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ width: 34, height: 34, borderRadius: 10, background: kind === 'passes' ? '#f0f9ff' : '#ecfdf5', color: kind === 'passes' ? '#0284c7' : '#059669', display: 'grid', placeItems: 'center' }}>
-                <Icon size={17} />
-              </span>
-              <div>
-                <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 800, color: '#0b1220' }}>{item.name}</h2>
-                <div style={{ fontSize: 11.5, color: '#64748b' }}>{item.badge || item.cadence}</div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span style={{ width: 34, height: 34, borderRadius: 10, background: kind === 'passes' ? '#f0f9ff' : '#ecfdf5', color: kind === 'passes' ? '#0284c7' : '#059669', display: 'grid', placeItems: 'center' }}>
+                  <Icon size={17} />
+                </span>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 800, color: '#0b1220' }}>{item.name}</h2>
+                  <div style={{ fontSize: 11.5, color: '#64748b' }}>{item.badge || item.cadence}</div>
+                </div>
               </div>
+              {paidComingSoon && (
+                <span style={{ padding: '2px 8px', borderRadius: 999, background: '#fffbeb', border: '1px solid #fde68a', color: '#b45309', fontSize: 10, fontWeight: 800 }}>COMING SOON</span>
+              )}
             </div>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
               <span style={{ fontSize: 28, fontWeight: 900, color: '#0b1220' }}>{formatPlanPrice(finalAmount, country)}</span>
@@ -180,11 +186,12 @@ export default function PricingPage() {
             </ul>
             <button
               type="button"
-              onClick={() => navigate(`/signup?pack=${encodeURIComponent(item.id)}&country=${encodeURIComponent(country)}`)}
-              style={{ marginTop: 6, padding: '10px 14px', borderRadius: 10, border: 'none', background: '#0b1220', color: '#ffffff', fontSize: 13, fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+              disabled={paidComingSoon}
+              onClick={() => !paidComingSoon && navigate(`/signup?pack=${encodeURIComponent(item.id)}&country=${encodeURIComponent(country)}`)}
+              style={{ marginTop: 6, padding: '10px 14px', borderRadius: 10, border: paidComingSoon ? '1px solid #cbd5e1' : 'none', background: paidComingSoon ? '#f1f5f9' : '#0b1220', color: paidComingSoon ? '#64748b' : '#ffffff', fontSize: 12.5, fontWeight: 800, cursor: paidComingSoon ? 'default' : 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
             >
-              <span>Get {item.name}</span>
-              <ArrowRight size={14} />
+              <span>{paidComingSoon ? 'Coming Soon' : `Get ${item.name}`}</span>
+              {!paidComingSoon && <ArrowRight size={14} />}
             </button>
           </article>
         );
@@ -286,7 +293,7 @@ export default function PricingPage() {
                   return (
                     <article key={ap.id} style={{ background: '#ffffff', border: ap.popular ? '2px solid #d97706' : '1px solid #e2e8f0', borderRadius: 16, padding: 18, display: 'flex', flexDirection: 'column', gap: 9 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span style={{ fontSize: 10, fontWeight: 800, padding: '2px 8px', borderRadius: 999, background: ap.popular ? '#d97706' : '#f1f5f9', color: ap.popular ? '#ffffff' : '#334155' }}>{ap.badge}</span>
+                        <span style={{ fontSize: 10, fontWeight: 800, padding: '2px 8px', borderRadius: 999, background: paidComingSoon ? '#fffbeb' : (ap.popular ? '#d97706' : '#f1f5f9'), color: paidComingSoon ? '#b45309' : (ap.popular ? '#ffffff' : '#334155'), border: paidComingSoon ? '1px solid #fde68a' : 'none' }}>{paidComingSoon ? 'COMING SOON' : ap.badge}</span>
                         <span style={{ fontSize: 11, fontWeight: 700, color: '#0284c7' }}>{ap.rateLimitPerMin}/min · {ap.concurrentJobs} jobs</span>
                       </div>
                       <h2 style={{ margin: 0, fontSize: 16, fontWeight: 850, color: '#0b1220' }}>{ap.name}</h2>
@@ -302,8 +309,8 @@ export default function PricingPage() {
                           </li>
                         ))}
                       </ul>
-                      <button type="button" onClick={() => navigate(`/signup?plan=${encodeURIComponent(ap.id)}&country=${encodeURIComponent(country)}`)} style={{ marginTop: 8, padding: '10px 14px', borderRadius: 10, border: 'none', background: ap.popular ? '#d97706' : '#0b1220', color: '#ffffff', fontSize: 12.5, fontWeight: 800, cursor: 'pointer' }}>
-                        Get {ap.name}
+                      <button type="button" disabled={paidComingSoon} onClick={() => !paidComingSoon && navigate(`/signup?plan=${encodeURIComponent(ap.id)}&country=${encodeURIComponent(country)}`)} style={{ marginTop: 8, padding: '10px 14px', borderRadius: 10, border: paidComingSoon ? '1px solid #cbd5e1' : 'none', background: paidComingSoon ? '#f1f5f9' : (ap.popular ? '#d97706' : '#0b1220'), color: paidComingSoon ? '#64748b' : '#ffffff', fontSize: 12.5, fontWeight: 800, cursor: paidComingSoon ? 'default' : 'pointer' }}>
+                        {paidComingSoon ? 'Coming Soon' : `Get ${ap.name}`}
                       </button>
                     </article>
                   );
@@ -336,7 +343,9 @@ export default function PricingPage() {
                           <div style={{ fontSize: 11, color: '#64748b' }}>{plan.scrapesLabel || plan.blurb}</div>
                         </div>
                       </div>
-                      {plan.popular && !isFree && (
+                      {paidComingSoon && !isFree ? (
+                        <span style={{ padding: '2px 8px', borderRadius: 999, background: '#fffbeb', border: '1px solid #fde68a', color: '#b45309', fontSize: 10, fontWeight: 800 }}>COMING SOON</span>
+                      ) : plan.popular && !isFree && (
                         <span style={{ padding: '2px 8px', borderRadius: 999, background: '#d97706', color: '#ffffff', fontSize: 10, fontWeight: 800 }}>POPULAR</span>
                       )}
                     </div>
@@ -359,12 +368,15 @@ export default function PricingPage() {
                     </ul>
                     <button
                       type="button"
-                      disabled={finalAmount === 0 && activatingTrial}
-                      onClick={() => (finalAmount === 0 ? handleStartFreeTrial() : navigate(`/signup?plan=${encodeURIComponent(plan.id)}&billing=${annualBilling ? 'annual' : 'monthly'}&country=${encodeURIComponent(country)}`))}
-                      style={{ marginTop: 6, padding: '10px 14px', borderRadius: 10, border: 'none', background: plan.popular ? '#d97706' : '#0b1220', color: '#ffffff', fontSize: 13, fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+                      disabled={(finalAmount === 0 && activatingTrial) || (!isFree && paidComingSoon)}
+                      onClick={() => {
+                        if (finalAmount === 0) handleStartFreeTrial();
+                        else if (!paidComingSoon) navigate(`/signup?plan=${encodeURIComponent(plan.id)}&billing=${annualBilling ? 'annual' : 'monthly'}&country=${encodeURIComponent(country)}`);
+                      }}
+                      style={{ marginTop: 6, padding: '10px 14px', borderRadius: 10, border: (!isFree && paidComingSoon) ? '1px solid #cbd5e1' : 'none', background: (!isFree && paidComingSoon) ? '#f1f5f9' : (plan.popular ? '#d97706' : '#0b1220'), color: (!isFree && paidComingSoon) ? '#64748b' : '#ffffff', fontSize: 12.5, fontWeight: 800, cursor: (!isFree && paidComingSoon) ? 'default' : 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
                     >
-                      <span>{finalAmount === 0 ? (activatingTrial ? 'Activating...' : 'Start Free (5 Client + 1 Master)') : `Unlock ${plan.name}`}</span>
-                      <ArrowRight size={14} />
+                      <span>{finalAmount === 0 ? (activatingTrial ? 'Activating...' : 'Start Free (5 Client + 1 Master)') : (paidComingSoon ? 'Coming Soon · Opening Shortly' : `Unlock ${plan.name}`)}</span>
+                      {(finalAmount === 0 || !paidComingSoon) && <ArrowRight size={14} />}
                     </button>
                   </article>
                 );

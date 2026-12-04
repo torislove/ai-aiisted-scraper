@@ -392,16 +392,19 @@ function registerExtensionRoutes(app) {
       const cleanQuery = norm.query || rawCat;
       const cleanLoc = norm.location || rawLoc;
       const cc = assertCountryEnabled(norm.country || reqCc);
-      const geoData = cleanLoc ? await geo.resolveZonesAsync(cleanLoc, cc, { zoneMode: 'smart' }) : { cityName: cc, country: cc, zones: [] };
+      const zoneMode = String(req.query.zoneMode || 'all').toLowerCase() === 'smart' ? 'smart' : 'all';
+      const geoData = cleanLoc ? await geo.resolveZonesAsync(cleanLoc, cc, { zoneMode }) : { cityName: cc, country: cc, zones: [] };
       const specificity = classifyQuery(cleanQuery, cc);
       res.json({
         ok: true,
         query: cleanQuery,
         cityName: geoData.cityName || cleanLoc,
         country: cc,
+        zoneMode,
+        totalZones: Array.isArray(geoData.zones) ? geoData.zones.length : 0,
         specificity: { intentType: specificity.intentType, label: specificity.label, businessModelLabel: specificity.businessModelLabel },
         policy,
-        zones: (geoData.zones || []).slice(0, 160)
+        zones: (geoData.zones || []).slice(0, 2500)
       });
     } catch (err) {
       res.status(err.statusCode || 400).json({ ok: false, error: err.message });
@@ -411,7 +414,7 @@ function registerExtensionRoutes(app) {
   // User-RAM Client Ingest: deduplicates & saves browser/extension extracted leads live
   app.post('/api/scrape/client-ingest', (req, res) => {
     try {
-      const items = Array.isArray(req.body?.leads) ? req.body.leads.slice(0, 200) : [];
+      const items = Array.isArray(req.body?.leads) ? req.body.leads.slice(0, 400) : [];
       const query = String(req.body?.query || 'Businesses').trim();
       const city = String(req.body?.city || '').trim();
       const cc = assertCountryEnabled(req.body?.country || 'IN');

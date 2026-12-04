@@ -32,14 +32,14 @@ const SOLVED_PAINS = [
   {
     icon: Server,
     color: '#0f172a',
-    title: 'Dual-Speed Local or Server Lanes',
-    problem: 'Teams either settle for slow single-tab scraping or pay high per-seat SaaS markups.',
-    solution: 'Run on free Edge/Firefox/Chrome local lanes or upgrade to zero-extension Dedicated Server RAM.'
+    title: 'Made in India · True Zone & Village Depth',
+    problem: 'Foreign tools cap Google Maps to top 20 results per city and miss Indian towns, mandals, and panchayats.',
+    solution: 'Engineered in India for global scale: auto-splits every city & district into HQ Wards, Towns, Mandals & Villages across IN, US, UK, AU & UAE — with 100% free checkpoint resumes.'
   }
 ];
 
 const RAM_BENCHMARKS = [
-  { brand: 'scraper', label: 'LocIntel (Zero-Chromium Engine)', mb: 82, maxMb: 3400, color: '#10b981', tag: '40x LIGHTER' },
+  { brand: 'scraper', label: 'Scraper.co.in / LocIntel (Zero-Chromium Engine)', mb: 82, maxMb: 3400, color: '#10b981', tag: '40x LIGHTER' },
   { brand: 'instantdata', label: 'Browser Tab Extensions (DOM)', mb: 950, maxMb: 3400, color: '#64748b', tag: 'SINGLE TAB' },
   { brand: 'phantombuster', label: 'PhantomBuster Cloud Browser', mb: 1850, maxMb: 3400, color: '#f97316', tag: 'CLOUD QUEUE' },
   { brand: 'apify', label: 'Apify Playwright / Puppeteer', mb: 2650, maxMb: 3400, color: '#14b8a6', tag: 'HIGH COMPUTE' },
@@ -61,9 +61,9 @@ export default function WhyUsPage() {
 
   return (
     <SingleScreenShell
-      title="Why LocIntel"
-      badge="Zero-Chromium ~80 MB RAM"
-      subtitle="Speed, coverage, and per-scrape economics"
+      title="Why Scraper.co.in (Made in India)"
+      badge="Zero-Chromium ~80 MB RAM · 40x Lighter"
+      subtitle="Full India & Global 5-Market zone scale vs Apollo, Outscraper, Apify & PhantomBuster"
       headerRight={(
         <button
           type="button"
@@ -75,8 +75,8 @@ export default function WhyUsPage() {
       )}
     >
       <SeoHead
-        title="Why LocIntel vs Apollo, Outscraper, Apify & PhantomBuster"
-        description="Compare LocIntel head-to-head on speed, ~80 MB RAM usage, per-scrape pricing, and live zone accuracy."
+        title="Why Scraper.co.in (Made in India) vs Apollo, Outscraper, Apify & PhantomBuster"
+        description="Built in India for global B2B extraction scale: compare ~80 MB zero-Chromium speed, 100% free zone resumes, full ward/town/mandal/village coverage, Developer API v1, and per-scrape economics against Apollo.io, Outscraper, Apify & PhantomBuster."
         path="/why-us"
       />
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 12, overflow: 'hidden' }}>
@@ -203,7 +203,7 @@ export default function WhyUsPage() {
 
         <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 12, padding: '10px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, flexShrink: 0 }}>
           <span style={{ fontSize: 12.5, fontWeight: 700, color: '#0b1220' }}>
-            15-Day Free Trial · Per-Scrape Billing · Live SSE Zone-by-Zone Sweeps
+            Made in India · 5 Free Client + 1 Free Master Scrape · 100% Free Checkpointed Resumes · Paid Plans Coming Soon
           </span>
           <button
             type="button"

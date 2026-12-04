@@ -547,27 +547,30 @@ async function buildDistrictPlan(districtMeta, cc, labels) {
     return { name, k, pt, isMajorCity };
   }).filter(Boolean);
 
-  const majorTownsToExpand = resolvedTownCandidates.filter((t) => t.isMajorCity).slice(0, 8);
+  const majorTownsToExpand = resolvedTownCandidates
+    .filter((t) => t.isMajorCity)
+    .sort((a, b) => (b.pt?.pop || 0) - (a.pt?.pop || 0))
+    .slice(0, 12);
   const majorTownGridMap = new Map();
-  for (let i = 0; i < majorTownsToExpand.length; i += 3) {
-    const chunk = majorTownsToExpand.slice(i, i + 3);
-    const settled = await Promise.all(chunk.map(async (t) => {
-      try {
-        const tQuery = stateName ? `${t.name}, ${stateName}` : t.name;
-        const plan = await resolveDynamicCity(tQuery, cc, {
-          zoneMode: 'smart',
+  const settled = await Promise.all(majorTownsToExpand.map(async (t) => {
+    try {
+      const tQuery = stateName ? `${t.name}, ${stateName}` : t.name;
+      const plan = await Promise.race([
+        resolveDynamicCity(tQuery, cc, {
+          zoneMode: 'all',
           pinCenter: { lat: t.pt.lat, lng: t.pt.lng },
           state: stateName,
           fallbackCentroid: { lat: t.pt.lat, lng: t.pt.lng }
-        });
-        return { k: t.k, zones: Array.isArray(plan?.zones) ? plan.zones : [] };
-      } catch (_) {
-        return { k: t.k, zones: [] };
-      }
-    }));
-    for (const item of settled) {
-      if (item.zones.length > 1) majorTownGridMap.set(item.k, item.zones);
+        }),
+        new Promise((r) => setTimeout(() => r(null), 9000))
+      ]);
+      return { k: t.k, zones: Array.isArray(plan?.zones) ? plan.zones : [] };
+    } catch (_) {
+      return { k: t.k, zones: [] };
     }
+  }));
+  for (const item of settled) {
+    if (item.zones.length > 1) majorTownGridMap.set(item.k, item.zones);
   }
 
   const townStageLabel = labels.stageNames?.towns || 'Towns & Municipalities';

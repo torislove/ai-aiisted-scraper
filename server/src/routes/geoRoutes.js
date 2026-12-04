@@ -39,7 +39,7 @@ function registerGeoRoutes(app) {
     try {
       const city = String(req.query.city || req.query.location || '').trim();
       const country = assertCountryEnabled(req.query.country || 'IN');
-      const zoneMode = String(req.query.zoneMode || req.query.mode || 'smart').toLowerCase() === 'all' ? 'all' : 'smart';
+      const zoneMode = String(req.query.zoneMode || req.query.mode || 'all').toLowerCase() === 'smart' ? 'smart' : 'all';
 
       if (!city) {
         return res.status(400).json({ ok: false, error: 'City parameter required' });
@@ -71,8 +71,8 @@ function registerGeoRoutes(app) {
     for (const [cc, cityList] of Object.entries(COUNTRY_CITIES)) {
       if (!enabled.has(cc)) continue;
       overview[cc] = cityList.map((city) => {
-        const cached = getCachedCity(city, cc, 'smart');
-        const sync = cached || geo.resolveZones(city, cc, 'smart');
+        const cached = getCachedCity(city, cc, 'all');
+        const sync = cached || geo.resolveZones(city, cc, 'all');
         return {
           city,
           country: cc,
@@ -92,7 +92,7 @@ function registerGeoRoutes(app) {
   app.get('/api/locations/hierarchy', async (req, res) => {
     const city = String(req.query.city || 'Guntur');
     const country = String(req.query.country || 'IN').toUpperCase();
-    const resolved = await geo.resolveZonesAsync(city, country, { zoneMode: 'smart' });
+    const resolved = await geo.resolveZonesAsync(city, country, { zoneMode: 'all' });
     res.json({ ok: true, ...resolved });
   });
 }

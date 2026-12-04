@@ -66,7 +66,7 @@ export default function SinglePageLanding({
     params.set('country', cc);
     params.set('q', qFinal);
     params.set('city', cFinal);
-    params.set('zoneMode', 'smart');
+    params.set('zoneMode', 'all');
     params.set('autoStart', '1');
 
     const path = `/command?${params.toString()}`;

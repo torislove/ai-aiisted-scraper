@@ -199,7 +199,7 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
   }, [scanning, finalizeIfTerminal]);
 
   // Start new sweep (passes optional subcategories, zoneMode, targetLeads, and custom selectedZones)
-  const startSweep = useCallback(async ({ query, city, country = 'IN', strategy = 'smart', zoneMode = 'smart', selectedZones, subcategories, targetLeads = 0, fastSweep = true, sessionName = '', startZoneIndex = 0, locationMeta, sessionId, resumeSessionId, resumeFolderId }) => {
+  const startSweep = useCallback(async ({ query, city, country = 'IN', strategy = 'smart', zoneMode = 'all', selectedZones, subcategories, targetLeads = 0, fastSweep = true, sessionName = '', startZoneIndex = 0, locationMeta, sessionId, resumeSessionId, resumeFolderId }) => {
     try {
       lastDoneKeyRef.current = '';
       startPendingRef.current = true;
@@ -252,19 +252,22 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
       if (res?.runId || res?.sessionId) {
         setCurrentRun(res);
         const sid = res.sessionId || res.runId;
+        const doneCount = Number(res.completedZones ?? startZoneIndex ?? 0);
         activeSessionIdRef.current = String(sid);
         setActiveStreamSessionId(sid);
         setSweepProgress((prev) => ({
           ...prev,
           sessionId: sid,
+          folderId: res.folderId || resumeFolderId || prev.folderId || '',
           status: 'running',
-          overallCompletedMandals: Number(startZoneIndex || 0),
+          overallCompletedMandals: doneCount,
           totalMandalsAcrossAll: Number(res.totalZones || prev.totalMandalsAcrossAll || 0),
-          currentZone: res.zones?.[Number(startZoneIndex || 0)]?.name || prev.currentZone || '',
+          vendorsFound: Number(res.existingLeadsCount ?? prev.vendorsFound ?? 0),
+          currentZone: res.zones?.[Math.min((res.zones?.length || 1) - 1, doneCount)]?.name || prev.currentZone || '',
           zones: Array.isArray(res.zones) ? res.zones : prev.zones,
           maxLeads: Number(targetLeads) || 0
         }));
-        try { streamRef.current?.reconnect(); } catch (_) {}
+        try { streamRef.current?.reconnect(); } catch (_) { /* ignore */ }
       }
       return res;
     } catch (err) {
@@ -310,6 +313,43 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
     }
   }, [currentRun, finalizeIfTerminal]);
 
+  const syncFolderProgress = useCallback((patch = {}) => {
+    setScanning(false);
+    setStopping(false);
+    setActivePoint(null);
+    if (patch?.sessionId) {
+      activeSessionIdRef.current = String(patch.sessionId);
+      setActiveStreamSessionId(patch.sessionId);
+    }
+    setSweepProgress((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const syncResumeSession = useCallback((res = {}) => {
+    const sid = res?.sessionId || res?.runId || '';
+    if (!sid) return;
+    lastDoneKeyRef.current = '';
+    setCurrentRun(res);
+    setStopping(false);
+    setScanning(true);
+    setActivePoint(null);
+    activeSessionIdRef.current = String(sid);
+    setActiveStreamSessionId(sid);
+    const doneCount = Number(res.completedZones ?? 0);
+    setSweepProgress((prev) => ({
+      ...prev,
+      sessionId: sid,
+      folderId: res.folderId || prev.folderId || '',
+      status: res.status || 'running',
+      interrupted: false,
+      overallCompletedMandals: doneCount,
+      totalMandalsAcrossAll: Number(res.totalZones || prev.totalMandalsAcrossAll || 1),
+      vendorsFound: Number(res.existingLeadsCount ?? prev.vendorsFound ?? 0),
+      zones: Array.isArray(res.zones) ? res.zones : prev.zones,
+      currentZone: res.zones?.[Math.min((res.zones?.length || 1) - 1, doneCount)]?.name || prev.currentZone || ''
+    }));
+    try { streamRef.current?.reconnect(); } catch (_) { /* ignore */ }
+  }, []);
+
   return {
     sseStatus,
     reconnectAttempts,
@@ -322,6 +362,8 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
     sweepProgress,
     startSweep,
     stopSweep,
+    syncFolderProgress,
+    syncResumeSession,
     refreshHealth: checkServerHealth
   };
 }

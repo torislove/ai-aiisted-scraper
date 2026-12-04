@@ -6,7 +6,8 @@ import { exportLeadsToVcf } from '../../utils/whatsappCatalog';
 import { getSessionVault, getVendors } from '../api';
 import { safeStr, safeLeadId } from '../utils/safeTypes';
 import { getMobileRamProfile } from '@shared/utils/deviceDetect';
-import { spillLeadsToVault } from '@shared/utils/idbLeadVault';
+import { spillLeadsToVault, readVaultLeads, clearVaultFolder } from '@shared/utils/idbLeadVault';
+import { createBrowserRamPool } from '@shared/utils/browserRamWorker';
 
 const GENERIC_NAMES = new Set([
   'plumber', 'plumbers', 'plumbing', 'hospital', 'hospitals', 'clinic', 'clinics',
@@ -97,6 +98,8 @@ export function useLeadsVault({ country = 'IN' } = {}) {
   const pendingBufferRef = useRef([]);
   const rafIdRef = useRef(0);
   const mountedRef = useRef(true);
+  const ramPoolRef = useRef(null);
+  const spilledRef = useRef(false);
 
   const flushBuffer = useCallback(() => {
     rafIdRef.current = 0;
@@ -183,11 +186,12 @@ export function useLeadsVault({ country = 'IN' } = {}) {
           });
         }, 900);
         const combined = [...brandNew, ...updatedPrev];
-        const mobileProfile = getMobileRamProfile();
-        if (mobileProfile.isMobile && mobileProfile.inMemoryCap && combined.length > mobileProfile.inMemoryCap) {
-          const overflow = combined.slice(mobileProfile.inMemoryCap);
+        const ramProfile = getMobileRamProfile();
+        if (ramProfile.inMemoryCap && combined.length > ramProfile.inMemoryCap) {
+          const overflow = combined.slice(ramProfile.inMemoryCap);
+          spilledRef.current = true;
           void spillLeadsToVault(`cockpit_${country}`, overflow);
-          return combined.slice(0, mobileProfile.inMemoryCap);
+          return combined.slice(0, ramProfile.inMemoryCap);
         }
         return combined;
       }
@@ -211,9 +215,12 @@ export function useLeadsVault({ country = 'IN' } = {}) {
 
   useEffect(() => {
     mountedRef.current = true;
+    ramPoolRef.current = createBrowserRamPool();
     return () => {
       mountedRef.current = false;
       if (rafIdRef.current) cancelAnimationFrame(rafIdRef.current);
+      ramPoolRef.current?.destroy?.();
+      ramPoolRef.current = null;
     };
   }, []);
 
@@ -366,9 +373,19 @@ export function useLeadsVault({ country = 'IN' } = {}) {
     };
   }, [vendors, filteredVendors.length, country]);
 
-  const exportCsv = useCallback((filename = 'leads_export.csv') => {
+  const exportCsv = useCallback(async (filename = 'leads_export.csv') => {
+    if (spilledRef.current) {
+      try {
+        const extra = await readVaultLeads(`cockpit_${country}`);
+        if (Array.isArray(extra) && extra.length > 0) {
+          const full = dedupeLeadArray([...filteredVendors, ...extra]);
+          downloadLeadCsv(full, filename);
+          return;
+        }
+      } catch (_) { /* fall back to visible RAM rows */ }
+    }
     downloadLeadCsv(filteredVendors, filename);
-  }, [filteredVendors]);
+  }, [filteredVendors, country]);
 
   const exportVcf = useCallback((filename = 'leads_contacts.vcf') => {
     exportLeadsToVcf(filteredVendors, filename);
@@ -376,17 +393,35 @@ export function useLeadsVault({ country = 'IN' } = {}) {
 
   const clearVault = useCallback(() => {
     pendingBufferRef.current = [];
+    spilledRef.current = false;
+    void clearVaultFolder(`cockpit_${country}`);
     setVendors([]);
     setCurrentPage(1);
     setSyncNonce((n) => n + 1);
-  }, []);
+  }, [country]);
 
   const replaceLeads = useCallback((list) => {
     pendingBufferRef.current = [];
-    setVendors(dedupeLeadArray(list));
+    spilledRef.current = false;
+    const deduped = dedupeLeadArray(list);
+    const cap = getMobileRamProfile().inMemoryCap;
+    if (cap && deduped.length > cap) {
+      spilledRef.current = true;
+      void spillLeadsToVault(`cockpit_${country}`, deduped.slice(cap));
+      setVendors(deduped.slice(0, cap));
+    } else {
+      setVendors(deduped);
+    }
     setCurrentPage(1);
     setSyncNonce((n) => n + 1);
-  }, []);
+    if (ramPoolRef.current?.active && Array.isArray(list) && list.length >= 60) {
+      void ramPoolRef.current.dedupeBatch(deduped).then((workerClean) => {
+        if (!mountedRef.current || !Array.isArray(workerClean) || !workerClean.length) return;
+        const capped = cap && workerClean.length > cap ? workerClean.slice(0, cap) : workerClean;
+        setVendors(capped);
+      });
+    }
+  }, [country]);
 
   return {
     vendors, filteredVendors, pageRows, currentPage: safePage, pageSize, pageCount,

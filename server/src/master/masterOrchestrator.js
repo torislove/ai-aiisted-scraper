@@ -8,6 +8,7 @@
  */
 
 const orchestrator = require('../orchestrator');
+const folderStore = require('../folderStore');
 const { assertCountryEnabled } = require('../countryRegistry');
 const { normalizeScrapeIntent } = require('../services/queryNormalizer');
 const {
@@ -43,6 +44,13 @@ async function startMasterSweep({
     throw new Error('Both category query and District/State location are required for Master Fleet.');
   }
 
+  const existingFolder = (resumeFolderId || resumeSessionId)
+    ? folderStore.getFolderDetail(resumeFolderId || resumeSessionId)?.folder
+    : null;
+  const savedZones = Array.isArray(existingFolder?.zonesSnapshot) && existingFolder.zonesSnapshot.length > 0
+    ? existingFolder.zonesSnapshot
+    : null;
+
   const territory = await resolveMasterTerritoryAsync(cleanLocation, cc, { maxStateDistricts });
   if (!territory.ok) {
     const err = new Error(territory.error || 'Master Fleet accepts only District or State names.');
@@ -52,6 +60,7 @@ async function startMasterSweep({
     throw err;
   }
 
+  const effectiveZones = savedZones || territory.zones;
   const geoOverride = {
     isMaster: true,
     scope: territory.scope,
@@ -61,9 +70,9 @@ async function startMasterSweep({
     hqCity: territory.hqCity,
     center: territory.center,
     bounds: territory.bounds,
-    zones: territory.zones,
-    totalAllPlaces: territory.zones.length,
-    mode: `master_${territory.scope}`,
+    zones: effectiveZones,
+    totalAllPlaces: effectiveZones.length,
+    mode: existingFolder?.zoneMode || `master_${territory.scope}`,
     counts: territory.counts,
     districts: territory.districts,
     labels: territory.labels

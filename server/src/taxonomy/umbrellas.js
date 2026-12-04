@@ -355,7 +355,7 @@ const UMBRELLA_REGISTRY = [
     label: 'Photographers, Studios & Videography',
     matchRe: /^(?:photograph(?:y|ers?)|photo\s*studios?|wedding\s*photograph(?:y|ers?)|candid\s*photograph(?:y|ers?)|videograph(?:y|ers?)|studios?)$/i,
     strictFilterRe: /(photograph|photo\s*studio|videograph|cinematograph|candid|portrait|wedding\s*shoot|camera\s*rent|framing)/i,
-    rejectRe: /(photo\s*xerox|passport\s*photo\s*booth|stationery\s*shop|event\s*hall|banquet|mandap|caterer|catering)/i,
+    rejectRe: /(photo\s*xerox|passport\s*photo\s*booth|stationery\s*shop|event\s*hall|banquet|mandap|caterer|catering|hospital|clinic|diagnostic|pathology|dental|dentist|eye\s*care|nursing\s*home|polyclinic|maternity|pharmacy|chemist)/i,
     subcategoriesByCountry: PHOTOGRAPHY_SUBS_BY_COUNTRY
   },
   {

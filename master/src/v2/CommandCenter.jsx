@@ -15,6 +15,7 @@ import { useMasterZones } from './hooks/useMasterZones';
 import { useLeadsVault } from './hooks/useLeadsVault';
 import { useScrapedFolders } from '@shared/folders/useScrapedFolders';
 import ScrapedFoldersModal from '@shared/folders/ScrapedFoldersModal';
+import { applyLoadedFolderState, executeFolderResume } from '@shared/folders/resumeHelper';
 import StatTile from '@shared/ui/StatTile';
 import { safeLeadId } from './utils/safeTypes';
 import CommandCenterHeader from './components/CommandCenterHeader';
@@ -59,6 +60,7 @@ export default function CommandCenter() {
   const hasExecutedRef = useRef(hasExecutedSearch);
   const scanningRef = useRef(false);
   const activeSessionIdRef = useRef('');
+  const activeFolderIdRef = useRef('');
   const pendingSweepResetRef = useRef(false);
   const autoStartRef = useRef(false);
 
@@ -199,6 +201,7 @@ export default function CommandCenter() {
         sessionId: clientSid
       });
       if (started?.sessionId) activeSessionIdRef.current = started.sessionId;
+      activeFolderIdRef.current = started?.folderId || '';
       scrapedFolders.refreshFolders();
       toast.success(`Master sweep started: ${qRun} across ${started?.cityName || locRun}.`);
     } catch (err) {
@@ -223,22 +226,25 @@ export default function CommandCenter() {
 
   const handleResumeSweep = useCallback(async () => {
     try {
+      const fId = activeFolderIdRef.current;
+      if (fId) {
+        const r = await executeFolderResume({ folderId: fId, scrapedFolders, setQuery, setCity, setCountry, resetAllFilters: handleResetFilters, vault, stream, activeSessionIdRef, activeFolderIdRef, setHasExecutedSearch, setActiveTab });
+        if (r?.ok) { toast.success('Resuming Master sweep at 0 extra cost…'); return; }
+      }
       const nextZoneIdx = stream.sweepProgress?.overallCompletedMandals || 0;
       const resumed = await stream.startSweep({
-        query, location: city, country,
-        selectedZones: masterZones.selectedZoneNames || undefined,
-        subcategories: activeSubcategories,
-        targetLeads: Number(targetLeads) || 0,
-        startZoneIndex: nextZoneIdx,
-        resumeSessionId: activeSessionIdRef.current || undefined
+        query, location: city, country, selectedZones: masterZones.selectedZoneNames || undefined,
+        subcategories: activeSubcategories, targetLeads: Number(targetLeads) || 0,
+        startZoneIndex: nextZoneIdx, resumeSessionId: activeSessionIdRef.current || undefined, resumeFolderId: fId || undefined
       });
       if (resumed?.sessionId) activeSessionIdRef.current = resumed.sessionId;
+      if (resumed?.folderId) activeFolderIdRef.current = resumed.folderId;
       toast.success('Resuming Master sweep…');
     } catch (err) {
       if (err?.upgradeRequired) { setUpgradeMessage({ message: err.message, reason: err.upgradeReason }); return; }
       toast.error(err?.message || 'Failed to resume Master sweep.');
     }
-  }, [query, city, country, targetLeads, masterZones, activeSubcategories, stream]);
+  }, [query, city, country, targetLeads, masterZones, activeSubcategories, stream, scrapedFolders, handleResetFilters, vault]);
 
   useEffect(() => {
     if (autoStartRef.current || searchParams.get('autoStart') !== '1') return;
@@ -264,17 +270,10 @@ export default function CommandCenter() {
 
   const handleLoadFolderScope = useCallback(async (folderId, scope = {}) => {
     const detail = await scrapedFolders.loadFolderScope(folderId, scope);
-    if (detail?.leads) {
-      if (detail.folder?.query) setQuery(detail.folder.query);
-      if (detail.folder?.city) setCity(detail.folder.city);
-      if (detail.folder?.country) setCountry(detail.folder.country);
-      activeSessionIdRef.current = '';
-      vault.replaceLeads(detail.leads);
-      setHasExecutedSearch(true);
-      setActiveTab('leads');
+    if (applyLoadedFolderState({ detail, setQuery, setCity, setCountry, resetAllFilters: handleResetFilters, vault, stream, activeSessionIdRef, activeFolderIdRef, setHasExecutedSearch, setActiveTab })) {
       toast.success(`Loaded ${detail.leads.length} leads from "${detail.folder?.title || 'Folder'}"`);
     }
-  }, [scrapedFolders, vault]);
+  }, [scrapedFolders, vault, stream, handleResetFilters]);
 
   const autoFolderRef = useRef(false);
   useEffect(() => {
@@ -440,11 +439,8 @@ export default function CommandCenter() {
           if (detail?.leads?.length) exportLeadsToVcf(detail.leads, `${folder.query}_${folder.city}_contacts`);
         }}
         onResumeFolder={async (id) => {
-          const res = await scrapedFolders.resumeFolder(id);
-          if (res?.sessionId) activeSessionIdRef.current = res.sessionId;
-          setHasExecutedSearch(true);
-          setActiveTab('leads');
-          toast.success('Resumed sweep into folder.');
+          const r = await executeFolderResume({ folderId: id, scrapedFolders, setQuery, setCity, setCountry, resetAllFilters: handleResetFilters, vault, stream, activeSessionIdRef, activeFolderIdRef, setHasExecutedSearch, setActiveTab });
+          if (r?.ok) toast.success(`Resuming remaining Master zones (${r.existingLeadsCount || 0} leads restored, 0 extra credit).`);
         }}
         onDeleteFolder={async (id) => {
           const r = await scrapedFolders.deleteFolder(id, { activeSessionId: activeSessionIdRef.current, query, city });

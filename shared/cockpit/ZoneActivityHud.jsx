@@ -32,7 +32,7 @@ export default function ZoneActivityHud({
       ? Math.max(0, Math.min(100, Math.round(Number(sweepProgress.percent))))
       : Math.max(0, Math.min(100, Math.round((doneUnits / totalUnits) * 100)));
 
-  const hasRun = scanning || Boolean(sweepProgress?.sessionId) || Boolean(activePoint) || totalLeads > 0 || zonesCount > 0;
+  const hasRun = scanning || Boolean(sweepProgress?.sessionId) || Boolean(sweepProgress?.folderId) || Boolean(activePoint) || totalLeads > 0 || zonesCount > 0;
   if (!hasRun) return null;
 
   const cityEta = Math.max(0, Number(activePoint?.cityEtaSec ?? sweepProgress?.cityEtaSec ?? 0));
@@ -52,8 +52,9 @@ export default function ZoneActivityHud({
   }, [scanning]);
 
   const liveEta = Math.max(0, etaAnchor.sec - (etaNow - etaAnchor.at) / 1000);
-  const stopped = !scanning && rawStatus === 'stopped';
-  const canResume = !scanning && typeof onResumeSweep === 'function' && (stopped || (doneUnits > 0 && doneUnits < totalUnits && !autoStopped));
+  const stopped = !scanning && (rawStatus === 'stopped' || rawStatus === 'error' || Boolean(sweepProgress?.interrupted));
+  const unfinishedLoaded = !scanning && !isComplete && !autoStopped && doneUnits < totalUnits && (totalUnits > 1 || doneUnits > 0 || Boolean(sweepProgress?.folderId));
+  const canResume = !scanning && typeof onResumeSweep === 'function' && (stopped || unfinishedLoaded);
 
   const activeWorkers = Array.isArray(activePoint?.activeWorkers) && activePoint.activeWorkers.length > 0
     ? activePoint.activeWorkers

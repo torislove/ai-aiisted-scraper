@@ -9,27 +9,27 @@ import PricingSection from './PricingSection';
 import WhiteVisualStories from './WhiteVisualStories';
 
 const STATS = [
-  { value: '5', suffix: ' markets', label: 'Sovereign coverage' },
-  { value: '15', suffix: '+', label: 'Industry verticals' },
-  { value: '100', suffix: '%', label: 'Public-source contacts' },
-  { value: 'CSV', suffix: ' / vCard', label: 'Team-ready exports' }
+  { value: 'IN+', suffix: '4 markets', label: 'Made in India · IN, US, GB, AU, AE' },
+  { value: '~80', suffix: ' MB', label: 'Zero-Chromium RAM (40x lighter)' },
+  { value: '1', suffix: ' credit', label: 'Full city sweep + free resumes' },
+  { value: 'API', suffix: ' + CSV', label: 'REST/SSE API v1, Sheets & vCard' }
 ];
 
 const PILLARS = [
   {
     icon: PhoneCall,
-    title: 'Verified contact graph',
-    body: 'Mobiles, landlines, emails and social links resolved from public business sources — not scraped guesswork.'
+    title: 'Multi-engine verified contacts',
+    body: 'Direct mobiles, STD landlines, verified WhatsApp links, emails, and socials cross-checked cleanly — with cross-sector domain purity gates.'
   },
   {
     icon: Globe2,
-    title: 'Market-native search',
-    body: 'Describe the business the way your buyer would. One search bar understands five sovereign markets.'
+    title: 'Made in India · Zone & Village Scale',
+    body: 'Splits Cities & Districts into HQ Wards, Towns, Mandals & Villages across India plus US, UK, AU & UAE with zero skipped zones.'
   },
   {
     icon: FileSpreadsheet,
-    title: 'Team-ready output',
-    body: 'Clean folders, CSV and vCard exports that drop straight into your CRM or dialer.'
+    title: 'Developer API v1 + Sheet Ready',
+    body: 'REST & SSE Developer API (/api/v1/search, /api/v1/master/search), CRM webhooks, vCard, CSV & interactive Sheet Viewer.'
   }
 ];
 

@@ -8,6 +8,7 @@
 const folderStore = require('../folderStore');
 const store = require('../store');
 const sse = require('../sse');
+const searchUsage = require('../services/searchUsage');
 const crmService = require('../services/crmService');
 const { startMasterSweep } = require('../master/masterOrchestrator');
 const { safeContentDispositionFilename } = require('../middleware/security');
@@ -65,30 +66,72 @@ function registerFolderRoutes(app, orchestrator) {
     res.send('\ufeff' + csv);
   });
 
-  // Resume a paused/stopped folder from the next remaining ward into the SAME folder
+  // Resume a paused/interrupted/stopped folder from its uncompleted zones into the SAME folder (0 extra scrape credits)
   app.post('/api/folders/:id/resume', async (req, res) => {
+    let reservation = null;
+    const uid = req.user?.id || req.user?.uid || '';
+    let resumeKey = '';
     try {
       const detail = folderStore.getFolderDetail(req.params.id);
-      if (!detail) return res.status(404).json({ ok: false, error: 'Folder not found' });
+      if (!detail?.folder) return res.status(404).json({ ok: false, error: 'Folder not found' });
       if (!canAccess(req, detail.folder)) return res.status(403).json({ ok: false, error: 'This folder belongs to another workspace.' });
       const f = detail.folder;
+      const lastRunSid = Array.isArray(f.sessionIds) && f.sessionIds.length ? f.sessionIds[f.sessionIds.length - 1] : undefined;
+      const liveSession = lastRunSid ? orchestrator.getActiveSession(lastRunSid) : null;
+      if (liveSession && liveSession.status === 'running') {
+        return res.json({
+          ok: true,
+          sessionId: liveSession.id,
+          folderId: f.id,
+          isMaster: Boolean(f.isMaster),
+          status: 'running',
+          query: f.query,
+          cityName: f.city,
+          country: f.country,
+          totalZones: liveSession.totalSteps || f.totalZones || 1,
+          completedZones: liveSession.completedSteps || f.completedZones || 0,
+          existingLeadsCount: detail.leads?.length || 0,
+          duplicate: true
+        });
+      }
       const nextZone = Math.min(Math.max(0, f.completedZones || 0), Math.max(0, (f.totalZones || 1) - 1));
+      resumeKey = `${f.isMaster ? 'master' : 'client'}-resume:${f.id}:${nextZone}`;
+      if (req.user) {
+        reservation = searchUsage.reserveResume(req.user, {
+          edition: f.isMaster ? 'master' : 'client',
+          idempotencyKey: resumeKey,
+          sourceSessionId: lastRunSid || f.id,
+          sourceFolder: f,
+          isSessionLive: false
+        });
+        resumeKey = reservation.idempotencyKey || resumeKey;
+      }
+      const limits = reservation?.limits || {};
       const payload = {
         query: f.query,
         location: f.city,
         country: f.country,
         subcategories: f.subcategoriesPlanned?.length ? f.subcategoriesPlanned : undefined,
+        zoneMode: f.zoneMode || undefined,
         startZoneIndex: nextZone,
         resumeFolderId: f.id,
-        resumeSessionId: Array.isArray(f.sessionIds) && f.sessionIds.length ? f.sessionIds[f.sessionIds.length - 1] : undefined,
-        ownerUserId: req.user?.id || req.user?.uid || 'default'
+        resumeSessionId: lastRunSid,
+        ownerUserId: viewerId(req) || 'default',
+        maxLeads: Number.isFinite(Number(limits.maxLeads)) ? Number(limits.maxLeads) : 0,
+        maxStateDistricts: Number.isFinite(Number(limits.maxStateDistricts)) ? Number(limits.maxStateDistricts) : undefined
       };
       const result = f.isMaster
         ? await startMasterSweep(payload)
         : await orchestrator.startSweep(payload);
-      res.json(result);
+      if (reservation) {
+        const accepted = searchUsage.complete(uid, resumeKey, result);
+        if (lastRunSid) searchUsage.linkSession(uid, resumeKey, lastRunSid);
+        if (accepted?.sessionId) searchUsage.linkSession(uid, resumeKey, accepted.sessionId);
+      }
+      res.json({ ...result, existingLeads: detail.leads || [], existingLeadsCount: (detail.leads || []).length });
     } catch (err) {
-      res.status(500).json({ ok: false, error: err.message });
+      if (reservation && !reservation.duplicate) searchUsage.release(uid, resumeKey);
+      res.status(err.statusCode || 500).json({ ok: false, error: err.message });
     }
   });
 

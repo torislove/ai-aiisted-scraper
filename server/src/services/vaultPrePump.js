@@ -77,6 +77,10 @@ function buildCategoryMatchTokens(query, queriesToRun = []) {
   return Array.from(tokens);
 }
 
+function escapeRegExp(str) {
+  return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function matchesCategoryTree(lead, specificity, tokens) {
   if (specificity) {
     try {
@@ -84,11 +88,15 @@ function matchesCategoryTree(lead, specificity, tokens) {
     } catch (_) {
       return false;
     }
+    const wantsHealthcare = specificity.intentType === 'healthcare' || specificity.sector === 'medical';
+    if (!wantsHealthcare && /healthcare\s*&\s*medical/i.test(String(lead?.businessModel || ''))) {
+      return false;
+    }
   }
   // Never trust historical echoed searchQuery or old cached subcategory tags to re-pump wrongly categorized old leads
   const leadText = norm(`${lead.name || ''} ${lead.category || ''}`);
   if (!leadText) return false;
-  return tokens.some((t) => leadText.includes(t));
+  return tokens.some((t) => new RegExp(`\\b${escapeRegExp(t)}`, 'i').test(leadText));
 }
 
 function pumpMatchingVaultLeads({

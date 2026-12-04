@@ -8,6 +8,7 @@ import { useSweepStream } from './hooks/useSweepStream';
 import { useLeadsVault } from './hooks/useLeadsVault';
 import { useScrapedFolders } from '@shared/folders/useScrapedFolders';
 import ScrapedFoldersModal from '@shared/folders/ScrapedFoldersModal';
+import { applyLoadedFolderState, executeFolderResume } from '@shared/folders/resumeHelper';
 import { useCityZones } from '@shared/cockpit/useCityZones';
 import CockpitMissionBar from '@shared/cockpit/CockpitMissionBar';
 import ZoneActivityHud from '@shared/cockpit/ZoneActivityHud';
@@ -104,6 +105,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   }, [vault.vendors, selectedVendor]);
 
   const activeSessionIdRef = useRef('');
+  const activeFolderIdRef = useRef('');
   const pendingSweepResetRef = useRef(false);
 
   const stream = useSweepStream({
@@ -193,6 +195,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
         sessionId: clientSid
       });
       if (started?.sessionId) activeSessionIdRef.current = started.sessionId;
+      activeFolderIdRef.current = started?.folderId || '';
       scrapedFolders.refreshFolders();
       toast.success(`Sweeping ${qRun} in ${cRun}…`);
     } catch (err) {
@@ -248,18 +251,29 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
 
   const handleResumeSweep = useCallback(async () => {
     try {
+      const fId = activeFolderIdRef.current;
+      if (fId) {
+        const res = await executeFolderResume({
+          folderId: fId, scrapedFolders, setQuery, setCity, setCountry,
+          resetAllFilters: handleResetFilters, vault, stream,
+          activeSessionIdRef, activeFolderIdRef, setHasExecutedSearch, setActiveTab
+        });
+        if (res?.ok) { toast.success('Resuming remaining zones at 0 extra cost…'); return; }
+      }
       const nextZoneIdx = stream.sweepProgress?.overallCompletedMandals || 0;
       const resumed = await stream.startSweep({
         query, city, country, strategy, zoneMode: cityZones.zoneMode,
         selectedZones: cityZones.selectedZoneNames ? cityZones.effectiveZones : undefined,
         subcategories: activeSubcategories, startZoneIndex: nextZoneIdx,
         targetLeads: Number(targetLeads) || 0,
-        resumeSessionId: activeSessionIdRef.current || undefined
+        resumeSessionId: activeSessionIdRef.current || undefined,
+        resumeFolderId: fId || undefined
       });
       if (resumed?.sessionId) activeSessionIdRef.current = resumed.sessionId;
+      if (resumed?.folderId) activeFolderIdRef.current = resumed.folderId;
       toast.success('Resuming sweep…');
     } catch (err) { if (err?.upgradeRequired) setUpgradeState({ message: err.message, reason: err.upgradeReason }); else toast.error(err?.message || 'Failed to resume sweep.'); }
-  }, [query, city, country, strategy, targetLeads, cityZones, activeSubcategories, stream]);
+  }, [query, city, country, strategy, targetLeads, cityZones, activeSubcategories, stream, scrapedFolders, vault, handleResetFilters]);
 
   const handleNewSearch = useCallback(() => {
     navigate('/');
@@ -267,19 +281,14 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
 
   const handleLoadFolderScope = useCallback(async (folderId, scope = {}) => {
     const detail = await scrapedFolders.loadFolderScope(folderId, scope);
-    if (detail?.leads) {
-      if (detail.folder?.query) setQuery(detail.folder.query);
-      if (detail.folder?.city) setCity(detail.folder.city);
-      if (detail.folder?.country) setCountry(detail.folder.country);
-      activeSessionIdRef.current = detail.folder?.sessionIds?.[0] || '';
-      setFilterState({ query: '', source: 'all', phoneOnly: false, landlineOnly: false, whatsAppOnly: false, dmOnly: false, websiteOnly: false, noWebsiteOnly: false, emailOnly: false, deepOnly: false, primeOnly: false, minRating: 0, sort: 'newest' });
-      vault.resetFilters();
-      vault.replaceLeads(detail.leads);
-      setHasExecutedSearch(true);
-      setActiveTab('leads');
+    if (applyLoadedFolderState({
+      detail, setQuery, setCity, setCountry,
+      resetAllFilters: handleResetFilters, vault, stream,
+      activeSessionIdRef, activeFolderIdRef, setHasExecutedSearch, setActiveTab
+    })) {
       toast.success(`Loaded ${detail.leads.length} leads from "${detail.folder?.title || 'Folder'}"`);
     }
-  }, [scrapedFolders, vault]);
+  }, [scrapedFolders, vault, stream, handleResetFilters]);
 
   const autoFolderRef = useRef(false);
   useEffect(() => {
@@ -445,32 +454,24 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
           const detail = await scrapedFolders.loadFolderScope(folder.id, {});
           if (detail?.leads?.length) exportLeadsToVcf(detail.leads, `${folder.query}_${folder.city}_contacts`);
         }}
-        onResumeFolder={async (id) => { const r = await scrapedFolders.resumeFolder(id); if (r?.sessionId) activeSessionIdRef.current = r.sessionId; setHasExecutedSearch(true); toast.success('Resumed sweep into folder.'); }}
+        onResumeFolder={async (id) => {
+          const r = await executeFolderResume({ folderId: id, scrapedFolders, setQuery, setCity, setCountry, resetAllFilters: handleResetFilters, vault, stream, activeSessionIdRef, activeFolderIdRef, setHasExecutedSearch, setActiveTab });
+          if (r?.ok) toast.success(`Resuming remaining zones (${r.existingLeadsCount || 0} leads restored, 0 extra credit).`);
+        }}
         onDeleteFolder={async (id) => { const r = await scrapedFolders.deleteFolder(id, { activeSessionId: activeSessionIdRef.current, query, city }); if (r?.shouldClearCockpit) { if (stream.scanning) stream.stopSweep?.(); activeSessionIdRef.current = ''; vault.clearVault(); setSelectedVendor(null); } }}
       />
 
       {selectedVendor && (
         <CockpitDossierDrawer
-          vendor={selectedVendor}
-          country={country}
-          onClose={() => setSelectedVendor(null)}
-          onSaveToFolder={() => setIsFoldersModalOpen(true)}
-          enriching={enrichingVendor}
+          vendor={selectedVendor} country={country} onClose={() => setSelectedVendor(null)}
+          onSaveToFolder={() => setIsFoldersModalOpen(true)} enriching={enrichingVendor}
           onDeepEnrich={async (vendor) => {
             if (!vendor?.id || enrichingVendor) return;
             try {
               setEnrichingVendor(true);
               const res = await deepEnrichVendor(vendor.id);
-              if (res?.vendor) {
-                vault.ingestLead(res.vendor);
-                setSelectedVendor(res.vendor);
-                toast.success('Deep contact & social hunt finished.');
-              }
-            } catch (err) {
-              toast.error(err?.response?.data?.error || 'Deep enrich failed.');
-            } finally {
-              setEnrichingVendor(false);
-            }
+              if (res?.vendor) { vault.ingestLead(res.vendor); setSelectedVendor(res.vendor); toast.success('Deep contact & social hunt finished.'); }
+            } catch (err) { toast.error(err?.response?.data?.error || 'Deep enrich failed.'); } finally { setEnrichingVendor(false); }
           }}
         />
       )}

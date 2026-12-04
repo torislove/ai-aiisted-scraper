@@ -42,7 +42,7 @@ export function readBrowserMemoryTelemetry() {
   } catch (_) {}
   const workerThreads = isMobile
     ? (ramGb <= 3 ? 1 : 2)
-    : (ramGb >= 16 ? Math.min(4, Math.max(2, Math.floor(cores / 4))) : 2);
+    : (ramGb >= 16 ? Math.min(6, Math.max(3, Math.floor(cores / 2))) : Math.min(4, Math.max(2, Math.floor(cores / 2))));
   return { ramGb, cores, isAndroid, isMobile, heapUsedMb, workerThreads };
 }
 
@@ -57,34 +57,42 @@ export function createBrowserRamPool() {
     };
   }
 
-  let worker = null;
+  const workers = [];
   let blobUrl = '';
   let reqSeq = 0;
+  let rrCursor = 0;
   const pending = new Map();
 
   try {
     const blob = new Blob([WORKER_SCRIPT], { type: 'application/javascript' });
     blobUrl = URL.createObjectURL(blob);
-    worker = new Worker(blobUrl);
-    worker.onmessage = (ev) => {
-      const d = ev.data || {};
-      if (d.type === 'NORMALIZED' && pending.has(d.jobId)) {
-        const resolve = pending.get(d.jobId);
-        pending.delete(d.jobId);
-        resolve(d.leads || []);
-      }
-    };
+    const poolSize = Math.max(1, Math.min(6, stats.workerThreads || 2));
+    for (let i = 0; i < poolSize; i += 1) {
+      const w = new Worker(blobUrl);
+      w.onmessage = (ev) => {
+        const d = ev.data || {};
+        if (d.type === 'NORMALIZED' && pending.has(d.jobId)) {
+          const resolve = pending.get(d.jobId);
+          pending.delete(d.jobId);
+          resolve(d.leads || []);
+        }
+      };
+      workers.push(w);
+    }
   } catch (_) {
+    for (const w of workers) { try { w.terminate(); } catch (__) {} }
+    workers.length = 0;
     if (blobUrl) try { URL.revokeObjectURL(blobUrl); } catch (__) {}
-    worker = null;
   }
 
   return {
-    active: Boolean(worker),
-    stats,
+    active: workers.length > 0,
+    stats: { ...stats, activeWorkers: workers.length },
     dedupeBatch(leads = []) {
-      if (!worker || !Array.isArray(leads) || leads.length < 30) return Promise.resolve(leads);
+      if (workers.length === 0 || !Array.isArray(leads) || leads.length < 30) return Promise.resolve(leads);
       const jobId = ++reqSeq;
+      const worker = workers[rrCursor % workers.length];
+      rrCursor += 1;
       return new Promise((resolve) => {
         const t = setTimeout(() => {
           pending.delete(jobId);
@@ -105,9 +113,9 @@ export function createBrowserRamPool() {
     },
     destroy() {
       pending.clear();
-      if (worker) {
-        try { worker.terminate(); } catch (_) {}
-        worker = null;
+      while (workers.length > 0) {
+        const w = workers.pop();
+        try { w?.terminate(); } catch (_) {}
       }
       if (blobUrl) {
         try { URL.revokeObjectURL(blobUrl); } catch (_) {}

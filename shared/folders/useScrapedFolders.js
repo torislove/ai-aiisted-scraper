@@ -7,7 +7,7 @@ import {
   deleteScrapedFolder
 } from '../utils/foldersGeoApi';
 import { getAuthToken } from '../utils/apiConfig';
-import { getAutoOpenGoogleSheets, launchCsvInGoogleSheets } from '../utils/googleSheetsLauncher';
+import { getAutoOpenGoogleSheets, launchCsvInGoogleSheets, parseCsvMatrix } from '../utils/googleSheetsLauncher';
 
 export function useScrapedFolders({ scanning = false } = {}) {
   const [folders, setFolders] = useState([]);
@@ -72,7 +72,12 @@ export function useScrapedFolders({ scanning = false } = {}) {
       const res = await fetch(url, { headers, credentials: 'include' });
       if (res.ok) {
         const csvText = await res.text();
-        const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+        const parsedRows = parseCsvMatrix(csvText);
+        if (parsedRows.length < 2) {
+          if (win && !win.closed) { try { win.close(); } catch (_) {} }
+          return '';
+        }
+        const blob = new Blob([csvText.startsWith('\ufeff') ? csvText : '\ufeff' + csvText], { type: 'text/csv;charset=utf-8;' });
         const blobUrl = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = blobUrl;

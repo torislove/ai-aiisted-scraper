@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /command
+Disallow: /folders
+Disallow: /login
+Disallow: /signup
+Sitemap: https://scraper.co.in/sitemap.xml

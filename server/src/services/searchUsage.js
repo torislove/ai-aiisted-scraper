@@ -252,37 +252,49 @@ function reserve(user, { edition = 'client', idempotencyKey = '', deviceMeta = n
   return transaction.immediate();
 }
 
-function reserveResume(user, { edition = 'client', idempotencyKey = '', sourceSessionId = '' } = {}) {
+function reserveResume(user, { edition = 'client', idempotencyKey = '', sourceSessionId = '', sourceFolder = null, isSessionLive = false } = {}) {
   const userId = String(user?.id || user?.uid || '').trim();
   const lane = String(edition || 'client').toLowerCase() === 'master' ? 'master' : 'client';
-  const key = String(idempotencyKey || '').trim().slice(0, 120);
+  const baseKey = String(idempotencyKey || '').trim().slice(0, 90);
   const sourceId = String(sourceSessionId || '').trim().slice(0, 120);
   if (!userId) throw Object.assign(new Error('Authentication required.'), { statusCode: 401 });
-  if (!key || !sourceId) throw Object.assign(new Error('A source sweep and idempotency key are required to resume.'), { statusCode: 400 });
+  if (!baseKey || (!sourceId && !sourceFolder)) throw Object.assign(new Error('A source sweep and idempotency key are required to resume.'), { statusCode: 400 });
   const plan = String(user?.plan || 'starter').toLowerCase();
   const admin = user?.role === 'admin' || user?.role === 'superadmin';
   const localDevUnlimited = !isStrictQuotaActive();
   const bypassStrictResume = admin || PAID_PLANS.has(plan) || localDevUnlimited;
-  const source = findAcceptedBySession(userId, sourceId, lane) || (bypassStrictResume ? { trial: false, limits: {} } : null);
+  const folderOwnerOk = sourceFolder && (bypassStrictResume || String(sourceFolder.ownerUserId || 'default') === userId);
+  let source = sourceId ? findAcceptedBySession(userId, sourceId, lane) : null;
+  if (!source && Array.isArray(sourceFolder?.sessionIds)) {
+    for (const sid of sourceFolder.sessionIds) {
+      source = findAcceptedBySession(userId, sid, lane);
+      if (source) break;
+    }
+  }
+  if (!source && (bypassStrictResume || folderOwnerOk)) {
+    source = { trial: !bypassStrictResume && plan === 'starter', limits: {} };
+  }
   if (!source) throw Object.assign(new Error('Only a previously accepted sweep in this workspace can be resumed.'), { statusCode: 403 });
   const now = new Date().toISOString();
   const transaction = db.transaction(() => {
-    const prior = db.prepare('SELECT * FROM search_reservations WHERE user_id=? AND idempotency_key=?').get(userId, key);
-    if (prior?.status === 'accepted') return { ...mapReservation(prior), duplicate: true, remaining: null };
-    if (prior?.status === 'pending') throw Object.assign(new Error('This resume request is already being accepted.'), { statusCode: 409 });
+    const prior = db.prepare('SELECT * FROM search_reservations WHERE user_id=? AND idempotency_key=?').get(userId, baseKey);
+    if (prior?.status === 'accepted' && isSessionLive) return { ...mapReservation(prior), duplicate: true, remaining: null };
+    if (prior?.status === 'pending' && isSessionLive) throw Object.assign(new Error('This resume request is already being accepted.'), { statusCode: 409 });
+    // Ongoing incomplete folder resumes NEVER consume extra scrape quota (1 complete scrape = 1 credit total).
+    const key = prior ? `${baseKey}:r${Date.now().toString(36)}` : baseKey;
     db.prepare(`INSERT INTO search_reservations
       (user_id, idempotency_key, edition, status, trial, session_id, limits_json, result_json, created_at, updated_at)
-      VALUES (?, ?, ?, 'pending', ?, '', ?, '{}', ?, ?)
+      VALUES (?, ?, ?, 'pending', 0, '', ?, '{}', ?, ?)
       ON CONFLICT(user_id, idempotency_key) DO UPDATE SET edition=excluded.edition,
       status='pending', trial=0, session_id='', limits_json=excluded.limits_json, result_json='{}', updated_at=excluded.updated_at`)
-      .run(userId, key, lane, source.trial ? 1 : 0, JSON.stringify(source.limits || {}), now, now);
+      .run(userId, key, lane, JSON.stringify(source.limits || {}), now, now);
     db.prepare(`INSERT INTO search_resume_requests(user_id, source_session_id, edition, idempotency_key, created_at)
       VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(user_id, source_session_id, edition) DO UPDATE SET idempotency_key=excluded.idempotency_key, created_at=excluded.created_at`)
-      .run(userId, sourceId, lane, key, now);
+      .run(userId, sourceId || sourceFolder?.id || key, lane, key, now);
     return {
       userId, idempotencyKey: key, edition: lane, status: 'pending', trial: source.trial,
-      remaining: null, duplicate: false, resume: true, limits: source.limits || {}, sourceSessionId: sourceId
+      remaining: null, duplicate: false, resume: true, limits: source.limits || {}, sourceSessionId: sourceId || sourceFolder?.id || ''
     };
   });
   return transaction.immediate();

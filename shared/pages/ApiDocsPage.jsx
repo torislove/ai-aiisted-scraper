@@ -201,8 +201,8 @@ export default function ApiDocsPage() {
       )}
     >
       <SeoHead
-        title="Developer API & Keys Console | Scraper.co.in"
-        description="REST & SSE Developer API for Client and Master workspaces at api.scraper.co.in."
+        title="Developer API v1 & Playground (Client, Master, Zones, SSE, CRM) | Scraper.co.in"
+        description="Made in India Zero-Chromium B2B Scraper API v1: POST /api/v1/search (City), POST /api/v1/master/search (District/State), live SSE streams, CSV/vCard exports, and CRM webhooks across IN, US, GB, AU & AE."
         path="/api-docs"
       />
 
@@ -240,7 +240,7 @@ export default function ApiDocsPage() {
                 {copiedBase ? <Check size={11} color="#059669" /> : <Copy size={11} />} Copy
               </button>
               <span style={{ padding: '2px 8px', borderRadius: 999, background: '#ecfdf5', color: '#047857', fontWeight: 750, fontSize: 11 }}>
-                1 Credit = 1 Full City or District/State Sweep (2 Free Sandbox Tests)
+                Made in India · 2 Free Sandbox Credits · Paid API Tiers Coming Soon
               </span>
             </div>
             <Link to="/pricing?tab=api" style={{ padding: '6px 12px', borderRadius: 8, background: '#0b1220', color: '#ffffff', fontSize: 11.5, fontWeight: 750, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 5 }}>

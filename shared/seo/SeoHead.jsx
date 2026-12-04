@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { buildPageMetadata, absoluteCanonical, serializeJsonLd } from './pageMetadata';
+import { buildPageMetadata, buildDefaultJsonLd, serializeJsonLd } from './pageMetadata';
 
 function upsertMeta(attr, key, content) {
   let tag = document.head.querySelector(`meta[${attr}="${key}"]`);
@@ -16,6 +16,7 @@ export default function SeoHead(props) {
     const meta = buildPageMetadata(props);
     document.title = meta.title;
     upsertMeta('name', 'description', meta.description);
+    upsertMeta('name', 'keywords', meta.keywords);
     upsertMeta('name', 'robots', meta.robots);
     upsertMeta('property', 'og:title', meta.title);
     upsertMeta('property', 'og:description', meta.description);
@@ -37,16 +38,10 @@ export default function SeoHead(props) {
     const script = document.createElement('script');
     script.id = id;
     script.type = 'application/ld+json';
-    script.text = serializeJsonLd({
-      '@context': 'https://schema.org',
-      '@type': 'WebPage',
-      name: meta.title,
-      description: meta.description,
-      url: meta.canonical
-    });
+    script.text = serializeJsonLd(buildDefaultJsonLd(meta, props.schema || null));
     document.head.appendChild(script);
     return () => { document.getElementById(id)?.remove(); };
-  }, [props.title, props.description, props.path, props.robots, props.image]);
+  }, [props.title, props.description, props.keywords, props.path, props.robots, props.image, props.schema]);
 
   return null;
 }

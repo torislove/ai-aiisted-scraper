@@ -46,6 +46,7 @@ function buildDefaultConfig() {
     pricing: {
       pricingVersion: 5,
       strictQuotaMode: true,
+      paidPlansComingSoon: true,
       freeQuota: { clientScrapes: 5, masterScrapes: 1 },
       offerBanner: {
         enabled: true,
@@ -297,6 +298,7 @@ function mergeWithDefaults(parsed) {
     pricing: {
       pricingVersion: 5,
       strictQuotaMode: parsed.pricing?.strictQuotaMode !== undefined ? Boolean(parsed.pricing.strictQuotaMode) : true,
+      paidPlansComingSoon: parsed.pricing?.paidPlansComingSoon !== undefined ? Boolean(parsed.pricing.paidPlansComingSoon) : true,
       freeQuota,
       offerBanner: { ...def.pricing.offerBanner, ...(parsed.pricing?.offerBanner || {}) },
       promoCodes,
@@ -472,6 +474,9 @@ function sanitizePromo(raw = {}) {
 function updatePricing(patch = {}) {
   if (patch.strictQuotaMode !== undefined) {
     state.pricing.strictQuotaMode = Boolean(patch.strictQuotaMode);
+  }
+  if (patch.paidPlansComingSoon !== undefined) {
+    state.pricing.paidPlansComingSoon = Boolean(patch.paidPlansComingSoon);
   }
   if (patch.freeQuota && typeof patch.freeQuota === 'object') {
     state.pricing.freeQuota = {

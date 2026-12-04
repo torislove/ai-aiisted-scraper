@@ -225,6 +225,9 @@ jobs:
           node tests/admin_vault_organic_push.test.js
           node tests/google_sheets_auto_open.test.js
           node tests/contacts_portal_api.test.js
+          node tests/failproof_resume_full_recovery.test.js
+          node tests/seo_pricing_coming_soon.test.js
+          node tests/all_zones_delhi_ram_worker.test.js
 
       - name: Optional Desktop syntax check
         run: |

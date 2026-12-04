@@ -12,7 +12,7 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-export async function resolveCityZones(city, country = 'IN', zoneMode = 'smart', options = {}) {
+export async function resolveCityZones(city, country = 'IN', zoneMode = 'all', options = {}) {
   const { data } = await api.get('/geo/resolve', {
     signal: options.signal,
     params: { city, country, zoneMode }

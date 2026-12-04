@@ -65,7 +65,7 @@ function flushToDisk() {
     const tmp = `${FOLDERS_FILE}.${process.pid}.${Date.now()}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify({ version: 2, folders: list }, null, 2), 'utf8');
     fs.renameSync(tmp, FOLDERS_FILE);
-  } catch (_) {}
+  } catch (_) { }
 }
 
 function scheduleSave(immediate = false) {
@@ -90,7 +90,34 @@ function resolveFolder(idOrSession) {
   return mappedId ? foldersMap.get(mappedId) || null : null;
 }
 
-function attachSessionToFolder({ folderId, sessionId, query, city, country, totalZones = 1, completedZones = 0, subcategoriesPlanned = [], status = 'complete', isMaster = false, scope = '', ownerUserId = 'default', searchSandboxId = '', ts = Date.now() }) {
+function sanitizeZonesSnapshot(zones) {
+  if (!Array.isArray(zones)) return [];
+  return zones
+    .filter((z) => z && z.name)
+    .map((z) => ({
+      name: String(z.name),
+      lat: Number(z.lat) || 0,
+      lng: Number(z.lng) || 0,
+      radiusKm: Number(z.radiusKm) || 3,
+      stage: z.stage || undefined,
+      searchLocation: z.searchLocation || undefined,
+      districtName: z.districtName || undefined,
+      rawUnitName: z.rawUnitName || undefined
+    }));
+}
+
+function mergeCompletedIndices(existingList = [], incomingSingle = null, incomingList = null) {
+  const set = new Set(Array.isArray(existingList) ? existingList.filter((n) => Number.isInteger(n) && n >= 0) : []);
+  if (Number.isInteger(incomingSingle) && incomingSingle >= 0) set.add(incomingSingle);
+  if (Array.isArray(incomingList)) {
+    for (const n of incomingList) {
+      if (Number.isInteger(n) && n >= 0) set.add(n);
+    }
+  }
+  return Array.from(set).sort((a, b) => a - b);
+}
+
+function attachSessionToFolder({ folderId, sessionId, query, city, country, totalZones = 1, completedZones = 0, completedZoneIndices = null, zonesSnapshot = null, zoneMode = '', subcategoriesPlanned = [], status = 'complete', isMaster = false, scope = '', ownerUserId = 'default', searchSandboxId = '', ts = Date.now() }) {
   const existing = foldersMap.get(folderId);
   const planned = Array.isArray(subcategoriesPlanned) ? subcategoriesPlanned.filter(Boolean) : [];
   if (existing) {
@@ -101,14 +128,23 @@ function attachSessionToFolder({ folderId, sessionId, query, city, country, tota
       existing.subcategoriesPlanned = Array.from(new Set([...(existing.subcategoriesPlanned || []), ...planned]));
     }
     existing.totalZones = Math.max(existing.totalZones || 1, Number(totalZones || 1));
-    existing.completedZones = Math.max(existing.completedZones || 0, Number(completedZones || 0));
+    existing.completedZoneIndices = mergeCompletedIndices(existing.completedZoneIndices, null, completedZoneIndices);
+    existing.completedZones = Math.max(existing.completedZones || 0, existing.completedZoneIndices.length, Number(completedZones || 0));
+    if (Array.isArray(zonesSnapshot) && zonesSnapshot.length > 0 && (!Array.isArray(existing.zonesSnapshot) || existing.zonesSnapshot.length < zonesSnapshot.length)) {
+      existing.zonesSnapshot = sanitizeZonesSnapshot(zonesSnapshot);
+    }
+    if (zoneMode && !existing.zoneMode) existing.zoneMode = zoneMode;
     if (isMaster) existing.isMaster = true;
     if (scope && !existing.scope) existing.scope = scope;
     if (ownerUserId && (!existing.ownerUserId || existing.ownerUserId === 'default')) existing.ownerUserId = ownerUserId;
     if (searchSandboxId) existing.searchSandboxId = searchSandboxId;
-    if (status === 'running') existing.status = 'running';
+    if (status === 'running') {
+      existing.status = 'running';
+      existing.interrupted = false;
+    }
     existing.updatedAt = Math.max(existing.updatedAt || 0, ts);
   } else {
+    const mergedIndices = mergeCompletedIndices([], null, completedZoneIndices);
     foldersMap.set(folderId, {
       id: folderId,
       title: makeFolderTitle(query, city, country),
@@ -117,13 +153,18 @@ function attachSessionToFolder({ folderId, sessionId, query, city, country, tota
       country: String(country || 'IN').toUpperCase(),
       isMaster: Boolean(isMaster),
       scope: scope || (isMaster ? 'district' : 'city'),
+      zoneMode: zoneMode || '',
       ownerUserId: ownerUserId || 'default',
       searchSandboxId: searchSandboxId || (sessionId ? `sbx_${sessionId}` : ''),
       sessionIds: sessionId ? [sessionId] : [],
       runsMeta: {},
       status,
+      interrupted: status === 'stopped',
+      stopReason: '',
       totalZones: Math.max(1, Number(totalZones || 1)),
-      completedZones: Number(completedZones || 0),
+      completedZones: Math.max(mergedIndices.length, Number(completedZones || 0)),
+      completedZoneIndices: mergedIndices,
+      zonesSnapshot: sanitizeZonesSnapshot(zonesSnapshot),
       subcategoriesPlanned: planned,
       createdAt: ts,
       updatedAt: ts
@@ -208,18 +249,27 @@ function initFolderStore() {
           ? String(f.id)
           : makeCanonicalFolderId(f.query, f.city, f.country);
         const sids = Array.isArray(f.sessionIds) && f.sessionIds.length ? f.sessionIds : (f.id && !f.id.startsWith('fld_') ? [f.id] : []);
-        const status = f.status === 'running' ? 'complete' : (f.status || 'complete');
+        const totalZ = Number(f.totalZones || 0);
+        const doneZ = Math.max(Number(f.completedZones || 0), Array.isArray(f.completedZoneIndices) ? f.completedZoneIndices.length : 0);
+        const wasInterruptedRunning = f.status === 'running' && (totalZ <= 0 || doneZ < totalZ);
+        const status = f.status === 'running' ? (wasInterruptedRunning ? 'stopped' : 'complete') : (f.status || 'complete');
         if (sids.length === 0) continue;
         for (const sid of sids) {
           const restored = attachSessionToFolder({
             folderId: fid, sessionId: sid, query: f.query, city: f.city, country: f.country,
-            totalZones: f.totalZones, completedZones: f.completedZones,
+            totalZones: f.totalZones, completedZones: doneZ,
+            completedZoneIndices: f.completedZoneIndices, zonesSnapshot: f.zonesSnapshot,
+            zoneMode: f.zoneMode || '',
             subcategoriesPlanned: f.subcategoriesPlanned,
             isMaster: Boolean(f.isMaster), scope: f.scope || '',
             ownerUserId: f.ownerUserId || 'default',
             searchSandboxId: f.searchSandboxId || '',
             status, ts: f.updatedAt || f.createdAt || Date.now()
           });
+          if (restored && wasInterruptedRunning) {
+            restored.interrupted = true;
+            restored.stopReason = 'server_restarted';
+          }
           if (restored && f.runsMeta && typeof f.runsMeta === 'object') {
             restored.runsMeta = { ...(restored.runsMeta || {}), ...f.runsMeta };
           }
@@ -230,7 +280,7 @@ function initFolderStore() {
         }
       }
     }
-  } catch (_) {}
+  } catch (_) { }
 
   backfillFromStore();
   scheduleSave(true);
@@ -250,32 +300,40 @@ function initFolderStore() {
   });
 }
 
-function startFolder({ sessionId, query, city, country, totalZones = 1, completedZones = 0, subcategoriesPlanned = [], isMaster = false, scope = '', ownerUserId = 'default', searchSandboxId = '', folderId = '' }) {
+function startFolder({ sessionId, query, city, country, totalZones = 1, completedZones = 0, completedZoneIndices = null, zonesSnapshot = null, zoneMode = '', subcategoriesPlanned = [], isMaster = false, scope = '', ownerUserId = 'default', searchSandboxId = '', folderId = '' }) {
   if (!sessionId) return null;
   // One folder per search run unless the caller explicitly resumes an existing folder.
   const fid = folderId || makeCanonicalFolderId(query, city, country, ownerUserId, sessionId);
   const folder = attachSessionToFolder({
-    folderId: fid, sessionId, query, city, country, totalZones, completedZones, subcategoriesPlanned, isMaster, scope, ownerUserId, searchSandboxId, status: 'running', ts: Date.now()
+    folderId: fid, sessionId, query, city, country, totalZones, completedZones, completedZoneIndices, zonesSnapshot, zoneMode, subcategoriesPlanned, isMaster, scope, ownerUserId, searchSandboxId, status: 'running', ts: Date.now()
   });
   scheduleSave(true);
   return folder;
 }
 
-function updateFolderProgress(sessionIdOrFolderId, { completedZones, status, totalZones } = {}) {
+function updateFolderProgress(sessionIdOrFolderId, { completedZones, completedZoneIndex = null, completedZoneIndices = null, status, totalZones, stopReason = '', zonesSnapshot = null, zoneMode = '' } = {}) {
   const folder = resolveFolder(sessionIdOrFolderId);
   if (!folder) return null;
   const runSid = folder.runsMeta?.[sessionIdOrFolderId]
     ? sessionIdOrFolderId
     : (Array.isArray(folder.sessionIds) && folder.sessionIds.length ? folder.sessionIds[folder.sessionIds.length - 1] : null);
-  if (runSid && folder.runsMeta?.[runSid] && Number.isFinite(completedZones)) {
-    folder.runsMeta[runSid].completedZones = Number(completedZones);
+  folder.completedZoneIndices = mergeCompletedIndices(folder.completedZoneIndices, completedZoneIndex, completedZoneIndices);
+  const mergedCount = Math.max(folder.completedZones || 0, folder.completedZoneIndices.length, Number.isFinite(completedZones) ? Number(completedZones) : 0);
+  if (runSid && folder.runsMeta?.[runSid]) {
+    folder.runsMeta[runSid].completedZones = mergedCount;
   }
-  if (Number.isFinite(completedZones)) folder.completedZones = Math.max(folder.completedZones || 0, Number(completedZones));
+  folder.completedZones = mergedCount;
   if (Number.isFinite(totalZones)) folder.totalZones = Math.max(folder.totalZones || 1, Number(totalZones));
-  if (status) folder.status = status;
+  if (Array.isArray(zonesSnapshot) && zonesSnapshot.length > 0) folder.zonesSnapshot = sanitizeZonesSnapshot(zonesSnapshot);
+  if (zoneMode) folder.zoneMode = zoneMode;
+  if (status) {
+    folder.status = status;
+    folder.interrupted = status === 'stopped' || status === 'error';
+  }
+  if (stopReason) folder.stopReason = String(stopReason);
   folder.updatedAt = Date.now();
   summaryCache.delete(folder.id);
-  scheduleSave(status === 'complete' || status === 'stopped' || status === 'error');
+  scheduleSave(status === 'complete' || status === 'stopped' || status === 'error' || Number.isInteger(completedZoneIndex));
   return folder;
 }
 
@@ -354,11 +412,27 @@ function buildTreeBuckets(folder, leads, { subcategory = '', sublocation = '', s
   return { filteredLeads: filtered, subcategories: sortBuckets(subcats), sublocations: sortBuckets(sublocs), segments, runs };
 }
 
+function getFilteredFolderLeads(folder) {
+  const raw = store.getVendorsBySessionIds(folder?.sessionIds || []);
+  if (!raw.length || !folder?.query) return raw;
+  try {
+    const { classifyQuery, passesUniversalPurityGate } = require('./taxonomy/classifier');
+    const spec = classifyQuery(folder.query, folder.country || 'IN');
+    if (!spec) return raw;
+    // On read/resume of existing folders, strip cross-domain medical/unsafe/rejected contamination
+    // while keeping strictFilterRe lenient ONLY if name/category wasn't contaminated, so legacy synthetic rows stay safe.
+    const readSpec = { ...spec, strictFilterRe: null };
+    return raw.filter((l) => passesUniversalPurityGate({ ...l, query: folder.query }, readSpec));
+  } catch (_) {
+    return raw;
+  }
+}
+
 function summarizeFolder(folder) {
   if (!folder) return null;
   if (summaryCache.has(folder.id)) return summaryCache.get(folder.id);
 
-  const leads = store.getVendorsBySessionIds(folder.sessionIds || []);
+  const leads = getFilteredFolderLeads(folder);
   const tree = buildTreeBuckets(folder, leads);
   let mobileCount = 0; let whatsappCount = 0; let emailCount = 0;
   for (const l of leads) {
@@ -425,7 +499,7 @@ function listAllFoldersForAdmin() {
 function getFolderDetail(idOrSession, filters = {}) {
   const folder = resolveFolder(idOrSession);
   if (!folder) return null;
-  const leads = store.getVendorsBySessionIds(folder.sessionIds || []);
+  const leads = getFilteredFolderLeads(folder);
   const tree = buildTreeBuckets(folder, leads, filters);
   return {
     folder: summarizeFolder(folder),
@@ -489,7 +563,7 @@ function resetAllFolders({ forcePermanentDelete = false } = {}) {
   foldersMap.clear();
   sessionToFolder.clear();
   summaryCache.clear();
-  try { if (fs.existsSync(FOLDERS_FILE)) fs.unlinkSync(FOLDERS_FILE); } catch (_) {}
+  try { if (fs.existsSync(FOLDERS_FILE)) fs.unlinkSync(FOLDERS_FILE); } catch (_) { }
 }
 
 initFolderStore();

@@ -20,6 +20,15 @@ const { isUnsafeLeadOrUrl } = require('./safetyFilter');
 const UNIVERSAL_NOISE_CATEGORY_RE = /\b(furniture\s*(?:maker|manufacturer|store|shop)|supermarket|grocery\s*store|kirana|atm\b|petrol\s*pump|gas\s*station|temple|church|mosque|bus\s*stop|auto\s*stand|metro\s*station|railway\s*station|jewelry\s*store|jeweller|clothing\s*store|apparel|shoe\s*store|hardware\s*(?:store|shop)|toy\s*store|canteen|cafeteria|apartment\s*building|housing\s*society|residential\s*society|training\s*cent(?:er|re)|corporate\s*office|publisher|warehouse|paint\s*store|tile\s*store|mirror\s*shop|electronics\s*store|home\s*goods\s*store|building\s*materials?\s*store|electric\s*motor\s*store|electrical\s*(?:supply\s*)?(?:store|shop)|public\s*bathroom|public\s*toilet|restroom|book\s*(?:store|shop)|stationery|sporting\s*goods|seed\s*(?:store|shop)|agricultural|auto\s*parts|car\s*wash|saw\s*mill|timber|computer\s*(?:store|shop)|mobile\s*phone\s*shop|appliance\s*store|bakery|salon|beauty\s*parlou?r)\b/i;
 const PRIMARY_STRUCTURED_SOURCES = new Set(['gosom_google_maps_fast', 'gmap_direct_rpc', 'justdial_turbo', 'justdial_tls', 'yellowpages_tls', 'openstreetmap_poi']);
 const CONTAINER_CATEGORY_RE = /^(?:hospital|private\s*hospital|medical\s*cent(?:er|re)|medical\s*clinic|clinic|clinics|doctor|doctors|polyclinic|healthcare|health\s*cent(?:er|re))$/i;
+const HEALTHCARE_FAMILY_SET = new Set([
+  'healthcare', 'dental', 'eye', 'ortho', 'ent', 'cardiology', 'oncology', 'dermatology',
+  'pediatrics', 'gynecology', 'neurology', 'gastroenterology', 'urology', 'psychiatry',
+  'physiotherapy', 'ayurveda', 'homeopathy', 'hospitals', 'clinics', 'diagnostics',
+  'doctors', 'pharmacies', 'medical', 'nursing', 'maternity', 'ivf', 'radiology',
+  'pathology', 'veterinary'
+]);
+const NON_MEDICAL_HEALTHCARE_NAME_RE = /\b(?:hospitals?|private\s*hospitals?|eye\s*(?:hospital|clinic|care|cent(?:er|re))|dental\s*(?:clinic|hospital|care|surgery)|dentist|orthodont\w*|diagnostics?|diagnostic\s*(?:cent(?:er|re)|lab|clinic)?|pathology|polyclinic|nursing\s*home|maternity\s*(?:home|hospital|clinic)|superspecialit?y|multi\s*specialit?y|ophthalmolog\w*|netralaya|medicity|cardiolog\w*|dermatolog\w*|gynecolog\w*|pediatric\w*|orthopedic\w*|ent\s*clinic|dialysis|blood\s*bank|clinics?)\b/i;
+const HEALTHCARE_CONTACT_DOMAIN_RE = /(?:hospital|clinic|dental|diagnostic|netralaya|eyecare|pathology|medicity|polyclinic|healthcare)/i;
 
 /**
  * Universal Domain Purity Gate applied uniformly to ALL categories.
@@ -89,6 +98,27 @@ function passesUniversalPurityGate(leadOrName, specificityOrCategory, ...rest) {
     if (specificity.rejectCategoryRe && rawCat && specificity.rejectCategoryRe.test(rawCat)) return false;
     if (specificity.rejectCategorySoftRe && rawCat && specificity.rejectCategorySoftRe.test(rawCat) && !specificity.strictFilterRe.test(nameWithoutLandmark)) return false;
     if (specificity.key !== 'medical_pharma_products' && !specificity.strictFilterRe?.test(nameWithoutLandmark) && /\b(?:hospital|nursing\s*home|clinic|dental|eye\s*care|diagnostic|pathology)\b/i.test(nameWithoutLandmark) && !/\b(?:computer|laptop|store|shop)\b/i.test(nameWithoutLandmark)) return false;
+  }
+
+  // Cross-Sector Veto: reject Hospitals, Clinics, Diagnostics, Dental & Eye Care from ALL non-medical queries
+  // (protects against spoofed/inherited categories like "Saijyothi Eye Hospital" appearing under "Photographers").
+  const isMedicalSearch = Boolean(
+    specificity?.sector === 'medical'
+    || specificity?.intentType === 'healthcare'
+    || specificity?.key === 'medical_pharma_products'
+    || HEALTHCARE_FAMILY_SET.has(specificity?.categoryFamily)
+    || HEALTHCARE_FAMILY_SET.has(specificity?.key)
+    || /\b(hospital|clinic|doctor|dental|dentist|eye\s*care|diagnostic|pathology|pharma|medical|medic|healthcare|health\s*care|ayurved|homeo|physio|vet|veterinary|lab|imaging|scan)\b/i.test(String(specificity?.label || lead.query || ''))
+  );
+  if (!isMedicalSearch) {
+    const contactText = `${lead.website || ''} ${lead.email || ''}`;
+    const isHealthcareNamed = NON_MEDICAL_HEALTHCARE_NAME_RE.test(nameWithoutLandmark);
+    const isDoctorPrefixWithoutTarget = /^dr\.?\s+/i.test(nameWithoutLandmark) && (!specificity?.strictFilterRe || !specificity.strictFilterRe.test(nameWithoutLandmark));
+    const isHealthcareDomain = HEALTHCARE_CONTACT_DOMAIN_RE.test(contactText) && (!specificity?.strictFilterRe || !specificity.strictFilterRe.test(nameWithoutLandmark));
+    const isHealthcareModel = /healthcare\s*&\s*medical/i.test(String(lead.businessModel || '')) && (!specificity?.strictFilterRe || !specificity.strictFilterRe.test(nameWithoutLandmark));
+    if (isHealthcareNamed || isDoctorPrefixWithoutTarget || isHealthcareDomain || isHealthcareModel) {
+      return false;
+    }
   }
 
   // Strict domain reject rule: if specificity defines rejectRe, block immediately on match

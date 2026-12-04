@@ -17,6 +17,7 @@ const { assertCountryEnabled, getEnabledCountryCodes, isCountryEnabled } = requi
 const { disambiguateLocation } = require('../geo/locationDisambiguator');
 const { normalizeScrapeIntent } = require('../services/queryNormalizer');
 const auth = require('../auth');
+const folderStore = require('../folderStore');
 const searchUsage = require('../services/searchUsage');
 const {
   STARTER_MASTER_MAX_LEADS,
@@ -184,14 +185,24 @@ function registerMasterRoutes(app, orchestrator) {
       if (!key && req.user) {
         return res.status(400).json({ ok: false, error: 'A search idempotency key is required.' });
       }
+      const resumeFolder = isResume ? folderStore.getFolderDetail(body.resumeFolderId || body.resumeSessionId || body.sessionId)?.folder : null;
+      const lastMasterSid = Array.isArray(resumeFolder?.sessionIds) && resumeFolder.sessionIds.length
+        ? resumeFolder.sessionIds[resumeFolder.sessionIds.length - 1]
+        : (body.resumeSessionId || body.sessionId);
+      const isMasterLive = Boolean(isResume && lastMasterSid && orchestrator.getActiveSession(lastMasterSid)?.status === 'running');
+      if (isMasterLive) {
+        const active = orchestrator.getActiveSession(lastMasterSid);
+        return res.json({ ok: true, isMaster: true, sessionId: active.id, runId: active.id, folderId: resumeFolder?.id || '', status: 'running', duplicate: true, totalZones: active.totalSteps, completedZones: active.completedSteps });
+      }
       if (req.user) {
         const deviceMeta = {
           deviceId: req.headers['x-device-id'] || body?.deviceId,
           systemSig: req.headers['x-system-sig'] || body?.systemSig
         };
         reservation = isResume
-          ? searchUsage.reserveResume(req.user, { edition: 'master', idempotencyKey: key, sourceSessionId: body.resumeSessionId || body.sessionId })
+          ? searchUsage.reserveResume(req.user, { edition: 'master', idempotencyKey: key, sourceSessionId: lastMasterSid, sourceFolder: resumeFolder, isSessionLive: false })
           : searchUsage.reserve(req.user, { edition: 'master', idempotencyKey: key, deviceMeta });
+        key = reservation.idempotencyKey || key;
         if (reservation.duplicate) {
           return res.json({ ...(reservation.result || {}), ok: true, sessionId: reservation.sessionId, runId: reservation.sessionId, duplicate: true, allowance: { edition: 'master', remaining: null, trial: reservation.trial, duplicate: true } });
         }
@@ -199,7 +210,7 @@ function registerMasterRoutes(app, orchestrator) {
       const isSample = Boolean(reservation?.trial);
 
       const requestedMaxLeads = Number(body.targetLeads || body.maxLeads || 0);
-      const maxLeads = isSample
+      const maxLeads = (isSample && STARTER_MASTER_MAX_LEADS > 0)
         ? Math.min(requestedMaxLeads || STARTER_MASTER_MAX_LEADS, STARTER_MASTER_MAX_LEADS)
         : (requestedMaxLeads || 0);
       const maxStateDistricts = isSample
@@ -208,7 +219,7 @@ function registerMasterRoutes(app, orchestrator) {
       if (reservation) {
         const sourceLimits = reservation.limits || {};
         const limits = isSample ? {
-          maxLeads: Math.min(requestedMaxLeads || STARTER_MASTER_MAX_LEADS, STARTER_MASTER_MAX_LEADS),
+          ...(STARTER_MASTER_MAX_LEADS > 0 ? { maxLeads: Math.min(requestedMaxLeads || STARTER_MASTER_MAX_LEADS, STARTER_MASTER_MAX_LEADS) } : {}),
           maxStateDistricts: Math.min(Number(body.maxStateDistricts || STARTER_MASTER_MAX_DISTRICTS), STARTER_MASTER_MAX_DISTRICTS)
         } : (reservation.resume ? sourceLimits : {});
         searchUsage.setLimits(uid, key, limits);

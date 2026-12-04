@@ -29,6 +29,7 @@ export default function GoogleSheetsToastHost() {
   if (!eventData) return null;
 
   const isNative = eventData.mode === 'native_sheet_created' || eventData.mode === 'apps_script_bridge';
+  const targetOpenUrl = eventData.viewerUrl || eventData.spreadsheetUrl;
 
   const copyFormula = () => {
     if (!eventData.importFormula || !navigator.clipboard?.writeText) return;
@@ -67,12 +68,12 @@ export default function GoogleSheetsToastHost() {
           <div style={{ fontSize: 12.5, fontWeight: 800 }}>
             {isNative
               ? 'Styled Google Sheet Created & Opened!'
-              : `Google Sheets Opened (${eventData.rowCount || 0} leads copied to clipboard)`}
+              : `Sheet Viewer Opened (${eventData.rowCount || 0} leads loaded)`}
           </div>
           <div style={{ fontSize: 11, color: '#cbd5e1', marginTop: 1 }}>
             {isNative
               ? `Branded by ${BRAND_NAME}`
-              : 'Press Ctrl+V (or tap Paste) in cell A1 inside Google Sheets app/tab to fill all columns.'}
+              : 'All rows loaded in Sheet Viewer — click "Copy & Open Google Sheets" there and press Ctrl+V in cell A1.'}
             {' · '}
             <a href={BRAND_URL} target="_blank" rel="noreferrer" style={{ color: '#fbbf24', textDecoration: 'underline', fontWeight: 700 }}>
               {BRAND_NAME}
@@ -105,9 +106,9 @@ export default function GoogleSheetsToastHost() {
             {copiedFormula ? 'Copied' : '=IMPORTDATA'}
           </button>
         )}
-        {eventData.spreadsheetUrl && (
+        {targetOpenUrl && (
           <a
-            href={eventData.spreadsheetUrl}
+            href={targetOpenUrl}
             target="_blank"
             rel="noreferrer"
             style={{

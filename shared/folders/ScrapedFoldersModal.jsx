@@ -271,7 +271,7 @@ export default function ScrapedFoldersModal({
                           vCard
                         </LiquidButton>
                       )}
-                      {activeFolder.status === 'stopped' && (activeFolder.completedZones || 0) < (activeFolder.totalZones || 1) && (
+                      {activeFolder.status !== 'complete' && ((activeFolder.completedZones || 0) < (activeFolder.totalZones || 1) || activeFolder.status === 'stopped' || activeFolder.interrupted) && (
                         <LiquidButton
                           variant="emerald"
                           size="sm"

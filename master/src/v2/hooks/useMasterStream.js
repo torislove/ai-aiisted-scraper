@@ -217,15 +217,18 @@ export function useMasterStream({ onVendorReceived, onActivePoint, onSweepFinish
       if (res?.runId || res?.sessionId) {
         setCurrentRun(res);
         const sid = res.sessionId || res.runId;
+        const doneCount = Number(res.completedZones ?? startZoneIndex ?? 0);
         activeSessionIdRef.current = String(sid);
         setActiveStreamSessionId(sid);
         setSweepProgress((prev) => ({
           ...prev,
           sessionId: sid,
+          folderId: res.folderId || resumeFolderId || prev.folderId || '',
           status: 'running',
-          overallCompletedMandals: Number(startZoneIndex || 0),
+          overallCompletedMandals: doneCount,
           totalMandalsAcrossAll: Number(res.totalZones || prev.totalMandalsAcrossAll || 0),
-          currentZone: res.zones?.[Number(startZoneIndex || 0)]?.name || prev.currentZone || '',
+          vendorsFound: Number(res.existingLeadsCount ?? prev.vendorsFound ?? 0),
+          currentZone: res.zones?.[Math.min((res.zones?.length || 1) - 1, doneCount)]?.name || prev.currentZone || '',
           zones: Array.isArray(res.zones) ? res.zones : prev.zones,
           maxLeads: Number(targetLeads) || 0
         }));
@@ -271,8 +274,46 @@ export function useMasterStream({ onVendorReceived, onActivePoint, onSweepFinish
     }
   }, [currentRun, finalizeIfTerminal]);
 
+  const syncFolderProgress = useCallback((patch = {}) => {
+    setScanning(false);
+    setStopping(false);
+    setActivePoint(null);
+    if (patch?.sessionId) {
+      activeSessionIdRef.current = String(patch.sessionId);
+      setActiveStreamSessionId(patch.sessionId);
+    }
+    setSweepProgress((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const syncResumeSession = useCallback((res = {}) => {
+    const sid = res?.sessionId || res?.runId || '';
+    if (!sid) return;
+    lastDoneKeyRef.current = '';
+    setCurrentRun(res);
+    setStopping(false);
+    setScanning(true);
+    setActivePoint(null);
+    activeSessionIdRef.current = String(sid);
+    setActiveStreamSessionId(sid);
+    const doneCount = Number(res.completedZones ?? 0);
+    setSweepProgress((prev) => ({
+      ...prev,
+      sessionId: sid,
+      folderId: res.folderId || prev.folderId || '',
+      status: res.status || 'running',
+      interrupted: false,
+      overallCompletedMandals: doneCount,
+      totalMandalsAcrossAll: Number(res.totalZones || prev.totalMandalsAcrossAll || 1),
+      vendorsFound: Number(res.existingLeadsCount ?? prev.vendorsFound ?? 0),
+      zones: Array.isArray(res.zones) ? res.zones : prev.zones,
+      currentZone: res.zones?.[Math.min((res.zones?.length || 1) - 1, doneCount)]?.name || prev.currentZone || ''
+    }));
+    try { streamRef.current?.reconnect(); } catch (_) {}
+    try { window.dispatchEvent(new Event('scraper:folders-refresh')); } catch (_) {}
+  }, []);
+
   return {
     sseStatus, reconnectAttempts, health, telemetry, scanning, stopping, currentRun,
-    activePoint, sweepProgress, startSweep, stopSweep, refreshHealth: checkServerHealth
+    activePoint, sweepProgress, startSweep, stopSweep, syncFolderProgress, syncResumeSession, refreshHealth: checkServerHealth
   };
 }

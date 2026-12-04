@@ -170,28 +170,38 @@ class PolyglotOrchestrator {
     }
 
     const safeResumeSid = resumeSessionId && !String(resumeSessionId).startsWith('fld_') ? resumeSessionId : '';
-    const sessionId = safeResumeSid || `sweep_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    const searchSandboxId = `sbx_${sessionId}`;
+    const lookupKey = String(resumeFolderId || safeResumeSid || '').trim();
+    const existingDetail = lookupKey ? folderStore.getFolderDetail(lookupKey) : null;
+    const existingFolder = existingDetail?.folder || null;
+    const reuseFolderId = existingFolder?.id || (String(resumeFolderId || '').startsWith('fld_') ? String(resumeFolderId) : '') || folderStore.getFolderIdForSession(safeResumeSid || '');
+    const isResuming = Boolean(reuseFolderId || safeResumeSid);
+
+    // Always mint a fresh live sessionId when resuming an interrupted run so activeSessions & SSE never collide
+    const sessionId = `sweep_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const searchSandboxId = existingFolder?.searchSandboxId || `sbx_${sessionId}`;
     const abortController = new AbortController();
     const { signal } = abortController;
 
     let geoData = geoOverride;
     if (!geoData) {
-      // Always resolve the full city zone graph. A picked suggestion pin biases
-      // ordering/center and prevents wrong-state fallback, never collapsing to one pin.
-      geoData = await resolveZonesAsync(cleanLocation, ccRequested, { zoneMode, locationMeta });
-      const pinLat = Number(locationMeta?.lat);
-      const pinLng = Number(locationMeta?.lng);
-      if (Number.isFinite(pinLat) && Number.isFinite(pinLng) && Array.isArray(geoData.zones) && geoData.zones.length > 1) {
-        const distToPin = (z) => {
-          const zLat = Number(z.lat);
-          const zLng = Number(z.lng);
-          if (!Number.isFinite(zLat) || !Number.isFinite(zLng)) return Number.MAX_VALUE;
-          const dLat = (zLat - pinLat) * 111;
-          const dLng = (zLng - pinLng) * 111 * Math.cos((pinLat * Math.PI) / 180);
-          return Math.sqrt(dLat * dLat + dLng * dLng);
-        };
-        geoData = { ...geoData, zones: [...geoData.zones].sort((a, b) => distToPin(a) - distToPin(b)) };
+      // Always resolve the full city zone graph (or reuse saved zonesSnapshot when resuming).
+      geoData = await resolveZonesAsync(cleanLocation, ccRequested, { zoneMode: existingFolder?.zoneMode || zoneMode, locationMeta });
+      if (isResuming && Array.isArray(existingFolder?.zonesSnapshot) && existingFolder.zonesSnapshot.length > 0) {
+        geoData = { ...geoData, zones: existingFolder.zonesSnapshot, totalAllPlaces: existingFolder.zonesSnapshot.length };
+      } else {
+        const pinLat = Number(locationMeta?.lat);
+        const pinLng = Number(locationMeta?.lng);
+        if (Number.isFinite(pinLat) && Number.isFinite(pinLng) && Array.isArray(geoData.zones) && geoData.zones.length > 1) {
+          const distToPin = (z) => {
+            const zLat = Number(z.lat);
+            const zLng = Number(z.lng);
+            if (!Number.isFinite(zLat) || !Number.isFinite(zLng)) return Number.MAX_VALUE;
+            const dLat = (zLat - pinLat) * 111;
+            const dLng = (zLng - pinLng) * 111 * Math.cos((pinLat * Math.PI) / 180);
+            return Math.sqrt(dLat * dLat + dLng * dLng);
+          };
+          geoData = { ...geoData, zones: [...geoData.zones].sort((a, b) => distToPin(a) - distToPin(b)) };
+        }
       }
     }
 
@@ -246,15 +256,39 @@ class PolyglotOrchestrator {
     const gosomSubConcurrency = Math.max(1, Math.min(8, Number(safetyProfile.gosomConcurrency) || 1));
     const gmapDirectConcurrency = Math.max(1, Math.min(6, Number(safetyProfile.gmapDirectConcurrency) || 1));
     const initialZIdx = Math.max(0, parseInt(startZoneIndex, 10) || 0);
+    const completedZoneSet = new Set();
+    if (isResuming) {
+      if (Array.isArray(existingFolder?.completedZoneIndices) && existingFolder.completedZoneIndices.length > 0) {
+        for (const idx of existingFolder.completedZoneIndices) {
+          if (Number.isInteger(idx) && idx >= 0 && idx < zones.length) completedZoneSet.add(idx);
+        }
+      } else {
+        for (let i = 0; i < Math.min(zones.length, initialZIdx); i++) completedZoneSet.add(i);
+      }
+    }
+    const pendingZoneIndices = [];
+    for (let i = 0; i < zones.length; i++) {
+      if (!completedZoneSet.has(i)) pendingZoneIndices.push(i);
+    }
+    const rawPriorLeads = isResuming
+      ? (existingFolder?.sessionIds?.length
+        ? store.getVendorsBySessionIds(existingFolder.sessionIds)
+        : (safeResumeSid ? store.getVendorsBySession(safeResumeSid) : []))
+      : [];
+    const readSpec = specificity ? { ...specificity, strictFilterRe: null } : null;
+    const priorLeads = readSpec
+      ? rawPriorLeads.filter((l) => passesUniversalPurityGate({ ...l, query: cleanQuery }, readSpec))
+      : rawPriorLeads;
     const resolvedCity = geoData.cityName || cleanLocation;
     const etaTracker = createSweepEtaTracker({
       totalZones: zones.length,
       zoneConcurrency,
-      completedZones: initialZIdx
+      completedZones: completedZoneSet.size
     });
 
     const session = {
       id: sessionId,
+      folderId: reuseFolderId || '',
       searchSandboxId,
       ownerUserId: cleanOwnerId,
       isMaster: Boolean(geoData?.isMaster),
@@ -264,8 +298,8 @@ class PolyglotOrchestrator {
       status: 'running',
       startTime: Date.now(),
       totalSteps: zones.length,
-      completedSteps: initialZIdx,
-      leadsHarvested: safeResumeSid ? store.getVendorsBySession(safeResumeSid).length : 0,
+      completedSteps: completedZoneSet.size,
+      leadsHarvested: priorLeads.length,
       verifiedLeadsHarvested: 0,
       maxLeads: Number(maxLeads) || 0,
       targetReached: false,
@@ -285,13 +319,17 @@ class PolyglotOrchestrator {
     const sseAudience = { isMaster: isMasterSweep, ownerUserId: cleanOwnerId };
 
     // Resume appends to the same folder; every fresh search gets its own folder.
-    const reuseFolderId = String(resumeFolderId || '') || folderStore.getFolderIdForSession(resumeSessionId || '');
-    folderStore.startFolder({
+    const startedFolder = folderStore.startFolder({
       sessionId, query: cleanQuery, city: resolvedCity, country: cc,
-      totalZones: zones.length, completedZones: initialZIdx, subcategoriesPlanned: queriesToRun,
+      totalZones: zones.length, completedZones: completedZoneSet.size,
+      completedZoneIndices: Array.from(completedZoneSet),
+      zonesSnapshot: zones,
+      zoneMode: geoData.mode || zoneMode,
+      subcategoriesPlanned: queriesToRun,
       isMaster: isMasterSweep, scope: geoData?.scope || (isMasterSweep ? 'district' : 'city'),
       ownerUserId: cleanOwnerId, searchSandboxId, folderId: reuseFolderId
     });
+    if (startedFolder?.id) session.folderId = startedFolder.id;
 
     // Dual-Harvest Multi-Folder Auto-Segregation:
     // If the search is in a dual-entity vertical (medical, creative, investment),
@@ -317,10 +355,12 @@ class PolyglotOrchestrator {
       const companionSessionId = `${sessionId}_companion`;
       folderStore.startFolder({
         sessionId: companionSessionId, query: companionQuery, city: resolvedCity, country: cc,
-        totalZones: zones.length, completedZones: initialZIdx, subcategoriesPlanned: [companionQuery],
+        totalZones: zones.length, completedZones: completedZoneSet.size,
+        completedZoneIndices: Array.from(completedZoneSet),
+        subcategoriesPlanned: [companionQuery],
         isMaster: isMasterSweep, scope: geoData?.scope || (isMasterSweep ? 'district' : 'city'),
         ownerUserId: cleanOwnerId, searchSandboxId,
-        folderId: reuseFolderId ? `${reuseFolderId}__companion` : ''
+        folderId: (reuseFolderId || startedFolder?.id) ? `${reuseFolderId || startedFolder.id}__companion` : ''
       });
       session.companionSessionId = companionSessionId;
       session.companionQuery = companionQuery;
@@ -328,8 +368,8 @@ class PolyglotOrchestrator {
     }
 
     const startPayload = {
-      sessionId, status: 'running', query: cleanQuery, location: resolvedCity, country: cc,
-      totalMandalsAcrossAll: zones.length, overallCompletedMandals: initialZIdx,
+      sessionId, folderId: session.folderId || reuseFolderId || '', status: 'running', query: cleanQuery, location: resolvedCity, country: cc,
+      totalMandalsAcrossAll: zones.length, overallCompletedMandals: completedZoneSet.size,
       vendorsFound: session.leadsHarvested, subcatTotal: queriesToRun.length, zoneConcurrency,
       maxLeads: session.maxLeads,
       companionSessionId: session.companionSessionId || null,
@@ -340,43 +380,10 @@ class PolyglotOrchestrator {
     sse.broadcastStatus(startPayload, sessionId, sseAudience);
     sse.broadcastProgress(startPayload, sessionId, sseAudience);
 
-    // Non-blocking Organic Vault Drip (ZERO zone caching, ZERO zone skipping).
-    // Paced waves stream matching already-scraped server leads organically alongside
-    // live zone-to-zone scraping without triggering maxLeads early-abort.
-    try {
-      const extraCities = [
-        geoData?.hqCity,
-        ...(Array.isArray(geoData?.zones) ? geoData.zones.slice(0, 60).map((z) => z.rawUnitName || z.name) : [])
-      ].filter(Boolean);
-      pumpMatchingVaultLeadsOrganic({
-        query: cleanQuery,
-        city: resolvedCity,
-        country: cc,
-        queriesToRun,
-        extraCities,
-        sessionId,
-        ownerUserId: cleanOwnerId,
-        searchSandboxId,
-        sseAudience,
-        signal,
-        withinBoundsFn: (l) => isWithinCityBounds(l, resolvedCity, geoData),
-        onLeadPumped: () => {
-          session.leadsHarvested = (session.leadsHarvested || 0) + 1;
-        }
-      }).then((pumped) => {
-        if (pumped?.pumpedCount > 0 && !signal.aborted) {
-          sse.broadcastProgress({
-            sessionId,
-            status: 'running',
-            vendorsFound: session.leadsHarvested,
-            vaultPumpedCount: pumped.pumpedCount,
-            message: `Organically synced ${pumped.pumpedCount} verified leads from vault alongside live zone sweep`
-          }, sessionId, sseAudience);
-        }
-      }).catch(() => {});
-    } catch (_) {
-      // Never disturb the live zone-to-zone sweep
-    }
+    // Strictly NO server-wide old lead caching/pumping across searches:
+    // ONLY geographic zone/place trees (geo_cache / master_geo_cache) and this folder's
+    // own checkpointed prior leads on explicit resume are retained.
+    // Every Client & Master sweep runs live zone-to-zone across all pending zones.
 
     const NON_HEALTHCARE_CAT_RE = /\b(furniture|manufacturer|hardware|restaurant|bakery|cafe|salon|beauty\s*parlo?ur|jewel|boutique|clothing|grocery|supermarket|real\s*estate|property|school|college|temple|church|mosque|petrol|fuel|car\s*wash|auto\s*repair|tire|tyre|atm|bank)\b/i;
     const HEALTHCARE_FAMILIES = new Set(['hospital', 'hospital_specific', 'clinics', 'dental', 'eye', 'ortho', 'maternity', 'pediatric', 'cardiac', 'oncology', 'ent']);
@@ -661,15 +668,16 @@ class PolyglotOrchestrator {
           })
         ]);
 
-        // Parallel Zone Worker Pool: bounded concurrent zones running all engines simultaneously
-        let nextZoneCursor = initialZIdx;
-        let completedZonesCount = initialZIdx;
+        // Parallel Zone Worker Pool: execute ONLY uncompleted zone indices with automatic tail-retry on timeout/0-lead drops
+        let queuePos = 0;
+        let completedZonesCount = completedZoneSet.size;
+        const zoneRetryCounts = new Map();
 
         const runSingleZoneWorker = async (workerId) => {
           while (!signal.aborted && !(maxLeads > 0 && session.verifiedLeadsHarvested >= maxLeads)) {
-            const zIdx = nextZoneCursor;
-            if (zIdx >= zones.length) break;
-            nextZoneCursor += 1;
+            if (queuePos >= pendingZoneIndices.length) break;
+            const zIdx = pendingZoneIndices[queuePos];
+            queuePos += 1;
 
             const zone = zones[zIdx];
             const zoneBaseLoc = zone.searchLocation || resolvedCity;
@@ -723,8 +731,8 @@ class PolyglotOrchestrator {
             const isMasterCoreZone = Boolean(geoOverride?.isMaster) && (zone.stage === 'hq_wards' || zone.stage === 'towns');
             const isMasterMandalZone = Boolean(geoOverride?.isMaster) && zone.stage === 'mandals';
             const zoneDeadlineMs = isVillageZone
-              ? 10000
-              : (isMasterCoreZone ? 18000 : (isMasterMandalZone ? 14000 : (zoneMode === 'all' ? 22000 : 16000)));
+              ? 12000
+              : (isMasterCoreZone ? 22000 : (isMasterMandalZone ? 16000 : (zoneMode === 'all' ? 26000 : 18000)));
             const zoneAbort = new AbortController();
             const zoneSignal = zoneAbort.signal;
             const onParentAbort = () => zoneAbort.abort();
@@ -801,11 +809,13 @@ class PolyglotOrchestrator {
             }
 
             let zoneTimer;
+            let zoneTimedOut = false;
             try {
               await Promise.race([
                 Promise.allSettled(zoneTasks),
                 new Promise((resolve) => {
                   zoneTimer = setTimeout(() => {
+                    zoneTimedOut = true;
                     zoneAbort.abort();
                     resolve();
                   }, zoneDeadlineMs);
@@ -818,17 +828,25 @@ class PolyglotOrchestrator {
             }
             if (signal.aborted && !session.targetReached) break;
 
-            // Proactive memory compaction every 4 zones to guarantee flat 220-400 MB RAM
+            // Automatic tail retry (1 pass) if a zone timed out with 0 leads before marking complete
+            if (zoneTimedOut && zoneLeadsHarvested === 0 && (zoneRetryCounts.get(zIdx) || 0) < 1) {
+              zoneRetryCounts.set(zIdx, 1);
+              pendingZoneIndices.push(zIdx);
+              continue;
+            }
+
+            // Proactive memory compaction every 4 zones to keep RSS low across 600+ zone sweeps
             if (completedZonesCount % 4 === 0) {
               store.compactJournal();
-              if (global.gc && (process.memoryUsage().rss > 400 * 1024 * 1024)) {
+              if (global.gc && (process.memoryUsage().rss > 320 * 1024 * 1024)) {
                 try { global.gc(); } catch (_) {}
               }
             }
 
             const zoneDurSec = Math.max(1, Math.round((Date.now() - zoneStart) / 1000));
             etaTracker.finish(`zone_${zIdx}`, zoneDurSec);
-            completedZonesCount += 1;
+            completedZoneSet.add(zIdx);
+            completedZonesCount = completedZoneSet.size;
             session.completedSteps = completedZonesCount;
             session.recentZones = [
               { name: zone.name, zoneIndex: zIdx + 1, leads: zoneLeadsHarvested, durationSec: zoneDurSec, completedAt: Date.now() },
@@ -837,11 +855,22 @@ class PolyglotOrchestrator {
 
             const eta = etaTracker.snapshot();
 
-            folderStore.updateFolderProgress(sessionId, { completedZones: completedZonesCount, status: signal.aborted ? (session.targetReached ? 'complete' : 'stopped') : 'running', totalZones: zones.length });
+            folderStore.updateFolderProgress(sessionId, {
+              completedZones: completedZonesCount,
+              completedZoneIndex: zIdx,
+              status: signal.aborted ? (session.targetReached ? 'complete' : 'stopped') : 'running',
+              stopReason: signal.aborted ? (session.targetReached ? 'target_reached' : (session.stopReason || 'user_stopped')) : '',
+              totalZones: zones.length
+            });
             folderStore.scheduleSave?.(true);
             if (typeof store.flushAdminVaultSync === 'function') store.flushAdminVaultSync().catch(() => {});
             if (session.companionSessionId) {
-              folderStore.updateFolderProgress(session.companionSessionId, { completedZones: completedZonesCount, status: signal.aborted ? (session.targetReached ? 'complete' : 'stopped') : 'running', totalZones: zones.length });
+              folderStore.updateFolderProgress(session.companionSessionId, {
+                completedZones: completedZonesCount,
+                completedZoneIndex: zIdx,
+                status: signal.aborted ? (session.targetReached ? 'complete' : 'stopped') : 'running',
+                totalZones: zones.length
+              });
             }
             if (!signal.aborted) {
               sse.broadcastProgress({
@@ -940,8 +969,12 @@ class PolyglotOrchestrator {
     })();
 
     return {
-      ok: true, sessionId, status: 'running', cityName: resolvedCity,
-      totalZones: zones.length, totalAllPlaces: geoData.totalAllPlaces || zones.length,
+      ok: true, sessionId, folderId: session.folderId || reuseFolderId || '', status: 'running', cityName: resolvedCity,
+      query: cleanQuery, country: cc,
+      totalZones: zones.length, completedZones: completedZoneSet.size,
+      completedZoneIndices: Array.from(completedZoneSet),
+      existingLeadsCount: priorLeads.length,
+      totalAllPlaces: geoData.totalAllPlaces || zones.length,
       zones, subcategories: queriesToRun, hardwareTier: safetyProfile.tier, concurrency: zoneConcurrency
     };
   }

@@ -244,6 +244,8 @@ function extractSessionMeta(src = {}) {
   if (src.query) meta.query = src.query;
   if (src.searchCategory) meta.searchCategory = src.searchCategory;
   if (src.category) meta.category = src.category;
+  if (src.businessModel) meta.businessModel = src.businessModel;
+  if (src.intentType) meta.intentType = src.intentType;
   if (src.subcategory) meta.subcategory = src.subcategory;
   if (src.matchedSubcategory) meta.matchedSubcategory = src.matchedSubcategory;
   if (src.searchZone) meta.searchZone = src.searchZone;
@@ -268,7 +270,7 @@ function recordSessionMeta(target, sessionId, src = {}, { higherTrust = false } 
     return true;
   }
   let changed = false;
-  for (const field of ['query', 'searchCategory', 'category', 'searchZone']) {
+  for (const field of ['query', 'searchCategory', 'category', 'businessModel', 'intentType', 'searchZone']) {
     if ((!prev[field] || higherTrust) && incoming[field] && prev[field] !== incoming[field]) {
       prev[field] = incoming[field];
       changed = true;
@@ -309,7 +311,7 @@ function projectLeadForSession(lead, sessionId) {
     projected.subcategory = '';
     projected.matchedSubcategory = '';
   }
-  for (const field of ['query', 'searchCategory', 'category', 'subcategory', 'matchedSubcategory', 'searchZone', 'relevanceScore', 'suppressed']) {
+  for (const field of ['query', 'searchCategory', 'category', 'businessModel', 'intentType', 'subcategory', 'matchedSubcategory', 'searchZone', 'relevanceScore', 'suppressed']) {
     if (meta[field] !== undefined) projected[field] = meta[field];
   }
   return projected;

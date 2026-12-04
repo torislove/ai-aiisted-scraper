@@ -149,6 +149,10 @@ export default function PricingControlPanel() {
               <input type="checkbox" checked={pricing.strictQuotaMode !== false} onChange={(e) => setPricing((prev) => ({ ...prev, strictQuotaMode: e.target.checked }))} />
               Strict Billing Enforcement
             </label>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 750, color: pricing.paidPlansComingSoon !== false ? '#b45309' : '#475569' }}>
+              <input type="checkbox" checked={pricing.paidPlansComingSoon !== false} onChange={(e) => setPricing((prev) => ({ ...prev, paidPlansComingSoon: e.target.checked }))} />
+              Paid Plans Coming Soon
+            </label>
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 750 }}>
               <input type="checkbox" checked={Boolean(offer.enabled)} onChange={(e) => updateOffer('enabled', e.target.checked)} />
               Top Banner Active
