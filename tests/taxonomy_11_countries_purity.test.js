@@ -185,7 +185,7 @@ test('Vault pre-pump & findExistingLeadsForSearch block poisoned Electrical lead
     country: 'IN',
     queriesToRun: getSubvectorsForQuery('computer shops', 'IN'),
     sessionId: `new_sess_${tag}`,
-    ownerUserId: 'usr_new'
+    ownerUserId: 'usr_old'
   });
 
   assert.strictEqual(pumped.pumpedLeads.some((l) => l.name === 'Dell Exclusive Store'), true, 'Valid computer store must pump');

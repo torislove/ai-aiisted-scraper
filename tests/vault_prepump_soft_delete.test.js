@@ -18,9 +18,10 @@ function test(name, fn) {
 
 console.log('Running Permanent Admin Vault & Wave-0 Hierarchical Pre-Pump tests...');
 
-test('User delete soft-hides leads while keeping them permanently in Admin Master Vault, and Wave-0 Pre-Pump delivers matching subcategory leads to new users', () => {
+test('User delete soft-hides leads while keeping them permanently in Admin Master Vault, and non-admin Wave-0 Pre-Pump never leaks cross-tenant leads', () => {
   const sidOld = `sweep_vault_test_old_${Date.now()}`;
   const sidNew = `sweep_vault_test_new_${Date.now()}`;
+  const sidAdmin = `sweep_vault_test_admin_${Date.now()}`;
   const uniqueName = `Apex Dental Hospital ${Date.now()}`;
 
   // 1. User A scrapes a hospital/dental lead in Hyderabad
@@ -46,22 +47,31 @@ test('User delete soft-hides leads while keeping them permanently in Admin Maste
   assert.ok(retained, 'Admin Master Vault must retain lead after user deletes session');
   assert.strictEqual(retained.userHidden, true, 'Lead should be marked userHidden for old user');
 
-  // 3. User B searches "dentists" in "Hyderabad" -> Wave-0 Pre-Pump delivers it immediately!
-  const pumped = pumpMatchingVaultLeads({
+  // 3. Non-admin User B searches "dentists" in "Hyderabad" -> ZERO cross-tenant Admin Vault leakage!
+  const pumpedB = pumpMatchingVaultLeads({
     query: 'dentists',
     city: 'Hyderabad',
     country: 'IN',
     queriesToRun: ['dentists', 'dental clinic'],
     sessionId: sidNew,
-    ownerUserId: 'usr_b'
+    ownerUserId: 'usr_b',
+    isAdmin: false
   });
+  assert.strictEqual(pumpedB.pumpedCount, 0, 'Non-admin User B must NEVER receive User A or Admin Master Vault leads');
 
-  assert.ok(pumped.pumpedCount >= 1, 'Expected at least 1 matching lead pumped from Admin Master Vault');
-  const match = pumped.pumpedLeads.find((l) => l.name === uniqueName);
-  assert.ok(match, 'Expected previously scraped & user-deleted dental hospital to pump for dentists search');
-  assert.strictEqual(match.ownerUserId, 'usr_b');
-  assert.strictEqual(match.userHidden, false);
-  assert.strictEqual(match.vaultPumped, true);
+  // 4. Admin search retains full access to Admin Master Vault
+  const pumpedAdmin = pumpMatchingVaultLeads({
+    query: 'dentists',
+    city: 'Hyderabad',
+    country: 'IN',
+    queriesToRun: ['dentists', 'dental clinic'],
+    sessionId: sidAdmin,
+    ownerUserId: 'usr_admin_001',
+    isAdmin: true
+  });
+  assert.ok(pumpedAdmin.pumpedCount >= 1, 'Expected Admin search to access Admin Master Vault');
+  const match = pumpedAdmin.pumpedLeads.find((l) => l.name === uniqueName);
+  assert.ok(match, 'Expected retained dental hospital to remain accessible in Admin Vault');
 });
 
 console.log(`Completed: ${passed} passed.`);

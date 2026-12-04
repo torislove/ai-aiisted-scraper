@@ -228,7 +228,7 @@ test('Vault pre-pump & findExistingLeadsForSearch block poisoned cross-category 
     country: 'IN',
     queriesToRun: getSubvectorsForQuery('electrical shops', 'IN'),
     sessionId: `new_${tag}`,
-    ownerUserId: 'usr2'
+    ownerUserId: 'usr1'
   });
   assert.strictEqual(pumped.pumpedLeads.some((l) => l.name === 'Havells Galaxy Electricals'), true);
   assert.strictEqual(pumped.pumpedLeads.some((l) => l.name === 'Croma'), false);

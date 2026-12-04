@@ -37,6 +37,7 @@ async function main() {
     country: 'IN',
     queriesToRun: ['paint shops', 'paint dealer'],
     sessionId: targetSessionId,
+    isAdmin: true,
     batchSize: 2,
     intervalMs: 15,
     signal: ac.signal,

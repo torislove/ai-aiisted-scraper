@@ -870,6 +870,7 @@ class PolyglotOrchestrator {
               isVillageZone,
               isMasterCoreZone,
               isMasterMandalZone,
+              compactContainer,
               zoneDeadlineMs,
               tier1Queries,
               gmapZoneQueries,
@@ -1264,7 +1265,7 @@ function buildZoneExecutionPlan({
   const zoneDeadlineMs = isVillageZone
     ? (compactContainer ? 7500 : 9000)
     : (isDenseUrbanGrid
-      ? (compactContainer ? 11000 : 13500)
+      ? (compactContainer ? 13000 : 14000)
       : (isMasterCoreZone ? 16000 : (isMasterMandalZone ? 13000 : (zoneMode === 'all' ? 18000 : 14000))));
 
   const gosomHubCutoff = compactContainer ? 12 : 25;
