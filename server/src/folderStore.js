@@ -570,6 +570,40 @@ function resetAllFolders({ forcePermanentDelete = false } = {}) {
   try { if (fs.existsSync(FOLDERS_FILE)) fs.unlinkSync(FOLDERS_FILE); } catch (_) { }
 }
 
+function listRestartInterruptedFolders() {
+  return Array.from(foldersMap.values())
+    .filter((f) => {
+      if (!f || f.userArchived || f.status === 'complete' || f.status === 'completed') return false;
+      const done = Math.max(Number(f.completedZones || 0), Array.isArray(f.completedZoneIndices) ? f.completedZoneIndices.length : 0);
+      const total = Math.max(1, Number(f.totalZones || 1));
+      return f.stopReason === 'server_restarted' && done < total;
+    })
+    .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0));
+}
+
+function findInterruptedMatchingFolder({ query, city, country = 'IN', ownerUserId = 'default', isMaster = false, maxAgeMs = 24 * 3600 * 1000 } = {}) {
+  const qNorm = cleanLabel(normalizeCategory(query || '').value || query, '').toLowerCase();
+  const cNorm = cleanLabel(normalizeLocation(city || '').value || city, '').toLowerCase();
+  const cc = String(country || 'IN').toUpperCase();
+  const own = String(ownerUserId || 'default');
+  if (!qNorm || !cNorm) return null;
+  const now = Date.now();
+  return Array.from(foldersMap.values())
+    .filter((f) => {
+      if (!f || f.userArchived || f.status === 'complete' || f.status === 'completed') return false;
+      if (Boolean(f.isMaster) !== Boolean(isMaster)) return false;
+      if (String(f.country || 'IN').toUpperCase() !== cc) return false;
+      if (String(f.ownerUserId || 'default') !== own) return false;
+      if (now - Number(f.updatedAt || f.createdAt || 0) > maxAgeMs) return false;
+      if (f.stopReason !== 'server_restarted' && f.stopReason !== 'partial_interrupted') return false;
+      const done = Math.max(Number(f.completedZones || 0), Array.isArray(f.completedZoneIndices) ? f.completedZoneIndices.length : 0);
+      const total = Math.max(1, Number(f.totalZones || 1));
+      if (done >= total) return false;
+      return String(f.query || '').toLowerCase() === qNorm && String(f.city || '').toLowerCase() === cNorm;
+    })
+    .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0))[0] || null;
+}
+
 function firstUncompletedZoneIndex(folder) {
   const total = Math.max(1, Number(folder?.totalZones || folder?.zonesSnapshot?.length || 1));
   const indices = Array.isArray(folder?.completedZoneIndices) ? folder.completedZoneIndices : [];
@@ -589,6 +623,8 @@ module.exports = {
   startFolder,
   updateFolderProgress,
   firstUncompletedZoneIndex,
+  listRestartInterruptedFolders,
+  findInterruptedMatchingFolder,
   scheduleSave,
   listFolders,
   listAllFoldersForAdmin,

@@ -233,6 +233,7 @@ jobs:
           node tests/justdial_social_full_zone.test.js
           node tests/low_ram_all_categories_zones.test.js
           node tests/instant_zones_atlas_dispatch.test.js
+          node tests/local_compute_uplink.test.js
 
       - name: Optional Desktop syntax check
         run: |

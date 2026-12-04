@@ -664,7 +664,8 @@ class TLSEngineHandler(BaseHTTPRequestHandler):
             try:
                 all_leads = []
                 seen = set()
-                workers = min(4, len(queries))
+                max_bw = max(4, min(16, int(os.environ.get('TLS_BATCH_WORKERS', '4') or 4)))
+                workers = min(max_bw, len(queries))
                 with ThreadPoolExecutor(max_workers=workers) as pool:
                     for batch in pool.map(_run_gmap_item, list(enumerate(queries))):
                         for item in batch or []:
@@ -790,7 +791,8 @@ class TLSEngineHandler(BaseHTTPRequestHandler):
             try:
                 merged = []
                 seen = set()
-                with ThreadPoolExecutor(max_workers=min(4, len(jobs))) as pool:
+                max_bw = max(4, min(16, int(os.environ.get('TLS_BATCH_WORKERS', '4') or 4)))
+                with ThreadPoolExecutor(max_workers=min(max_bw, len(jobs))) as pool:
                     for rows in pool.map(_run_dir_job, jobs[:10]):
                         for r in rows or []:
                             k = r.get('jdDocId') or f"{str(r.get('name', '')).lower()}::{r.get('phone', '')}"

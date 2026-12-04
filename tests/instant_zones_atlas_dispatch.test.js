@@ -141,7 +141,10 @@ test('Localhost 6GB Ultra-Turbo RAM tier activates cleanly when LOCAL_TURBO_RAM=
     const HardwareSafetyEngine = require('../server/src/services/hardwareSafety');
     const conc = require('../server/src/services/concurrency');
     const prof = HardwareSafetyEngine.getProfile();
-    assert.ok(['local_6gb_ultraturbo', '16gb_turbo_parallel', '32gb_balanced_turbo', '8gb_standard', '4gb_cloud_parallel'].includes(prof.tier));
+    assert.ok(['local_10gb_ultraturbo', 'local_6gb_ultraturbo', '16gb_turbo_parallel', '32gb_balanced_turbo', '8gb_standard', '4gb_cloud_parallel'].includes(prof.tier));
+    conc.applyResourceProfile({ ...prof, tier: 'local_10gb_ultraturbo', totalGb: '16.0' });
+    assert.equal(conc.tlsSemaphore.stats().limit, 40);
+    assert.equal(conc.justdialSemaphore.stats().limit, 28);
     conc.applyResourceProfile({ ...prof, tier: 'local_6gb_ultraturbo', totalGb: '16.0' });
     assert.equal(conc.tlsSemaphore.stats().limit, 28);
     assert.equal(conc.justdialSemaphore.stats().limit, 18);

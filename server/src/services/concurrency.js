@@ -63,10 +63,12 @@ function applyResourceProfile(profile = {}) {
   gosomSemaphore.setLimit(Math.max(2, Number(profile.gosomConcurrency) || 2));
   gmapRpcSemaphore.setLimit(gmapCap);
   rescueRpcSemaphore.setLimit(Math.max(1, Number(profile.huntWorkers) || 1));
-  justdialSemaphore.setLimit(isCompact ? 4 : (profile.tier === 'local_6gb_ultraturbo' ? 18 : Math.max(8, Math.min(16, (Number(profile.directoryConcurrency) || 4) * 3))));
-  serpSemaphore.setLimit(isCompact ? 4 : (profile.tier === 'local_6gb_ultraturbo' ? 18 : Math.max(8, Math.min(16, (Number(profile.directoryConcurrency) || 4) * 3))));
-  tlsSemaphore.setLimit(isCompact ? 4 : (profile.tier === 'local_6gb_ultraturbo' ? 28 : Math.max(10, Math.min(24, (Number(profile.directoryConcurrency) || 4) * 4))));
-  osmSemaphore.setLimit(isCompact ? 2 : (profile.tier === 'local_6gb_ultraturbo' ? 10 : Math.max(4, Math.min(8, Number(profile.directoryConcurrency) || 4))));
+  const isLocal10Gb = profile.tier === 'local_10gb_ultraturbo';
+  const isLocalTurbo = isLocal10Gb || profile.tier === 'local_6gb_ultraturbo';
+  justdialSemaphore.setLimit(isCompact ? 4 : (isLocal10Gb ? 28 : (isLocalTurbo ? 18 : Math.max(8, Math.min(16, (Number(profile.directoryConcurrency) || 4) * 3)))));
+  serpSemaphore.setLimit(isCompact ? 4 : (isLocal10Gb ? 28 : (isLocalTurbo ? 18 : Math.max(8, Math.min(16, (Number(profile.directoryConcurrency) || 4) * 3)))));
+  tlsSemaphore.setLimit(isCompact ? 4 : (isLocal10Gb ? 40 : (isLocalTurbo ? 28 : Math.max(10, Math.min(24, (Number(profile.directoryConcurrency) || 4) * 4)))));
+  osmSemaphore.setLimit(isCompact ? 2 : (isLocal10Gb ? 16 : (isLocalTurbo ? 10 : Math.max(4, Math.min(8, Number(profile.directoryConcurrency) || 4)))));
 }
 
 const localHttpAgent = new http.Agent({ keepAlive: true, maxSockets: 96, maxFreeSockets: 48 });

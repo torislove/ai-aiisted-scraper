@@ -169,10 +169,24 @@ class PolyglotOrchestrator {
       }
     }
 
-    const safeResumeSid = resumeSessionId && !String(resumeSessionId).startsWith('fld_') ? resumeSessionId : '';
+    let safeResumeSid = resumeSessionId && !String(resumeSessionId).startsWith('fld_') ? resumeSessionId : '';
     const lookupKey = String(resumeFolderId || safeResumeSid || '').trim();
-    const existingDetail = lookupKey ? folderStore.getFolderDetail(lookupKey) : null;
-    const existingFolder = existingDetail?.folder || null;
+    let existingDetail = lookupKey ? folderStore.getFolderDetail(lookupKey) : null;
+    let existingFolder = existingDetail?.folder || null;
+    if (!existingFolder && !lookupKey && !process.env.RAILWAY_ENVIRONMENT && process.env.NODE_ENV !== 'production') {
+      const autoInterrupted = folderStore.findInterruptedMatchingFolder({
+        query: cleanQuery,
+        city: cleanLocation,
+        country: ccRequested,
+        ownerUserId: cleanOwnerId,
+        isMaster: isIncomingMaster
+      });
+      if (autoInterrupted) {
+        existingFolder = autoInterrupted;
+        const sids = Array.isArray(autoInterrupted.sessionIds) ? autoInterrupted.sessionIds : [];
+        if (sids.length > 0) safeResumeSid = sids[sids.length - 1];
+      }
+    }
     const reuseFolderId = existingFolder?.id || (String(resumeFolderId || '').startsWith('fld_') ? String(resumeFolderId) : '') || folderStore.getFolderIdForSession(safeResumeSid || '');
     const isResuming = Boolean(reuseFolderId || safeResumeSid);
 
@@ -252,9 +266,10 @@ class PolyglotOrchestrator {
     const safetyProfile = HardwareSafetyEngine.getProfile();
     applyResourceProfile(safetyProfile);
     // Zero floors: emergency/container profiles must not be overridden by a speed minimum.
+    const isLocalTurboTier = String(safetyProfile.tier || '').startsWith('local_');
     const zoneConcurrency = Math.min(zones.length || 1, Math.max(1, Number(safetyProfile.zoneConcurrency) || 1));
-    const gosomSubConcurrency = Math.max(1, Math.min(8, Number(safetyProfile.gosomConcurrency) || 1));
-    const gmapDirectConcurrency = Math.max(1, Math.min(6, Number(safetyProfile.gmapDirectConcurrency) || 1));
+    const gosomSubConcurrency = Math.max(1, Math.min(isLocalTurboTier ? 16 : 8, Number(safetyProfile.gosomConcurrency) || 1));
+    const gmapDirectConcurrency = Math.max(1, Math.min(isLocalTurboTier ? 12 : 6, Number(safetyProfile.gmapDirectConcurrency) || 1));
     const rawPriorLeads = isResuming
       ? (existingFolder?.sessionIds?.length
         ? store.getVendorsBySessionIds(existingFolder.sessionIds)
@@ -1001,14 +1016,19 @@ class PolyglotOrchestrator {
               continue;
             }
 
-            // Proactive SQLite eviction + journal compaction every 5 zones (ultra-low RAM guard)
-            if (completedZonesCount > 0 && completedZonesCount % 5 === 0) {
+            // Proactive SQLite eviction + journal compaction every 5 zones (25 zones under 6-10GB local turbo)
+            const compactStride = isLocalTurboTier ? 25 : 5;
+            if (completedZonesCount > 0 && completedZonesCount % compactStride === 0) {
               store.evictOverflowLeads?.();
               store.compactJournal();
-              if (sessionSeenDocIds.size > 25000) sessionSeenDocIds.clear();
+              if (sessionSeenDocIds.size > (isLocalTurboTier ? 100000 : 25000)) sessionSeenDocIds.clear();
             }
-            if (completedZonesCount > 0 && completedZonesCount % 5 === 0 && global.gc) {
-              const gcThresholdBytes = (Number(safetyProfile.totalGb) || 1) <= 0.8 ? 165 * 1024 * 1024 : 300 * 1024 * 1024;
+            if (completedZonesCount > 0 && completedZonesCount % compactStride === 0 && global.gc) {
+              const gcThresholdBytes = (Number(safetyProfile.totalGb) || 1) <= 0.8
+                ? 165 * 1024 * 1024
+                : (safetyProfile.tier === 'local_10gb_ultraturbo'
+                  ? 7200 * 1024 * 1024
+                  : (isLocalTurboTier ? 4200 * 1024 * 1024 : 300 * 1024 * 1024));
               if (process.memoryUsage().rss > gcThresholdBytes) {
                 try { global.gc(); } catch (_) {}
               }
@@ -1019,6 +1039,7 @@ class PolyglotOrchestrator {
             completedZoneSet.add(zIdx);
             completedZonesCount = completedZoneSet.size;
             session.completedSteps = completedZonesCount;
+            session.completedZoneIndices = Array.from(completedZoneSet).sort((a, b) => a - b);
             session.recentZones = [
               { name: zone.name, zoneIndex: zIdx + 1, leads: zoneLeadsHarvested, durationSec: zoneDurSec, completedAt: Date.now() },
               ...(Array.isArray(session.recentZones) ? session.recentZones : [])
@@ -1203,8 +1224,8 @@ function buildZoneExecutionPlan({
   else if (isMasterMandalZone) maxTier1 = 3;
   else maxTier1 = compactContainer ? 3 : 5;
 
-  // Preserve full category coverage via sequential micro-batches per zone (no silent dropping of subvectors)
-  const chunkSize = isVillageZone ? 2 : (compactContainer && isDenseUrbanGrid ? 2 : 3);
+  // Preserve full category coverage via sequential micro-batches per zone (or 6-wide bursts on >=12GB local machines)
+  const chunkSize = isVillageZone ? 2 : (compactContainer && isDenseUrbanGrid ? 2 : (Number(effectiveGb || 1) >= 12 ? 6 : 3));
   const fullList = list.slice(0, compactContainer ? 9 : 12);
   const categoryChunks = [];
   for (let i = 0; i < fullList.length; i += chunkSize) {

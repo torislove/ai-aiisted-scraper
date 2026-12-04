@@ -214,6 +214,7 @@ registerExtensionRoutes(app);
 require('./src/routes/shareRoutes').registerShareRoutes(app);
 require('./src/routes/crmRoutes').registerCrmRoutes(app);
 require('./src/routes/googleSheetsRoutes').registerGoogleSheetsRoutes(app);
+require('./src/routes/localUplinkRoutes').registerLocalUplinkRoutes(app);
 
 app.get('/api/health', async (req, res) => {
   let healthy;
@@ -803,6 +804,8 @@ const handleGetScrapeJob = (req, res) => {
     return {
       ok: true,
       sessionId: s.id,
+      folderId: s.folderId || '',
+      isMaster: Boolean(s.isMaster),
       status: s.status,
       autoStopped: Boolean(s.targetReached),
       stopReason: s.stopReason || '',
@@ -1710,7 +1713,13 @@ function autoBootLocalSidecar(sidecarUrl) {
           if (sess?.status === 'running') {
             sess.status = 'stopped';
             sess.stopReason = 'server_restarted';
-            folderStore.updateFolderProgress(sess.id, { completedZones: sess.completedSteps, status: 'stopped', stopReason: 'server_restarted', totalZones: sess.totalSteps });
+            folderStore.updateFolderProgress(sess.id, {
+              completedZones: sess.completedSteps,
+              completedZoneIndices: Array.isArray(sess.completedZoneIndices) ? sess.completedZoneIndices : undefined,
+              status: 'stopped',
+              stopReason: 'server_restarted',
+              totalZones: sess.totalSteps
+            });
           }
         }
         folderStore.scheduleSave(true);
@@ -1748,11 +1757,47 @@ app.use((err, req, res, next) => {
   return res.status(status).json({ ok: false, success: false, error: err.message || 'Server error' });
 });
 
+// Auto-resume interrupted active sweeps on localhost restarts so scrapes continue seamlessly
+async function autoResumeInterruptedOnBoot() {
+  if (process.env.AUTO_RESUME_ON_RESTART === '0' || process.env.RAILWAY_ENVIRONMENT || process.env.NODE_ENV === 'production') return;
+  try {
+    const candidates = folderStore.listRestartInterruptedFolders();
+    if (!candidates || candidates.length === 0) return;
+    const pickedClient = candidates.find((f) => !f.isMaster);
+    const pickedMaster = candidates.find((f) => f.isMaster);
+    for (const f of [pickedClient, pickedMaster].filter(Boolean)) {
+      const lastSid = Array.isArray(f.sessionIds) && f.sessionIds.length ? f.sessionIds[f.sessionIds.length - 1] : undefined;
+      const nextZone = folderStore.firstUncompletedZoneIndex(f);
+      console.log(`[AutoResume] Resuming interrupted ${f.isMaster ? 'Master' : 'Client'} sweep "${f.query}" in "${f.city}" from zone ${nextZone}/${f.totalZones}...`);
+      const payload = {
+        query: f.query,
+        location: f.city,
+        country: f.country || 'IN',
+        subcategories: f.subcategoriesPlanned?.length ? f.subcategoriesPlanned : undefined,
+        zoneMode: f.zoneMode || 'all',
+        startZoneIndex: nextZone,
+        resumeFolderId: f.id,
+        resumeSessionId: lastSid,
+        ownerUserId: f.ownerUserId || 'default'
+      };
+      if (f.isMaster) {
+        await require('./src/master/masterOrchestrator').startMasterSweep(payload);
+      } else {
+        await orchestrator.startSweep(payload);
+      }
+    }
+  } catch (err) {
+    console.warn('[AutoResume] Notice:', err?.message || err);
+  }
+}
+
 // Start server if executed directly
 if (require.main === module) {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`[Server] Clean Polyglot Server listening on http://localhost:${PORT}`);
-    app.ensureSidecarRunning();
+    app.ensureSidecarRunning().then(() => {
+      setTimeout(() => { autoResumeInterruptedOnBoot(); }, 2200).unref();
+    });
   });
 }
 

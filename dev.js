@@ -108,7 +108,8 @@ function startPythonTlsSidecar() {
       cwd: root,
       stdio: 'inherit',
       shell: false,
-      windowsHide: true
+      windowsHide: true,
+      env: { ...process.env, TLS_BATCH_WORKERS: '12' }
     });
     sidecarChild = child;
     child.on('error', () => {
@@ -206,12 +207,25 @@ async function main() {
   startPythonTlsSidecar();
 
   const totalRamGb = os.totalmem() / (1024 * 1024 * 1024);
-  const safeHeapMb = totalRamGb <= 4.5 ? 1024 : (totalRamGb <= 7.5 ? 5120 : 6144);
+  const freeRamGb = os.freemem() / (1024 * 1024 * 1024);
+  const safeHeapMb = totalRamGb <= 4.5
+    ? 1024
+    : (totalRamGb >= 24 && freeRamGb >= 4.0
+      ? 10240
+      : (totalRamGb >= 14 && freeRamGb >= 5.0
+        ? 8192
+        : 6144));
   const localTurboEnv = totalRamGb >= 7.5
     ? { LOCAL_TURBO_RAM: '1', LOCAL_TURBO_HEAP_MB: String(safeHeapMb) }
     : {};
-  console.log(`[dev.js] Starting Backend Engine on http://localhost:5002 (V8 Heap Cap: ${safeHeapMb}MB, OS RAM: ${totalRamGb.toFixed(1)}GB, Local Turbo: ${localTurboEnv.LOCAL_TURBO_RAM === '1' ? '6GB ULTRA' : 'STANDARD'}) ...`);
+  console.log(`[dev.js] Starting Backend Engine on http://localhost:5002 (V8 Heap Cap: ${safeHeapMb}MB, OS RAM: ${totalRamGb.toFixed(1)}GB, Free: ${freeRamGb.toFixed(1)}GB, Local Turbo: ${localTurboEnv.LOCAL_TURBO_RAM === '1' ? `${(safeHeapMb / 1024).toFixed(0)}GB ULTRA` : 'STANDARD'}) ...`);
   startNode('server', path.join(root, 'server'), ['--expose-gc', `--max-old-space-size=${safeHeapMb}`, 'index.js'], true, 5002, localTurboEnv);
+
+  const localEngineEntry = path.join(root, 'local-engine', 'index.js');
+  if (fs.existsSync(localEngineEntry) && !process.argv.includes('--no-local-engine')) {
+    console.log(`[dev.js] Starting Isolated System-RAM Engine on http://127.0.0.1:5055 (${(safeHeapMb / 1024).toFixed(0)}GB Heap) ...`);
+    startNode('local-engine', root, ['--expose-gc', `--max-old-space-size=${safeHeapMb}`, localEngineEntry], true, 5055, { ...localTurboEnv, LOCAL_ENGINE_PORT: '5055', LOCAL_ENGINE_HEAP_MB: String(safeHeapMb) });
+  }
 
   const backendUp = await waitForHealth(35000);
   if (shuttingDown) return;

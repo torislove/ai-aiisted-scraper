@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createLiveStream } from '../liveStream';
-import { streamUrl, fallbackStreamUrl, getHealth, getScrapeJobStatus, startAuto, stopAllScrapes, setActiveStreamSessionId, getActiveStreamSessionId } from '../api';
+import { streamUrl, fallbackStreamUrl, getHealth, getScrapeJobs, getScrapeJobStatus, startAuto, stopAllScrapes, setActiveStreamSessionId, getActiveStreamSessionId } from '../api';
 
 /**
  * useSweepStream.js
@@ -52,6 +52,18 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
       if (mountedRef.current && data) {
         setHealth(prev => (prev?.status === data?.status ? prev : data));
       }
+      if (mountedRef.current && !activeSessionIdRef.current && !startPendingRef.current) {
+        try {
+          const jobsRes = await getScrapeJobs();
+          const live = (jobsRes?.jobs || []).find((j) => j.status === 'running' && !j.isMaster);
+          if (live && mountedRef.current) {
+            activeSessionIdRef.current = String(live.sessionId);
+            setActiveStreamSessionId(live.sessionId);
+            setScanning(true);
+            setSweepProgress((prev) => ({ ...prev, ...live }));
+          }
+        } catch (_) {}
+      }
     } catch {
       if (mountedRef.current) setHealth(null);
     }
@@ -88,6 +100,7 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
           if (!info.sessionId || activeSessionIdRef.current === String(info.sessionId)) {
             activeSessionIdRef.current = '';
             setActiveStreamSessionId('');
+            checkServerHealth();
           }
         } catch (_) {}
       });

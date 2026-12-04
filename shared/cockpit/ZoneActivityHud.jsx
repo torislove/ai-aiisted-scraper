@@ -72,8 +72,12 @@ export default function ZoneActivityHud({
   const leadsPerMin = elapsedSec > 0 ? Math.round((Math.max(totalLeads, Number(sweepProgress?.vendorsFound || 0)) / elapsedSec) * 60) : 0;
 
   const deviceRamGb = typeof navigator !== 'undefined' && Number(navigator.deviceMemory) > 0 ? Number(navigator.deviceMemory) : 8;
+  const rawCapGb = Number(telemetry?.ramCapGb || (Number(telemetry?.heapLimitMb || 0) >= 1024 ? Number(telemetry.heapLimitMb) / 1024 : 0));
+  const ramCapGb = rawCapGb >= 1.5 ? Math.round(rawCapGb) : 0;
   const serverRamMb = Number(telemetry?.serverRamMb || telemetry?.ramMb || 0);
-  const ramLabel = serverRamMb > 0 ? `${serverRamMb} MB` : `${deviceRamGb} GB`;
+  const ramLabel = serverRamMb > 0
+    ? (ramCapGb >= 2 ? `${serverRamMb} MB / ${ramCapGb} GB` : `${serverRamMb} MB`)
+    : (ramCapGb >= 2 ? `${ramCapGb} GB` : `${deviceRamGb} GB`);
 
   const statusTone = autoStopped || isComplete
     ? { bg: '#ecfdf5', border: '#a7f3d0', text: '#047857', bar: 'linear-gradient(90deg, #059669, #10b981)', label: autoStopped ? 'Auto-stopped at target' : 'All zones completed' }

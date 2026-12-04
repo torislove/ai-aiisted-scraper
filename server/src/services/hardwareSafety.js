@@ -6,6 +6,7 @@
  */
 const fs = require('fs');
 const os = require('os');
+const v8 = require('v8');
 
 const GIB = 1024 ** 3;
 const MIB = 1024 ** 2;
@@ -105,15 +106,17 @@ function calculateProfile({ totalBytes, freeBytes, rssBytes, cpuCores, memoryLim
       isThrottled: false, message: `Cloud Parallel (${effectiveGb.toFixed(1)} GB): 4 concurrent zones`
     };
   }
-  if (effectiveGb >= 7.5 && process.env.LOCAL_TURBO_RAM === '1' && !process.env.RAILWAY_ENVIRONMENT && process.env.NODE_ENV !== 'production' && freeGb >= 1.2 && rss < 5.2 * GIB) {
-    const zones = Math.min(16, Math.max(10, cores));
-    const workers = Math.min(10, Math.max(6, Math.floor(cores * 0.75)));
+  if (effectiveGb >= 7.5 && process.env.LOCAL_TURBO_RAM === '1' && !process.env.RAILWAY_ENVIRONMENT && process.env.NODE_ENV !== 'production' && freeGb >= 1.2 && rss < 9.2 * GIB) {
+    const heapMb = Number(process.env.LOCAL_TURBO_HEAP_MB || 6144);
+    const highCap = heapMb >= 8192 && effectiveGb >= 12 && freeGb >= 4.0;
+    const zones = highCap ? Math.min(28, Math.max(16, cores * 2)) : Math.min(16, Math.max(10, cores));
+    const workers = highCap ? Math.min(14, Math.max(10, cores)) : Math.min(10, Math.max(6, Math.floor(cores * 0.75)));
     return {
-      tier: 'local_6gb_ultraturbo',
+      tier: highCap ? 'local_10gb_ultraturbo' : 'local_6gb_ultraturbo',
       totalGb: effectiveGb.toFixed(1), freeGb: freeGb.toFixed(1),
-      zoneConcurrency: zones, gosomConcurrency: workers, gmapDirectConcurrency: 8,
-      directoryConcurrency: 8, webEnrichWorkers: 20, huntWorkers: 8, totalSlots: zones,
-      isThrottled: false, message: `Local 6GB Ultra-Turbo (${effectiveGb.toFixed(0)} GB OS): ${zones} concurrent zones`
+      zoneConcurrency: zones, gosomConcurrency: workers, gmapDirectConcurrency: highCap ? 12 : 8,
+      directoryConcurrency: highCap ? 12 : 8, webEnrichWorkers: highCap ? 32 : 20, huntWorkers: highCap ? 12 : 8, totalSlots: zones,
+      isThrottled: false, message: `Local ${(heapMb / 1024).toFixed(0)}GB Ultra-Turbo (${effectiveGb.toFixed(0)} GB OS): ${zones} concurrent zones`
     };
   }
   if (effectiveGb >= 14 && freeGb >= 3.5) {
@@ -170,15 +173,16 @@ class HardwareSafetyEngine {
   static async enforceSafetyPause() {
     const profile = HardwareSafetyEngine.getProfile();
     const totalGb = Number(profile.totalGb) || 1;
-    const isLocal6Gb = profile.tier === 'local_6gb_ultraturbo';
+    const isLocalTurbo = profile.tier === 'local_6gb_ultraturbo' || profile.tier === 'local_10gb_ultraturbo';
+    const is10Gb = profile.tier === 'local_10gb_ultraturbo';
     const rssMb = Math.round(process.memoryUsage().rss / MIB);
-    const gcTriggerMb = totalGb <= 0.8 ? 240 : (isLocal6Gb ? 4200 : 420);
+    const gcTriggerMb = totalGb <= 0.8 ? 240 : (is10Gb ? 7200 : (isLocalTurbo ? 4200 : 420));
     const pauseMinFreeGb = totalGb <= 0.8 ? 0.095 : 0.20;
     if (global.gc && rssMb > gcTriggerMb) {
       try { global.gc(); } catch (_) {}
     }
     if (profile.tier === 'emergency_throttle' || Number(profile.freeGb) < pauseMinFreeGb) {
-      await new Promise((resolve) => setTimeout(resolve, rssMb > (isLocal6Gb ? 5100 : 650) ? 600 : 350));
+      await new Promise((resolve) => setTimeout(resolve, rssMb > (is10Gb ? 8800 : (isLocalTurbo ? 5100 : 650)) ? 600 : 350));
       return true;
     }
     return false;
@@ -191,13 +195,19 @@ class HardwareSafetyEngine {
     const mem = process.memoryUsage();
     const profile = HardwareSafetyEngine.getProfile();
     const totalGb = Number(profile.totalGb) || 1;
-    const compactThresholdMb = totalGb <= 0.8 ? 310 : (totalGb <= 2.5 ? 560 : 700);
+    const isLocalTurbo = profile.tier === 'local_6gb_ultraturbo' || profile.tier === 'local_10gb_ultraturbo';
+    const is10Gb = profile.tier === 'local_10gb_ultraturbo';
+    const compactThresholdMb = totalGb <= 0.8 ? 310 : (totalGb <= 2.5 ? 560 : (is10Gb ? 7200 : (isLocalTurbo ? 4200 : 700)));
     const ramStatus = profile.isThrottled ? 'Warning' : (mem.rss > compactThresholdMb * MIB ? 'Compacting' : 'Stable');
+    const heapLimitMb = Number(process.env.LOCAL_TURBO_HEAP_MB || Math.round(v8.getHeapStatistics().heap_size_limit / MIB));
+    const ramCapGb = Number((heapLimitMb / 1024).toFixed(1));
     return {
       timestamp: Date.now(),
       serverRamMb: Math.round(mem.rss / MIB),
       heapUsedMb: Math.round(mem.heapUsed / MIB),
       heapTotalMb: Math.round(mem.heapTotal / MIB),
+      heapLimitMb,
+      ramCapGb,
       ramStatus,
       osTotalGb: Number((totalBytes / GIB).toFixed(1)),
       osFreeGb: Number((freeBytes / GIB).toFixed(1)),
