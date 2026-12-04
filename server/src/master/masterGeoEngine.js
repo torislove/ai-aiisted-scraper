@@ -427,7 +427,8 @@ function suggestMasterLocations(prefix = '', countryCode = 'IN', limit = 12) {
 
 async function buildDistrictPlan(districtMeta, cc, labels) {
   const distName = districtMeta.canonicalName || districtMeta.districtName;
-  const hqCity = districtMeta.hqCity || districtMeta.hq || distName;
+  const rawHqCity = districtMeta.hqCity || districtMeta.hq || distName;
+  const hqCity = String(rawHqCity).replace(/\s+(Urban|Rural)\s*$/i, '').trim() || rawHqCity;
   const staticDist = findStaticDistrict(distName, cc, { strict: false });
   const center = staticDist?.center || districtMeta.center || (districtMeta.nominatimHit
     ? { lat: Number(districtMeta.nominatimHit.lat), lng: Number(districtMeta.nominatimHit.lon) }
@@ -435,10 +436,9 @@ async function buildDistrictPlan(districtMeta, cc, labels) {
 
   // Stage 1: District Headquarters Urban Wards (uses Client geo engine in genuine municipal mode)
   const hqState = districtMeta.stateName || staticDist?.state || '';
-  const hqQuery = hqState && !String(hqCity).includes(',') ? `${hqCity}, ${hqState}` : hqCity;
   let hqPlan = null;
   try {
-    hqPlan = await resolveDynamicCity(hqQuery, cc, {
+    hqPlan = await resolveDynamicCity(hqCity, cc, {
       zoneMode: 'all',
       pinCenter: center || undefined,
       state: hqState,
@@ -997,10 +997,26 @@ async function resolveMasterTerritoryAsync(rawLocation, countryCode = 'IN', { ma
     return { ok: false, code: validation.code, error: validation.error, suggestions: validation.suggestions, labels };
   }
 
-  const cacheKey = `v12:${cc}:${validation.scope}:${slugLower(validation.canonicalName)}`;
+  const cacheKey = `v13:${cc}:${validation.scope}:${slugLower(validation.canonicalName)}`;
   // Persistent SQLite / Bundled Atlas lookup (<3ms, 0 HTTP)
   const storedHit = zoneTopologyStore.getTerritory({ scope: validation.scope, country: cc, name: validation.canonicalName });
-  if (storedHit && Array.isArray(storedHit.allZones) && storedHit.allZones.length > 0) {
+  const isSparseAtlasDistrict = Boolean(
+    storedHit &&
+    (storedHit.source === 'atlas' || storedHit.source === 'places5_atlas') &&
+    validation.scope === 'district' &&
+    (() => {
+      const hqCnt = Number(storedHit.counts?.hqWards || 0);
+      const vilCnt = Number(storedHit.counts?.villages || 0);
+      if (cc === 'IN' && (vilCnt === 0 || hqCnt < 5)) return true;
+      if (hqCnt < 30) {
+        const hqName = String(storedHit.hqCity || validation.hqCity || '').replace(/\s+(Urban|Rural)\s*$/i, '').trim();
+        const p5Hq = hqName ? findPlaceCoords5(hqName, cc) : null;
+        if (p5Hq && Number(p5Hq.pop || 0) >= 150000) return true;
+      }
+      return false;
+    })()
+  );
+  if (storedHit && !isSparseAtlasDistrict && Array.isArray(storedHit.allZones) && storedHit.allZones.length > 0) {
     if (validation.scope !== 'state' || maxStateDistricts === 0 || (storedHit.districts?.length || 0) <= maxStateDistricts) {
       return {
         ok: true,

@@ -152,22 +152,35 @@ async function resolveDynamicCity(
 
   if (memoryCache.has(key)) {
     const cachedEntry = memoryCache.get(key);
+    const p5Mem = (cachedEntry?.allZones?.length || 0) < 45 ? findPlaceCoords5(cleanCity, cc) : null;
+    const isSparseMem = (cachedEntry?.allZones?.length || 0) < 45 && (
+      (p5Mem && Number(p5Mem.pop || 0) >= 150000) ||
+      (cachedEntry?.source === 'places5_atlas' && (cachedEntry?.allZones?.length || 0) <= 30)
+    );
     const cachedDistKm = validPin && cachedEntry?.center
       ? Math.hypot((cachedEntry.center.lat - validPin.lat) * 111, (cachedEntry.center.lng - validPin.lng) * 111 * Math.cos((validPin.lat * Math.PI) / 180))
       : 0;
-    if (!validPin || cachedDistKm <= 50) {
+    if (!isSparseMem && (!validPin || cachedDistKm <= 50)) {
       const entry = mergeCuratedIntoEntry(cachedEntry, curatedCity);
       return formatModeResult(entry, zoneMode, true);
     }
   }
 
+  const baseCityName = cleanCity.includes(',') ? cleanCity.split(',')[0].trim() : cleanCity;
   // Persistent SQLite / bundled Gzip Atlas check (<3ms across localhost & Railway deploys)
-  const storedEntry = zoneTopologyStore.getTerritory({ scope: 'city', country: cc, name: cleanCity });
+  const storedEntry = zoneTopologyStore.getTerritory({ scope: 'city', country: cc, name: cleanCity })
+    || (baseCityName !== cleanCity ? zoneTopologyStore.getTerritory({ scope: 'city', country: cc, name: baseCityName }) : null);
   if (storedEntry && Array.isArray(storedEntry.allZones) && storedEntry.allZones.length > 0) {
+    const storedCount = storedEntry.allZones.length;
+    const p5Stored = storedCount < 45 ? findPlaceCoords5(cleanCity, cc) : null;
+    const isSparseStored = storedCount < 45 && (
+      (p5Stored && Number(p5Stored.pop || 0) >= 150000) ||
+      (storedEntry.source === 'places5_atlas' && storedCount <= 30)
+    );
     const storedDistKm = validPin && storedEntry?.center
       ? Math.hypot((storedEntry.center.lat - validPin.lat) * 111, (storedEntry.center.lng - validPin.lng) * 111 * Math.cos((validPin.lat * Math.PI) / 180))
       : 0;
-    if (!validPin || storedDistKm <= 50) {
+    if (!isSparseStored && (!validPin || storedDistKm <= 50)) {
       const entry = mergeCuratedIntoEntry(storedEntry, curatedCity);
       putMemory(entry);
       return formatModeResult(entry, zoneMode, true);
@@ -186,8 +199,9 @@ async function resolveDynamicCity(
       (Math.hypot((rawBoundary.center.lat - validPin.lat) * 111, (rawBoundary.center.lng - validPin.lng) * 111 * Math.cos((validPin.lat * Math.PI) / 180)) > 65)
     );
     const boundary = boundaryTooFar ? null : rawBoundary;
+    const p5Meta = findPlaceCoords5(cleanCity, cc) || (baseCityName !== cleanCity ? findPlaceCoords5(baseCityName, cc) : null);
     const offlineFallbackHit = (!boundary?.center && !curatedCity?.center && !validPin)
-      ? (findPlaceCoords5(cleanCity, cc) || findPlaceByName(cleanCity, cc))
+      ? (p5Meta || findPlaceByName(cleanCity, cc))
       : null;
     const offlineCenter = offlineFallbackHit && Number.isFinite(Number(offlineFallbackHit.lat)) && Number.isFinite(Number(offlineFallbackHit.lng))
       ? { lat: Number(offlineFallbackHit.lat), lng: Number(offlineFallbackHit.lng) }
@@ -209,10 +223,10 @@ async function resolveDynamicCity(
     const useCuratedMetroBounds = Boolean(
       curatedBounds && (!boundary?.bounds || boundary.bounds.areaKm2 < curatedBounds.areaKm2 * 0.45)
     );
-    const fallbackPop = Number(offlineFallbackHit?.pop || 0);
+    const fallbackPop = Number(p5Meta?.pop || offlineFallbackHit?.pop || 0);
     const fallbackDeg = fallbackPop >= 1000000 ? 0.22 : (fallbackPop >= 250000 ? 0.14 : 0.08);
     const fallbackKm = Math.round(fallbackDeg * 222);
-    const bounds = useCuratedMetroBounds
+    let bounds = useCuratedMetroBounds
       ? curatedBounds
       : boundary?.bounds || {
           minLat: center.lat - fallbackDeg,
@@ -223,6 +237,18 @@ async function resolveDynamicCity(
           widthKm: fallbackKm,
           areaKm2: fallbackKm * fallbackKm
         };
+    if (!useCuratedMetroBounds && fallbackPop >= 250000 && Number(bounds.areaKm2 || 0) < (fallbackPop >= 1000000 ? 450 : 180)) {
+      const minDeg = fallbackPop >= 1000000 ? 0.20 : 0.14;
+      bounds = {
+        minLat: Math.min(bounds.minLat, center.lat - minDeg),
+        maxLat: Math.max(bounds.maxLat, center.lat + minDeg),
+        minLng: Math.min(bounds.minLng, center.lng - minDeg),
+        maxLng: Math.max(bounds.maxLng, center.lng + minDeg)
+      };
+      bounds.heightKm = Math.round(Math.abs(bounds.maxLat - bounds.minLat) * 111);
+      bounds.widthKm = Math.round(Math.abs(bounds.maxLng - bounds.minLng) * 111 * Math.cos((center.lat * Math.PI) / 180));
+      bounds.areaKm2 = Math.round(bounds.heightKm * bounds.widthKm);
+    }
     const geojson = useCuratedMetroBounds ? null : boundary?.geojson || null;
 
     const radiusKm = Math.max(8, Math.min(24, Math.max(bounds.heightKm || 14, bounds.widthKm || 14) * 0.6));
@@ -312,7 +338,7 @@ async function resolveDynamicCity(
         zoneTopologyStore.saveTerritory({
           scope: 'city',
           country: cc,
-          name: entry.cityName || cleanCity,
+          name: cleanCity,
           stateName: entry.state || '',
           tier: entry.tier,
           center: entry.center,
