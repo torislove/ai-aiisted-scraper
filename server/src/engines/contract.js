@@ -87,8 +87,10 @@ function normalizeLead(raw = {}, source = 'unknown') {
   const initialPhone = verifiedMobile || verifiedLandline || initialPhones[0] || '';
 
   const rawMob = String(raw.mobilePhone || '').trim();
-  const safeRawMob = (rawMob && !isCoordinateLikePhone(rawMob) && !isVirtualProxyInPhone(rawMob)) ? rawMob : '';
+  const rawMobCheck = rawMob ? parsePhoneDetails(rawMob, cc) : null;
+  const safeRawMob = (rawMob && rawMobCheck?.isMobile && !isVirtualProxyInPhone(rawMob) && !isDummyPhoneDigits(rawMob)) ? rawMobCheck.primary || rawMob : '';
   const rawLandline = String(raw.landlinePhone || raw.landline || '').trim();
+  const safeRawLandline = (rawLandline && !isCoordinateLikePhone(rawLandline) && !isDummyPhoneDigits(rawLandline, { isLandline: true })) ? rawLandline : '';
   const isVirtual = Boolean(raw.isVirtualProxy || isVirtualProxyInPhone(raw.phone || raw.mobilePhone));
 
   const lead = {
@@ -97,7 +99,7 @@ function normalizeLead(raw = {}, source = 'unknown') {
     phone: initialPhone,
     mobilePhone: verifiedMobile || safeRawMob,
     mobileVerified: verifiedMobile ? 'Yes' : (safeRawMob && raw.isMobile ? 'Yes' : (isVirtual ? 'Proxy' : 'No')),
-    landlinePhone: verifiedLandline || (isCoordinateLikePhone(rawLandline) ? '' : rawLandline),
+    landlinePhone: verifiedLandline || safeRawLandline,
     phones: initialPhones,
     isMobile: Boolean(verifiedMobile || safeRawMob),
     isLandline: Boolean(verifiedLandline || (raw.isLandline && rawCandidatePhones.length > 0) || isVirtual),

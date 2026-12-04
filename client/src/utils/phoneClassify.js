@@ -80,10 +80,12 @@ export function getAllDisplayPhones(vendor, defaultCountry = 'IN') {
       // Drop legacy poisoned +91 numbers attached to GB/US/AU/AE businesses
       continue;
     }
+    const rawDigitsOnly = rawStr.replace(/\D/g, '');
+    if (!rawDigitsOnly || /7384397$/.test(rawDigitsOnly) || /0{5,}/.test(rawDigitsOnly)) continue;
     const formatted = formatLeadPhone(rawStr, hint);
     if (!formatted || !formatted.display) continue;
-    if (hint !== 'IN' && formatted.country && formatted.country !== hint) {
-      // Never allow third-country numbers (+1/+61) to masquerade as local mobiles on GB/AU/AE/US leads
+    if (hint && formatted.country && formatted.country !== hint) {
+      // Never allow foreign-country numbers (e.g. +39/+1/+61) to masquerade as local mobiles on domestic leads
       continue;
     }
     const dKey = safeStr(formatted.e164 || formatted.display).replace(/\D/g, '').slice(-10);

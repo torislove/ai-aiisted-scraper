@@ -320,9 +320,20 @@ function isWithinCityBounds(lead, targetLocation, resolvedGeo = null) {
     const parsedStateCode = AU_STATE_NAMES[String(parsedAu.state).toLowerCase()] || String(parsedAu.state).toUpperCase();
     if (parsedStateCode && confStateCode && parsedStateCode !== confStateCode) return false;
   }
-  if (targetCc === 'IN' && conf?.state && lead.address) {
+  const expectedInState = String(conf?.state || keyPack?.state || '').trim();
+  if (targetCc === 'IN' && lead.address) {
     const parsedIn = parseAddress(lead.address, 'IN', lead.city || '');
-    if (parsedIn.state && parsedIn.state.toLowerCase() !== String(conf.state).toLowerCase()) return false;
+    const targetLow = String(conf?.city || targetLocation || '').toLowerCase();
+    const isDelhiSearch = /\b(?:new\s+)?delhi\b/i.test(targetLow);
+    if (isDelhiSearch && parsedIn.postalCode && /^[3-9]\d{5}$/.test(parsedIn.postalCode)) {
+      return false;
+    }
+    if (expectedInState && parsedIn.state) {
+      const pStateLow = parsedIn.state.toLowerCase();
+      const eStateLow = expectedInState.toLowerCase();
+      const allowedNcrNeighbour = isDelhiSearch && (pStateLow === 'haryana' || pStateLow === 'uttar pradesh') && (!parsedIn.postalCode || /^(?:121|122|201)/.test(parsedIn.postalCode));
+      if (pStateLow !== eStateLow && !allowedNcrNeighbour) return false;
+    }
   }
   if (targetCc === 'GB' && lead.address) {
     if (/\b(?:republic\s+of\s+ireland|dublin|galway|cork|limerick)\b/i.test(addr)) return false;

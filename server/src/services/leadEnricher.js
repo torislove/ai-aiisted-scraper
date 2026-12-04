@@ -17,7 +17,7 @@ const HardwareSafetyEngine = require('./hardwareSafety');
 const { localHttpAgent, sharedHttpsAgent } = require('./concurrency');
 const { extractDeepBusinessContacts } = require('../engines/contactExtractor');
 const { parsePhoneDetails, extractPhonesFromText, BLACKLISTED_PHONES, isDummyPhoneDigits } = require('../engines/phoneUtils');
-const { isValidBusinessEmail, namesMatchLoosely, checkDomainMx, getRegistrableDomain, sanitizeSocialUrl } = require('../taxonomy/safetyFilter');
+const { isValidBusinessEmail, namesMatchLoosely, checkDomainMx, getRegistrableDomain, sanitizeSocialUrl, isSharedDirectoryHost } = require('../taxonomy/safetyFilter');
 const { extractStreetToken, parseAddress } = require('./addressParser');
 const { lookupBusinessInJustdial } = require('../engines/justdial');
 const { lookupPlaceInGoogleMaps } = require('../engines/gmapDirect');
@@ -42,7 +42,7 @@ function parseSerpCardsForLead(cards = [], lead = {}, country = 'IN') {
     if (!out.website && /^https?:\/\//i.test(url)) {
       try {
         const u = new URL(url);
-        if (!NON_OFFICIAL_WEBSITE_HOSTS_RE.test(u.hostname) && !SOCIAL_SITE_RE.test(u.hostname)) {
+        if (!NON_OFFICIAL_WEBSITE_HOSTS_RE.test(u.hostname) && !SOCIAL_SITE_RE.test(u.hostname) && !isSharedDirectoryHost(u.hostname)) {
           out.website = u.origin;
         }
       } catch (_) {}
@@ -341,10 +341,11 @@ async function rescuePhoneAndBasics(lead, country = 'IN') {
 
 async function huntOnlineDossier(name, locality, city, country = 'IN', website = '', placeId = '', leadContext = {}) {
   const cc = String(country || 'IN').toUpperCase();
-  const sidecarAvailable = !website && (await isTlsSidecarHealthy());
+  const safeSite = website && !isSharedDirectoryHost(website) ? website : '';
+  const sidecarAvailable = !safeSite && (await isTlsSidecarHealthy());
   const [sidecarRes, gmapPlace, jdMatch] = await Promise.all([
     sidecarAvailable
-      ? postJson(`${(process.env.TLS_SIDECAR_URL || 'http://127.0.0.1:5003').replace(/\/+$/, '')}/enrich/lead`, { name, locality, city, country: cc, website }, 3500)
+      ? postJson(`${(process.env.TLS_SIDECAR_URL || 'http://127.0.0.1:5003').replace(/\/+$/, '')}/enrich/lead`, { name, locality, city, country: cc, website: safeSite }, 3500)
       : Promise.resolve(null),
     lookupPlaceInGoogleMaps({ name, locality, city, country: cc, placeId }).catch(() => null),
     cc === 'IN' ? lookupBusinessInJustdial(name, locality, city).catch(() => null) : Promise.resolve(null)
@@ -531,7 +532,15 @@ function applyHuntedToLead(lead, hunted) {
   if (hunted.mapsLink && !lead.googleMapsUrl) { lead.googleMapsUrl = hunted.mapsLink; changed = true; }
   if (hunted.rating && !lead.rating) { lead.rating = hunted.rating; changed = true; }
   if (hunted.reviewsCount && !lead.reviewsCount) { lead.reviewsCount = hunted.reviewsCount; changed = true; }
-  if (hunted.address && (!lead.address || lead.address === lead.city)) { lead.address = hunted.address; changed = true; }
+  if (hunted.address && (!lead.address || lead.address === lead.city)) {
+    const cityLow = String(lead.city || '').toLowerCase();
+    const huntedLow = String(hunted.address || '').toLowerCase();
+    const outOfDelhiState = /\bdelhi\b/.test(cityLow) && /\b(?:andhra\s+pradesh|vijayawada|maharashtra|mumbai|karnataka|bengaluru|tamil\s+nadu|chennai|telangana|hyderabad|gujarat|kerala|west\s+bengal|kolkata)\b/i.test(huntedLow);
+    if (!outOfDelhiState) {
+      lead.address = hunted.address;
+      changed = true;
+    }
+  }
   return changed;
 }
 
@@ -569,7 +578,7 @@ async function enrichVendor(vendorId) {
   const lead = store.getVendorById(vendorId);
   if (!lead) return { ok: false, message: 'Vendor not found in active store' };
   const country = lead.country || 'IN';
-  if (lead.website) { try { await extractDeepBusinessContacts(lead, country); } catch (_) {} }
+  if (lead.website && !isSharedDirectoryHost(lead.website)) { try { await extractDeepBusinessContacts(lead, country); } catch (_) {} }
   if (!lead.phone || !lead.mobilePhone || !lead.instagram || !lead.facebook || !lead.email) {
     try {
       const hunted = await huntOnlineDossier(lead.name, lead.locality, lead.city, country, lead.website, lead.placeId);
@@ -716,7 +725,7 @@ function pumpPhoneRescueQueue() {
         }
         if (!stoppedSessions.has(sessionId)) {
           const limits = getQueueLimits();
-          if (lead.website && (!lead.email || !lead.instagram || !lead.facebook) && websiteQueue.length < limits.maxWeb) {
+          if (lead.website && !isSharedDirectoryHost(lead.website) && (!lead.email || !lead.instagram || !lead.facebook) && websiteQueue.length < limits.maxWeb) {
             websiteQueue.push(item);
             pumpWebsiteQueue();
           } else if ((!lead.email || !lead.instagram || !lead.facebook) && socialEnrichQueue.length < limits.maxSocial) {
@@ -755,8 +764,9 @@ function pumpSocialQueue() {
             if (await extractDeepBusinessContacts(lead, country).catch(() => false)) updated = true;
           }
           if ((!lead.email || !lead.instagram || !lead.facebook) && !stoppedSessions.has(sessionId) && (await isTlsSidecarHealthy())) {
+            const safeSite = lead.website && !isSharedDirectoryHost(lead.website) ? lead.website : '';
             const hunted = await postJson(`${(process.env.TLS_SIDECAR_URL || 'http://127.0.0.1:5003').replace(/\/+$/, '')}/enrich/lead`, {
-              name: lead.name, locality: lead.locality, city: lead.city, country, website: lead.website || ''
+              name: lead.name, locality: lead.locality, city: lead.city, country, website: safeSite
             }, 20000);
             if (!stoppedSessions.has(sessionId) && hunted?.success && hunted.lead && bingMatchesLeadIdentity(JSON.stringify(hunted.lead), lead) && applyHuntedToLead(lead, hunted.lead)) {
               updated = true;
@@ -776,7 +786,8 @@ function queueLeadEnrichment(lead, sessionId, country = 'IN') {
   if (!lead || stoppedSessions.has(sessionId)) return;
   const limits = getQueueLimits();
   const hasAnyPhone = Boolean(lead.phone || lead.mobilePhone || lead.landlinePhone);
-  const needsWeb = lead.website && (!lead.email || !lead.mobilePhone || !lead.instagram || !lead.facebook || !lead.linkedin || !lead.whatsappLink);
+  const hasOfficialWebsite = Boolean(lead.website && !isSharedDirectoryHost(lead.website));
+  const needsWeb = hasOfficialWebsite && (!lead.email || !lead.mobilePhone || !lead.instagram || !lead.facebook || !lead.linkedin || !lead.whatsappLink);
   if (needsWeb && websiteQueue.length < limits.maxWeb) {
     websiteQueue.push({ lead, sessionId, country });
     pumpWebsiteQueue();
@@ -819,7 +830,7 @@ async function enrichBatchLeads(ids = [], sessionId = null) {
     if (!lead) continue;
     const country = lead.country || 'IN';
     const sid = lead.sessionId || sessionId || null;
-    if (lead.website && websiteQueue.length < limits.maxWeb) {
+    if (lead.website && !isSharedDirectoryHost(lead.website) && websiteQueue.length < limits.maxWeb) {
       websiteQueue.push({ lead, sessionId: sid, country });
       queuedWeb++;
     } else if (!lead.mobilePhone && phoneRescueQueue.length < limits.maxUpgradePhone) {

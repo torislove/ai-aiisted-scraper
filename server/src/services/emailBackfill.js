@@ -14,12 +14,12 @@
 const store = require('../store');
 const { extractDeepBusinessContacts } = require('../engines/contactExtractor');
 const { rescueEmailAndWebsiteViaSerp } = require('./leadEnricher');
-const { isValidBusinessEmail, getRegistrableDomain } = require('../taxonomy/safetyFilter');
+const { isValidBusinessEmail, getRegistrableDomain, isSharedDirectoryHost } = require('../taxonomy/safetyFilter');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Directories and social profiles never publish the practice's own email.
-const SKIP_HOSTS = /(^|\.)(localsearch\.com|healthgrades\.com|zocdoc\.com|doximity\.com|practo\.com|yelp\.[a-z.]+|yellowpages\.[a-z.]+|mapquest\.com|facebook\.com|linkedin\.com|instagram\.com|twitter\.com|x\.com|google\.[a-z.]+|npi\.net)$/i;
+// Directories and social profiles never publish the business's own email.
+const SKIP_HOSTS = /(^|\.)(localsearch\.com|healthgrades\.com|zocdoc\.com|doximity\.com|practo\.com|yelp\.[a-z.]+|yellowpages\.[a-z.]+|mapquest\.com|facebook\.com|linkedin\.com|instagram\.com|twitter\.com|x\.com|google\.[a-z.]+|npi\.net|zomato\.com|zoma\.to|zomato\.onelink\.me|swiggy\.com|swiggy\.in|magicpin\.in|magicpin\.com|eazydiner\.com|dineout\.co\.in|justdial\.com|sulekha\.com|linktr\.ee|wa\.me|bit\.ly)$/i;
 
 function domainOf(lead) {
   try {
@@ -116,7 +116,7 @@ async function backfillEmails({
       try {
         const cc = String(lead.country || country || 'IN').toUpperCase();
         const serpHit = await rescueEmailAndWebsiteViaSerp(lead, cc);
-        if (serpHit?.website && !SKIP_HOSTS.test(domainOf({ website: serpHit.website }))) {
+        if (serpHit?.website && !SKIP_HOSTS.test(domainOf({ website: serpHit.website })) && !isSharedDirectoryHost(serpHit.website)) {
           lead.website = serpHit.website;
         }
         if (serpHit?.email && isValidBusinessEmail(serpHit.email) && !isValidBusinessEmail(lead.email)) {

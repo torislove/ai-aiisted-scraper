@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { API_URL } from '../apiConfig';
+import { sanitizeCsvFormulaCell } from '@shared/utils/sheetHtmlBuilder';
 
 const USER_ID_KEY = 'gomandap_user_uuid';
 const SESSIONS_LOCAL_KEY = 'gomandap_search_sessions_v1';
@@ -362,7 +363,7 @@ export function exportSessionToCSV(session) {
     'Email', 'Website', 'Instagram', 'Address', 'Mandal', 'District', 'State',
     'Rating', 'Reviews', 'AI Quality Score'
   ];
-  const escapeCsv = (val) => `"${String(val || '').replace(/"/g, '""')}"`;
+  const escapeCsv = (val) => `"${sanitizeCsvFormulaCell(val).replace(/"/g, '""')}"`;
 
   const rows = leads.map(l => [
     escapeCsv(l.name),

@@ -392,6 +392,63 @@ class PolyglotOrchestrator {
     // Observable drop accounting: every rejected lead is counted by reason so nothing is lost silently.
     const dropCounts = { invalid: 0, closed: 0, outOfBounds: 0, purity: 0, domainMismatch: 0, relevance: 0, error: 0, duplicate: 0, filtered: 0 };
 
+    // Repeating-phone circuit breaker: block/strip any phone suffix repeating across > 5 unrelated business names in this sweep
+    const sessionPhoneSeenNames = new Map();
+    const blockedSessionLast7 = new Set();
+    const stripBadLast7 = (targetLead, badLast7) => {
+      if (!targetLead || !badLast7) return false;
+      let changed = false;
+      if (targetLead.landlinePhone && String(targetLead.landlinePhone).replace(/\D/g, '').endsWith(badLast7)) {
+        targetLead.landlinePhone = '';
+        targetLead.isLandline = false;
+        changed = true;
+      }
+      if (Array.isArray(targetLead.phones)) {
+        const nextPhones = targetLead.phones.filter((p) => !String(p || '').replace(/\D/g, '').endsWith(badLast7));
+        if (nextPhones.length !== targetLead.phones.length) {
+          targetLead.phones = nextPhones;
+          changed = true;
+        }
+      }
+      if (targetLead.phone && String(targetLead.phone).replace(/\D/g, '').endsWith(badLast7)) {
+        targetLead.phone = targetLead.mobilePhone || targetLead.phones?.[0] || '';
+        changed = true;
+      }
+      return changed;
+    };
+    const guardRepeatingLeadPhones = (targetLead) => {
+      const nameStem = String(targetLead?.name || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12);
+      if (!nameStem) return;
+      const candPhones = [targetLead.landlinePhone, ...(Array.isArray(targetLead.phones) ? targetLead.phones : [])].filter(Boolean);
+      for (const rawPh of candPhones) {
+        if (targetLead.mobilePhone && String(rawPh).replace(/\D/g, '').slice(-10) === String(targetLead.mobilePhone).replace(/\D/g, '').slice(-10)) {
+          continue;
+        }
+        const digits = String(rawPh).replace(/\D/g, '');
+        if (digits.length < 9) continue;
+        const last7 = digits.slice(-7);
+        if (blockedSessionLast7.has(last7)) {
+          stripBadLast7(targetLead, last7);
+          continue;
+        }
+        let stems = sessionPhoneSeenNames.get(last7);
+        if (!stems) {
+          stems = new Set();
+          sessionPhoneSeenNames.set(last7, stems);
+        }
+        stems.add(nameStem);
+        if (stems.size > 5) {
+          blockedSessionLast7.add(last7);
+          stripBadLast7(targetLead, last7);
+          for (const prevLead of store.getVendorsBySession(sessionId)) {
+            if (stripBadLast7(prevLead, last7)) {
+              store.persistVendorUpdate(prevLead);
+            }
+          }
+        }
+      }
+    };
+
     const resolveCanonicalSubcategory = (targetLead, spec, qClean, mSub) => {
       if (spec?.expansionMode === 'leaf') return qClean;
       let current = String(mSub || targetLead.matchedSubcategory || targetLead.subcategory || '').trim();
@@ -515,6 +572,7 @@ class PolyglotOrchestrator {
       lead.country = cc;
       lead.ownerUserId = cleanOwnerId;
       lead.searchSandboxId = searchSandboxId;
+      guardRepeatingLeadPhones(lead);
 
       if (leadFilters?.phonesOnly && !(lead.phone || lead.mobilePhone || lead.landlinePhone)) {
         dropCounts.filtered += 1;

@@ -13,7 +13,7 @@ const { URL } = require('url');
 const { crawlWebsiteContactsTls } = require('../tlsSidecar');
 const { renderPageLightpanda } = require('../lightpanda');
 const { parsePhoneDetails, extractPhonesFromText, BLACKLISTED_PHONES } = require('../phoneUtils');
-const { isValidBusinessEmail, checkDomainMx, getRegistrableDomain, sanitizeSocialUrl } = require('../../taxonomy/safetyFilter');
+const { isValidBusinessEmail, checkDomainMx, getRegistrableDomain, sanitizeSocialUrl, isSharedDirectoryHost } = require('../../taxonomy/safetyFilter');
 const { resolveSafePublicHost } = require('../../middleware/security');
 
 let activeLightpanda = 0;
@@ -393,6 +393,7 @@ const DOMAIN_EMAIL_TTL_MS = 12 * 60 * 60 * 1000;
 async function extractDeepBusinessContacts(lead, countryCode = 'IN', opts = {}) {
   if (!lead || !lead.website) return false;
   const baseUrl = normalizeUrl(lead.website).replace(/\/$/, '');
+  if (isSharedDirectoryHost(baseUrl)) return false;
   const domain = getRegistrableDomain(baseUrl);
   const cached = domain && DOMAIN_EMAIL_CACHE.get(domain);
   let changed = false;

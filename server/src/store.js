@@ -699,10 +699,18 @@ function sanitizeStoredLead(lead) {
   if (!lead || typeof lead !== 'object') return false;
   let dirty = false;
   const cc = String(lead.country || 'IN').toUpperCase();
-  const invalidPhone = isCoordinateLikePhone(lead.phone);
-  const invalidMobile = isCoordinateLikePhone(lead.mobilePhone);
-  const invalidLandline = isCoordinateLikePhone(lead.landlinePhone);
-  if (invalidPhone || invalidMobile || invalidLandline || (Array.isArray(lead.phones) && lead.phones.some(isCoordinateLikePhone))) {
+  const isBadStoredPhone = (val) => {
+    if (!val) return false;
+    if (isCoordinateLikePhone(val)) return true;
+    const d = String(val).replace(/\D/g, '');
+    if (!d) return false;
+    if (/7384397$/.test(d) || /0{5,}/.test(d)) return true;
+    return false;
+  };
+  const invalidPhone = isBadStoredPhone(lead.phone);
+  const invalidMobile = isBadStoredPhone(lead.mobilePhone);
+  const invalidLandline = isBadStoredPhone(lead.landlinePhone);
+  if (invalidPhone || invalidMobile || invalidLandline || (Array.isArray(lead.phones) && lead.phones.some(isBadStoredPhone))) {
     if (invalidMobile) {
       lead.mobilePhone = '';
       lead.mobileVerified = 'No';
@@ -714,7 +722,7 @@ function sanitizeStoredLead(lead) {
       lead.landlinePhone = '';
       lead.isLandline = false;
     }
-    if (Array.isArray(lead.phones)) lead.phones = lead.phones.filter((phone) => !isCoordinateLikePhone(phone));
+    if (Array.isArray(lead.phones)) lead.phones = lead.phones.filter((phone) => !isBadStoredPhone(phone));
     if (invalidPhone || !lead.phone) lead.phone = lead.mobilePhone || lead.landlinePhone || lead.phones?.[0] || '';
     if (invalidLandline && lead.phone) {
       lead.landlinePhone = parsePhoneDetails(lead.phone, cc).landline || '';

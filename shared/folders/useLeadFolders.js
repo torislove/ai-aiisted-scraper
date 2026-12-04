@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { safeLeadId, safeStr } from '../../client/src/v2/utils/safeTypes';
 import { BRAND_NAME, BRAND_URL, getAutoOpenGoogleSheets, launchCsvInGoogleSheets } from '@shared/utils/googleSheetsLauncher';
+import { sanitizeCsvFormulaCell } from '@shared/utils/sheetHtmlBuilder';
 
 const STORAGE_KEY = 'lx_lead_folders_v2';
 
@@ -86,7 +87,7 @@ export function useLeadFolders() {
       if (!matching.length) return;
 
       const headers = ['Business Name', 'Category', 'Mobile Phone', 'Landline Phone', 'Email', 'Address', 'Website', 'Source Platform', 'Platform Link'];
-      const esc = (s) => `"${safeStr(s).replace(/\r?\n+/g, ', ').replace(/"/g, '""')}"`;
+      const esc = (s) => `"${sanitizeCsvFormulaCell(safeStr(s)).replace(/"/g, '""')}"`;
       const rows = matching.map((v) => [
         esc(v.name || v.title),
         esc(v.category),

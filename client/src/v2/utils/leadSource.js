@@ -15,6 +15,7 @@ import {
   getAutoOpenGoogleSheets,
   launchCsvInGoogleSheets
 } from '@shared/utils/googleSheetsLauncher';
+import { sanitizeCsvFormulaCell } from '@shared/utils/sheetHtmlBuilder';
 
 const SOURCE_MAP = {
   'google-places': { key: 'google', label: 'Google Maps', short: 'Google Maps', tone: 'google' },
@@ -125,7 +126,7 @@ export function listLeadSources(leads) {
 }
 
 function csvCell(value) {
-  const text = String(value ?? '').replace(/\s*\r?\n+\s*/g, ', ').replace(/,\s*,+/g, ',').replace(/\t+/g, ' ').trim();
+  const text = sanitizeCsvFormulaCell(value);
   return `"${text.replace(/"/g, '""')}"`;
 }
 
@@ -161,8 +162,15 @@ export function exportPhones(lead) {
  * Build a spreadsheet-ready CSV containing every extracted contact, social,
  * geo, and provenance column for Excel/Sheets/CRM import.
  */
-const IGNORE_FB_SEG = new Set(['2008', 'profile.php', 'people', 'p', 'sharer.php', 'sharer', 'share.php', 'share', 'wordpresscom', 'tr', 'plugins', 'dialog', 'groups', 'events', 'help', 'pages', 'login', 'recover', 'watch', 'pg']);
-const IGNORE_IG_SEG = new Set(['p', 'reel', 'reels', 'stories', 'explore', 'accounts', 'about', 'legal', 'o1']);
+const IGNORE_FB_SEG = new Set(['2008', 'profile.php', 'people', 'p', 'sharer.php', 'sharer', 'share.php', 'share', 'wordpresscom', 'tr', 'plugins', 'dialog', 'groups', 'events', 'help', 'pages', 'login', 'recover', 'watch', 'pg', 'zomato', 'swiggy.in', 'swiggy', 'mymagicpin', 'magicpin', 'justdial', 'eazydiner']);
+const IGNORE_IG_SEG = new Set(['p', 'reel', 'reels', 'stories', 'explore', 'accounts', 'about', 'legal', 'o1', 'zomato', 'zomatoin', 'swiggyindia', 'swiggy', 'mymagicpindelhi', 'magicpin.official', 'magicpin', 'justdial', 'eazydiner']);
+const AGGREGATOR_EMAIL_EXPORT_RE = /(?:@(?:zomato\.com|zomato\.in|zoma\.to|swiggy\.in|swiggy\.com|magicpin\.in|magicpin\.com|eazydiner\.com|dineout\.co\.in|justdial\.com|sulekha\.com|linktr\.ee|google\.com|mysite\.com|example\.com)|^z0{5,}@)/i;
+
+function cleanEmailCell(val) {
+  const e = String(val || '').trim();
+  if (!e || AGGREGATOR_EMAIL_EXPORT_RE.test(e)) return '';
+  return e;
+}
 
 function cleanSocialCell(val, kind = '') {
   const s = String(val || '').trim();
@@ -175,10 +183,12 @@ function cleanSocialCell(val, kind = '') {
     const m = s.match(/instagram\.com\/([^/?#]+)/i);
     const h = m ? m[1] : '';
     if (!h || h.length < 3 || IGNORE_IG_SEG.has(h.toLowerCase())) return '';
+  } else if (kind === 'li') {
+    if (/linkedin\.com\/company\/(?:zomato|swiggy-in|swiggy|10072367|magicpin|justdial|eazydiner)(?:\/|\?|$)/i.test(s)) return '';
   } else if (kind === 'yt') {
     const m = s.match(/youtube\.com\/(?:@|channel\/|c\/)?([^/?#]+)/i);
     const h = m ? m[1] : '';
-    if (!h || h.length < 3) return '';
+    if (!h || h.length < 3 || /^(?:UC2k3Ynsz9imCRtASKUGCxew|zomato|swiggyindia|magicpin)$/i.test(h)) return '';
     if (/^UC[a-zA-Z0-9_-]{20,}$/.test(h)) return `https://youtube.com/channel/${h}`;
   }
   return s;
@@ -278,9 +288,11 @@ export function buildLeadCsv(leads, { city = '' } = {}) {
     const isProxy = Boolean(lead.isVirtualProxy || lead.mobileVerified === 'Proxy' || phones.mobile?.isVirtualProxy);
     const verifiedLabel = isProxy ? 'Proxy' : (phones.isMobile ? 'Yes' : 'No');
     const waLink = isProxy ? '' : phones.whatsapp;
-    const allEmails = Array.isArray(lead.emails) && lead.emails.length
-      ? lead.emails.join('; ')
-      : (lead.email || '');
+    const filteredEmails = Array.isArray(lead.emails)
+      ? lead.emails.map(cleanEmailCell).filter(Boolean)
+      : [];
+    const primaryEmail = cleanEmailCell(lead.email) || filteredEmails[0] || '';
+    const allEmails = filteredEmails.length ? filteredEmails.join('; ') : primaryEmail;
     return [
       lead.name || 'Unknown Business',
       lead.businessModel || lead.intentType || 'Service',
@@ -290,12 +302,12 @@ export function buildLeadCsv(leads, { city = '' } = {}) {
       verifiedLabel,
       waLink,
       phones.secondary,
-      lead.email || '',
+      primaryEmail,
       allEmails,
       cleanSocialCell(lead.website || lead.url),
       cleanSocialCell(lead.instagram, 'ig'),
       cleanSocialCell(lead.facebook, 'fb'),
-      cleanSocialCell(lead.linkedin),
+      cleanSocialCell(lead.linkedin, 'li'),
       cleanSocialCell(lead.youtube, 'yt'),
       zoneName,
       area,

@@ -86,6 +86,19 @@ def _http_get(url, timeout=6):
 
 
 _IN_MOBILE_FALLBACK_RE = re.compile(r'(?:(?:\+|00)?91|0)[\s.-]*([6-9]\d{4}[\s.-]?\d{5}|[6-9]\d{9})\b')
+_PHONE_CHAR_ONLY_RE = re.compile(r'^\s*(?:tel:\s*)?(?:\+|00)?[\d\s\-().]{7,24}\s*$', re.I)
+
+
+def _is_phantom_or_dummy_digits(digits):
+    d = re.sub(r"\D", "", str(digits or ""))
+    if not d or len(d) < 7:
+        return True
+    # T9 vanity signature for English word "reviews" (7-3-8-4-3-9-7) decoded by libphonenumber
+    if d.endswith("7384397"):
+        return True
+    if "00000" in d or re.match(r"^(\d)\1{6,}$", d[-10:]):
+        return True
+    return False
 
 
 def _extract_phones_from_place(p, country="IN"):
@@ -97,7 +110,25 @@ def _extract_phones_from_place(p, country="IN"):
         s = str(val or "").replace("tel:", "").strip()
         if not s or len(s) < 7 or len(s) > 28:
             return
-        digits = re.sub(r"\D", "", s)[-10:]
+        # Never allow free-form alpha words ("197 reviews", CSS/IDs) to be T9 vanity-decoded
+        if re.search(r"[a-zA-Z]", s):
+            return
+        all_digits = re.sub(r"\D", "", s)
+        if _is_phantom_or_dummy_digits(all_digits):
+            return
+        if phonenumbers is not None:
+            try:
+                parsed = phonenumbers.parse(s, cc)
+                if not phonenumbers.is_valid_number(parsed):
+                    return
+                reg = str(phonenumbers.region_code_for_number(parsed) or "").upper()
+                if cc == "IN" and reg and reg != "IN":
+                    return
+                if cc != "IN" and reg == "IN":
+                    return
+            except Exception:
+                pass
+        digits = all_digits[-10:]
         if not digits or len(digits) < 7 or digits in seen:
             return
         seen.add(digits)
@@ -120,7 +151,7 @@ def _extract_phones_from_place(p, country="IN"):
         if isinstance(obj, str):
             if obj.startswith("tel:"):
                 add_phone(obj)
-            elif not obj.startswith("http") and 7 <= len(obj) <= 36 and any(c.isdigit() for c in obj):
+            elif not obj.startswith("http") and _PHONE_CHAR_ONLY_RE.match(obj):
                 if phonenumbers is not None:
                     try:
                         parsed = phonenumbers.parse(obj, cc)

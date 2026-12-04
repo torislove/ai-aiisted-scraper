@@ -21,23 +21,27 @@ function formatInMobile(d10) {
   return `+91 ${d10.slice(0, 5)} ${d10.slice(5)}`;
 }
 
+const PHANTOM_VANITY_SUFFIX_RE = /7384397$/; // T9 keypad encoding of "reviews" (r-e-v-i-e-w-s)
+
 function isDummyPhoneDigits(digits, { isLandline = false } = {}) {
   const d = String(digits || '').replace(/\D/g, '');
   if (!d || d.length < 7) return true;
+  if (PHANTOM_VANITY_SUFFIX_RE.test(d)) return true;
+  if (/0{5,}/.test(d)) return true;
   const last10 = d.slice(-10);
 
   // 1. A wholly repeated number is always synthetic.
   if (/^(\d)\1{9}$/.test(last10)) return true;
 
-  // 2. Landlines may legally repeat digits (e.g. 044 2222 2222). Only the
-  //    sequential-number patterns are safe to reject for a landline.
+  // 2. Landlines may legally repeat digits (e.g. 044 2222 2222). Only reject
+  //    sequential patterns, 5+ zeros, T9 vanity noise, or invalid STD code prefixes.
   if (isLandline) {
+    if (/^0[6-9]\d{8,9}$/.test(d) && !/^0(?:79|80|81|82|83|84|85|86|87|88|89)/.test(d)) return true;
     return ['1234567890', '0123456789', '9876543210', '0987654321', '1234512345', '5432154321'].includes(last10);
   }
 
-  // 3. A plausible Indian STD landline (0 + area code + subscriber) may legally
-  //    contain repeated digits; never reject that shape.
-  if (/^0[1-9]\d{9,10}$/.test(d)) return false;
+  // 3. A plausible Indian STD landline (0 + valid area code 01x..08x + subscriber starting 2-6).
+  if (/^0(?:1[1-9]|2\d|3\d|4\d|5\d|7[1-9]|8\d)\d{7,8}$/.test(d)) return false;
 
   // 4. Any run of >= 5 consecutive identical digits on a mobile-style number.
   if (/(\d)\1{4,}/.test(d)) return true;
@@ -95,6 +99,9 @@ function parsePhoneDetails(rawPhone, countryCode = 'IN') {
   if (!rawPhone) return empty;
   const raw = String(rawPhone).trim();
   if (!raw || /requires|obfuscated/i.test(raw) || isCoordinateLikePhone(raw)) return empty;
+  // Never pass strings containing alphabetic words (e.g. "197 reviews") into libphonenumber T9 vanity decoder
+  const strippedTel = raw.replace(/^tel:\s*/i, '').replace(/\b(?:ext\.?|x)\s*\d+\s*$/i, '').trim();
+  if (/[a-zA-Z]/.test(strippedTel)) return empty;
 
   const cc = String(countryCode || 'IN').toUpperCase();
   const rawDigits = raw.replace(/\D/g, '');
@@ -143,6 +150,9 @@ function parsePhoneDetails(rawPhone, countryCode = 'IN') {
       }
 
       if (cc === 'IN') {
+        if (parsed.country && parsed.country !== 'IN') {
+          return empty;
+        }
         const isTrueFixed = isTollFree || type === 'FIXED_LINE' || (type !== 'MOBILE' && KNOWN_IN_STD_RE.test(natDigits));
         const isInMobile = !isTrueFixed && !isTollFree && (type === 'MOBILE' || (natDigits.length === 10 && /^[6-9]\d{9}$/.test(natDigits)));
         if (isInMobile) {
@@ -240,7 +250,7 @@ function extractPhonesFromText(text, countryCode = 'IN') {
   }
 
   const pattern = cc === 'IN'
-    ? /(?:\+91|0091|0)?[\s.-]*(?:[6-9]\d{4}[\s.-]?\d{5}|[6-9]\d{2}[\s.-]?\d{3}[\s.-]?\d{4}|[6-9]\d{9})\b|\b0[1-9]\d{1,4}[\s.-]?[2-6]\d{5,7}\b/g
+    ? /(?:\+91|0091|0)?[\s.-]*(?:[6-9]\d{4}[\s.-]?\d{5}|[6-9]\d{2}[\s.-]?\d{3}[\s.-]?\d{4}|[6-9]\d{9})\b|\b0(?:1[1-9]|2\d|3\d|4\d|5\d|7[1-9]|8\d)\d{0,2}[\s.-]?[2-6]\d{5,7}\b/g
     : /\+?\d[\d\s().-]{7,16}\d/g;
 
   const rawMatches = text.match(pattern) || [];

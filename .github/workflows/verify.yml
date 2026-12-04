@@ -229,6 +229,7 @@ jobs:
           node tests/seo_pricing_coming_soon.test.js
           node tests/all_zones_delhi_ram_worker.test.js
           node tests/low_ram_512mb_high_speed.test.js
+          node tests/delhi_audit_phone_aggregator_csv_fix.test.js
 
       - name: Optional Desktop syntax check
         run: |

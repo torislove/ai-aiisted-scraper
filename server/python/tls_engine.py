@@ -62,6 +62,34 @@ class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
 _HTTP_LOCAL = threading.local()
 
 
+_AGGREGATOR_HOSTS_RE = re.compile(
+    r'(?:^|\.)(?:zomato\.com|zoma\.to|zomato\.onelink\.me|swiggy\.com|swiggy\.in|magicpin\.in|magicpin\.com|eazydiner\.com|dineout\.co\.in|thrivenow\.in|dotpe\.in|uengage\.in|orderhere\.io|justdial\.com|indiamart\.com|sulekha\.com|linktr\.ee|facebook\.com|instagram\.com|linkedin\.com|youtube\.com|twitter\.com|x\.com|google\.com|wa\.me|bit\.ly|tinyurl\.com|goo\.gl)$',
+    re.I
+)
+_AGGREGATOR_EMAIL_DOMAINS = (
+    '@zomato.', '@zoma.to', '@swiggy.', '@magicpin.', '@eazydiner.',
+    '@dineout.', '@justdial.', '@sulekha.', '@linktr.ee', '@google.com', '@mysite.com'
+)
+_AGGREGATOR_SOCIAL_HANDLES = {
+    'zomato', 'zomatoin', 'swiggy', 'swiggyindia', 'swiggy.in',
+    'mymagicpin', 'mymagicpindelhi', 'magicpin.official', 'magicpin',
+    'justdial', 'sulekha', 'eazydiner', 'dineout', 'dineout_india',
+    '10072367', 'uc2k3ynsz9imcrtaskugcxew'
+}
+
+
+def _is_shared_or_aggregator_url(raw):
+    try:
+        u = str(raw or '').strip()
+        if not u:
+            return False
+        parsed = urllib.parse.urlparse(u if '://' in u else f'https://{u}')
+        host = (parsed.hostname or '').lower().lstrip('www.')
+        return bool(host and _AGGREGATOR_HOSTS_RE.search(host))
+    except Exception:
+        return False
+
+
 def _is_public_http_url(raw):
     """SSRF guard: only http(s) URLs whose DNS answers are global addresses."""
     try:
@@ -136,8 +164,9 @@ def extract_contacts_from_html(html, base_url=""):
     _npm_bad = ('react@', 'react-dom@', 'wix-fonts@', 'js-cookie@', 'polyfill@', 'gumlet', 'lodash@', 'jquery@', 'webpack@')
     valid_emails = [
         e for e in raw_emails
-        if not any(b in e.lower() for b in ['example.com', 'wixpress', 'sentry', 'domain.com', 'john@email.com', 'robert@broofa.com', '@broofa.com', '@email.com', '@crazygames.com', '@test.com', '@yourdomain', '.png', '.jpg', '.webp', '.js', '.css', *_npm_bad])
+        if not any(b in e.lower() for b in ['example.com', 'wixpress', 'sentry', 'domain.com', 'john@email.com', 'robert@broofa.com', '@broofa.com', '@email.com', '@crazygames.com', '@test.com', '@yourdomain', '.png', '.jpg', '.webp', '.js', '.css', *_npm_bad, *_AGGREGATOR_EMAIL_DOMAINS])
         and not e.split('@', 1)[1].split('.', 1)[0].isdigit()
+        and not e.lower().startswith('z00000')
         and len(e) <= 60
     ]
 
@@ -147,14 +176,14 @@ def extract_contacts_from_html(html, base_url=""):
 
     # Social links
     socials = {}
-    ig_bad = {'p', 'reel', 'reels', 'stories', 'explore', 'about', 'legal', 'accounts', 'o1'}
+    ig_bad = {'p', 'reel', 'reels', 'stories', 'explore', 'about', 'legal', 'accounts', 'o1'} | _AGGREGATOR_SOCIAL_HANDLES
     for ig_m in re.finditer(r'https?://(?:www\.)?instagram\.com/([a-zA-Z0-9_.-]+)', html, re.I):
         h = ig_m.group(1).strip()
         if len(h) >= 3 and h.lower() not in ig_bad:
             socials['instagram'] = f"https://instagram.com/{h}"
             break
 
-    fb_bad = {'2008', 'people', 'p', 'sharer', 'sharer.php', 'share', 'share.php', 'wordpresscom', 'groups', 'events', 'help', 'pages', 'tr', 'plugins', 'dialog', 'privacy', 'policies', 'login', 'recover', 'watch', 'pg'}
+    fb_bad = {'2008', 'people', 'p', 'sharer', 'sharer.php', 'share', 'share.php', 'wordpresscom', 'groups', 'events', 'help', 'pages', 'tr', 'plugins', 'dialog', 'privacy', 'policies', 'login', 'recover', 'watch', 'pg'} | _AGGREGATOR_SOCIAL_HANDLES
     for fb_m in re.finditer(r'https?://(?:www\.)?facebook\.com/([a-zA-Z0-9_.-]+)', html, re.I):
         h = fb_m.group(1).strip()
         if len(h) >= 3 and h.lower() not in fb_bad:
@@ -162,13 +191,14 @@ def extract_contacts_from_html(html, base_url=""):
             break
 
     li_m = re.search(r'https?://(?:www\.)?linkedin\.com/company/([a-zA-Z0-9_.-]{3,})', html, re.I)
-    if li_m:
+    if li_m and li_m.group(1).lower() not in _AGGREGATOR_SOCIAL_HANDLES:
         socials['linkedin'] = f"https://linkedin.com/company/{li_m.group(1)}"
 
     yt_m = re.search(r'https?://(?:www\.)?youtube\.com/(?:@|channel/|c/)([a-zA-Z0-9_.-]{3,})', html, re.I)
     if yt_m:
         yh = yt_m.group(1).strip()
-        socials['youtube'] = f"https://youtube.com/channel/{yh}" if re.match(r'^UC[a-zA-Z0-9_-]{20,}$', yh) else f"https://youtube.com/@{yh}"
+        if yh.lower() not in _AGGREGATOR_SOCIAL_HANDLES:
+            socials['youtube'] = f"https://youtube.com/channel/{yh}" if re.match(r'^UC[a-zA-Z0-9_-]{20,}$', yh) else f"https://youtube.com/@{yh}"
 
     tw_m = re.search(r'https?://(?:www\.)?(?:twitter|x)\.com/([a-zA-Z0-9_]{3,})', html, re.I)
     if tw_m and tw_m.group(1).lower() not in ['intent', 'share', 'home']:
@@ -182,12 +212,22 @@ def extract_contacts_from_html(html, base_url=""):
         flags=re.I
     )
 
-    # Phone numbers (captures spaced/hyphenated/0-prefixed Indian mobiles & US/EU numbers)
+    # Phone numbers (captures spaced/hyphenated/0-prefixed Indian mobiles & valid STD 01x..05x/07x/08x + [2-6] subscriber)
     raw_matches = re.findall(
-        r'(?:(?:\+|0{0,2})91|0)?[\s.-]*(?:[6-9]\d{4}[\s.-]?\d{5}|[6-9]\d{2}[\s.-]?\d{3}[\s.-]?\d{4}|[6-9]\d{9})\b|\b0[1-9]\d{1,4}[\s.-]?\d{6,8}\b|\b\d{3}[-.\s]?\d{3}[-.\s]?\d{4}\b',
+        r'(?:(?:\+|0{0,2})91|0)?[\s.-]*(?:[6-9]\d{4}[\s.-]?\d{5}|[6-9]\d{2}[\s.-]?\d{3}[\s.-]?\d{4}|[6-9]\d{9})\b|\b0(?:1[1-9]|2\d|3\d|4\d|5\d|7[1-9]|8\d)\d{0,2}[\s.-]?[2-6]\d{5,7}\b|\b\d{3}[-.\s]?\d{3}[-.\s]?\d{4}\b',
         clean_html_for_phones
     )
-    raw_phones = list(dict.fromkeys([m.strip() for m in raw_matches if m.strip()]))[:8]
+    raw_phones = []
+    for m in raw_matches:
+        s = m.strip()
+        if not s:
+            continue
+        d = re.sub(r'\D', '', s)
+        if not d or len(d) < 7 or d.endswith('7384397') or '00000' in d:
+            continue
+        if s not in raw_phones:
+            raw_phones.append(s)
+    raw_phones = raw_phones[:8]
 
     return {
         "emails": valid_emails[:5],
@@ -228,8 +268,8 @@ def enrich_lead_dossier(name, locality, city, country="IN", website=""):
         "address": ""
     }
 
-    # 1. Crawl website if present
-    if website:
+    # 1. Crawl website if present (strictly skip aggregator/directory/social links)
+    if website and not _is_shared_or_aggregator_url(website):
         try:
             target_url = website if website.startswith('http') else f"https://{website}"
             _, html = _tls_fetch_text(target_url, timeout=4)
@@ -293,7 +333,7 @@ def enrich_lead_dossier(name, locality, city, country="IN", website=""):
                 mobs = re.findall(r'(?:(?:\+|00)?91|0)?[\s.-]*([6-9]\d{4}[\s.-]?\d{5}|[6-9]\d{2}[\s.-]?\d{3}[\s.-]?\d{4}|[6-9]\d{9})\b', clean_text)
                 for m in mobs:
                     d10 = re.sub(r'\D', '', m)[-10:]
-                    if len(d10) == 10 and d10 not in BLACKLISTED_PHONES:
+                    if len(d10) == 10 and d10 not in BLACKLISTED_PHONES and not d10.endswith('7384397') and '00000' not in d10:
                         result["mobilePhone"] = f"+91{d10}"
                         if not result["whatsappLink"]:
                             result["whatsappLink"] = f"https://wa.me/91{d10}"
@@ -320,16 +360,19 @@ def enrich_lead_dossier(name, locality, city, country="IN", website=""):
                         result["mobilePhone"] = s
                         break
 
-            # Extract Landlines (never hijack 06/07/08/09 11-digit mobiles unless STD)
+            # Extract Landlines (never hijack 06/07/08/09 11-digit mobiles or T9 7384397 noise)
             if not result["landlinePhone"] and country == "IN":
-                std = re.search(r'\b(0[1-5]\d{1,4}[-\s]?\d{6,8})\b', clean_text)
+                std = re.search(r'\b(0(?:1[1-9]|2\d|3\d|4\d|5\d)\d{0,2}[-\s]?[2-6]\d{5,7})\b', clean_text)
                 if std:
-                    result["landlinePhone"] = std.group(1).strip()
+                    std_val = std.group(1).strip()
+                    std_digits = re.sub(r'\D', '', std_val)
+                    if not std_digits.endswith('7384397') and '00000' not in std_digits:
+                        result["landlinePhone"] = std_val
 
             # Extract Email
             if not result["email"]:
                 em = re.search(r'[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+', clean_text)
-                if em and not any(b in em.group(0).lower() for b in ['bing.com', 'microsoft.com', 'example.com', 'john@email.com', 'robert@broofa.com', '@broofa.com', '@email.com', '@crazygames.com', '@test.com', '.png']):
+                if em and not any(b in em.group(0).lower() for b in ['bing.com', 'microsoft.com', 'example.com', 'john@email.com', 'robert@broofa.com', '@broofa.com', '@email.com', '@crazygames.com', '@test.com', '.png', *_AGGREGATOR_EMAIL_DOMAINS]):
                     result["email"] = em.group(0)
                     result["emails"].append(em.group(0))
 
@@ -382,7 +425,7 @@ def enrich_lead_dossier(name, locality, city, country="IN", website=""):
                     h = ig_m.group(1).strip()
                     if len(h) >= 3 and h.lower() not in ig_bad:
                         result["instagram"] = f"https://instagram.com/{h}"
-            if not website and crawled_sites < 3 and time.monotonic() < crawl_deadline and not any(bad in u.lower() for bad in ['facebook.com', 'instagram.com', 'linkedin.com', 'twitter.com', 'x.com', 'youtube.com', 'justdial.com', 'indiamart.com', 'yellowpages', 'wikipedia.org', 'tripadvisor', 'mapsofindia', 'practo.com']):
+            if not website and crawled_sites < 3 and time.monotonic() < crawl_deadline and not _is_shared_or_aggregator_url(u) and not any(bad in u.lower() for bad in ['facebook.com', 'instagram.com', 'linkedin.com', 'twitter.com', 'x.com', 'youtube.com', 'justdial.com', 'indiamart.com', 'yellowpages', 'wikipedia.org', 'tripadvisor', 'mapsofindia', 'practo.com']):
                 try:
                     crawled_sites += 1
                     cand_domain = u.split('?')[0].rstrip('/')
@@ -509,6 +552,9 @@ class TLSEngineHandler(BaseHTTPRequestHandler):
             url = payload.get('url')
             if not url:
                 self._send_json(400, {"error": "Missing 'url' parameter"})
+                return
+            if _is_shared_or_aggregator_url(url):
+                self._send_json(200, {"emails": [], "phones": [], "whatsapp": "", "socials": {}, "skipped": "aggregator"})
                 return
 
             try:

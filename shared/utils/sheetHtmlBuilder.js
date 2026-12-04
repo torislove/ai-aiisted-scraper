@@ -59,6 +59,11 @@ export function normalizeCellText(value) {
   return String(value ?? '').replace(/\s*\r?\n+\s*/g, ', ').replace(/,\s*,+/g, ',').replace(/\t+/g, ' ').trim();
 }
 
+export function sanitizeCsvFormulaCell(value) {
+  const text = normalizeCellText(value);
+  return /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+}
+
 export function ensureBrandedMatrix(matrix = [], { shareUrl = '' } = {}) {
   if (!Array.isArray(matrix) || !matrix.length) return [];
   const [headerRow, ...dataRows] = matrix;
@@ -86,7 +91,7 @@ export function matrixToCsv(matrix = []) {
     .map((row) =>
       row
         .map((cell) => {
-          const text = normalizeCellText(cell);
+          const text = sanitizeCsvFormulaCell(cell);
           return `"${text.replace(/"/g, '""')}"`;
         })
         .join(',')
@@ -96,7 +101,7 @@ export function matrixToCsv(matrix = []) {
 
 export function matrixToTsv(matrix = []) {
   return matrix
-    .map((row) => row.map((cell) => normalizeCellText(cell)).join('\t'))
+    .map((row) => row.map((cell) => sanitizeCsvFormulaCell(cell)).join('\t'))
     .join('\n');
 }
 
