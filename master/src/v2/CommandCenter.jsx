@@ -5,11 +5,10 @@
  * Execution Order: District HQ Urban Wards -> Towns -> Mandals / Sub-Divisions.
  */
 
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from '@shared/ui/toast';
 import { Users, MessageCircle, Phone, Mail, RefreshCw, FolderArchive } from 'lucide-react';
-import EDITION_CONFIG from '../edition.config';
 import { IS_DESKTOP } from '../desktop';
 import { useMasterStream } from './hooks/useMasterStream';
 import { useMasterZones } from './hooks/useMasterZones';
@@ -34,7 +33,7 @@ import PlanExhaustedBanner from '@shared/components/PlanExhaustedBanner';
 import MobileBottomNav from '@shared/mobile/MobileBottomNav';
 import { openPublishContactsModal } from '@shared/ui/PublishContactsModal';
 
-export default function CommandCenter({ edition = EDITION_CONFIG }) {
+export default function CommandCenter() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialCountry = (searchParams.get('country') || 'IN').toUpperCase();
@@ -62,7 +61,6 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const activeSessionIdRef = useRef('');
   const pendingSweepResetRef = useRef(false);
   const autoStartRef = useRef(false);
-  hasExecutedRef.current = hasExecutedSearch;
 
   const vault = useLeadsVault({ country });
   const scrapedFolders = useScrapedFolders();
@@ -106,16 +104,18 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       setLoadingSessions(true);
       const data = await getSessions();
       if (Array.isArray(data)) setSessions(data);
-    } catch (_) { /* ignore */ } finally { setLoadingSessions(false); }
+    } catch { /* ignore */ } finally { setLoadingSessions(false); }
   }, []);
 
-  useEffect(() => { refreshSessions(); }, [refreshSessions]);
-
   useEffect(() => {
-    if (!selectedVendor) return;
+    const t = window.setTimeout(() => { void refreshSessions(); }, 0);
+    return () => window.clearTimeout(t);
+  }, [refreshSessions]);
+
+  const activeVendor = useMemo(() => {
+    if (!selectedVendor) return null;
     const tid = safeLeadId(selectedVendor);
-    const found = vault.vendors.find((v) => safeLeadId(v) === tid);
-    if (found && found !== selectedVendor) setSelectedVendor(found);
+    return vault.vendors.find((v) => safeLeadId(v) === tid) || selectedVendor;
   }, [vault.vendors, selectedVendor]);
 
   const stream = useMasterStream({
@@ -140,7 +140,10 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       }
     }, [refreshSessions, scrapedFolders, vault.metrics.total])
   });
-  scanningRef.current = stream.scanning;
+  useEffect(() => {
+    hasExecutedRef.current = hasExecutedSearch;
+    scanningRef.current = stream.scanning;
+  }, [hasExecutedSearch, stream.scanning]);
 
   useEffect(() => {
     setSearchParams((prev) => {
@@ -172,7 +175,6 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
     setActiveSubcategories(subs);
     try {
       hasExecutedRef.current = true;
-      setUpgradeMessage('');
       scanningRef.current = true;
       const clientSid = `sweep_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       activeSessionIdRef.current = clientSid;
@@ -205,7 +207,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       if (err?.upgradeRequired) { setUpgradeMessage({ message: err.message || 'Master free trial exhausted. Upgrade to continue.', reason: err.upgradeReason }); return; }
       toast.error(err?.message || 'Master Fleet accepts only District or State searches.');
     }
-  }, [query, city, country, targetLeads, masterZones, stream, vault, scrapedFolders]);
+  }, [query, city, country, targetLeads, masterZones, stream, vault, scrapedFolders, searchParams, setSearchParams]);
 
   const handleStopSweep = useCallback(async () => {
     try {
@@ -222,7 +224,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const handleResumeSweep = useCallback(async () => {
     try {
       const nextZoneIdx = stream.sweepProgress?.overallCompletedMandals || 0;
-            const resumed = await stream.startSweep({
+      const resumed = await stream.startSweep({
         query, location: city, country,
         selectedZones: masterZones.selectedZoneNames || undefined,
         subcategories: activeSubcategories,
@@ -246,7 +248,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       const raw = sessionStorage.getItem('lp_pending_launch');
       if (raw) pending = JSON.parse(raw);
       sessionStorage.removeItem('lp_pending_launch');
-    } catch (_) { /* ignore */ }
+    } catch { /* ignore */ }
     const qUrl = pending?.query || searchParams.get('q') || '';
     const cUrl = pending?.city || searchParams.get('city') || '';
     const ccUrl = (pending?.country || searchParams.get('country') || country).toUpperCase();
@@ -281,7 +283,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
     if (!targetFolderId) return;
 
     autoFolderRef.current = true;
-    handleLoadFolderScope(targetFolderId);
+    Promise.resolve().then(() => handleLoadFolderScope(targetFolderId));
   }, [searchParams, handleLoadFolderScope]);
 
   const handleNewSearch = useCallback(() => {
@@ -456,14 +458,14 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       />
 
       <CockpitDossierDrawer
-        vendor={selectedVendor} country={country} onClose={() => setSelectedVendor(null)} enriching={enrichingVendor}
+        vendor={activeVendor} country={country} onClose={() => setSelectedVendor(null)} enriching={enrichingVendor}
         onSaveToFolder={() => setIsFoldersModalOpen(true)}
         onDeepEnrich={async (v) => {
           setEnrichingVendor(true);
           try {
             const res = await deepEnrichVendor(v.id);
             if (res?.vendor) { vault.ingestLead(res.vendor); setSelectedVendor(res.vendor); toast.success('Dossier updated!'); }
-          } catch (_) { toast.error('Deep extraction unavailable.'); } finally { setEnrichingVendor(false); }
+          } catch { toast.error('Deep extraction unavailable.'); } finally { setEnrichingVendor(false); }
         }}
       />
 

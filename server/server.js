@@ -71,7 +71,7 @@ function parseSessionCookie(req) {
     if (part.slice(0, idx).trim() === 'scraper_sid') {
       try {
         return decodeURIComponent(part.slice(idx + 1).trim());
-      } catch (_) {
+      } catch {
         return part.slice(idx + 1).trim();
       }
     }
@@ -184,15 +184,6 @@ function ownsLead(req, lead) {
   return Boolean(uid) && String(lead.ownerUserId || '') === uid;
 }
 
-function folderForRequest(req, idOrSession) {
-  const detail = folderStore.getFolderDetail(idOrSession);
-  if (!detail?.folder) return { detail: null, status: 404 };
-  if (!folderStore.canAccessFolder(detail.folder, requesterId(req), hasAdminRole(req))) {
-    return { detail: null, status: 403 };
-  }
-  return { detail, status: 200 };
-}
-
 // -----------------------------------------------------------------------------
 // 1. System Health & Diagnostics
 // -----------------------------------------------------------------------------
@@ -225,11 +216,11 @@ require('./src/routes/crmRoutes').registerCrmRoutes(app);
 require('./src/routes/googleSheetsRoutes').registerGoogleSheetsRoutes(app);
 
 app.get('/api/health', async (req, res) => {
-  let healthy = true;
+  let healthy;
   try {
     const engineHealth = await getEngineHealth();
     healthy = Boolean(engineHealth?.healthy);
-  } catch (_) {
+  } catch {
     healthy = false;
   }
   // Stealth public health: never expose internal engines, RAM, OS, or worker queues
@@ -414,7 +405,7 @@ function readLocalDevPassword() {
       const parsed = JSON.parse(fs.readFileSync(LOCAL_DEV_AUTH_FILE, 'utf8'));
       if (typeof parsed?.password === 'string' && parsed.password.length > 0) return parsed.password;
     }
-  } catch (_) { }
+  } catch { /* ignore invalid local dev auth file */ }
   return String(process.env.LOCAL_DEV_PASSWORD || 'dev1234');
 }
 
@@ -1039,7 +1030,7 @@ function requireAdmin(req, res, next) {
         req.adminUser = { id: 'usr_admin_vault_sync', role: 'admin', name: 'Sandbox Vault Sync' };
         return next();
       }
-    } catch (_) { }
+    } catch { /* ignore invalid HMAC comparison */ }
   }
   const isDev = process.env.NODE_ENV !== 'production';
   const allowQuery = String(req.originalUrl || req.url || '').includes('/stream');
@@ -1294,9 +1285,9 @@ app.post('/api/admin/data/purge-query', (req, res) => {
       ? folderStore.purgeFoldersByQuery(q, { forcePermanentDelete: true })
       : 0;
     if (clearCaches) {
-      try { require('./src/engines/osmPoi').clearOsmCache?.(); } catch (_) { }
-      try { require('./src/geo/dynamicZones').clearDynamicZoneCache?.(); } catch (_) { }
-      try { require('./src/taxonomy/adaptiveLearner').clearLearnedCategories?.(); } catch (_) { }
+      try { require('./src/engines/osmPoi').clearOsmCache?.(); } catch { /* ignore */ }
+      try { require('./src/geo/dynamicZones').clearDynamicZoneCache?.(); } catch { /* ignore */ }
+      try { require('./src/taxonomy/adaptiveLearner').clearLearnedCategories?.(); } catch { /* ignore */ }
     }
     res.json({ ok: true, success: true, removedLeads: purged.removedCount, removedFolders, clearedCaches: clearCaches });
   } catch (err) {
@@ -1411,7 +1402,7 @@ app.get('/api/admin/folders/all', (req, res) => {
   }
 
   folders.sort((a, b) => {
-    let valA = 0; let valB = 0;
+    let valA; let valB;
     if (sort === 'leads' || sort === 'count') {
       valA = a.totalLeads || a.leadCount || 0;
       valB = b.totalLeads || b.leadCount || 0;
@@ -1519,7 +1510,7 @@ app.get('/api/admin/data/leads', (req, res) => {
   const order = String(req.query.order || 'desc').toLowerCase();
 
   leads.sort((a, b) => {
-    let cmp = 0;
+    let cmp;
     if (sort === 'name') {
       cmp = String(a.name || '').localeCompare(String(b.name || ''));
     } else if (sort === 'city') {
@@ -1644,7 +1635,7 @@ let _spawnedSidecar = null;
 function autoBootLocalSidecar(sidecarUrl) {
   if (_spawnedSidecar || process.env.NO_AUTOSPAWN_SIDECAR === '1') return;
   let u;
-  try { u = new URL(sidecarUrl); } catch (_) { return; }
+  try { u = new URL(sidecarUrl); } catch { return; }
   if (!['127.0.0.1', 'localhost'].includes(u.hostname)) return;
   const scriptPath = path.resolve(__dirname, 'python', 'tls_engine.py');
   if (!fs.existsSync(scriptPath)) return;
@@ -1664,7 +1655,7 @@ function autoBootLocalSidecar(sidecarUrl) {
       execFileSync(c.cmd, [...c.args, '-c', 'import primp, curl_cffi'], { stdio: 'ignore', windowsHide: true, timeout: 3000 });
       chosen = c;
       break;
-    } catch (_) { }
+    } catch { /* probe next python candidate */ }
   }
   try {
     const child = spawn(chosen.cmd, [...chosen.args, scriptPath, portArg], {
@@ -1676,7 +1667,7 @@ function autoBootLocalSidecar(sidecarUrl) {
     _spawnedSidecar = child;
     child.on('exit', () => { if (_spawnedSidecar === child) _spawnedSidecar = null; });
     console.log(`[Server] Auto-started Python TLS Sidecar on ${sidecarUrl}`);
-    const killSidecar = () => { if (_spawnedSidecar && !_spawnedSidecar.killed) { try { _spawnedSidecar.kill('SIGTERM'); } catch (_) { } } };
+    const killSidecar = () => { if (_spawnedSidecar && !_spawnedSidecar.killed) { try { _spawnedSidecar.kill('SIGTERM'); } catch { /* ignore */ } } };
     process.once('SIGINT', killSidecar);
     process.once('SIGTERM', killSidecar);
     if (process.platform === 'win32') process.once('SIGBREAK', killSidecar);
