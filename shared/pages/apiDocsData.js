@@ -2,7 +2,7 @@ export const API_WORKFLOW_STEPS = [
   { step: '1', title: 'Get Your API Key', desc: 'Generate a workspace key in 1 click or request a custom high-volume key from Admin.', targetTab: 'my-keys' },
   { step: '2', title: 'Start Client or Master Sweep', desc: 'Call /api/v1/search for a city/mandal, or /api/v1/master/search for a full District/State.', targetEndpoint: 'search' },
   { step: '3', title: 'Stream or Export Leads', desc: 'Read live SSE leads via /stream/:jobId or download clean CSV, vCard, or Share links.', targetEndpoint: 'export' },
-  { step: '4', title: 'Auto-Sync to Your CRM', desc: 'Pass crmConnectionId or call /api/v1/crm/push to send leads straight into HubSpot, Zoho, or Sheets.', targetEndpoint: 'crm-push' }
+  { step: '4', title: 'Send leads to your CRM', desc: 'Use /api/v1/crm/push with an owned saved job or folder and your workspace connection.', targetEndpoint: 'crm-push' }
 ];
 
 export const API_ENDPOINTS = [
@@ -180,10 +180,10 @@ export const API_ENDPOINTS = [
     scope: 'client+master',
     method: 'GET',
     path: '/api/v1/jobs',
-    plainTitle: 'List All Running & Finished Scrapes',
-    whoIsItFor: 'Dashboards and background workers tracking job history',
-    howItWorks: 'Lists every scrape job started by your API key along with zone completion counts and total leads found.',
-    desc: 'List all active and completed API jobs with live completedZones progress.',
+    plainTitle: 'List Your Active Scrapes',
+    whoIsItFor: 'Dashboards and background workers tracking current jobs',
+    howItWorks: 'Lists active scrape jobs owned by the API key with zone completion counts and leads found.',
+    desc: 'List currently active API jobs and their live completedZones progress.',
     params: 'Header: x-api-key',
     fields: [{ name: 'x-api-key', req: 'Required', meaning: 'Scopes results to jobs created by this key.' }],
     response: `{
@@ -267,12 +267,13 @@ export const API_ENDPOINTS = [
     path: '/api/v1/shares',
     plainTitle: 'Create a Branded Client Share Link',
     whoIsItFor: 'Agencies sharing live lead tables with clients via contacts.scraper.co.in',
-    howItWorks: 'Generates a public or PIN-locked webpage URL where clients can browse, search, and download leads.',
-    desc: 'Create a branded contacts.scraper.co.in portal link with optional expiry & PIN lock.',
-    params: 'Body: { jobId, title, customDomain, passcode, expiresInHours }',
+    howItWorks: 'Creates a private contacts.scraper.co.in page for invited, signed-in account emails. An optional PIN adds another access check.',
+    desc: 'Create an invited-only contacts page with optional expiry and PIN lock. Public directory listing is disabled.',
+    params: 'Body: { jobId, title, recipientEmails[], customDomain, passcode, expiresInHours }',
     fields: [
       { name: 'jobId', req: 'Required', meaning: 'Completed or active job ID to publish.' },
-      { name: 'passcode', req: 'Optional', meaning: '4-6 digit PIN lock for private client delivery.' }
+      { name: 'recipientEmails', req: 'Required', meaning: 'One or more Scraper account email addresses invited to view and export this page.' },
+      { name: 'passcode', req: 'Optional', meaning: 'Extra PIN check in addition to signing in with an invited email.' }
     ],
     response: `{ "ok": true, "share": { "shareUrl": "https://contacts.scraper.co.in/s/abc", "csvUrl": "https://contacts.scraper.co.in/api/public/shares/abc/export?format=csv" } }`
   },
@@ -282,10 +283,10 @@ export const API_ENDPOINTS = [
     scope: 'client+master',
     method: 'DELETE',
     path: '/api/v1/shares/:token',
-    plainTitle: 'Revoke a Public Share Link',
-    whoIsItFor: 'Admins expiring or disabling a client portal URL immediately',
-    howItWorks: 'Deletes access to the shared contacts.scraper.co.in/s/:token link instantly.',
-    desc: 'Immediately revoke any public or PIN-locked shared contacts webpage.',
+    plainTitle: 'Revoke an Invited Contacts Page',
+    whoIsItFor: 'Workspace owners ending access to a shared contacts page',
+    howItWorks: 'Revokes the contacts.scraper.co.in/s/:token link so invited recipients can no longer view it.',
+    desc: 'Immediately revoke an invited contacts webpage and its recipient access.',
     params: 'Path: token',
     fields: [{ name: 'token', req: 'Required', meaning: 'The share token at the end of shareUrl.' }],
     response: `{ "ok": true, "token": "abc", "revoked": true }`
@@ -339,64 +340,28 @@ export const API_ERRORS = [
 
 export function buildApiSnippet(lang, baseOrigin = 'https://api.scraper.co.in', selectedId = 'search') {
   const origin = String(baseOrigin || 'https://api.scraper.co.in').replace(/\/+$/, '');
-  const isMasterEndpoint = selectedId === 'master-search' || selectedId === 'master-territories' || selectedId === 'master-labels';
+  const endpoint = API_ENDPOINTS.find((item) => item.id === selectedId) || API_ENDPOINTS[0];
+  const pathById = {
+    job: '/api/v1/jobs/example_job_id', stop: '/api/v1/jobs/example_job_id/stop',
+    resume: '/api/v1/jobs/example_job_id/resume', export: '/api/v1/jobs/example_job_id/export?format=csv',
+    'share-revoke': '/api/v1/shares/example_share_token', stream: '/api/v1/stream/example_job_id'
+  };
+  const path = pathById[selectedId] || endpoint.path;
+  const bodyById = {
+    search: { query: 'paint store', city: 'Chilakaluripet', country: 'IN', maxLeads: 100 },
+    'master-search': { query: 'roofing contractors', location: 'Harris County, Texas', country: 'US', maxLeads: 500 },
+    shares: { jobId: 'YOUR_JOB_ID', title: 'Client leads', recipientEmails: ['client@example.com'] },
+    'crm-push': { connectionId: 'YOUR_CRM_CONNECTION_ID', jobId: 'YOUR_JOB_ID' }
+  };
+  const body = bodyById[selectedId];
+  const method = endpoint.method;
+  const url = `${origin}${path}`;
   if (lang === 'node') {
-    if (isMasterEndpoint) {
-      return `const res = await fetch('${origin}/api/v1/master/search', {
-  method: 'POST',
-  headers: { 'x-api-key': 'sk_live_YOUR_KEY', 'Content-Type': 'application/json' },
-  body: JSON.stringify({
-    query: 'paint store',
-    location: 'Guntur District, Andhra Pradesh', // District or State ONLY
-    country: 'IN',
-    maxLeads: 500
-  })
-});
-console.log(await res.json());`;
-    }
-    return `const res = await fetch('${origin}/api/v1/search', {
-  method: 'POST',
-  headers: { 'x-api-key': 'sk_live_YOUR_KEY', 'Content-Type': 'application/json' },
-  body: JSON.stringify({
-    query: 'paint store',
-    city: 'Chilakaluripet',
-    country: 'IN',
-    maxLeads: 100,
-    webhookUrl: 'https://crm.yourdomain.com/hooks/leads',
-    webhookSecret: 'whsec_your_secret'
-  })
-});
-console.log(await res.json());`;
+    return `const response = await fetch('${url}', {\n  method: '${method}',\n  headers: {\n    'x-api-key': process.env.SCRAPER_API_KEY,${body ? "\n    'Content-Type': 'application/json'," : ''}\n  },${body ? `\n  body: JSON.stringify(${JSON.stringify(body, null, 2).replace(/\n/g, '\n  ')})` : ''}\n});\nconst text = await response.text();\nlet data = text;\ntry { data = JSON.parse(text); } catch {}\nconsole.log(response.status, data);`;
   }
   if (lang === 'python') {
-    if (isMasterEndpoint) {
-      return `import requests
-r = requests.post('${origin}/api/v1/master/search', headers={'x-api-key': 'sk_live_YOUR_KEY'}, json={
-    'query': 'roofing contractors',
-    'location': 'Harris County, Texas',  # County/District/LGA/State ONLY
-    'country': 'US',
-    'maxLeads': 500
-})
-print(r.json())`;
-    }
-    return `import requests
-r = requests.post('${origin}/api/v1/search', headers={'x-api-key': 'sk_live_YOUR_KEY'}, json={
-    'query': 'paint store',
-    'city': 'Chilakaluripet',
-    'country': 'IN',
-    'maxLeads': 100
-})
-job = r.json()
-csv_bytes = requests.get(f"${origin}{job['exportCsvUrl']}", headers={'x-api-key': 'sk_live_YOUR_KEY'}).content`;
+    return `import os\nimport requests\n\nresponse = requests.${method.toLowerCase()}(\n    '${url}',\n    headers={'x-api-key': os.environ['SCRAPER_API_KEY']},${body ? `\n    json=${JSON.stringify(body, null, 4).replace(/\n/g, '\n    ')},` : ''}\n)\nprint(response.status_code, response.text)`;
   }
-  if (isMasterEndpoint) {
-    return `curl -X POST "${origin}/api/v1/master/search" \\
-  -H "x-api-key: sk_live_YOUR_KEY" \\
-  -H "Content-Type: application/json" \\
-  -d '{"query":"roofers","location":"Harris County, Texas","country":"US","maxLeads":500}'`;
-  }
-  return `curl -X POST "${origin}/api/v1/search" \\
-  -H "x-api-key: sk_live_YOUR_KEY" \\
-  -H "Content-Type: application/json" \\
-  -d '{"query":"paint store","city":"Chilakaluripet","country":"IN","maxLeads":100}'`;
+  const bodyLine = body ? ` \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify(body)}'` : '';
+  return `curl -X ${method} "${url}" \\\n  -H "x-api-key: $SCRAPER_API_KEY"${bodyLine}`;
 }

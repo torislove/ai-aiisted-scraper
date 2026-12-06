@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Search, Square, Download, ShieldCheck, FileSpreadsheet, Globe } from 'lucide-react';
+import { ArrowLeft, Square, Download, ShieldCheck, FileSpreadsheet, Globe } from 'lucide-react';
 import LiquidButton from '../ui/LiquidButton';
 import { getAutoOpenGoogleSheets, setAutoOpenGoogleSheets } from '../utils/googleSheetsLauncher';
 
@@ -19,9 +19,6 @@ export default function CockpitMissionBar({
   stopping = false,
   targetLeads = 0,
   onChangeTargetLeads,
-  searchOpen = false,
-  onToggleSearch,
-  searchBarSlot = null,
   onNewSearch,
   onStopSweep,
   onExportCsv,
@@ -40,7 +37,7 @@ export default function CockpitMissionBar({
       style={{
         display: 'flex',
         flexDirection: 'column',
-        gap: searchOpen && searchBarSlot ? 10 : 0,
+        gap: 0,
         padding: '9px 12px',
         marginBottom: 10,
         borderRadius: 14,
@@ -57,24 +54,12 @@ export default function CockpitMissionBar({
             size="sm"
             icon={ArrowLeft}
             onClick={onNewSearch}
+            guideTarget="new-search"
             title="Return to Search page"
             style={{ height: 32, padding: '0 12px', fontSize: 11.5, borderRadius: 9 }}
           >
             New Search
           </LiquidButton>
-          {typeof onToggleSearch === 'function' && (
-            <LiquidButton
-              variant="outline"
-              size="sm"
-              icon={Search}
-              onClick={onToggleSearch}
-              title="Search or switch category and location inline"
-              className="lp-mission-search-btn"
-              style={{ height: 32, padding: '0 10px', fontSize: 11.5, borderRadius: 9 }}
-            >
-              {searchOpen ? 'Close Search' : 'Search'}
-            </LiquidButton>
-          )}
           <div className="lp-mission-pill" style={{ background: '#f8fafc', border: '1px solid #e2e8f0' }}>
             <span className="lp-mission-pill__q" style={{ color: '#0b1220' }}>{query || (isMaster ? 'Territory Fleet Ready' : 'Cockpit Ready')}</span>
             <span style={{ color: '#94a3b8', fontSize: 12 }}>·</span>
@@ -82,10 +67,11 @@ export default function CockpitMissionBar({
           </div>
         </div>
 
-        <div className="lp-mission-actions">
+        <div className="lp-mission-actions" data-guide-target="run-actions">
           {typeof onChangeTargetLeads === 'function' && (
             <div
               title="Auto-stop automatically finishes the sweep at your target contact count, or once all zones complete."
+              data-guide-target="target-limit"
               style={{ display: 'inline-flex', alignItems: 'center', gap: 4, height: 32, padding: '0 8px', borderRadius: 9, border: '1px solid #e2e8f0', background: '#f8fafc' }}
             >
               <ShieldCheck size={13} color="#059669" />
@@ -129,6 +115,7 @@ export default function CockpitMissionBar({
           <button
             type="button"
             onClick={toggleSheets}
+            data-guide-target="sheets"
             title="Automatically open exported CSVs inside Google Sheets on Mobile & Desktop"
             style={{
               height: 32,
@@ -152,6 +139,7 @@ export default function CockpitMissionBar({
             <button
               type="button"
               onClick={onPublishPage}
+              data-guide-target="publish"
               title="Publish these contacts as a shareable webpage on contacts.scraper.co.in (and local dev)"
               style={{
                 height: 32,
@@ -177,6 +165,7 @@ export default function CockpitMissionBar({
             size="sm"
             icon={Download}
             onClick={onExportCsv}
+            guideTarget="export"
             style={{ height: 32, padding: '0 11px', fontSize: 11.5, borderRadius: 9 }}
           >
             Export CSV
@@ -184,9 +173,6 @@ export default function CockpitMissionBar({
         </div>
       </div>
 
-      {searchOpen && searchBarSlot && (
-        <div className="lp-cockpit-search">{searchBarSlot}</div>
-      )}
     </div>
   );
 }

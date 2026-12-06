@@ -5,6 +5,7 @@ import { VendorAvatar } from '../cards/MetricCard';
 import { calculateHaversineKm, countSocialProfiles } from '../../utils/leadHelpers';
 import { getAllDisplayPhones, resolveLeadCountry } from '../../../utils/phoneClassify';
 import { safeStr, safeLeadId } from '../../utils/safeTypes';
+import { getLeadDisplayTaxonomy } from '@shared/data/leadDisplayTaxonomy';
 
 function LeadMobileCard({
   vendor,
@@ -15,6 +16,7 @@ function LeadMobileCard({
   originLat,
   originLng,
   country = 'IN',
+  query = '',
   isFresh = false
 }) {
   const vLat = vendor.latitude ?? vendor.lat;
@@ -23,6 +25,7 @@ function LeadMobileCard({
   const cleanTitle = safeStr(vendor.name || vendor.title) || safeStr(vendor.category) || 'Business Establishment';
   const locality = [safeStr(vendor.locality), safeStr(vendor.city || vendor.district)].filter(Boolean).join(', ');
   const effectiveCc = resolveLeadCountry(vendor, country);
+  const displayTaxonomy = getLeadDisplayTaxonomy(vendor, query, effectiveCc);
   const dual = getAllDisplayPhones(vendor, effectiveCc);
   const mobObj = dual?.mobile && typeof dual.mobile === 'object' ? dual.mobile : null;
   const landObj = dual?.landline && typeof dual.landline === 'object' ? dual.landline : null;
@@ -64,7 +67,8 @@ function LeadMobileCard({
                 {vendor.verified !== false && <CheckCircle2 size={14} color="#059669" className="shrink-0" />}
               </div>
               <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-slate-500">
-                {vendor.category && <span className="truncate max-w-[170px] text-amber-800">{vendor.category}</span>}
+                {displayTaxonomy.umbrellaLabel && <span className="truncate max-w-[190px] text-sky-800">Search group: {displayTaxonomy.umbrellaLabel}</span>}
+                {(displayTaxonomy.subcategory || vendor.category) && <span className="truncate max-w-[170px] text-amber-800">{displayTaxonomy.subcategory || vendor.category}</span>}
                 {rating > 0 && (
                   <span className="inline-flex items-center gap-0.5 text-amber-600 font-bold">
                     <Star size={10} fill="currentColor" /> {rating.toFixed(1)}
@@ -155,6 +159,7 @@ function LeadMobileCard({
 }
 
 export default memo(LeadMobileCard, (prev, next) => (
+  prev.query === next.query &&
   prev.selected === next.selected &&
   prev.country === next.country &&
   prev.isFresh === next.isFresh &&

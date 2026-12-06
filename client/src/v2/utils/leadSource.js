@@ -16,6 +16,7 @@ import {
   launchCsvInGoogleSheets
 } from '@shared/utils/googleSheetsLauncher';
 import { sanitizeCsvFormulaCell } from '@shared/utils/sheetHtmlBuilder';
+import { getLeadDisplayTaxonomy } from '@shared/data/leadDisplayTaxonomy';
 
 const SOURCE_MAP = {
   'google-places': { key: 'google', label: 'Google Maps', short: 'Google Maps', tone: 'google' },
@@ -216,9 +217,9 @@ function cleanSocialCell(val, kind = '') {
   return s;
 }
 
-export function buildLeadCsv(leads, { city = '' } = {}) {
+export function buildLeadCsv(leads, { city = '', query = '', country = '' } = {}) {
   const headers = [
-    'Business Name', 'Business Intent', 'Subcategory', 'Category', 'Primary Mobile', 'Mobile Verified',
+    'Business Name', 'Search Group', 'Business Subcategory', 'Business Category', 'Primary Mobile', 'Mobile Verified',
     'WhatsApp Link', 'Secondary / STD Phone', 'Email', 'All Emails', 'Website',
     'Instagram', 'Facebook', 'LinkedIn', 'YouTube',
     'Zone / Ward', 'Area', 'Address', 'City', 'State', 'Pincode', 'Country',
@@ -230,23 +231,26 @@ export function buildLeadCsv(leads, { city = '' } = {}) {
   for (const lead of (Array.isArray(leads) ? leads : [])) {
     if (!lead) continue;
     const phones = exportPhones(lead);
-    const mob10 = (phones.primary || '').replace(/\D/g, '').slice(-10);
     const pid = String(lead.placeId || lead.place_id || '').trim();
     const lid = String(lead.id || '').trim();
-    if ((lid && seenExport.has(`id:${lid}`)) || (pid && seenExport.has(`p:${pid}`)) || (mob10.length === 10 && seenExport.has(`m:${mob10}`))) continue;
-    if (lid) seenExport.add(`id:${lid}`);
-    if (pid) seenExport.add(`p:${pid}`);
-    if (mob10.length === 10) seenExport.add(`m:${mob10}`);
+    const nameKey = String(lead.name || lead.title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const addressKey = String(lead.address || lead.formattedAddress || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const mobileKey = (phones.primary || '').replace(/\D/g, '').slice(-10);
+    const identity = pid ? `p:${pid}` : lid ? `id:${lid}` : nameKey && addressKey
+      ? `na:${nameKey}|${addressKey}` : mobileKey.length === 10 ? `m:${mobileKey}` : '';
+    if (identity && seenExport.has(identity)) continue;
+    if (identity) seenExport.add(identity);
     deduped.push({ lead, phones });
   }
   const rows = deduped.map(({ lead, phones }) => {
     const source = leadSourceMeta(lead);
+    const displayTaxonomy = getLeadDisplayTaxonomy(lead, query, country || lead.country);
     const zoneName = lead.locality || lead.area || lead.zone || lead.searchZone || '';
     const area = lead.area || lead.locality || zoneName;
     const rawCity = String(lead.city || lead.village || city || '').trim();
     const cityVal = /\blondon\s+colony\b/i.test(rawCity) ? 'London' : rawCity;
     const addr = String(lead.address || '');
-    const cc = String(lead.country || '').toUpperCase();
+    const cc = String(lead.country || country || '').toUpperCase();
     let pinVal = String(lead.postalCode || lead.pincode || '').trim();
     if (!pinVal && addr) {
       if (cc === 'GB') {
@@ -317,9 +321,9 @@ export function buildLeadCsv(leads, { city = '' } = {}) {
     const allEmails = filteredEmails.length ? filteredEmails.join('; ') : primaryEmail;
     return [
       lead.name || 'Unknown Business',
-      lead.businessModel || lead.intentType || 'Service',
-      lead.matchedSubcategory || lead.subcategory || lead.query || '',
-      lead.category || lead.matchedSubcategory || lead.subcategory || lead.query || 'General Business',
+      displayTaxonomy.umbrellaLabel || displayTaxonomy.businessIntent,
+      displayTaxonomy.subcategory,
+      displayTaxonomy.category,
       phones.primary,
       verifiedLabel,
       waLink,
@@ -375,7 +379,7 @@ export function downloadLeadCsv(leads, filename = `leads_${Date.now()}.csv`, opt
     if (navigator.clipboard?.writeText) {
       try { void navigator.clipboard.writeText(csvToBrandedTsv(csv).tsv); } catch (_) { /* ignore */ }
     }
-    const win = window.open('about:blank', '_blank');
+    const win = options.targetWindow || window.open('about:blank', '_blank');
     void launchCsvInGoogleSheets({
       csvText: csv,
       title: finalName.replace(/\.csv$/i, ''),

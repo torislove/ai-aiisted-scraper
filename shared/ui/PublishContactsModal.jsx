@@ -46,8 +46,8 @@ export default function PublishContactsModal() {
   const [expiresInHours, setExpiresInHours] = useState(0);
   const [allowCsv, setAllowCsv] = useState(true);
   const [allowVcf, setAllowVcf] = useState(true);
+  const [recipientEmails, setRecipientEmails] = useState('');
   const [showPin, setShowPin] = useState(false);
-  const [publishToDirectory, setPublishToDirectory] = useState(true);
   const [saving, setSaving] = useState(false);
   const [published, setPublished] = useState(null);
 
@@ -64,7 +64,7 @@ export default function PublishContactsModal() {
       setPublisherName(d.publisherName || '');
       setPublisherNote(d.publisherNote || '');
       setPasscode('');
-      setPublishToDirectory(true);
+      setRecipientEmails('');
       setPublished(null);
     };
     window.addEventListener('scraper:open-publish-modal', onOpen);
@@ -80,6 +80,8 @@ export default function PublishContactsModal() {
 
   const handlePublish = async (e) => {
     e.preventDefault();
+    const invites = [...new Set(recipientEmails.split(/[;,\n]+/).map((email) => email.trim().toLowerCase()).filter(Boolean))];
+    if (!invites.length) return toast.error('Add at least one invited account email.');
     setSaving(true);
     try {
       const res = await workspaceRequest('/shares', {
@@ -94,7 +96,8 @@ export default function PublishContactsModal() {
           sessionId: payload.sessionId || '',
           leadIds: payload.leadIds || [],
           leads: Array.isArray(payload.leads) ? payload.leads : [],
-          publishToDirectory: publishToDirectory && !passcode.trim(),
+          publishToDirectory: false,
+          recipientEmails: invites,
           publisherName,
           publisherNote,
           passcode: passcode.trim(),
@@ -219,7 +222,7 @@ export default function PublishContactsModal() {
                     type={showPin ? 'text' : 'password'}
                     value={passcode}
                     onChange={(e) => setPasscode(e.target.value)}
-                    placeholder="Leave empty for public"
+                  placeholder="Optional extra PIN"
                     style={{ width: '100%', height: 36, padding: '0 32px 0 10px', borderRadius: 9, border: '1px solid #cbd5e1', fontSize: 12.5, boxSizing: 'border-box' }}
                   />
                   <button type="button" onClick={() => setShowPin((v) => !v)} aria-label="Toggle PIN" style={{ position: 'absolute', right: 8, top: 9, border: 'none', background: 'transparent', color: '#64748b', cursor: 'pointer' }}>
@@ -267,12 +270,11 @@ export default function PublishContactsModal() {
               </div>
             </div>
 
-            {!passcode.trim() && (
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, fontWeight: 650, color: '#0b1220', padding: '8px 10px', borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0', cursor: 'pointer' }}>
-                <input type="checkbox" checked={publishToDirectory} onChange={(e) => setPublishToDirectory(e.target.checked)} />
-                <span>List publicly on <strong>contacts.scraper.co.in</strong> directory homepage</span>
-              </label>
-            )}
+            <div>
+              <label htmlFor="pub-invite-emails" style={{ display: 'block', fontSize: 11.5, fontWeight: 700, color: '#475569', marginBottom: 4 }}>Invited Scraper account emails</label>
+              <textarea id="pub-invite-emails" required value={recipientEmails} onChange={(e) => setRecipientEmails(e.target.value)} placeholder="person@example.com, teammate@company.com" rows={2} style={{ width: '100%', padding: '9px 10px', borderRadius: 9, border: '1px solid #cbd5e1', fontSize: 12.5, boxSizing: 'border-box', resize: 'vertical' }} />
+              <div style={{ marginTop: 4, fontSize: 11, lineHeight: 1.4, color: '#64748b' }}>Only the owner and these signed-in email addresses can view or export this page. Send the link after publishing; recipients must sign in with an invited address.</div>
+            </div>
 
             <button
               type="submit"
@@ -292,18 +294,21 @@ export default function PublishContactsModal() {
                 gap: 7
               }}
             >
-              <Share2 size={14} /> {saving ? 'Publishing Webpage…' : 'Publish & Get Webpage Links'}
+              <Share2 size={14} /> {saving ? 'Publishing Webpage…' : 'Publish for invited users'}
             </button>
           </form>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ padding: 12, borderRadius: 12, background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#065f46', fontSize: 12.5, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
               <CheckCircle2 size={16} color="#047857" />
-              <span>Published <strong>{published.leadCount}</strong> contacts cleanly!</span>
+              <span>Published <strong>{published.leadCount}</strong> contacts for invited accounts.</span>
+            </div>
+            <div style={{ padding: '8px 10px', borderRadius: 9, background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e3a8a', fontSize: 11.5, lineHeight: 1.45 }}>
+              <strong>Invited:</strong> {(published.recipientEmails || []).join(', ') || 'No invited addresses returned'} · recipients must sign in with one of these emails.
             </div>
 
             <div style={{ padding: 12, borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ fontSize: 11, fontWeight: 800, color: '#475569', textTransform: 'uppercase' }}>Live Webpage on This Environment (Test Immediately)</div>
+              <div style={{ fontSize: 11, fontWeight: 800, color: '#475569', textTransform: 'uppercase' }}>Private page · invited signed-in accounts only</div>
               <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                 <input readOnly value={liveTestUrl} style={{ flex: 1, height: 34, padding: '0 9px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#ffffff', fontSize: 11.5, fontFamily: 'monospace' }} />
                 <button type="button" onClick={() => { navigator.clipboard?.writeText(liveTestUrl); toast.success('URL copied'); }} style={{ height: 34, padding: '0 10px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#ffffff', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}>

@@ -29,19 +29,44 @@ function extractApiKey(req) {
 }
 
 function requireDeveloperApiKey(req, res, next) {
+  if (siteConfigStore.getSiteConfig()?.apiProgram?.enabled === false) {
+    return res.status(503).json({ ok: false, error: 'Developer API access is temporarily disabled.' });
+  }
   const raw = extractApiKey(req);
   const check = siteConfigStore.verifyApiKey(raw);
   if (!check.ok) {
+    if (check.rateLimitLimit !== undefined) res.setHeader('X-RateLimit-Limit', String(check.rateLimitLimit));
+    if (check.rateLimitRemaining !== undefined) res.setHeader('X-RateLimit-Remaining', String(check.rateLimitRemaining));
+    if (check.rateLimitResetAt !== undefined) res.setHeader('X-RateLimit-Reset', String(check.rateLimitResetAt));
     return res.status(check.statusCode || 401).json({ ok: false, error: check.error });
   }
   req.apiKey = check.keyRecord;
-  res.setHeader('X-RateLimit-Limit', String(check.keyRecord.rateLimitPerMin || 60));
+  res.setHeader('X-RateLimit-Limit', String(check.keyRecord.rateLimitPerMin || 30));
+  res.setHeader('X-RateLimit-Remaining', String(check.keyRecord.rateLimitRemaining ?? 0));
+  res.setHeader('X-RateLimit-Reset', String(check.keyRecord.rateLimitResetAt || 0));
   res.setHeader('X-RateLimit-KeyPrefix', String(check.keyRecord.keyPrefix || ''));
   return next();
 }
 
 function registerDeveloperApiRoutes(app, { orchestrator, store, geo, suggestFn } = {}) {
   const ownerIdOf = (req) => `apikey:${req.apiKey.id}`;
+  const ownedJobContext = (req, jobId) => {
+    const ownerId = ownerIdOf(req);
+    const session = orchestrator?.activeSessions?.get?.(jobId);
+    if (session && String(session.ownerUserId || '') === ownerId) {
+      return { session, folder: folderStore.getFolderDetail(jobId)?.folder || null };
+    }
+    if (!folderStore.canAccessFolderById(jobId, ownerId, false)) return null;
+    return { session: null, folder: folderStore.getFolderDetail(jobId)?.folder || null };
+  };
+  const requireOwnedJob = (req, res, jobId) => {
+    const context = ownedJobContext(req, jobId);
+    if (!context) {
+      res.status(404).json({ ok: false, error: 'Job not found.' });
+      return null;
+    }
+    return context;
+  };
 
   app.get('/api/v1/health', requireDeveloperApiKey, (req, res) => {
     const remaining = req.apiKey.scrapeCreditsRemaining;
@@ -265,7 +290,9 @@ function registerDeveloperApiRoutes(app, { orchestrator, store, geo, suggestFn }
   app.get('/api/v1/jobs/:jobId', requireDeveloperApiKey, (req, res) => {
     const jobId = String(req.params?.jobId || '').trim();
     if (!jobId) return res.status(400).json({ ok: false, error: 'jobId is required.' });
-    const sess = orchestrator?.activeSessions?.get?.(jobId);
+    const context = requireOwnedJob(req, res, jobId);
+    if (!context) return;
+    const sess = context.session;
     let leads = typeof store?.getVendorsBySession === 'function'
       ? store.getVendorsBySession(jobId)
       : (typeof store?.getSessionVendors === 'function' ? store.getSessionVendors(jobId) : []);
@@ -290,7 +317,6 @@ function registerDeveloperApiRoutes(app, { orchestrator, store, geo, suggestFn }
       completedZones: Number(sess?.completedSteps || 0),
       totalZones: Number(sess?.totalSteps || 0),
       currentZone: sess?.currentZone || '',
-      activeWorkers: sess?.activeWorkers ? Object.values(sess.activeWorkers) : [],
       total,
       offset,
       limit,
@@ -301,6 +327,8 @@ function registerDeveloperApiRoutes(app, { orchestrator, store, geo, suggestFn }
 
   app.get('/api/v1/jobs/:jobId/export', requireDeveloperApiKey, (req, res) => {
     const jobId = String(req.params?.jobId || '').trim();
+    if (!jobId) return res.status(400).json({ ok: false, error: 'jobId is required.' });
+    if (!requireOwnedJob(req, res, jobId)) return;
     const format = String(req.query?.format || 'csv').toLowerCase();
     const leads = typeof store?.getVendorsBySession === 'function' ? store.getVendorsBySession(jobId) : [];
     const slug = safeContentDispositionFilename(jobId, 'leads');
@@ -316,15 +344,17 @@ function registerDeveloperApiRoutes(app, { orchestrator, store, geo, suggestFn }
   });
 
   app.post('/api/v1/jobs/:jobId/stop', requireDeveloperApiKey, (req, res) => {
+    if (!requireOwnedJob(req, res, String(req.params?.jobId || '').trim())) return;
     const out = orchestrator.stopSweep(req.params.jobId, { ownerUserId: ownerIdOf(req), isAdmin: false });
     res.status(out.statusCode || 200).json(out);
   });
 
   app.post('/api/v1/jobs/:jobId/resume', requireDeveloperApiKey, async (req, res) => {
     try {
-      const detail = folderStore.getFolderDetail(req.params.jobId);
-      if (!detail?.folder) return res.status(404).json({ ok: false, error: 'Job folder not found.' });
-      const f = detail.folder;
+      const context = requireOwnedJob(req, res, String(req.params?.jobId || '').trim());
+      if (!context) return;
+      if (!context.folder) return res.status(409).json({ ok: false, error: 'Only saved folder runs can be resumed.' });
+      const f = context.folder;
       const result = await orchestrator.startSweep({
         query: f.query,
         location: f.city,
@@ -342,6 +372,8 @@ function registerDeveloperApiRoutes(app, { orchestrator, store, geo, suggestFn }
   app.post('/api/v1/shares', requireDeveloperApiKey, (req, res) => {
     try {
       const b = req.body || {};
+      const sourceId = String(b.sessionId || b.jobId || b.folderId || '').trim();
+      if (sourceId && !requireOwnedJob(req, res, sourceId)) return;
       const host = req.get('x-forwarded-host') || req.get('host') || '';
       const fallbackOrigin = host ? `${req.protocol || 'http'}://${host}` : '';
       const share = shareStore.createShare({
@@ -353,6 +385,7 @@ function registerDeveloperApiRoutes(app, { orchestrator, store, geo, suggestFn }
         folderId: b.folderId,
         sessionId: b.sessionId || b.jobId,
         leadIds: b.leadIds,
+        recipientEmails: b.recipientEmails,
         customDomain: b.customDomain,
         expiresInHours: b.expiresInHours,
         passcode: b.passcode,
@@ -373,6 +406,8 @@ function registerDeveloperApiRoutes(app, { orchestrator, store, geo, suggestFn }
 
   app.post('/api/v1/crm/push', requireDeveloperApiKey, async (req, res) => {
     const b = req.body || {};
+    const sourceId = String(b.jobId || b.sessionId || b.folderId || '').trim();
+    if (sourceId && !requireOwnedJob(req, res, sourceId)) return;
     const leads = Array.isArray(b.leads) && b.leads.length > 0
       ? b.leads
       : (b.jobId || b.sessionId
@@ -388,6 +423,9 @@ function registerDeveloperApiRoutes(app, { orchestrator, store, geo, suggestFn }
 
   app.get('/api/v1/stream/:jobId', requireDeveloperApiKey, (req, res) => {
     const jobId = String(req.params?.jobId || '').trim();
+    if (!jobId) return res.status(400).json({ ok: false, error: 'jobId is required.' });
+    const context = requireOwnedJob(req, res, jobId);
+    if (!context) return;
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
@@ -403,7 +441,7 @@ function registerDeveloperApiRoutes(app, { orchestrator, store, geo, suggestFn }
           res.write(`event: lead\ndata: ${JSON.stringify(lead)}\n\n`);
         }
       }
-      const sess = orchestrator?.activeSessions?.get?.(jobId);
+      const sess = context.session;
       if (sess && sess.status !== 'running') {
         res.write(`event: done\ndata: ${JSON.stringify({ jobId, status: sess.status, count: seen.size })}\n\n`);
         clearInterval(poller);

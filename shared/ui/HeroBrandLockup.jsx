@@ -6,7 +6,7 @@ import './heroBrand.css';
  * Calm, enterprise hero lockup: brand pin + wordmark on a white hairline pill.
  * No infinite float or pulse loops.
  */
-export default function HeroBrandLockup({ onClick, theme = 'light' }) {
+export default function HeroBrandLockup({ onClick, theme = 'light', iconOnly = false, compact = false }) {
   const reactId = useId().replace(/:/g, '');
   const bodyId = `hero-pinbody-${reactId}`;
   const sheenId = `hero-pinsheen-${reactId}`;
@@ -17,7 +17,7 @@ export default function HeroBrandLockup({ onClick, theme = 'light' }) {
   return (
     <div
       onClick={onClick}
-      className={`hero-lockup${theme === 'dark' ? ' hero-lockup--dark' : ''}${onClick ? ' is-clickable' : ''}`}
+      className={`hero-lockup${theme === 'dark' ? ' hero-lockup--dark' : ''}${onClick ? ' is-clickable' : ''}${iconOnly ? ' hero-lockup--icon-only' : ''}${compact ? ' hero-lockup--compact' : ''}`}
       role={onClick ? 'button' : undefined}
       tabIndex={onClick ? 0 : undefined}
       aria-label="Scraper"
@@ -62,7 +62,7 @@ export default function HeroBrandLockup({ onClick, theme = 'light' }) {
           filter={`url(#${shadowId})`}
         />
         <g clipPath={`url(#${clipId})`}>
-          <ellipse cx="22.5" cy="12.5" rx="14" ry="8" fill={`url(#${sheenId})`} opacity="0.78" />
+          <ellipse className="hero-lockup__glint" cx="22.5" cy="12.5" rx="14" ry="8" fill={`url(#${sheenId})`} opacity="0.78" />
           <path d="M12.4 27.5C12.6 19.4 17.6 12.8 25.4 10.2" fill="none" stroke="#FEF3C7" strokeWidth="1.7" strokeLinecap="round" opacity="0.68" />
           <rect x="0" y="0" width="64" height="64" fill={`url(#${vignetteId})`} />
         </g>
@@ -76,9 +76,7 @@ export default function HeroBrandLockup({ onClick, theme = 'light' }) {
         />
       </svg>
 
-      <span className="hero-lockup__wordmark">
-        Scraper
-      </span>
+      {!iconOnly && <span className="hero-lockup__wordmark">Scraper</span>}
     </div>
   );
 }

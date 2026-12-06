@@ -8,10 +8,41 @@ import {
 } from '../utils/foldersGeoApi';
 import { getAuthToken } from '../utils/apiConfig';
 import { getAutoOpenGoogleSheets, launchCsvInGoogleSheets, parseCsvMatrix } from '../utils/googleSheetsLauncher';
+import { getLeadDisplayTaxonomy } from '../data/leadDisplayTaxonomy.js';
 
-export function useScrapedFolders({ scanning = false } = {}) {
+function mapFolderExportLabels(csvText, folderTitle) {
+  const rows = parseCsvMatrix(csvText);
+  if (rows.length < 2) return csvText;
+  const header = rows[0].map((cell) => String(cell || '').trim().toLowerCase());
+  const indexes = {
+    intent: header.indexOf('business intent'),
+    subcategory: header.indexOf('subcategory'),
+    category: header.indexOf('category'),
+    country: header.indexOf('country')
+  };
+  if (indexes.intent < 0 || indexes.category < 0) return csvText;
+
+  const output = rows.map((row, rowIndex) => {
+    if (rowIndex === 0) return row;
+    const display = getLeadDisplayTaxonomy({
+      businessModel: row[indexes.intent],
+      matchedSubcategory: indexes.subcategory >= 0 ? row[indexes.subcategory] : '',
+      category: row[indexes.category],
+      country: indexes.country >= 0 ? row[indexes.country] : ''
+    }, folderTitle, indexes.country >= 0 ? row[indexes.country] : 'IN');
+    row[indexes.intent] = display.businessIntent;
+    if (indexes.subcategory >= 0) row[indexes.subcategory] = display.subcategory;
+    row[indexes.category] = display.category;
+    return row;
+  });
+
+  return output.map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+}
+
+export function useScrapedFolders({ scanning = false, watchRuns = false } = {}) {
   const [folders, setFolders] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [activeSelection, setActiveSelection] = useState(null); // { folderId, folderTitle, subcategory, sublocation }
 
   const refreshFolders = useCallback(async () => {
@@ -19,7 +50,9 @@ export function useScrapedFolders({ scanning = false } = {}) {
       setLoading(true);
       const list = await getScrapedFolders();
       setFolders(list);
-    } catch (_) {
+      setLoadError('');
+    } catch (error) {
+      setLoadError(error?.message || 'Could not load saved folders.');
     } finally {
       setLoading(false);
     }
@@ -35,11 +68,12 @@ export function useScrapedFolders({ scanning = false } = {}) {
   }, [refreshFolders]);
 
   useEffect(() => {
-    if (!scanning) return undefined;
-    refreshFolders();
-    const id = setInterval(() => { refreshFolders(); }, 3000);
+    if (!scanning && !watchRuns) return undefined;
+    const id = setInterval(() => {
+      if (document.visibilityState === 'visible') void refreshFolders();
+    }, scanning ? 3000 : 5000);
     return () => clearInterval(id);
-  }, [scanning, refreshFolders]);
+  }, [scanning, watchRuns, refreshFolders]);
 
   const loadFolderScope = useCallback(async (folderId, { subcategory = '', sublocation = '', segment = '', runSessionId = '' } = {}) => {
     const detail = await getFolderLeads(folderId, { subcategory, sublocation, segment, runSessionId });
@@ -71,7 +105,9 @@ export function useScrapedFolders({ scanning = false } = {}) {
       if (token) headers.Authorization = `Bearer ${token}`;
       const res = await fetch(url, { headers, credentials: 'include' });
       if (res.ok) {
-        const csvText = await res.text();
+        const rawCsvText = await res.text();
+        const folderTitle = folders.find((folder) => String(folder.id) === String(folderId))?.title || '';
+        const csvText = mapFolderExportLabels(rawCsvText, folderTitle);
         const parsedRows = parseCsvMatrix(csvText);
         if (parsedRows.length < 2) {
           if (win && !win.closed) { try { win.close(); } catch (_) {} }
@@ -100,7 +136,7 @@ export function useScrapedFolders({ scanning = false } = {}) {
     link.click();
     link.remove();
     return '';
-  }, []);
+  }, [folders]);
 
   const resumeFolder = useCallback(
     async (folderId) => {
@@ -140,6 +176,7 @@ export function useScrapedFolders({ scanning = false } = {}) {
   return useMemo(() => ({
     folders,
     loading,
+    loadError,
     activeSelection,
     refreshFolders,
     loadFolderScope,
@@ -148,7 +185,7 @@ export function useScrapedFolders({ scanning = false } = {}) {
     resumeFolder,
     deleteFolder
   }), [
-    folders, loading, activeSelection,
+    folders, loading, loadError, activeSelection,
     refreshFolders, loadFolderScope, clearFolderSelection,
     exportFolderCsv, resumeFolder, deleteFolder
   ]);

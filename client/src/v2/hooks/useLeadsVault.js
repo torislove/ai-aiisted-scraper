@@ -8,6 +8,7 @@ import { safeStr, safeLeadId } from '../utils/safeTypes';
 import { getMobileRamProfile } from '@shared/utils/deviceDetect';
 import { spillLeadsToVault, readVaultLeads, clearVaultFolder } from '@shared/utils/idbLeadVault';
 import { createBrowserRamPool } from '@shared/utils/browserRamWorker';
+import { getAutoOpenGoogleSheets } from '@shared/utils/googleSheetsLauncher';
 
 const GENERIC_NAMES = new Set([
   'plumber', 'plumbers', 'plumbing', 'hospital', 'hospitals', 'clinic', 'clinics',
@@ -382,19 +383,26 @@ export function useLeadsVault({ country = 'IN' } = {}) {
     };
   }, [vendors, filteredVendors.length, country]);
 
-  const exportCsv = useCallback(async (filename = 'leads_export.csv') => {
+  const exportCsv = useCallback(async (filename = 'leads_export.csv', displayContext = {}) => {
+    const options = { ...displayContext, country: displayContext.country || country };
+    if (getAutoOpenGoogleSheets() && filteredVendors.length > 0 && typeof window !== 'undefined') {
+      options.targetWindow = window.open('about:blank', '_blank');
+    }
     if (spilledRef.current) {
       try {
         const extra = await readVaultLeads(activeVaultKeyRef.current);
         if (Array.isArray(extra) && extra.length > 0) {
           const full = dedupeLeadArray([...filteredVendors, ...extra]);
-          downloadLeadCsv(full, filename);
-          return;
+          const downloaded = downloadLeadCsv(full, filename, options);
+          if (!downloaded) options.targetWindow?.close?.();
+          return downloaded;
         }
       } catch (_) { /* fall back to visible RAM rows */ }
     }
-    downloadLeadCsv(filteredVendors, filename);
-  }, [filteredVendors]);
+    const downloaded = downloadLeadCsv(filteredVendors, filename, options);
+    if (!downloaded) options.targetWindow?.close?.();
+    return downloaded;
+  }, [filteredVendors, country]);
 
   const exportVcf = useCallback((filename = 'leads_contacts.vcf') => {
     exportLeadsToVcf(filteredVendors, filename);

@@ -7,6 +7,7 @@ import { VendorAvatar } from '../cards/MetricCard';
 import { qualityOf, calculateHaversineKm, countSocialProfiles } from '../../utils/leadHelpers';
 import { getAllDisplayPhones, resolveLeadCountry } from '../../../utils/phoneClassify';
 import { safeStr, safeLeadId } from '../../utils/safeTypes';
+import { getLeadDisplayTaxonomy } from '@shared/data/leadDisplayTaxonomy';
 import { Social3DIcon, VendorSocialPills } from '../icons/Social3DIcons';
 
 function LeadTableRow({
@@ -19,6 +20,7 @@ function LeadTableRow({
   originLat,
   originLng,
   country = 'IN',
+  query = '',
   isFresh = false,
   isPhonePop = false,
   isLiveHunting = false
@@ -43,16 +45,15 @@ function LeadTableRow({
     .join(', ');
   const cleanTitle = safeStr(vendor.name || vendor.title) || safeStr(vendor.category) || 'Business Establishment';
   const effectiveCc = resolveLeadCountry(vendor, country);
+  const displayTaxonomy = getLeadDisplayTaxonomy(vendor, query, effectiveCc);
   const dual = getAllDisplayPhones(vendor, effectiveCc);
   const hasAnyPhone = Boolean(dual.mobile || dual.landline);
   const socialCount = vendor?._socialCount ?? countSocialProfiles(vendor);
-  const isStore = String(vendor.intentType || vendor.businessModel || '').toLowerCase().includes('store');
-  const isHealth = String(vendor.intentType || vendor.businessModel || '').toLowerCase().includes('health');
-  const rawCategory = safeStr(vendor.category);
+  const isStore = String(displayTaxonomy.intentType || vendor.businessModel || '').toLowerCase().includes('store');
+  const isHealth = String(displayTaxonomy.intentType || vendor.businessModel || '').toLowerCase().includes('health');
+  const rawCategory = safeStr(displayTaxonomy.subcategory || vendor.category || vendor.primary_type);
   const cleanCategory = rawCategory.split('·')[0].trim() || 'Business';
-  const modelText = /venues\s*&\s*institutions/i.test(String(vendor.businessModel || ''))
-    ? (vendor.umbrellaLabel || (isHealth ? 'Healthcare & Medical' : 'Hospitality & Edu'))
-    : (vendor.businessModel || (isStore ? 'Store' : isHealth ? 'Healthcare' : 'Service'));
+  const modelText = displayTaxonomy.businessIntent || (isStore ? 'Store' : isHealth ? 'Healthcare' : 'Service');
   const badgeBg = isStore ? '#f0f9ff' : isHealth ? '#ecfdf5' : '#fffbeb';
   const badgeColor = isStore ? '#0369a1' : isHealth ? '#047857' : '#92400e';
   const badgeBorder = isStore ? 'rgba(2,132,199,0.22)' : isHealth ? 'rgba(5,150,105,0.25)' : 'rgba(217,119,6,0.25)';
@@ -90,7 +91,7 @@ function LeadTableRow({
               {vendor.verified !== false && <CheckCircle2 size={13} color="#059669" style={{ flexShrink: 0 }} />}
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10, fontWeight: 800, padding: '1px 7px', borderRadius: 99, background: badgeBg, color: badgeColor, border: `1px solid ${badgeBorder}`, flexShrink: 0 }}>
                 {isStore ? <ShoppingBag size={9} /> : <Briefcase size={9} />}
-                {modelText}
+                Search group: {modelText}
               </span>
             </div>
 

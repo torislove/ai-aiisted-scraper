@@ -21,11 +21,11 @@ import LandingHome from './v2/landing/LandingHome';
 const PricingPage = lazyRetry(() => import('@shared/pages/PricingPage'));
 const WhyUsPage = lazyRetry(() => import('@shared/pages/WhyUsPage'));
 const ExtensionsPage = lazyRetry(() => import('@shared/pages/ExtensionsPage'));
-const ApiDocsPage = lazyRetry(() => import('@shared/pages/ApiDocsPage'));
+const ApiDocsPage = lazyRetry(() => import('@shared/pages/DeveloperApiPortal'));
 const CommandCenter = lazyRetry(() => import('./v2/CommandCenter'));
 const FoldersVaultPage = lazyRetry(() => import('@shared/pages/FoldersVaultPage'));
 const ShareHubPage = lazyRetry(() => import('@shared/pages/ShareHubPage'));
-const CrmIntegrationsPage = lazyRetry(() => import('@shared/pages/CrmIntegrationsPage'));
+const CrmIntegrationsPage = lazyRetry(() => import('@shared/pages/CRMStudio'));
 const PublicShareView = lazyRetry(() => import('@shared/pages/PublicShareView'));
 const ContactsPortalHome = lazyRetry(() => import('@shared/pages/ContactsPortalHome'));
 const CsvQuickViewerPage = lazyRetry(() => import('@shared/pages/CsvQuickViewerPage'));
@@ -268,6 +268,7 @@ export default function App() {
             <Route path="/pricing" element={<PricingPage />} />
             <Route path="/extensions" element={<ExtensionsPage />} />
             <Route path="/api-docs" element={<ApiDocsPage />} />
+            <Route path="/api-docs/:section" element={<ApiDocsPage />} />
             <Route path="/s/:token" element={<PublicShareView />} />
             <Route path="/l/:slug" element={<PublicShareView />} />
             <Route path="/contacts" element={<ContactsPortalHome />} />
@@ -276,6 +277,7 @@ export default function App() {
             <Route path="/folders" element={<RequireAuth><FoldersVaultPage /></RequireAuth>} />
             <Route path="/share" element={<RequireAuth><ShareHubPage /></RequireAuth>} />
             <Route path="/crm" element={<RequireAuth><CrmIntegrationsPage /></RequireAuth>} />
+            <Route path="/crm/:section" element={<RequireAuth><CrmIntegrationsPage /></RequireAuth>} />
             <Route path="/login" element={<LoginV2 initialMode="signin" />} />
             <Route path="/signup" element={<LoginV2 initialMode="signup" />} />
             <Route path="/forgot-password" element={<LoginV2 initialMode="reset" />} />

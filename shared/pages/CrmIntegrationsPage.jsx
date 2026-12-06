@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { Plus, Send, CheckCircle2, Trash2, Activity, Layers, ArrowRight, Clock } from 'lucide-react';
 import SingleScreenShell from '../ui/SingleScreenShell';
@@ -6,6 +7,7 @@ import LiquidButton from '../ui/LiquidButton';
 import { CrmBrandLogo, ScraperHubLogo, CRM_VISUAL_META } from '../ui/CrmLogos';
 import { workspaceRequest } from '../utils/workspaceApi';
 import CrmSetupPanel from './CrmSetupPanel';
+import CrmActionHelp from './CrmActionHelp';
 
 const KEY_GUIDES = {
   hubspot: {
@@ -48,11 +50,14 @@ const KEY_GUIDES = {
 };
 
 export default function CrmIntegrationsPage() {
+  const { section } = useParams();
+  const navigate = useNavigate();
   const [connectors, setConnectors] = useState([]);
   const [connections, setConnections] = useState([]);
   const [folders, setFolders] = useState([]);
   const [logs, setLogs] = useState([]);
-  const [activeTab, setActiveTab] = useState('connect');
+  const activeTab = ['connect', 'push', 'logs'].includes(section) ? section : 'connect';
+  const setActiveTab = (tab) => navigate(tab === 'connect' ? '/crm' : `/crm/${tab}`);
   const [selectedConnectorId, setSelectedConnectorId] = useState('hubspot');
   const [pushFolderId, setPushFolderId] = useState('');
   const [pushConnId, setPushConnId] = useState('');
@@ -151,6 +156,8 @@ export default function CrmIntegrationsPage() {
   };
 
   const handleTest = async (id) => {
+    const connection = connections.find((item) => item.id === id);
+    if (!window.confirm(`Send a test contact to ${connection?.name || 'this CRM'} to check the connection? This does not send your saved leads.`)) return;
     try {
       const res = await workspaceRequest(`/crm/connections/${encodeURIComponent(id)}/test`, { method: 'POST' });
       toast.success(`Test contact received (${res.httpStatus} · ${res.latencyMs}ms)`);
@@ -162,6 +169,8 @@ export default function CrmIntegrationsPage() {
   };
 
   const handleDelete = async (id) => {
+    const connection = connections.find((item) => item.id === id);
+    if (!window.confirm(`Remove the saved connection “${connection?.name || 'CRM'}”? This stops auto-sync for this connection.`)) return;
     try {
       await workspaceRequest(`/crm/connections/${encodeURIComponent(id)}`, { method: 'DELETE' });
       toast.success('CRM connection removed.');
@@ -173,6 +182,10 @@ export default function CrmIntegrationsPage() {
 
   const handlePushFolder = async () => {
     if (!pushConnId || !pushFolderId) return toast.error('Choose both a CRM connection and a scraped folder.');
+    const target = connections.find((item) => item.id === pushConnId)?.name || 'the selected CRM';
+    const folder = folders.find((item) => item.id === pushFolderId);
+    const leadCount = Number(folder?.totalLeads || 0);
+    if (!window.confirm(`Send ${leadCount} saved contacts from “${folder?.title || 'this folder'}” to ${target} now?`)) return;
     setPushing(true);
     try {
       const res = await workspaceRequest('/crm/push', {
@@ -199,26 +212,18 @@ export default function CrmIntegrationsPage() {
       subtitle="Connect verified leads directly into HubSpot, Salesforce, Zoho, Pipedrive, Freshsales, LeadSquared, Google Sheets, Zapier/Make/n8n & HMAC Webhooks"
       badge={`${connections.length} connected`}
       headerRight={(
-        <div style={{ display: 'inline-flex', padding: 3, borderRadius: 9, background: '#f8fafc', border: '1px solid #e2e8f0', gap: 3 }}>
-          {[['connect', '1. Easy Setup'], ['push', '2. Push Folder'], ['logs', `Delivery Logs (${logs.length})`]].map(([k, lbl]) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => setActiveTab(k)}
-              style={{
-                height: 28, padding: '0 10px', borderRadius: 7, border: activeTab === k ? '1px solid #cbd5e1' : 'none',
-                background: activeTab === k ? '#ffffff' : 'transparent', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', color: '#0b1220',
-                transition: 'all 140ms ease'
-              }}
-            >
-              {lbl}
-            </button>
+        <div className="crm-tabbar">
+          {[['connect', '1 · Connect', 'Choose a CRM and securely save its connection. This does not send existing leads.'], ['push', '2 · Send leads', 'Choose a saved folder and connection, review the count, then send the leads.'], ['logs', `3 · History (${logs.length})`, 'Review delivery status, HTTP result, and response time for recent CRM pushes.']].map(([k, lbl, explanation]) => (
+            <span className="crm-tab-action" key={k}>
+              <button type="button" onClick={() => setActiveTab(k)} title={explanation} aria-pressed={activeTab === k} className={`crm-tab-button${activeTab === k ? ' active' : ''}`}>{lbl}</button>
+              <CrmActionHelp label={lbl}>{explanation}</CrmActionHelp>
+            </span>
           ))}
         </div>
       )}
     >
       {/* Animated Scraper + Selected CRM Hero Flow */}
-      <div style={{ padding: '10px 14px', borderRadius: 14, background: '#ffffff', border: '1px solid #e2e8f0', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 10 }}>
+      <div className="crm-hero" style={{ padding: '13px 16px', borderRadius: 16, background: 'linear-gradient(132deg,#ffffff,#eef7f8 65%,#f7f8fc)', border: '1px solid #d8e3e9', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 12, boxShadow: 'inset 0 1px #fff, 0 10px 28px rgba(19,52,71,.06)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <ScraperHubLogo size={28} />
           <span style={{ fontSize: 12.5, fontWeight: 850, color: '#0b1220' }}>Scraper</span>
@@ -234,7 +239,7 @@ export default function CrmIntegrationsPage() {
           </span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 11, fontWeight: 750, padding: '3px 8px', borderRadius: 999, background: '#ecfdf5', color: '#047857', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <span style={{ fontSize: 11, fontWeight: 750, padding: '4px 9px', borderRadius: 999, background: '#ecfdf5', color: '#047857', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
             <Clock size={11} /> Setup: {visual.setupTime}
           </span>
           <span style={{ fontSize: 11, fontWeight: 750, padding: '3px 8px', borderRadius: 999, background: '#fffbeb', color: '#b45309', border: '1px solid #fde68a' }}>
@@ -243,9 +248,9 @@ export default function CrmIntegrationsPage() {
         </div>
       </div>
 
-      <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(275px, 340px) minmax(0, 1fr)', gap: 14 }}>
-        <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 12, display: 'flex', flexDirection: 'column', gap: 9, minHeight: 0, overflowY: 'auto' }}>
-          <div style={{ fontSize: 11, fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Pick Your CRM or Webhook</div>
+      <div className={`crm-layout crm-page-motion crm-tab-${activeTab}`} key={activeTab} style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(275px, 340px) minmax(0, 1fr)', gap: 14 }}>
+        <div className="crm-sidebar" style={{ background: '#ffffff', border: '1px solid #dbe4ec', borderRadius: 16, padding: 13, display: 'flex', flexDirection: 'column', gap: 9, minHeight: 0, overflowY: 'auto', boxShadow: '0 10px 28px rgba(15,23,42,.055),inset 0 1px #fff' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}><div style={{ fontSize: 11, fontWeight: 850, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.07em' }}>Choose a destination</div><CrmActionHelp label="CRM choices">Choose a supported CRM or webhook. Selecting one loads its setup steps and suggested field mapping.</CrmActionHelp></div>
           <div style={{ display: 'grid', gap: 6 }}>
             {connectors.map((c) => {
               const cMeta = CRM_VISUAL_META[c.id] || CRM_VISUAL_META.custom_webhook;
@@ -254,7 +259,10 @@ export default function CrmIntegrationsPage() {
                 <button
                   key={c.id}
                   type="button"
+                  className={`crm-choice-button${active ? ' active' : ''}`}
                   onClick={() => pickConnector(c)}
+                  title={`Set up ${c.name}. Select this to show its connection instructions.`}
+                  aria-pressed={active}
                   style={{
                     textAlign: 'left', padding: '8px 10px', borderRadius: 10, cursor: 'pointer',
                     border: active ? '1.5px solid #d97706' : '1px solid #e2e8f0',
@@ -291,14 +299,16 @@ export default function CrmIntegrationsPage() {
                 <span style={{ fontSize: 10, fontWeight: 750, color: '#047857' }}>{c.totalPushed || 0} synced</span>
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
-                <button type="button" onClick={() => handleTest(c.id)} style={{ flex: 1, height: 26, borderRadius: 7, border: '1px solid #cbd5e1', background: '#ffffff', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>Test Ping</button>
-                <button type="button" onClick={() => handleDelete(c.id)} title="Delete connection" style={{ height: 26, padding: '0 8px', borderRadius: 7, border: '1px solid #fecdd3', background: '#fff1f2', color: '#be123c', cursor: 'pointer' }}><Trash2 size={11} /></button>
+                <button type="button" className="crm-mini-button" onClick={() => handleTest(c.id)} title="Send one test contact; no saved lead list is sent.">Test delivery</button>
+                <CrmActionHelp label="Test delivery">Sends one clearly marked sample contact to check credentials and connectivity. It does not upload your saved folder.</CrmActionHelp>
+                <button type="button" onClick={() => handleDelete(c.id)} title="Remove this saved CRM connection and stop its auto-sync." aria-label={`Remove ${c.name} connection`} style={{ height: 30, padding: '0 9px', borderRadius: 8, border: '1px solid #fecdd3', background: '#fff1f2', color: '#be123c', cursor: 'pointer' }}><Trash2 size={12} /></button>
+                <CrmActionHelp label="Remove connection">Removes this workspace's saved credentials and stops auto-send through this connection. Records already delivered to the CRM are not deleted.</CrmActionHelp>
               </div>
             </div>
           ))}
         </div>
 
-        <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 16, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="crm-main-panel" style={{ background: 'linear-gradient(150deg,rgba(255,255,255,.98),rgba(248,250,252,.94))', border: '1px solid #dbe4ec', borderRadius: 16, padding: 18, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14, boxShadow: '0 10px 28px rgba(15,23,42,.055),inset 0 1px #fff' }}>
           {activeTab === 'connect' && (
             <CrmSetupPanel
               selectedConnectorId={selectedConnectorId}
@@ -318,14 +328,14 @@ export default function CrmIntegrationsPage() {
           )}
 
           {activeTab === 'push' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <h2 style={{ margin: 0, fontSize: 15, fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                <Layers size={16} color="#059669" /> Send Saved Folder Contacts to Your CRM
+                <Layers size={16} color="#059669" /> Send a saved folder
               </h2>
               <p style={{ margin: 0, fontSize: 12, color: '#64748b' }}>
-                Pick a saved CRM connection and any scraped folder below to upload contacts in batches of 25 immediately.
+                Choose the destination and folder. Review the confirmation before sending; delivery runs immediately in batches of 25.
               </p>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div className="crm-push-selects" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <div>
                   <label htmlFor="crm-push-conn" style={{ display: 'block', fontSize: 11, fontWeight: 700, marginBottom: 4 }}>Target CRM</label>
                   <select id="crm-push-conn" name="pushConnId" value={pushConnId} onChange={(e) => setPushConnId(e.target.value)} style={{ width: '100%', height: 36, padding: '0 10px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#ffffff' }}>
@@ -341,9 +351,10 @@ export default function CrmIntegrationsPage() {
                   </select>
                 </div>
               </div>
-              <LiquidButton variant="primary" size="md" icon={Send} loading={pushing} onClick={handlePushFolder} style={{ width: 'fit-content' }}>
-                Push Contacts Now
-              </LiquidButton>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <LiquidButton variant="primary" size="md" icon={Send} loading={pushing} disabled={!connections.length || !folders.length} onClick={handlePushFolder} title="Send the selected folder to the selected CRM now" style={{ width: 'fit-content' }}>Send contacts now</LiquidButton>
+                <CrmActionHelp label="Send contacts now">Uploads the saved lead records from the selected folder to the selected connection. You will see a delivery count and can review details in Delivery Log.</CrmActionHelp>
+              </div>
             </div>
           )}
 

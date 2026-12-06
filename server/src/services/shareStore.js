@@ -350,6 +350,7 @@ function createShare({
   maxViews = 0,
   maxDownloads = 0,
   passcode = '',
+  recipientEmails = [],
   fallbackOrigin = '',
   store,
   folderStore
@@ -358,12 +359,17 @@ function createShare({
   if (leads.length === 0) {
     throw new Error('No leads found to share. Run a sweep or select leads/folder first.');
   }
+  const invites = [...new Set((Array.isArray(recipientEmails) ? recipientEmails : [])
+    .map((email) => String(email || '').trim().toLowerCase()).filter(Boolean))];
+  if (!invites.length || invites.length > 100 || invites.some((email) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+    throw new Error('Enter 1 to 100 valid invited account email addresses.');
+  }
   const cleanDomain = customDomain ? normalizeOriginUrl(customDomain) : getShareDomain(ownerUserId);
   if (customDomain && !cleanDomain) {
     throw new Error('Invalid custom share domain.');
   }
   const hasPasscode = Boolean(String(passcode || '').trim());
-  const isPublicListed = Boolean(publishToDirectory) && !hasPasscode;
+  const isPublicListed = false;
   const token = crypto.randomBytes(12).toString('base64url');
   const assignedSlug = (isPublicListed || String(slug || '').trim())
     ? reserveUniqueSlug(slug, title, query || leads[0]?.query, city || leads[0]?.city, country || leads[0]?.country)
@@ -374,6 +380,7 @@ function createShare({
     token,
     slug: assignedSlug,
     ownerUserId: String(ownerUserId || 'default'),
+    recipientEmails: invites,
     title: String(title || `${query || 'Scraped Leads'} in ${city || country}`).trim(),
     query: String(query || leads[0]?.query || '').trim(),
     city: String(city || leads[0]?.city || '').trim(),
@@ -420,6 +427,7 @@ function formatShareSummary(record, fallbackOrigin = '') {
     publisherName: record.publisherName || '',
     publisherNote: record.publisherNote || '',
     leadCount: record.leadCount,
+    recipientEmails: Array.isArray(record.recipientEmails) ? record.recipientEmails : [],
     phoneCount: record.phoneCount,
     allowCsv: record.allowCsv,
     allowVcf: record.allowVcf,
@@ -442,28 +450,26 @@ function listShares(ownerUserId = 'default', isAdmin = false, fallbackOrigin = '
 }
 
 function listPublicDirectory({ q = '', limit = 100, fallbackOrigin = '' } = {}) {
-  const needle = String(q || '').trim().toLowerCase();
-  const now = Date.now();
-  const maxItems = Math.max(1, Math.min(200, Number(limit) || 100));
-  return Array.from(sharesMap.values())
-    .filter((s) => {
-      if (!s || s.revoked || !s.publishToDirectory || s.hasPasscode) return false;
-      if (s.expiresAt && now > s.expiresAt) return false;
-      if (!needle) return true;
-      return `${s.title || ''} ${s.query || ''} ${s.city || ''} ${s.slug || ''} ${s.publisherName || ''}`.toLowerCase().includes(needle);
-    })
-    .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
-    .slice(0, maxItems)
-    .map((s) => formatShareSummary(s, fallbackOrigin));
+  return [];
 }
 
-function resolvePublicShare(tokenOrSlug, { passcode = '', exportToken = '', clientIp = 'local', isDownload = false, store, folderStore } = {}) {
+function resolvePublicShare(tokenOrSlug, { passcode = '', exportToken = '', clientIp = 'local', isDownload = false, viewerUserId = '', viewerEmail = '', isAdmin = false, store, folderStore } = {}) {
   const record = findRecordByTokenOrSlug(tokenOrSlug);
   if (!record || record.revoked) {
     return { ok: false, statusCode: 404, error: 'Share link not found or has been revoked.' };
   }
   if (record.expiresAt && Date.now() > record.expiresAt) {
     return { ok: false, statusCode: 410, error: 'This share link has expired.' };
+  }
+  const viewerId = String(viewerUserId || '');
+  const ownerAccess = viewerId && (isAdmin || viewerId === String(record.ownerUserId || ''));
+  const email = String(viewerEmail || '').trim().toLowerCase();
+  const invitedAccess = email && Array.isArray(record.recipientEmails)
+    && record.recipientEmails.some((item) => String(item).trim().toLowerCase() === email);
+  if (!ownerAccess && !invitedAccess) {
+    return { ok: false, statusCode: viewerId ? 403 : 401, error: viewerId
+      ? 'This page is available only to the owner and invited account emails.'
+      : 'Sign in with an invited Scraper account to view this page.' };
   }
   if (!isDownload && record.maxViews > 0 && Number(record.viewCount || 0) >= record.maxViews) {
     return { ok: false, statusCode: 410, error: 'This share link has reached its maximum view limit.' };

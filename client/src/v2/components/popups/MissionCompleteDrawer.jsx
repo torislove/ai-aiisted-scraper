@@ -12,6 +12,7 @@ export default function MissionCompleteDrawer({
   leadsCount = 0,
   mobilesCount = 0,
   whatsappCount = 0,
+  completionType = 'complete',
   quotaInfo = null,
   onUpgradePlan,
   onExportCsv,
@@ -26,13 +27,14 @@ export default function MissionCompleteDrawer({
     }
   }, [isOpen]);
 
-  const showReminder = Boolean(quotaInfo?.show);
-  if (!isOpen || dismissed || (leadsCount === 0 && !showReminder)) return null;
+  const showReminder = Boolean(quotaInfo?.show || isOpen);
+  if (!isOpen || dismissed) return null;
 
   const laneRemaining = quotaInfo?.isStarter
     ? (quotaInfo.isMaster ? quotaInfo.masterRemaining : quotaInfo.clientRemaining)
     : quotaInfo?.scrapesRemaining;
-  const isExhausted = showReminder && (quotaInfo?.deviceTrialBlocked || Number(laneRemaining ?? 0) <= 0);
+  const hasKnownBalance = laneRemaining !== null && laneRemaining !== undefined && Number.isFinite(Number(laneRemaining));
+  const isExhausted = Boolean(quotaInfo?.deviceTrialBlocked || (hasKnownBalance && Number(laneRemaining) <= 0));
 
   return (
     <AnimatePresence>
@@ -47,7 +49,7 @@ export default function MissionCompleteDrawer({
       >
         <div className="flex items-center justify-between mb-2">
           <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400 bg-emerald-950/70 border border-emerald-500/40 px-2 py-0.5 rounded-md uppercase tracking-wider">
-            <Sparkles size={12} /> Search Complete
+          <Sparkles size={12} /> {completionType === 'target' ? 'Lead Target Reached' : 'Search Complete'}
           </div>
           <button
             type="button"
@@ -66,7 +68,9 @@ export default function MissionCompleteDrawer({
           {leadsCount} Leads Discovered
         </h4>
         <p className="text-xs text-slate-300 mb-3">
-          Every matching business in this market has been reviewed and reconciled.
+          {completionType === 'target'
+            ? 'Your lead target was reached. Remaining zones were not searched.'
+            : 'The configured zones finished. Saved leads are available in Folders; this does not guarantee every business in the market was found.'}
         </p>
 
         <div className="grid grid-cols-2 gap-2 mb-3 bg-slate-950/80 p-2.5 rounded-xl border border-slate-800/80 text-xs">
@@ -94,26 +98,30 @@ export default function MissionCompleteDrawer({
           <div className="mb-3 p-2.5 rounded-xl bg-amber-950/50 border border-amber-500/40 text-xs">
             <div className="flex items-center justify-between gap-2 mb-1">
               <span className="inline-flex items-center gap-1 font-bold text-amber-300">
-                <Crown size={12} /> {quotaInfo.isStarter ? 'Free Trial Allowance' : 'Plan Allowance'}
+                <Crown size={12} /> {quotaInfo?.isUnlimited ? 'Workspace Allowance' : quotaInfo?.isStarter ? 'Free Trial Allowance' : 'Plan Allowance'}
               </span>
               <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 font-bold text-[10px]">
-                {Math.max(0, Number(laneRemaining ?? 0))} LEFT
+                {quotaInfo?.isUnlimited ? 'UNLIMITED' : hasKnownBalance ? `${Math.max(0, Number(laneRemaining))} LEFT` : 'BALANCE N/A'}
               </span>
             </div>
             <div className="text-[11px] text-amber-100/90 leading-snug mb-2">
-              {quotaInfo.isStarter
+              {quotaInfo?.isUnlimited
+                ? 'This workspace has unlimited administrative access.'
+                : quotaInfo?.quotaUnknown
+                  ? 'This local workspace does not report account billing allowance.'
+                  : quotaInfo?.isStarter
                 ? (isExhausted
                   ? 'All free scrapes on this account are now used. Upgrade via Razorpay or Stripe to continue.'
                   : `${quotaInfo.clientRemaining} free Client · ${quotaInfo.masterRemaining} free Master scrape(s) remaining.`)
-                : `${laneRemaining} scrape(s) remaining on your ${quotaInfo.plan} plan.`}
+                : hasKnownBalance ? `${laneRemaining} scrape(s) remaining on your ${quotaInfo?.plan || 'current'} plan.` : 'Allowance balance is not available right now.'}
             </div>
-            {onUpgradePlan && (
+            {onUpgradePlan && !quotaInfo?.isUnlimited && !quotaInfo?.isLocalDev && (
               <button
                 type="button"
                 onClick={onUpgradePlan}
                 className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs transition-colors cursor-pointer"
               >
-                <span>{isExhausted ? 'Upgrade Plan Now' : 'Upgrade to Paid Plan'}</span>
+                <span>{isExhausted ? 'Choose a plan to continue' : 'Buy a plan to increase your limit'}</span>
                 <ArrowRight size={13} />
               </button>
             )}

@@ -227,7 +227,7 @@ registerFolderRoutes(app, orchestrator);
 registerGeoRoutes(app);
 registerMasterRoutes(app, orchestrator);
 registerExtensionRoutes(app);
-require('./src/routes/shareRoutes').registerShareRoutes(app);
+require('./src/routes/shareRoutes').registerShareRoutes(app, { requireAuth });
 require('./src/routes/crmRoutes').registerCrmRoutes(app);
 require('./src/routes/googleSheetsRoutes').registerGoogleSheetsRoutes(app);
 require('./src/routes/localUplinkRoutes').registerLocalUplinkRoutes(app);

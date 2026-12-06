@@ -3,24 +3,25 @@ import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { KeyRound, Plus, Trash2, Send, ArrowRight, CheckCircle2 } from 'lucide-react';
 import LiquidButton from '../ui/LiquidButton';
-import { API_PRICING_TIERS, API_ERRORS } from './apiDocsData';
+import { API_ERRORS } from './apiDocsData';
 
 const SCOPE_BADGE = { client: 'Client Only', master: 'Master Only', both: 'Client + Master' };
 
 export function ApiMyKeysPanel({
   signedIn, keysLoading, myKeys, newKeyForm, setNewKeyForm,
   creatingKey, createWorkspaceKey, issuedRawKey, updateKeyInput,
-  setViewMode, revokeWorkspaceKey
+  setViewMode, revokeWorkspaceKey, approvedRequests = [], onClaimRequest = () => {}, claimingRequestId = ''
 }) {
   return (
-    <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'grid', gridTemplateColumns: 'minmax(300px, 430px) minmax(0, 1fr)', gap: 14, alignItems: 'start' }}>
-      <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
+    <div className="api-key-layout">
+      <div className="api-page-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 7 }}>
           <KeyRound size={16} color="#059669" /> Generate Scraper API Key
         </h2>
         <p style={{ margin: 0, fontSize: 12, color: '#475569', lineHeight: 1.5 }}>
           Signed-in Client and Master users can generate keys immediately, view Admin-approved keys, and test them live in the Playground.
         </p>
+        <div className="api-overview-next"><strong>One key can work across Client and Master</strong><span>Choose <b>Client + Master (Full Access)</b> when creating a key, then use the same <code>x-api-key</code> value on both <code>/api/v1/search</code> and <code>/api/v1/master/search</code>. A Client-only or Master-only key stays limited to its assigned scope.</span></div>
         {!signedIn && !keysLoading ? (
           <div style={{ padding: 14, borderRadius: 10, background: '#fffbeb', border: '1px solid #fde68a', fontSize: 12.5, color: '#92400e', display: 'flex', flexDirection: 'column', gap: 10 }}>
             <span>Sign in first to create workspace API keys, or click <strong>Ask for API Key</strong> if you want Admin to issue one for your team.</span>
@@ -28,7 +29,7 @@ export function ApiMyKeysPanel({
               <Link to="/login" style={{ width: 'fit-content', padding: '7px 14px', borderRadius: 8, background: '#0b1220', color: '#ffffff', textDecoration: 'none', fontWeight: 750, fontSize: 12 }}>
                 Sign In to Workspace
               </Link>
-              <button type="button" onClick={() => setViewMode('request-key')} style={{ padding: '7px 12px', borderRadius: 8, border: '1px solid #d97706', background: '#ffffff', color: '#b45309', fontWeight: 750, fontSize: 12, cursor: 'pointer' }}>
+              <button type="button" onClick={() => setViewMode('request-key')} title="Open the API access request form for Admin review." style={{ padding: '7px 12px', borderRadius: 8, border: '1px solid #d97706', background: '#ffffff', color: '#b45309', fontWeight: 750, fontSize: 12, cursor: 'pointer' }}>
                 Ask for API Key
               </button>
             </div>
@@ -53,7 +54,7 @@ export function ApiMyKeysPanel({
                 <input id="ws-key-rate" name="rateLimitPerMin" type="number" min={5} max={60} value={newKeyForm.rateLimitPerMin} onChange={(e) => setNewKeyForm({ ...newKeyForm, rateLimitPerMin: Number(e.target.value) })} style={{ width: '100%', height: 34, padding: '0 8px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 12 }} />
               </div>
             </div>
-            <LiquidButton type="submit" variant="primary" size="md" icon={Plus} loading={creatingKey}>
+            <LiquidButton type="submit" variant="primary" size="md" icon={Plus} loading={creatingKey} title="Create a workspace API key using the selected Client/Master scope and request limit.">
               Generate API Key Now
             </LiquidButton>
           </form>
@@ -65,18 +66,33 @@ export function ApiMyKeysPanel({
             </div>
             <code style={{ display: 'block', wordBreak: 'break-all', marginBottom: 8 }}>{issuedRawKey}</code>
             <div style={{ display: 'flex', gap: 6 }}>
-              <button type="button" onClick={() => { navigator.clipboard?.writeText(issuedRawKey); toast.success('Key copied'); }} style={{ padding: '5px 10px', borderRadius: 6, border: 'none', background: '#059669', color: '#fff', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>Copy Key</button>
-              <button type="button" onClick={() => { updateKeyInput(issuedRawKey); setViewMode('reference'); }} style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid #059669', background: '#ffffff', color: '#047857', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>Load in Playground</button>
+              <button type="button" onClick={() => { navigator.clipboard?.writeText(issuedRawKey); toast.success('Key copied'); }} title="Copy the new secret. Save it somewhere private; it is shown once." style={{ padding: '5px 10px', borderRadius: 6, border: 'none', background: '#059669', color: '#fff', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>Copy Key</button>
+              <button type="button" onClick={() => { updateKeyInput(issuedRawKey); setViewMode('reference'); }} title="Open the API reference and put this key into its live playground." style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid #059669', background: '#ffffff', color: '#047857', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>Load in Playground</button>
             </div>
           </div>
         )}
       </div>
 
-      <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="api-page-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <h3 style={{ margin: 0, fontSize: 14.5, fontWeight: 800 }}>Your Active &amp; Admin-Approved Keys ({myKeys.length})</h3>
         <p style={{ margin: 0, fontSize: 12, color: '#64748b' }}>
           Authenticate any request to <code>https://api.scraper.co.in</code> using header <code>x-api-key: sk_live_...</code> or <code>Authorization: Bearer sk_live_...</code>.
         </p>
+        {signedIn && approvedRequests.some((r) => r.status === 'approved') && (
+          <section aria-label="Approved API access" style={{ padding: 12, borderRadius: 12, background: 'linear-gradient(140deg,#f0fdf4,#ffffff 62%)', border: '1px solid #bbf7d0', display: 'grid', gap: 8 }}>
+            <strong style={{ fontSize: 13, color: '#14532d' }}>Admin-approved access</strong>
+            {approvedRequests.filter((r) => r.status === 'approved').map((request) => (
+              <div key={request.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 12, color: '#334155' }}>{request.company || 'Developer request'} · {SCOPE_BADGE[request.editionScope] || 'Client + Master'}</span>
+                <LiquidButton size="sm" variant="primary" icon={KeyRound} loading={claimingRequestId === request.id} disabled={Boolean(claimingRequestId)} onClick={() => onClaimRequest(request.id)}>Claim API key</LiquidButton>
+              </div>
+            ))}
+            <span style={{ fontSize: 11, color: '#64748b' }}>Claim with this signed-in email. The secret is shown once here and never displayed to Admin.</span>
+          </section>
+        )}
+        {signedIn && approvedRequests.filter((r) => r.status === 'new' || r.status === 'pending').map((request) => (
+          <div key={request.id} style={{ padding: '8px 10px', borderRadius: 9, background: '#fffbeb', color: '#92400e', fontSize: 11.5 }}>API request {request.company ? `for ${request.company}` : ''} is awaiting Admin review.</div>
+        ))}
         {keysLoading ? (
           <div style={{ fontSize: 12.5, color: '#64748b' }}>Loading your API keys...</div>
         ) : myKeys.length === 0 ? (
@@ -97,7 +113,7 @@ export function ApiMyKeysPanel({
               </div>
             </div>
             {k.active && (
-              <button type="button" onClick={() => revokeWorkspaceKey(k.id)} title="Revoke API key" style={{ padding: '5px 9px', borderRadius: 7, border: '1px solid #fecdd3', background: '#fff1f2', color: '#be123c', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 700 }}>
+              <button type="button" onClick={() => revokeWorkspaceKey(k.id)} title="Revoke this API key immediately. Apps using it will no longer authenticate." style={{ padding: '5px 9px', borderRadius: 7, border: '1px solid #fecdd3', background: '#fff1f2', color: '#be123c', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 700 }}>
                 <Trash2 size={12} /> Revoke
               </button>
             )}
@@ -110,11 +126,11 @@ export function ApiMyKeysPanel({
 
 export function ApiRequestKeyPanel({ form, setForm, submitKeyRequest, reqMsg }) {
   return (
-    <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'grid', gridTemplateColumns: 'minmax(300px, 500px) minmax(260px, 1fr)', gap: 14, alignItems: 'start' }}>
-      <form onSubmit={submitKeyRequest} style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
+    <div className="api-key-layout">
+      <form onSubmit={submitKeyRequest} className="api-page-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>Ask for a Scraper Developer API Key</h2>
         <p style={{ margin: 0, fontSize: 12, color: '#64748b', lineHeight: 1.5 }}>
-          Tell us what you are building — Admin approves requests in 1 click and activates your key for <code>https://api.scraper.co.in</code>.
+          Tell us what you are building. Admin reviews access requests here. Once approved, sign in with this email and claim the key in My API Keys.
         </p>
         <input id="api-req-name" name="name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Your name" style={{ height: 36, padding: '0 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 12.5 }} />
         <input id="api-req-email" name="email" required type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="you@company.com" style={{ height: 36, padding: '0 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 12.5 }} />
@@ -136,23 +152,16 @@ export function ApiRequestKeyPanel({ form, setForm, submitKeyRequest, reqMsg }) 
         {reqMsg && <div style={{ fontSize: 12, fontWeight: 700, color: '#047857' }}>{reqMsg}</div>}
       </form>
 
-      <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="api-page-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <h3 style={{ margin: 0, fontSize: 14, fontWeight: 800 }}>Developer API Plans &amp; Quotas</h3>
           <Link to="/pricing?tab=api" style={{ fontSize: 11.5, fontWeight: 800, color: '#b45309', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
             View API Pricing <ArrowRight size={12} />
           </Link>
         </div>
-        {API_PRICING_TIERS.map((t) => (
-          <div key={t.name} style={{ padding: 10, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <b style={{ fontSize: 12.5 }}>{t.name}</b>
-              {t.price && <span style={{ fontSize: 11.5, fontWeight: 800, color: '#0b1220' }}>{t.price}</span>}
-            </div>
-            <div style={{ fontSize: 11.5, color: '#047857', fontWeight: 700, marginTop: 2 }}>{t.quota}</div>
-            <div style={{ fontSize: 11.5, color: '#64748b' }}>{t.concurrency} · {t.note}</div>
-          </div>
-        ))}
+        <div style={{ padding: 12, borderRadius: 10, border: '1px solid #d7e6e9', background: 'linear-gradient(145deg,#f0fdfa,#ffffff)', fontSize: 12, color: '#475569', lineHeight: 1.5 }}>
+          Your key's scrape credits and request rate are assigned by your workspace plan or Admin approval. The API playground shows live limits returned by your key; pricing is managed on the Pricing page.
+        </div>
         <h4 style={{ margin: '6px 0 0', fontSize: 12.5, fontWeight: 800 }}>Common Status Codes</h4>
         {API_ERRORS.map((e) => (
           <div key={e.code} style={{ fontSize: 12, color: '#475569' }}><code>{e.code}</code> — {e.meaning}</div>

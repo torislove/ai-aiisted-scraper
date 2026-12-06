@@ -24,7 +24,7 @@ export default function ShareHubPage() {
   const [creating, setCreating] = useState(false);
   const [showPin, setShowPin] = useState(false);
   const [autoSheets, setAutoSheets] = useState(() => getAutoOpenGoogleSheets());
-  const [form, setForm] = useState({ folderId: '', title: '', slug: '', publisherName: '', publishToDirectory: true, passcode: '', expiresInHours: 0, allowCsv: true, allowVcf: true });
+  const [form, setForm] = useState({ folderId: '', title: '', slug: '', publisherName: '', recipientEmails: '', passcode: '', expiresInHours: 0, allowCsv: true, allowVcf: true });
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -85,7 +85,8 @@ export default function ShareHubPage() {
           title: form.title || fld?.title || `${fld?.query || 'Leads'} in ${fld?.city || ''}`,
           slug: form.slug.trim(),
           publisherName: form.publisherName.trim(),
-          publishToDirectory: form.publishToDirectory && !form.passcode.trim(),
+          publishToDirectory: false,
+          recipientEmails: [...new Set(form.recipientEmails.split(/[;,\n]+/).map((email) => email.trim().toLowerCase()).filter(Boolean))],
           query: fld?.query || '',
           city: fld?.city || '',
           country: fld?.country || 'IN',
@@ -243,16 +244,11 @@ export default function ShareHubPage() {
                 />
               </div>
 
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5, fontWeight: 650, color: '#0b1220', cursor: 'pointer' }}>
-                <input
-                  id="share-publish-dir"
-                  name="publishToDirectory"
-                  type="checkbox"
-                  checked={form.publishToDirectory}
-                  onChange={(e) => setForm((p) => ({ ...p, publishToDirectory: e.target.checked }))}
-                />
-                <span>List on <strong>contacts.scraper.co.in</strong> public homepage</span>
-              </label>
+              <div>
+                <label htmlFor="share-invite-emails" style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#475569', marginBottom: 4 }}>Invited account emails</label>
+                <textarea id="share-invite-emails" required value={form.recipientEmails} onChange={(e) => setForm((p) => ({ ...p, recipientEmails: e.target.value }))} placeholder="person@example.com, teammate@company.com" rows={2} style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 12, resize: 'vertical' }} />
+                <div style={{ fontSize: 10.5, color: '#64748b', marginTop: 4 }}>Only the owner and listed, signed-in email addresses can view or export this page.</div>
+              </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                 <div>
@@ -269,7 +265,7 @@ export default function ShareHubPage() {
                       type={showPin ? 'text' : 'password'}
                       value={form.passcode}
                       onChange={(e) => setForm((p) => ({ ...p, passcode: e.target.value }))}
-                      placeholder="Leave empty for public"
+                      placeholder="Optional extra PIN"
                       style={{ width: '100%', height: 34, padding: '0 30px 0 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 12 }}
                     />
                     <button type="button" onClick={() => setShowPin((v) => !v)} aria-label="Toggle PIN visibility" style={{ position: 'absolute', right: 6, top: 8, border: 'none', background: 'transparent', color: '#64748b', cursor: 'pointer' }}>

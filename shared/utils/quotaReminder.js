@@ -33,12 +33,14 @@ function persistUpdatedUser(user) {
 }
 
 /**
- * Fetches live account quota after scrape completion in production deployments only.
- * Returns null in local development so dev workflows stay interruption-free.
+ * Fetches account quota after a completed run. Local development never invents
+ * allowance values when no authenticated account is available.
  */
 export async function fetchPostScrapeQuotaInfo({ isMaster = false } = {}) {
-  if (isDevRuntime()) return null;
   const session = readStoredSession();
+  if (isDevRuntime() && !session?.user) {
+    return { show: true, isLocalDev: true, quotaUnknown: true, isMaster: Boolean(isMaster) };
+  }
   const headers = { 'Content-Type': 'application/json' };
   if (session?.token) headers.Authorization = `Bearer ${session.token}`;
 
@@ -52,7 +54,9 @@ export async function fetchPostScrapeQuotaInfo({ isMaster = false } = {}) {
     });
     if (res.ok) {
       const data = await res.json();
-      if (data?.isLocalDev || data?.user?.isLocalDev) return null;
+      if (data?.isLocalDev || data?.user?.isLocalDev) {
+        return { show: true, isLocalDev: true, quotaUnknown: true, isMaster: Boolean(isMaster) };
+      }
       if (data?.user) {
         user = data.user;
         persistUpdatedUser(user);
@@ -60,18 +64,17 @@ export async function fetchPostScrapeQuotaInfo({ isMaster = false } = {}) {
     }
   } catch (_) { /* keep current user fallback */ }
 
-  if (!user || user.isLocalDev || user.role === 'admin' || user.role === 'superadmin') {
-    return null;
+  if (!user || user.isLocalDev) {
+    return { show: true, isLocalDev: isDevRuntime(), quotaUnknown: true, isMaster: Boolean(isMaster) };
+  }
+  if (user.role === 'admin' || user.role === 'superadmin') {
+    return { show: true, isUnlimited: true, isMaster: Boolean(isMaster) };
   }
   const plan = String(user.plan || 'starter').toLowerCase();
   const isStarter = plan === 'starter';
   const clientRemaining = Math.max(0, Number(user.clientSearchesRemaining ?? 0));
   const masterRemaining = Math.max(0, Number(user.masterSampleSearchesRemaining ?? 0));
   const scrapesRemaining = user.scrapesRemaining !== undefined ? Math.max(0, Number(user.scrapesRemaining)) : null;
-
-  if (!isStarter && (scrapesRemaining === null || scrapesRemaining > 5)) {
-    return null;
-  }
 
   return {
     show: true,

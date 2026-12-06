@@ -4,7 +4,7 @@ import {
   AlertCircle, ArrowRight, Building2, CheckCircle2, Eye, EyeOff,
   KeyRound, Laptop, Loader2, LockKeyhole, Mail, Server, ShieldCheck, Sparkles, User
 } from 'lucide-react';
-import BrandLogo from './components/BrandLogo';
+import HeroBrandLockup from '@shared/ui/HeroBrandLockup';
 import { safeReturnPath } from '@shared/auth/safeReturnPath';
 import DevSkipAuth from './components/DevSkipAuth';
 import LoginBrandPane, { LoginTopbar, GoogleMark, passwordStrength, useGoogleGsiSlot } from '@shared/auth/LoginBrandPane';
@@ -167,7 +167,7 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
 
   return (
     <div className={`login-shell login-shell--${variant}`}>
-      <LoginTopbar BrandLogoComp={BrandLogo} onHome={() => navigate('/')} />
+      <LoginTopbar BrandLogoComp={HeroBrandLockup} onHome={() => navigate('/')} />
 
       <main className="login-main">
         <LoginBrandPane variant={variant} />

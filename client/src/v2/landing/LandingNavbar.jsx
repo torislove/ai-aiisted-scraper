@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { LogIn, Folder, Menu, X, Download, ArrowLeft, Home } from 'lucide-react';
-import BrandLogo from '../components/BrandLogo';
+import HeroBrandLockup from '@shared/ui/HeroBrandLockup';
 import { isMasterRuntime } from '../utils/editionSwitch';
 import { requestEditionSwitch } from '@shared/utils/editionCompareHelpers';
 import EditionSwitchPill from '@shared/ui/EditionSwitchPill';
@@ -15,7 +15,6 @@ import './landingNav.css';
 
 const NAV_LINKS = [
   { href: '/', label: 'Home' },
-  { href: '/command', label: 'Cockpit' },
   { href: '/folders', label: 'Folders' },
   { href: '/share', label: 'Share CSV' },
   { href: '/crm', label: 'CRM Sync' },
@@ -125,7 +124,7 @@ export default function LandingNavbar() {
             </>
           )}
           <Link to="/#overview" className="ln-logo" aria-label="Scraper home">
-            <BrandLogo size={isCompactNav ? 24 : 28} variant="compact" theme="light" />
+            <HeroBrandLockup compact />
           </Link>
         </div>
 

@@ -10,6 +10,7 @@ export default function CockpitDossierDrawer({
   vendor,
   onClose,
   country = 'IN',
+  query = '',
   onSaveToFolder,
   onDeepEnrich,
   enriching = false
@@ -54,7 +55,7 @@ export default function CockpitDossierDrawer({
               overflow: 'hidden'
             }}
           >
-            <DossierHeaderHUD vendor={vendor} country={country} onClose={onClose} />
+            <DossierHeaderHUD vendor={vendor} country={country} query={query} onClose={onClose} />
             <DossierActionStrip
               vendor={vendor}
               country={country}

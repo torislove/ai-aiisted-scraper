@@ -1,0 +1,13 @@
+.scraper-cockpit-guide-step {
+  padding: 12px 14px;
+  animation: scraper-guide-enter 180ms ease-out both;
+}
+
+@keyframes scraper-guide-enter {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scraper-cockpit-guide-step { animation: none; }
+}

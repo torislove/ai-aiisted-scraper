@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Radio, Download, RotateCcw, Cpu, CheckCircle2, MapPin, ShieldCheck, Gauge, PauseCircle } from 'lucide-react';
+import { Radio, Download, RotateCcw, Cpu, CheckCircle2, MapPin, ShieldCheck, Gauge, PauseCircle, ChevronDown } from 'lucide-react';
 import LiquidButton from '../ui/LiquidButton';
 import RamGuidanceStrip from './RamGuidanceStrip';
 
@@ -34,12 +34,12 @@ export default function ZoneActivityHud({
       : Math.max(0, Math.min(100, Math.round((doneUnits / totalUnits) * 100)));
 
   const hasRun = scanning || Boolean(sweepProgress?.sessionId) || Boolean(sweepProgress?.folderId) || Boolean(activePoint) || totalLeads > 0 || zonesCount > 0;
-  if (!hasRun) return null;
 
   const cityEta = Math.max(0, Number(activePoint?.cityEtaSec ?? sweepProgress?.cityEtaSec ?? 0));
   const etaConfidence = String(activePoint?.etaConfidence || sweepProgress?.etaConfidence || 'low');
   const [etaAnchor, setEtaAnchor] = useState({ sec: cityEta, at: Date.now() });
   const [etaNow, setEtaNow] = useState(Date.now());
+  const [detailsOpen, setDetailsOpen] = useState(false);
 
   useEffect(() => {
     setEtaAnchor({ sec: cityEta, at: Date.now() });
@@ -51,6 +51,8 @@ export default function ZoneActivityHud({
     const id = setInterval(() => setEtaNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, [scanning]);
+
+  if (!hasRun) return null;
 
   const liveEta = Math.max(0, etaAnchor.sec - (etaNow - etaAnchor.at) / 1000);
   const stopped = !scanning && (rawStatus === 'stopped' || rawStatus === 'error' || Boolean(sweepProgress?.interrupted));
@@ -91,6 +93,7 @@ export default function ZoneActivityHud({
   return (
     <div
       className="lp-hud-classic"
+      data-guide-target="zone-status"
       style={{
         padding: '11px 14px',
         marginBottom: 10,
@@ -137,33 +140,34 @@ export default function ZoneActivityHud({
                   <ShieldCheck size={11} /> Auto-stop: {Math.min(verifiedFound, maxLeads)}/{maxLeads}
                 </span>
               )}
-              {scanning && (
+              {detailsOpen && scanning && (
                 <span className="lp-tabular" style={{ fontSize: 11, fontWeight: 700, color: '#334155', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 6, padding: '1px 7px' }}>
                   ETA ~{liveEta > 0 ? formatEta(liveEta) : (doneUnits > 0 ? 'finishing' : 'calibrating')}
                   {etaConfidence !== 'low' ? ' · live' : ''}
                 </span>
               )}
-              {leadsPerMin > 0 && (
+              {detailsOpen && leadsPerMin > 0 && (
                 <span className="lp-tabular" style={{ fontSize: 10.5, fontWeight: 700, color: '#0369a1', background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: 6, padding: '1px 7px', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
                   <Gauge size={10} /> {leadsPerMin}/min
                 </span>
               )}
-              <span className="lp-tabular" style={{ fontSize: 10.5, fontWeight: 700, color: '#475569', background: '#f8fafc', padding: '1px 7px', borderRadius: 6, border: '1px solid #e2e8f0', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              {detailsOpen && <span className="lp-tabular" style={{ fontSize: 10.5, fontWeight: 700, color: '#475569', background: '#f8fafc', padding: '1px 7px', borderRadius: 6, border: '1px solid #e2e8f0', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                 <Cpu size={10} /> {ramLabel}
-              </span>
+              </span>}
             </div>
 
-            <div style={{ fontSize: 11.5, color: '#475569', marginTop: 3, fontWeight: 550 }}>
-              {scanning && currentStage
-                ? currentStage
-                : `${doneUnits}/${totalUnits} zones completed · ${totalLeads.toLocaleString()} leads · ${totalPhones.toLocaleString()} phone numbers`}
-            </div>
+            {detailsOpen && <div style={{ fontSize: 11.5, color: '#475569', marginTop: 3, fontWeight: 550 }}>
+              {scanning && currentStage ? currentStage : `${doneUnits}/${totalUnits} zones completed · ${totalLeads.toLocaleString()} leads · ${totalPhones.toLocaleString()} phone numbers`}
+            </div>}
           </div>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button type="button" data-guide-target="zone-details" onClick={() => setDetailsOpen((open) => !open)} aria-expanded={detailsOpen} style={{ height: 30, padding: '0 9px', border: '1px solid #e2e8f0', borderRadius: 8, background: '#fff', color: '#475569', fontSize: 11, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            {detailsOpen ? 'Less detail' : 'Details'} <ChevronDown size={12} />
+          </button>
           {canResume && (
-            <LiquidButton variant="primary" size="sm" icon={RotateCcw} onClick={onResumeSweep} style={{ height: 30, padding: '0 10px', fontSize: 11.5, borderRadius: 8 }}>
+            <LiquidButton variant="primary" size="sm" icon={RotateCcw} guideTarget="resume" onClick={onResumeSweep} style={{ height: 30, padding: '0 10px', fontSize: 11.5, borderRadius: 8 }}>
               Resume ({totalUnits - doneUnits} left)
             </LiquidButton>
           )}
@@ -175,7 +179,7 @@ export default function ZoneActivityHud({
         </div>
       </div>
 
-      {(scanning || recentZones.length > 0) && (
+      {detailsOpen && (scanning || recentZones.length > 0) && (
         <div className="no-scrollbar" style={{ display: 'flex', alignItems: 'center', gap: 6, overflowX: 'auto', paddingBottom: 1 }}>
           {activeWorkers.map((w, idx) => (
             <span
@@ -240,24 +244,24 @@ export default function ZoneActivityHud({
         style={{ height: 6, borderRadius: 999, background: '#e2e8f0', overflow: 'hidden' }}
       >
         <span
+          className="scraper-zone-progress-fill"
           style={{
             display: 'block',
             height: '100%',
             width: `${percent}%`,
             borderRadius: 999,
-            background: statusTone.bar,
-            transition: 'width 320ms cubic-bezier(0.22, 1, 0.36, 1)'
+            background: statusTone.bar
           }}
         />
       </div>
-      <RamGuidanceStrip
+      {detailsOpen && <RamGuidanceStrip
         scanning={scanning}
         isComplete={isComplete}
         stopped={stopped}
         totalLeads={totalLeads}
         doneUnits={doneUnits}
         totalUnits={totalUnits}
-      />
+      />}
     </div>
   );
 }

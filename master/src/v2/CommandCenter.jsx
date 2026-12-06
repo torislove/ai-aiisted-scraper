@@ -8,7 +8,7 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from '@shared/ui/toast';
-import { Users, MessageCircle, Phone, Mail, RefreshCw, FolderArchive } from 'lucide-react';
+import { RefreshCw, FolderArchive } from 'lucide-react';
 import { IS_DESKTOP } from '../desktop';
 import { useMasterStream } from './hooks/useMasterStream';
 import { useMasterZones } from './hooks/useMasterZones';
@@ -16,7 +16,7 @@ import { useLeadsVault } from './hooks/useLeadsVault';
 import { useScrapedFolders } from '@shared/folders/useScrapedFolders';
 import ScrapedFoldersModal from '@shared/folders/ScrapedFoldersModal';
 import { applyLoadedFolderState, executeFolderResume } from '@shared/folders/resumeHelper';
-import StatTile from '@shared/ui/StatTile';
+import CockpitLeadMetrics from '@shared/cockpit/CockpitLeadMetrics';
 import { safeLeadId } from './utils/safeTypes';
 import CommandCenterHeader from './components/CommandCenterHeader';
 import CockpitMissionBar from '@shared/cockpit/CockpitMissionBar';
@@ -28,7 +28,7 @@ import MissionCompleteDrawer from './components/popups/MissionCompleteDrawer';
 import { deepEnrichBatch } from './apiMaster';
 import { exportLeadsToVcf } from '../utils/whatsappCatalog';
 import { getSessions, deleteSession, deepEnrichVendor } from './api';
-import MasterOmniSearchBar from './components/MasterOmniSearchBar';
+import CockpitGuide from '@shared/cockpit/CockpitGuide';
 import PromoTopBar from '@shared/search/PromoTopBar';
 import PlanExhaustedBanner from '@shared/components/PlanExhaustedBanner';
 import MobileBottomNav from '@shared/mobile/MobileBottomNav';
@@ -47,6 +47,7 @@ export default function CommandCenter() {
   const [country, setCountry] = useState(initialCountry);
   const [targetLeads, setTargetLeads] = useState(0);
   const [activeTab, setActiveTab] = useState('leads');
+  const [showLeadMetrics, setShowLeadMetrics] = useState(false);
   const [enrichingVendor, setEnrichingVendor] = useState(false);
   const [hasExecutedSearch, setHasExecutedSearch] = useState(!IS_DESKTOP || Boolean(initialQuery && initialCity));
   const [selectedVendor, setSelectedVendor] = useState(null);
@@ -54,7 +55,6 @@ export default function CommandCenter() {
   const [sessions, setSessions] = useState([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
   const [isFoldersModalOpen, setIsFoldersModalOpen] = useState(false);
-  const [cockpitSearchOpen, setCockpitSearchOpen] = useState(false);
   const [activeSubcategories, setActiveSubcategories] = useState(undefined);
   const [upgradeMessage, setUpgradeMessage] = useState(null);
 
@@ -277,14 +277,12 @@ export default function CommandCenter() {
     }
   }, [scrapedFolders, vault, stream, handleResetFilters]);
 
-  const autoFolderRef = useRef(false);
+  const autoFolderRef = useRef('');
   useEffect(() => {
-    if (autoFolderRef.current) return;
     const targetFolderId = searchParams.get('folderId') || searchParams.get('resumeFolder');
-    if (!targetFolderId) return;
-
-    autoFolderRef.current = true;
-    Promise.resolve().then(() => handleLoadFolderScope(targetFolderId));
+    if (!targetFolderId || autoFolderRef.current === targetFolderId) return;
+    autoFolderRef.current = targetFolderId;
+    void handleLoadFolderScope(targetFolderId).catch(() => toast.error('Could not open this saved folder. Return to Folders to try again.'));
   }, [searchParams, handleLoadFolderScope]);
 
   const handleNewSearch = useCallback(() => {
@@ -309,22 +307,15 @@ export default function CommandCenter() {
         <div className="lp-cockpit-split">
         <div className="lp-cockpit-left">
           <div className="lp-cockpit-deck-classic">
+            <CockpitGuide />
             <PromoTopBar country={country} />
             <CockpitMissionBar
               query={query} city={city} country={country}
               scanning={stream.scanning} stopping={stream.stopping}
               targetLeads={targetLeads} onChangeTargetLeads={setTargetLeads}
-              searchOpen={cockpitSearchOpen} onToggleSearch={() => setCockpitSearchOpen((v) => !v)}
               onNewSearch={handleNewSearch} onStopSweep={handleStopSweep}
               onExportCsv={() => vault.exportCsv(`${query}_${city}_leads.csv`)} isMaster
               onPublishPage={() => openPublishContactsModal({ query, city, country, sessionId: activeSessionIdRef.current, leads: vault.filteredVendors })}
-              searchBarSlot={
-                <MasterOmniSearchBar
-                  variant="inline" query={query} setQuery={setQuery} city={city} setCity={setCity}
-                  country={country} setCountry={setCountry} scanning={stream.scanning} onStop={handleStopSweep}
-                  onStart={(subs, payload) => { setCockpitSearchOpen(false); handleStartSweep(subs, undefined, payload); }}
-                />
-              }
             />
 
             <ZoneActivityHud
@@ -339,42 +330,12 @@ export default function CommandCenter() {
               isMaster
             />
 
-            <div className="lp-cockpit-stats-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(148px, 1fr))', gap: 10 }}>
-              <StatTile
-                label="Territory Leads"
-                value={Math.max(vault.metrics.total, stream.scanning ? Number(stream.sweepProgress?.vendorsFound || 0) : 0)}
-                sub={`${vault.metrics.filtered.toLocaleString()} matching filters`}
-                icon={Users}
-                tone="gold"
-                pulse={stream.scanning}
-              />
-              <StatTile
-                label="Phone Contacts"
-                value={Math.max(vault.metrics.withPhone, stream.scanning ? Number(stream.sweepProgress?.phonesFound || 0) : 0)}
-                sub={`${vault.metrics.phoneRate}% reach · ${vault.metrics.mobiles.toLocaleString()} Mob · ${vault.metrics.landlines.toLocaleString()} STD`}
-                icon={Phone}
-                tone="emerald"
-              />
-              <StatTile
-                label="WhatsApp & Mobiles"
-                value={Math.max(vault.metrics.mobiles, stream.scanning ? Number(stream.sweepProgress?.mobilesFound || 0) : 0)}
-                sub={`${vault.metrics.whatsapps.toLocaleString()} direct chat links`}
-                icon={MessageCircle}
-                tone="sapphire"
-              />
-              <StatTile
-                label="Emails & Websites"
-                value={Math.max(vault.metrics.emails, stream.scanning ? Number(stream.sweepProgress?.emailsFound || 0) : 0)}
-                sub={`${vault.metrics.websites.toLocaleString()} business websites indexed`}
-                icon={Mail}
-                tone="gold"
-              />
-            </div>
+            <CockpitLeadMetrics metrics={vault.metrics} scanning={stream.scanning} progress={stream.sweepProgress} expanded={showLeadMetrics} onToggle={() => setShowLeadMetrics((value) => !value)} />
           </div>
 
             {activeTab === 'leads' ? (
               <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-                <div className="lp-glass-subtle" style={{ padding: 12, flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                <div className="lp-glass-subtle" data-guide-target="lead-results" style={{ padding: 12, flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
                   <LeadsTableView
                     filters={filterState} updateFilter={handleFilterChange} onResetFilters={handleResetFilters}
                     filteredVendors={vault.filteredVendors} pageRows={vault.pageRows} syncNonce={vault.syncNonce}
@@ -481,7 +442,7 @@ export default function CommandCenter() {
       <MobileBottomNav
         mode="cockpit" tone="light" activeTab={activeTab} leadsCount={vault.metrics.total}
         onSelectTab={setActiveTab} onOpenFolders={() => setIsFoldersModalOpen(true)}
-        onFocusSearch={() => { setCockpitSearchOpen(true); window.setTimeout(() => window.dispatchEvent(new Event('scraper:focus-search')), 60); }}
+        onFocusSearch={() => navigate('/')}
       />
       <AdminSitePopupHost isMaster />
     </div>

@@ -43,7 +43,7 @@ async function main() {
       stopSweep: () => ({ ok: true })
     };
 
-    registerShareRoutes(app);
+    registerShareRoutes(app, { requireAuth: (req, res, next) => req.user ? next() : res.sendStatus(401) });
     registerSiteConfigRoutes(app, { requireAdmin: (_req, _res, next) => next() });
     registerDeveloperApiRoutes(app, {
       orchestrator: fakeOrchestrator,
@@ -119,6 +119,7 @@ async function main() {
         city: 'Guntur District',
         country: 'IN',
         passcode: '9876',
+        recipientEmails: ['guest@test.example'],
         leads: [{ id: 'l1', name: '=CMD|"/C calc"!A0', phone: '+91 98480 00001', city: 'Guntur' }]
       })
     }).then((r) => r.json());
@@ -150,6 +151,7 @@ async function main() {
         city: 'Guntur District',
         country: 'IN',
         passcode: '5544',
+        recipientEmails: ['guest@test.example'],
         leads: [{ id: 'l2', name: '=HYPERLINK("http://evil")', phone: '+91 98480 00002', city: 'Guntur' }]
       })
     }).then((r) => r.json());

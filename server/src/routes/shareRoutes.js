@@ -39,7 +39,7 @@ function requestOrigin(req) {
   return `${proto}://${host}`;
 }
 
-function registerShareRoutes(app) {
+function registerShareRoutes(app, { requireAuth } = {}) {
   app.get('/api/shares/domain', (req, res) => {
     const owner = requireShareOwner(req, res);
     if (!owner) return;
@@ -70,6 +70,9 @@ function registerShareRoutes(app) {
     if (!owner) return;
     try {
       const b = req.body || {};
+      if (b.folderId && !folderStore.canAccessFolderById(b.folderId, owner, isAdmin(req))) {
+        return res.status(404).json({ ok: false, error: 'Saved folder not found.' });
+      }
       const created = shareStore.createShare({
         ownerUserId: owner,
         title: b.title,
@@ -91,6 +94,7 @@ function registerShareRoutes(app) {
         maxViews: b.maxViews,
         maxDownloads: b.maxDownloads,
         passcode: b.passcode,
+        recipientEmails: b.recipientEmails,
         fallbackOrigin: requestOrigin(req),
         store,
         folderStore
@@ -125,6 +129,7 @@ function registerShareRoutes(app) {
     const resolved = shareStore.resolvePublicShare(req.params.token, {
       passcode: pass,
       clientIp: clientIpOf(req),
+      viewerUserId: uid(req), viewerEmail: req.user?.email, isAdmin: isAdmin(req),
       isDownload: false,
       store,
       folderStore
@@ -183,24 +188,28 @@ function registerShareRoutes(app) {
     });
   };
 
-  app.get('/api/public/shares/:token', (req, res) => {
-    const pass = String(req.get('x-share-passcode') || req.query?.passcode || '').trim();
+  app.get('/api/public/shares/:token', requireAuth, (req, res) => {
+    const pass = String(req.get('x-share-passcode') || '').trim();
     return sendSharePayload(req, res, pass);
   });
 
-  app.post('/api/public/shares/:token/unlock', (req, res) => {
+  app.post('/api/public/shares/:token/unlock', requireAuth, (req, res) => {
     const pass = String(req.body?.passcode || req.get('x-share-passcode') || '').trim();
     return sendSharePayload(req, res, pass);
   });
 
-  app.get('/api/public/shares/:token/export', (req, res) => {
+  app.get('/api/public/shares/:token/export', requireAuth, (req, res) => {
     const exportToken = String(req.query?.et || '').trim();
-    const pass = String(req.get('x-share-passcode') || req.query?.passcode || '').trim();
+    const pass = String(req.get('x-share-passcode') || '').trim();
     const format = String(req.query?.format || 'csv').toLowerCase();
+    if (!['csv', 'vcf', 'json'].includes(format)) {
+      return res.status(400).json({ ok: false, error: 'Choose CSV, vCard, or JSON.' });
+    }
     const resolved = shareStore.resolvePublicShare(req.params.token, {
       passcode: pass,
       exportToken,
       clientIp: clientIpOf(req),
+      viewerUserId: uid(req), viewerEmail: req.user?.email, isAdmin: isAdmin(req),
       isDownload: true,
       store,
       folderStore
@@ -209,8 +218,8 @@ function registerShareRoutes(app) {
       res.setHeader('X-Robots-Tag', 'noindex, nofollow');
       return res.status(resolved.statusCode || 404).json({ ok: false, error: resolved.error });
     }
-    if (format === 'csv' && !resolved.record.allowCsv) {
-      return res.status(403).json({ ok: false, error: 'CSV download is disabled for this share link.' });
+    if ((format === 'csv' || format === 'json') && !resolved.record.allowCsv) {
+      return res.status(403).json({ ok: false, error: 'Data export is disabled for this share link.' });
     }
     if (format === 'vcf' && !resolved.record.allowVcf) {
       return res.status(403).json({ ok: false, error: 'vCard download is disabled for this share link.' });
@@ -220,12 +229,8 @@ function registerShareRoutes(app) {
       `${resolved.record.query || 'leads'}_${resolved.record.city || resolved.record.country || 'shared'}`.replace(/\s+/g, '_'),
       'shared_leads'
     );
-    if (!resolved.record.hasPasscode) {
-      res.setHeader('Access-Control-Allow-Origin', '*');
-    } else {
-      res.setHeader('Cache-Control', 'no-store, private');
-      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
-    }
+    res.setHeader('Cache-Control', 'no-store, private');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     if (format === 'json') {
       return res.json({ ok: true, platform: 'Scraper', platformUrl: 'https://scraper.co.in', count: resolved.leads.length, leads: resolved.leads });
     }

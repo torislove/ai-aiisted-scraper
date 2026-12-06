@@ -193,19 +193,15 @@ function registerSiteConfigRoutes(app, { requireAdmin } = {}) {
     res.json({ ok: true, success: true, apiProgram: siteConfigStore.getSiteConfig().apiProgram });
   });
 
-  app.post('/api/admin/api-keys', adminGuard, (req, res) => {
-    const created = siteConfigStore.createApiKey(req.body || {});
-    res.status(201).json({ ok: true, success: true, ...created });
-  });
-
   app.post('/api/admin/api-interest/:id/approve', adminGuard, (req, res) => {
     try {
       const out = siteConfigStore.approveApiInterest({
         requestId: req.params.id,
+        apiPlanId: req.body?.apiPlanId,
         rateLimitPerMin: req.body?.rateLimitPerMin,
         editionScope: req.body?.editionScope
       });
-      res.status(201).json({ ok: true, success: true, ...out });
+      res.json({ ok: true, success: true, ...out });
     } catch (err) {
       res.status(err.statusCode || 400).json({ ok: false, error: err.message });
     }
@@ -223,6 +219,29 @@ function registerSiteConfigRoutes(app, { requireAdmin } = {}) {
   });
 
   // ---- Workspace Self-Serve API Keys (Client & Master Authenticated Users) ----
+
+  app.get('/api/workspace/api-interest', (req, res) => {
+    if (!req.user?.id && !req.user?.uid && !req.user?.email) {
+      return res.status(401).json({ ok: false, error: 'Sign in to check API access requests.' });
+    }
+    res.json({ ok: true, requests: siteConfigStore.listWorkspaceApiInterests(req.user.email) });
+  });
+
+  app.post('/api/workspace/api-interest/:id/claim', (req, res) => {
+    if (!req.user?.id && !req.user?.uid && !req.user?.email) {
+      return res.status(401).json({ ok: false, error: 'Sign in with the email used for the API request.' });
+    }
+    try {
+      const issued = siteConfigStore.claimApprovedApiInterest({
+        requestId: req.params.id,
+        ownerEmail: req.user.email,
+        ownerUserId: req.user.id || req.user.uid || ''
+      });
+      res.status(201).json({ ok: true, rawKey: issued.rawKey, record: issued.record });
+    } catch (err) {
+      res.status(err.statusCode || 400).json({ ok: false, error: err.message });
+    }
+  });
 
   app.get('/api/workspace/api-keys', (req, res) => {
     if (!req.user?.id && !req.user?.uid && !req.user?.email) {

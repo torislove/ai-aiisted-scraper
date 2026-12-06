@@ -1,6 +1,15 @@
 'use strict';
 
 const assert = require('assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'scraper-site-config-'));
+process.env.STORAGE_ROOT = tempRoot;
+process.on('exit', () => {
+  try { fs.rmSync(tempRoot, { recursive: true, force: true }); }
+  catch (error) { if (error.code !== 'EPERM') throw error; }
+});
 const siteConfigStore = require('../server/src/services/siteConfigStore');
 const { registerSiteConfigRoutes, liveEventClients } = require('../server/src/routes/siteConfigRoutes');
 const { registerDeveloperApiRoutes } = require('../server/src/routes/developerApiRoutes');
@@ -80,7 +89,7 @@ async function runRoute(handlers, req, res) {
   });
 
   await test('requireAdmin blocks unauthenticated popup/pricing/API-key writes', async () => {
-    for (const routeKey of ['POST /api/admin/popups/push-now', 'PUT /api/admin/pricing', 'POST /api/admin/api-keys']) {
+    for (const routeKey of ['POST /api/admin/popups/push-now', 'PUT /api/admin/pricing', 'POST /api/admin/api-interest/:id/approve']) {
       const res = makeMockRes();
       await runRoute(app.routes[routeKey], { headers: {}, body: { title: 'x' } }, res);
       assert.strictEqual(res.statusCode, 401, `${routeKey} must reject unauthenticated requests`);
@@ -138,7 +147,11 @@ async function runRoute(handlers, req, res) {
     assert.strictEqual(noKeyRes.statusCode, 401);
 
     const issueRes = makeMockRes();
-    await runRoute(app.routes['POST /api/admin/api-keys'], { headers: { 'x-admin-ok': '1' }, body: { label: 'TestKey', ownerEmail: 'dev@test.com', rateLimitPerMin: 5 } }, issueRes);
+    await runRoute(app.routes['POST /api/workspace/api-keys'], {
+      headers: {},
+      user: { id: 'test_dev', email: 'dev@test.com' },
+      body: { label: 'TestKey', rateLimitPerMin: 5 }
+    }, issueRes);
     assert.strictEqual(issueRes.statusCode, 201);
     const rawKey = issueRes.body.rawKey;
     const keyId = issueRes.body.record.id;

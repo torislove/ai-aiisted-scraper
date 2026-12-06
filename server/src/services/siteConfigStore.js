@@ -755,37 +755,84 @@ function refundApiScrapeCredit(keyId) {
   persistToDisk();
 }
 
-function approveApiInterest({ requestId, rateLimitPerMin, editionScope } = {}) {
+function approveApiInterest({ requestId, apiPlanId = '', rateLimitPerMin, editionScope } = {}) {
   const item = state.apiProgram.interestRequests.find((r) => r.id === String(requestId || ''));
   if (!item) {
     throw Object.assign(new Error('Developer API request not found.'), { statusCode: 404 });
   }
-  const vol = String(item.expectedVolume || '');
-  const inferredLimit = rateLimitPerMin || (vol.includes('250k') ? 120 : vol.includes('50k') ? 60 : 30);
+  if (item.status === 'claimed') {
+    throw Object.assign(new Error('This request already has a claimed API key.'), { statusCode: 409 });
+  }
+  const plan = (state.pricing.apiPlans || []).find((candidate) => candidate.id === String(apiPlanId || ''));
+  if (!plan) {
+    throw Object.assign(new Error('Choose an API plan configured in Admin before approving this request.'), { statusCode: 400 });
+  }
+  const inferredLimit = rateLimitPerMin || plan.rateLimitPerMin;
   const resolvedScope = normalizeEditionScope(editionScope || item.editionScope || 'both');
-  const issued = createApiKey({
-    label: item.company ? `${item.company} (${item.name})` : item.name,
-    ownerEmail: item.email,
-    editionScope: resolvedScope,
-    requestId: item.id,
-    createdBy: 'admin',
-    rateLimitPerMin: inferredLimit
-  });
+  if (/builder.*client|client.*builder/i.test(`${plan.id} ${plan.name}`) && resolvedScope !== 'client') {
+    throw Object.assign(new Error('The selected API Builder plan is limited to Client city sweeps. Choose API Scale or Enterprise for Master access.'), { statusCode: 400 });
+  }
   item.status = 'approved';
   item.editionScope = resolvedScope;
-  item.issuedKeyId = issued.record.id;
-  item.keyPrefix = issued.record.keyPrefix;
+  item.approvedApiPlanId = plan.id;
+  item.approvedApiPlanName = plan.name;
+  item.approvedScrapeCredits = Math.max(0, Math.floor(Number(plan.scrapes) || 0));
+  item.approvedRateLimitPerMin = Math.max(5, Math.min(600, Number(inferredLimit) || 30));
   item.approvedAt = new Date().toISOString();
+  item.rejectedAt = '';
   persistToDisk();
-  return { ok: true, request: item, rawKey: issued.rawKey, record: issued.record };
+  return { ok: true, request: item };
 }
 
 function rejectApiInterest(requestId) {
   const item = state.apiProgram.interestRequests.find((r) => r.id === String(requestId || ''));
   if (!item) return false;
+  if (item.status === 'claimed') return false;
   item.status = 'rejected';
+  item.rejectedAt = new Date().toISOString();
   persistToDisk();
   return true;
+}
+
+function listWorkspaceApiInterests(ownerEmail = '') {
+  const email = String(ownerEmail || '').trim().toLowerCase();
+  if (!email) return [];
+  return (state.apiProgram.interestRequests || [])
+    .filter((item) => item.email === email)
+    .map(({ id, company, expectedVolume, editionScope, status, keyPrefix, approvedAt, createdAt, claimedAt }) => ({
+      id, company, expectedVolume, editionScope, status, keyPrefix, approvedAt, createdAt, claimedAt
+    }));
+}
+
+function claimApprovedApiInterest({ requestId, ownerEmail = '', ownerUserId = '' } = {}) {
+  const item = state.apiProgram.interestRequests.find((r) => r.id === String(requestId || ''));
+  if (!item) throw Object.assign(new Error('Developer API request not found.'), { statusCode: 404 });
+  if (item.email !== String(ownerEmail || '').trim().toLowerCase()) {
+    throw Object.assign(new Error('Sign in with the email address used for this API request.'), { statusCode: 403 });
+  }
+  if (item.status !== 'approved') {
+    throw Object.assign(new Error(item.status === 'claimed' ? 'This approved request already has a key.' : 'This request is not approved yet.'), { statusCode: item.status === 'claimed' ? 409 : 409 });
+  }
+  if (!item.approvedApiPlanId || !Number.isFinite(Number(item.approvedScrapeCredits))) {
+    throw Object.assign(new Error('Admin must review this older request and assign a current API plan before it can be claimed.'), { statusCode: 409 });
+  }
+  const issued = createApiKey({
+    label: item.company ? `${item.company} API (${item.name})` : `${item.name} API Key`,
+    ownerEmail: item.email,
+    ownerUserId,
+    editionScope: item.editionScope,
+    requestId: item.id,
+    createdBy: 'admin',
+    apiTier: item.approvedApiPlanId,
+    scrapeCredits: item.approvedScrapeCredits,
+    rateLimitPerMin: item.approvedRateLimitPerMin || 30
+  });
+  item.status = 'claimed';
+  item.issuedKeyId = issued.record.id;
+  item.keyPrefix = issued.record.keyPrefix;
+  item.claimedAt = new Date().toISOString();
+  persistToDisk();
+  return issued;
 }
 
 function listWorkspaceApiKeys(ownerUserId = '', ownerEmail = '') {
@@ -837,14 +884,28 @@ function verifyApiKey(rawKey) {
   win.count += 1;
   keyRateWindows.set(record.id, win);
 
-  if (win.count > record.rateLimitPerMin) {
-    return { ok: false, statusCode: 429, error: `Rate limit exceeded (${record.rateLimitPerMin}/min).` };
+  const limit = Math.max(1, Number(record.rateLimitPerMin) || 30);
+  const rateLimitRemaining = Math.max(0, limit - win.count);
+  const rateLimitResetAt = Math.ceil(win.resetAt / 1000);
+  if (win.count > limit) {
+    return {
+      ok: false,
+      statusCode: 429,
+      error: `Rate limit exceeded (${limit}/min).`,
+      rateLimitLimit: limit,
+      rateLimitRemaining,
+      rateLimitResetAt
+    };
   }
 
   record.usageCount = (Number(record.usageCount) || 0) + 1;
   record.lastUsedAt = new Date().toISOString();
   const { keyHash, ...safe } = record;
-  return { ok: true, statusCode: 200, keyRecord: safe };
+  return {
+    ok: true,
+    statusCode: 200,
+    keyRecord: { ...safe, rateLimitRemaining, rateLimitResetAt }
+  };
 }
 
 function getPlanExtensionPolicy(planId) {
@@ -875,6 +936,8 @@ module.exports = {
   addApiInterest,
   approveApiInterest,
   rejectApiInterest,
+  listWorkspaceApiInterests,
+  claimApprovedApiInterest,
   createApiKey,
   reserveApiScrapeCredit,
   refundApiScrapeCredit,

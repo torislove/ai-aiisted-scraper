@@ -12,6 +12,7 @@ import { exportLeadsToVcf } from '../../../utils/whatsappCatalog';
 import { getAllDisplayPhones, getDisplayPhone } from '../../../utils/phoneClassify';
 import { downloadLeadCsv } from '../../utils/leadSource';
 import { safeLeadId } from '../../utils/safeTypes';
+import { formatDisplayFolderTitle } from '@shared/data/leadDisplayTaxonomy';
 import { workspaceRequest } from '@shared/utils/workspaceApi';
 import { openPublishContactsModal } from '@shared/ui/PublishContactsModal';
 
@@ -42,7 +43,7 @@ function AutoFolderPill({ folder, active, onOpenFolder }) {
       title="Open saved folder and sub-folders"
     >
       <Folder size={12} color="#64748b" />
-      <span>{folder.title}</span>
+      <span>{formatDisplayFolderTitle(folder.title)}</span>
       <span
         className="lp-tabular"
         style={{ padding: '1px 6px', borderRadius: 999, fontSize: 10.5, fontWeight: 700, background: active ? '#e6eaf0' : '#f7f9fc', color: '#334155' }}
@@ -66,6 +67,7 @@ export default function LeadsTableView({
   setPage,
   setPageSize,
   country = 'IN',
+  query = '',
   scanning = false,
   freshLeadIds = null,
   phoneJustFoundIds = null,
@@ -248,7 +250,7 @@ export default function LeadsTableView({
               }}
             >
               <span>
-                Viewing: {activeSelection.folderTitle}
+                Viewing: {formatDisplayFolderTitle(activeSelection.folderTitle)}
                 {activeSelection.sublocation ? ` › ${activeSelection.sublocation}` : ''}
                 {activeSelection.segment ? ` › ${activeSelection.segment}` : ''}
               </span>
@@ -389,6 +391,7 @@ export default function LeadsTableView({
                       originLat={originLat}
                       originLng={originLng}
                       country={country}
+                      query={query}
                       isFresh={Boolean(freshLeadIds?.has(id))}
                       isPhonePop={Boolean(phoneJustFoundIds?.has(id))}
                       isLiveHunting={isLiveHunting}
@@ -418,6 +421,7 @@ export default function LeadsTableView({
                     originLat={originLat}
                     originLng={originLng}
                     country={country}
+                    query={query}
                     isFresh={Boolean(freshLeadIds?.has(id))}
                   />
                 );
@@ -445,7 +449,7 @@ export default function LeadsTableView({
           onExportCsv={() => {
             const target = pageRows.filter((v) => selectedIds.has(safeLeadId(v)));
             if (!target.length) return;
-            downloadLeadCsv(target, `selected_${target.length}_leads.csv`);
+            downloadLeadCsv(target, `selected_${target.length}_leads.csv`, { query, country });
           }}
           onShareSelected={handleShareSelected}
           onPushCrmSelected={handlePushCrmSelected}

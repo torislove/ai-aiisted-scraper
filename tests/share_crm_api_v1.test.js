@@ -107,18 +107,17 @@ async function runTests() {
           activeWorkers: {}
         }]
       ]),
-      startSweep: async (opts) => ({
-        sessionId: mockSessionId,
-        cityName: opts.location,
-        totalZones: 29
-      }),
+      startSweep: async (opts) => {
+        fakeOrchestrator.activeSessions.get(mockSessionId).ownerUserId = opts.ownerUserId;
+        return { sessionId: mockSessionId, cityName: opts.location, totalZones: 29 };
+      },
       stopSweep: (id) => ({ ok: true, sessionId: id, status: 'stopped' })
     };
 
     const originalGetBySession = store.getVendorsBySession;
     store.getVendorsBySession = (sid) => (sid === mockSessionId ? sampleLeads : originalGetBySession.call(store, sid));
 
-    registerShareRoutes(app);
+    registerShareRoutes(app, { requireAuth: (req, res, next) => req.user ? next() : res.sendStatus(401) });
     registerCrmRoutes(app);
     registerSiteConfigRoutes(app, { requireAdmin: (_req, _res, next) => next() });
     registerDeveloperApiRoutes(app, {
@@ -150,6 +149,7 @@ async function runTests() {
         city: 'Chilakaluripet',
         country: 'IN',
         leads: sampleLeads,
+        recipientEmails: ['guest@testuser.example'],
         passcode: '4321'
       })
     }).then((r) => r.json());
@@ -161,11 +161,16 @@ async function runTests() {
     const lockedRes = await fetch(`${base}/api/public/shares/${token}`);
     assert.strictEqual(lockedRes.status, 401);
 
-    const unlocked = await fetch(`${base}/api/public/shares/${token}?passcode=4321`).then((r) => r.json());
+    const unlocked = await fetch(`${base}/api/public/shares/${token}/unlock`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ passcode: '4321' })
+    }).then((r) => r.json());
     assert.strictEqual(unlocked.ok, true);
     assert.strictEqual(unlocked.leads.length, 2);
 
-    const csvRes = await fetch(`${base}/api/public/shares/${token}/export?format=csv&passcode=4321`);
+    const exportAccess = encodeURIComponent(unlocked.exportToken);
+    const csvRes = await fetch(`${base}/api/public/shares/${token}/export?format=csv&et=${exportAccess}`);
     assert.strictEqual(csvRes.status, 200);
     const csvBuf = Buffer.from(await csvRes.arrayBuffer());
     assert.strictEqual(csvBuf[0], 0xef);
@@ -174,12 +179,12 @@ async function runTests() {
     const csvText = csvBuf.toString('utf8');
     assert.ok(csvText.includes('JC Paints'), 'CSV should contain JC Paints');
 
-    const vcfText = await fetch(`${base}/api/public/shares/${token}/export?format=vcf&passcode=4321`).then((r) => r.text());
+    const vcfText = await fetch(`${base}/api/public/shares/${token}/export?format=vcf&et=${exportAccess}`).then((r) => r.text());
     assert.ok(vcfText.includes('BEGIN:VCARD') && vcfText.includes('+919959437819'));
 
     const revRes = await fetch(`${base}/api/shares/${token}`, { method: 'DELETE' }).then((r) => r.json());
     assert.strictEqual(revRes.revoked, true);
-    const afterRevoke = await fetch(`${base}/api/public/shares/${token}?passcode=4321`);
+    const afterRevoke = await fetch(`${base}/api/public/shares/${token}`);
     assert.strictEqual(afterRevoke.status, 404);
 
     // 2. CRM Connector Save, Test Webhook + HMAC Signature Verification, Push Leads & Logs
@@ -197,6 +202,9 @@ async function runTests() {
     }).then((r) => r.json());
     assert.strictEqual(connSave.ok, true);
     const connId = connSave.connection.id;
+    const testDelivery = await fetch(`${base}/api/crm/connections/${connId}/test`, { method: 'POST' });
+    assert.strictEqual(testDelivery.status, 200);
+    assert.strictEqual(webhook.received.length, 1);
 
     const pushRes = await fetch(`${base}/api/crm/push`, {
       method: 'POST',
@@ -205,9 +213,9 @@ async function runTests() {
     }).then((r) => r.json());
     assert.strictEqual(pushRes.ok, true);
     assert.strictEqual(pushRes.totalDelivered, 2);
-    assert.strictEqual(webhook.received.length, 1);
+    assert.strictEqual(webhook.received.length, 2);
 
-    const hookReq = webhook.received[0];
+    const hookReq = webhook.received[1];
     const expectedSig = `sha256=${crypto.createHmac('sha256', 'super_secret_hmac_key').update(hookReq.rawBody).digest('hex')}`;
     assert.strictEqual(hookReq.headers['x-scraper-signature'], expectedSig);
 
@@ -262,16 +270,20 @@ async function runTests() {
     }).then((r) => r.json());
     assert.strictEqual(reqRes.ok, true);
 
+    const apiPlan = siteConfigStore.getSiteConfig().pricing.apiPlans.find((plan) => /scale/i.test(plan.id));
+    assert.ok(apiPlan);
     const approveRes = await fetch(`${base}/api/admin/api-interest/${encodeURIComponent(reqRes.id)}/approve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({})
+      body: JSON.stringify({ apiPlanId: apiPlan.id })
     }).then((r) => r.json());
     assert.strictEqual(approveRes.ok, true);
-    assert.ok(approveRes.rawKey.startsWith('sk_live_'));
+    assert.strictEqual(approveRes.rawKey, undefined);
     assert.strictEqual(approveRes.request.status, 'approved');
 
-    const approvedHealth = await fetch(`${base}/api/v1/health`, { headers: { 'x-api-key': approveRes.rawKey } }).then((r) => r.json());
+    const claimed = await fetch(`${base}/api/workspace/api-interest/${encodeURIComponent(reqRes.id)}/claim`, { method: 'POST' }).then((r) => r.json());
+    assert.ok(claimed.rawKey.startsWith('sk_live_'));
+    const approvedHealth = await fetch(`${base}/api/v1/health`, { headers: { 'x-api-key': claimed.rawKey } }).then((r) => r.json());
     assert.strictEqual(approvedHealth.ok, true);
     assert.strictEqual(approvedHealth.editionScope, 'both');
 
@@ -287,7 +299,7 @@ async function runTests() {
     const listKeysRes = await fetch(`${base}/api/workspace/api-keys`).then((r) => r.json());
     assert.strictEqual(listKeysRes.ok, true);
     assert.ok(listKeysRes.keys.some((k) => k.id === wsKeyRes.record.id));
-    assert.ok(listKeysRes.keys.some((k) => k.id === approveRes.record.id), 'Workspace user should also see Admin-approved key matching their email');
+    assert.ok(listKeysRes.keys.some((k) => k.id === claimed.record.id), 'Workspace user should also see the claimed key');
 
     const blockedMasterSearch = await fetch(`${base}/api/v1/search`, {
       method: 'POST',
@@ -295,6 +307,10 @@ async function runTests() {
       body: JSON.stringify({ query: 'paint store', city: 'Chilakaluripet', country: 'IN', edition: 'master' })
     });
     assert.strictEqual(blockedMasterSearch.status, 403, 'Client-only API key must reject master scope requests cleanly');
+
+    const revocation = await fetch(`${base}/api/workspace/api-keys/${claimed.record.id}`, { method: 'DELETE' });
+    assert.strictEqual(revocation.status, 200);
+    assert.strictEqual((await fetch(`${base}/api/v1/health`, { headers: { 'x-api-key': claimed.rawKey } })).status, 401);
 
     console.log('✅ ALL SHARE, CUSTOM DOMAIN, CRM WEBHOOK & DEVELOPER API V1 TESTS PASSED!');
   } finally {

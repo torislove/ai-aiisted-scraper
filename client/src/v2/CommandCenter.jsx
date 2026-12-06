@@ -1,7 +1,7 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from '@shared/ui/toast';
-import { Users, MessageCircle, Phone, Mail, RefreshCw, FolderArchive } from 'lucide-react';
+import { RefreshCw, FolderArchive } from 'lucide-react';
 import EDITION_CONFIG from '../edition.config';
 import { IS_DESKTOP } from '../desktop';
 import { useSweepStream } from './hooks/useSweepStream';
@@ -13,15 +13,15 @@ import { useCityZones } from '@shared/cockpit/useCityZones';
 import CockpitMissionBar from '@shared/cockpit/CockpitMissionBar';
 import ZoneActivityHud from '@shared/cockpit/ZoneActivityHud';
 import AdminSitePopupHost from '@shared/popups/AdminSitePopupHost';
-import StatTile from '@shared/ui/StatTile';
 import { safeLeadId } from './utils/safeTypes';
 import CommandCenterHeader from './components/CommandCenterHeader';
+import CockpitGuide from '@shared/cockpit/CockpitGuide';
+import CockpitLeadMetrics from '@shared/cockpit/CockpitLeadMetrics';
 import LeadsTableView from './components/views/LeadsTableView';
 import CockpitDossierDrawer from './components/dossier/CockpitDossierDrawer';
 import MissionCompleteDrawer from './components/popups/MissionCompleteDrawer';
 import { exportLeadsToVcf } from '../utils/whatsappCatalog';
-import { getSessions, deleteSession, deepEnrichVendor, deepEnrichBatch, suggestSearch } from './api';
-import OmniSearchBar from '@shared/search/OmniSearchBar';
+import { getSessions, getScrapeJobs, deleteSession, deepEnrichVendor, deepEnrichBatch } from './api';
 import PromoTopBar from '@shared/search/PromoTopBar';
 import PlanExhaustedBanner from '@shared/components/PlanExhaustedBanner';
 import MobileBottomNav from '@shared/mobile/MobileBottomNav';
@@ -29,7 +29,6 @@ import { openPublishContactsModal } from '@shared/ui/PublishContactsModal';
 import { fetchPostScrapeQuotaInfo } from '@shared/utils/quotaReminder';
 
 const PENDING_LAUNCH_KEY = 'lp_pending_launch';
-
 export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -50,13 +49,12 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const [sessions, setSessions] = useState([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
   const [isFoldersModalOpen, setIsFoldersModalOpen] = useState(false);
-  const [cockpitSearchOpen, setCockpitSearchOpen] = useState(false);
+  const [showLeadMetrics, setShowLeadMetrics] = useState(false);
   const [upgradeState, setUpgradeState] = useState(null);
   const autoStartRef = useRef(false);
   const hasExecutedRef = useRef(hasExecutedSearch);
   const scanningRef = useRef(false);
   hasExecutedRef.current = hasExecutedSearch;
-
   const vault = useLeadsVault({ country });
   const scrapedFolders = useScrapedFolders();
   const cityZones = useCityZones({ city, country, initialMode: initialZoneMode });
@@ -110,6 +108,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   const pendingSweepResetRef = useRef(false);
 
   const stream = useSweepStream({
+    isMaster: Boolean(edition.isMaster),
     onVendorReceived: useCallback((vendor, incomingSessionId) => {
       const targetSid = incomingSessionId || vendor?.sessionId || '';
       if (activeSessionIdRef.current && targetSid && targetSid !== activeSessionIdRef.current) return;
@@ -124,10 +123,14 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
     onActivePoint: useCallback(() => {}, []),
     onSweepFinished: useCallback(async (payload) => {
       const sid = payload?.sessionId || activeSessionIdRef.current;
+      if (sid) {
+        try { localStorage.setItem('lp_cockpit_last_session', String(sid)); } catch (_) { /* ignore */ }
+      }
       let syncedCount = vault.metrics.total;
       if (sid) {
         try {
-          const detail = await scrapedFolders.loadFolderScope(sid, {});
+          const detail = await scrapedFolders.loadFolderScope(payload?.folderId || activeFolderIdRef.current || sid, {});
+          if (sid !== activeSessionIdRef.current) return;
           if (Array.isArray(detail?.leads) && detail.leads.length >= syncedCount) {
             vault.replaceLeads(detail.leads);
             syncedCount = detail.leads.length;
@@ -139,7 +142,8 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       if (st === 'target_reached' || ((st === 'complete' || st === 'completed') && (totalZ <= 1 || doneZ >= totalZ))) {
         toast.success(`Sweep complete: ${syncedCount} unique leads saved to Folders.`);
         const quotaInfo = await fetchPostScrapeQuotaInfo({ isMaster: Boolean(edition.isMaster) });
-        setMissionCompleteRun({ query, city, leadsCount: syncedCount, mobilesCount: vault.metrics.mobiles, quotaInfo });
+        if (sid && sid !== activeSessionIdRef.current) return;
+        setMissionCompleteRun({ query, city, leadsCount: syncedCount, mobilesCount: vault.metrics.mobiles, quotaInfo, completionType: st === 'target_reached' ? 'target' : 'complete' });
       } else { toast(`Sweep paused (${doneZ}/${totalZ || '?'} zones) — ${syncedCount} leads saved. Click Resume to continue.`); }
       refreshSessions();
       scrapedFolders.refreshFolders();
@@ -148,11 +152,46 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
   scanningRef.current = stream.scanning;
 
   useEffect(() => {
+    const run = stream.currentRun;
+    const sessionId = String(run?.sessionId || run?.runId || '');
+    if (!stream.scanning || !sessionId || activeSessionIdRef.current === sessionId) return;
+    activeSessionIdRef.current = sessionId;
+    activeFolderIdRef.current = run.folderId || activeFolderIdRef.current;
+    if (run.query) setQuery(run.query);
+    if (run.city) setCity(run.city);
+    if (run.country) setCountry(String(run.country).toUpperCase());
+    setHasExecutedSearch(true);
+  }, [stream.currentRun, stream.scanning]);
+
+  const restoredLastSessionRef = useRef(false);
+  useEffect(() => {
+    if (restoredLastSessionRef.current || searchParams.has('folderId') || searchParams.has('resumeFolder') || searchParams.get('autoStart') === '1') return undefined;
+    let alive = true;
+    const restore = async () => {
+      try {
+        const [jobs, savedSessions] = await Promise.all([getScrapeJobs(), getSessions()]);
+        if (!alive || stream.scanning || (jobs?.jobs || []).some((job) => ['running', 'enriching'].includes(String(job.status || '').toLowerCase()) && Boolean(job.isMaster) === Boolean(edition.isMaster))) return;
+        restoredLastSessionRef.current = true;
+        const sessionId = localStorage.getItem('lp_cockpit_last_session');
+        if (!sessionId) return;
+        const saved = (Array.isArray(savedSessions) ? savedSessions : []).find((item) => String(item.id || item.sessionId) === String(sessionId));
+        activeSessionIdRef.current = sessionId;
+        activeFolderIdRef.current = saved?.folderId || '';
+        if (saved?.query) setQuery(saved.query);
+        if (saved?.city || saved?.location) setCity(saved.city || saved.location);
+        if (saved?.country) setCountry(String(saved.country).toUpperCase());
+        setHasExecutedSearch(true);
+        await vault.loadSessionLeads(sessionId);
+      } catch (_) { /* saved results remain available through Folders */ }
+    };
+    void restore();
+    return () => { alive = false; };
+  }, [searchParams, stream.scanning, edition.isMaster, vault.loadSessionLeads]);
+  useEffect(() => {
     if (!stream.scanning) return undefined;
     const id = setInterval(() => scrapedFolders.refreshFolders(), 3500);
     return () => clearInterval(id);
   }, [stream.scanning, scrapedFolders]);
-
   const [activeSubcategories, setActiveSubcategories] = useState(undefined);
 
   const handleStartSweep = useCallback(async (customSubcategories, explicitZones, overrides = {}) => {
@@ -255,6 +294,14 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
     }
   }, [stream, scrapedFolders]);
 
+  const handleExportCsv = useCallback(async () => {
+    try {
+      const exported = await vault.exportCsv(`${query || 'leads'}_${city || country}.csv`, { query, country, city });
+      if (exported) toast.success(`CSV downloaded with ${vault.metrics.filtered.toLocaleString()} visible leads.`);
+      else toast.error('There are no visible leads to export. Clear filters or load a saved folder first.');
+    } catch (err) { toast.error(err?.message || 'CSV export failed.'); }
+  }, [vault, query, city, country]);
+
   const handleResumeSweep = useCallback(async () => {
     try {
       const fId = activeFolderIdRef.current;
@@ -296,17 +343,14 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
     }
   }, [scrapedFolders, vault, stream, handleResetFilters]);
 
-  const autoFolderRef = useRef(false);
+  const autoFolderRef = useRef('');
   useEffect(() => {
-    if (autoFolderRef.current) return;
     const targetFolderId = searchParams.get('folderId') || searchParams.get('resumeFolder');
-    if (!targetFolderId) return;
-
-    autoFolderRef.current = true;
-    handleLoadFolderScope(targetFolderId);
+    if (!targetFolderId || autoFolderRef.current === targetFolderId) return;
+    autoFolderRef.current = targetFolderId;
+    void handleLoadFolderScope(targetFolderId).catch(() => toast.error('Could not open this saved folder. Return to Folders to try again.'));
   }, [searchParams, handleLoadFolderScope]);
 
-  const isHeroMode = false;
   const displayedVendors = vault.filteredVendors;
   const pageRows = vault.pageRows;
   const pageCount = vault.pageCount;
@@ -322,8 +366,6 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
         sseStatus={stream.sseStatus}
         isMaster={edition.isMaster}
         searchCountry={country}
-        isHeroMode={isHeroMode}
-        onResetToHero={handleNewSearch}
         onOpenFolders={() => setIsFoldersModalOpen(true)}
         foldersCount={scrapedFolders.folders.length}
       />
@@ -333,23 +375,15 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
         <div className="lp-cockpit-split">
         <div className="lp-cockpit-left">
           <div className="lp-cockpit-deck-classic">
+            <CockpitGuide />
             <PromoTopBar country={country} />
             <CockpitMissionBar
               query={query} city={city} country={country}
               scanning={stream.scanning} stopping={stream.stopping}
               targetLeads={targetLeads} onChangeTargetLeads={setTargetLeads}
-              searchOpen={cockpitSearchOpen} onToggleSearch={() => setCockpitSearchOpen((v) => !v)}
               onNewSearch={handleNewSearch} onStopSweep={handleStopSweep}
-              onExportCsv={() => vault.exportCsv(`${query || 'leads'}_${city || country}.csv`)}
+              onExportCsv={handleExportCsv}
               onPublishPage={() => openPublishContactsModal({ query, city, country, sessionId: activeSessionIdRef.current, leads: vault.filteredVendors })}
-              searchBarSlot={
-                <OmniSearchBar
-                  variant="inline" query={query} setQuery={setQuery} city={city} setCity={setCity}
-                  country={country} setCountry={setCountry} suggestFn={suggestSearch}
-                  scanning={stream.scanning} onStop={handleStopSweep}
-                  onStart={(subs, payload) => { setCockpitSearchOpen(false); handleStartSweep(subs, undefined, payload); }}
-                />
-              }
             />
             <ZoneActivityHud
               activePoint={stream.activePoint}
@@ -361,48 +395,18 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
               onResumeSweep={handleResumeSweep}
               zonesCount={Number(stream.sweepProgress?.totalMandalsAcrossAll || stream.currentRun?.totalZones || 0)}
             />
-            <div className="lp-cockpit-stats-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(148px, 1fr))', gap: 10 }}>
-              <StatTile
-                label="Extracted Leads"
-                value={Math.max(vault.metrics.total, stream.scanning ? Number(stream.sweepProgress?.vendorsFound || 0) : 0)}
-                sub={`${vault.metrics.filtered.toLocaleString()} matching filters`}
-                icon={Users}
-                tone="gold"
-                pulse={stream.scanning}
-              />
-              <StatTile
-                label="Phone Contacts"
-                value={Math.max(vault.metrics.withPhone, stream.scanning ? Number(stream.sweepProgress?.phonesFound || 0) : 0)}
-                sub={`${vault.metrics.phoneRate}% reach · ${vault.metrics.mobiles.toLocaleString()} Mob · ${vault.metrics.landlines.toLocaleString()} STD`}
-                icon={Phone}
-                tone="emerald"
-              />
-              <StatTile
-                label="WhatsApp & Mobiles"
-                value={Math.max(vault.metrics.mobiles, stream.scanning ? Number(stream.sweepProgress?.mobilesFound || 0) : 0)}
-                sub={`${vault.metrics.whatsapps.toLocaleString()} direct chat links`}
-                icon={MessageCircle}
-                tone="sapphire"
-              />
-              <StatTile
-                label="Emails & Websites"
-                value={Math.max(vault.metrics.emails, stream.scanning ? Number(stream.sweepProgress?.emailsFound || 0) : 0)}
-                sub={`${vault.metrics.websites.toLocaleString()} business websites indexed`}
-                icon={Mail}
-                tone="gold"
-              />
-            </div>
+            <CockpitLeadMetrics metrics={vault.metrics} scanning={stream.scanning} progress={stream.sweepProgress} expanded={showLeadMetrics} onToggle={() => setShowLeadMetrics((value) => !value)} />
           </div>
 
             {activeTab === 'leads' ? (
               <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-                <div className="lp-glass-subtle" style={{ padding: 12, flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                <div className="lp-glass-subtle" data-guide-target="lead-results" style={{ padding: 12, flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
                   <LeadsTableView
                     filters={filterState} updateFilter={handleFilterChange} onResetFilters={handleResetFilters}
                     filteredVendors={displayedVendors} pageRows={pageRows} syncNonce={vault.syncNonce}
                     currentPage={vault.currentPage} pageSize={vault.pageSize} pageCount={pageCount}
                     setPage={vault.setCurrentPage} setPageSize={vault.setPageSize}
-                    country={country} scanning={stream.scanning}
+                    country={country} query={query} scanning={stream.scanning}
                     freshLeadIds={vault.freshLeadIds} phoneJustFoundIds={vault.phoneJustFoundIds}
                     setSelectedVendor={setSelectedVendor}
                     onSaveToFolder={() => setIsFoldersModalOpen(true)}
@@ -469,7 +473,7 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
 
       {selectedVendor && (
         <CockpitDossierDrawer
-          vendor={selectedVendor} country={country} onClose={() => setSelectedVendor(null)}
+          vendor={selectedVendor} country={country} query={query} onClose={() => setSelectedVendor(null)}
           onSaveToFolder={() => setIsFoldersModalOpen(true)} enriching={enrichingVendor}
           onDeepEnrich={async (vendor) => {
             if (!vendor?.id || enrichingVendor) return;
@@ -483,9 +487,9 @@ export default function CommandCenter({ edition = EDITION_CONFIG }) {
       )}
 
       {missionCompleteRun && (
-        <MissionCompleteDrawer isOpen={Boolean(missionCompleteRun)} leadsCount={missionCompleteRun.leadsCount} mobilesCount={missionCompleteRun.mobilesCount} whatsappCount={vault.metrics.whatsapps} quotaInfo={missionCompleteRun.quotaInfo} onUpgradePlan={() => { setMissionCompleteRun(null); navigate('/pricing?upgrade=1'); }} onExportCsv={() => vault.exportCsv(`${query}_${city}_leads.csv`)} onOpenFolder={() => { setMissionCompleteRun(null); setIsFoldersModalOpen(true); }} onClose={() => setMissionCompleteRun(null)} />
+        <MissionCompleteDrawer isOpen={Boolean(missionCompleteRun)} completionType={missionCompleteRun.completionType} leadsCount={missionCompleteRun.leadsCount} mobilesCount={missionCompleteRun.mobilesCount} whatsappCount={vault.metrics.whatsapps} quotaInfo={missionCompleteRun.quotaInfo} onUpgradePlan={() => { setMissionCompleteRun(null); navigate('/pricing?upgrade=1'); }} onExportCsv={handleExportCsv} onOpenFolder={() => { setMissionCompleteRun(null); setIsFoldersModalOpen(true); }} onClose={() => setMissionCompleteRun(null)} />
       )}
-      <MobileBottomNav mode="cockpit" tone="light" activeTab={activeTab} leadsCount={vault.metrics.total} onSelectTab={setActiveTab} onOpenFolders={() => setIsFoldersModalOpen(true)} onFocusSearch={() => { setCockpitSearchOpen(true); window.setTimeout(() => window.dispatchEvent(new Event('scraper:focus-search')), 60); }} />
+      <MobileBottomNav mode="cockpit" tone="light" activeTab={activeTab} leadsCount={vault.metrics.total} onSelectTab={setActiveTab} onOpenFolders={() => setIsFoldersModalOpen(true)} onFocusSearch={() => navigate('/')} />
       <AdminSitePopupHost isMaster={Boolean(edition.isMaster)} />
     </div>
   );

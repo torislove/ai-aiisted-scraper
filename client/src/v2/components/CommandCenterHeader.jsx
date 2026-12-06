@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Search, FolderArchive, Wifi, WifiOff, Menu, X, ArrowLeft, Home, Share2, Webhook, Code2 } from 'lucide-react';
-import { Logo, StatusPill } from '../ui';
+import { Search, FolderArchive, Wifi, WifiOff, Menu, X, Share2, Webhook, Code2 } from 'lucide-react';
+import { StatusPill } from '../ui';
+import HeroBrandLockup from '@shared/ui/HeroBrandLockup';
 import { formatNumber } from '../uiFormatters';
 import AccountMenu from './AccountMenu';
 import LiquidButton from '@shared/ui/LiquidButton';
@@ -19,8 +20,7 @@ export default function CommandCenterHeader({
   sseStatus = 'connecting',
   isMaster = false,
   searchCountry = 'IN',
-  isHeroMode = false,
-  onResetToHero,
+  searchBarSlot = null,
   onOpenFolders,
   foldersCount = 0
 }) {
@@ -43,30 +43,14 @@ export default function CommandCenterHeader({
 
   const isFoldersActive = activeTab === 'runs' || activeTab === 'sessions';
   const countBadge = formatNumber(foldersCount || effectiveRuns?.length || 0);
-  const goLandingSearch = () => {
-    setMobileMenuOpen(false);
-    if (navigate) navigate('/');
-    else onResetToHero?.();
-  };
-  const goBack = () => {
-    setMobileMenuOpen(false);
-    if (window.history.length > 1 && navigate) navigate(-1);
-    else goLandingSearch();
-  };
-
   return (
     <>
       {isMobile ? (
         <header className="v2-cmd-top lp-cockpit-header-classic">
           <div style={{ display: 'flex', width: '100%', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <button
-              type="button"
-              className="v2-cmd-home"
-              onClick={goLandingSearch}
-              title="Back to Landing Page Search & Folders"
-            >
-              <Logo compact theme="light" />
-            </button>
+            <div className="v2-cmd-home" aria-label="Scraper cockpit">
+              <HeroBrandLockup compact />
+            </div>
 
             <div className="v2-cmd-top-status">
               <StatusPill tone={isEngineReady ? 'lime' : sseStatus === 'connecting' ? 'amber' : 'red'} pulse={isEngineReady}>
@@ -96,6 +80,8 @@ export default function CommandCenterHeader({
             </div>
           </div>
 
+          {searchBarSlot && <div style={{ width: '100%', paddingTop: 8 }}>{searchBarSlot}</div>}
+
           <div
             className="no-scrollbar"
             style={{
@@ -109,27 +95,7 @@ export default function CommandCenterHeader({
           >
             <button
               type="button"
-              onClick={goLandingSearch}
-              style={{
-                minHeight: 36,
-                flexShrink: 0,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                borderRadius: 8,
-                border: '1px solid #0f172a',
-                background: '#0f172a',
-                padding: '0 10px',
-                fontSize: 12,
-                fontWeight: 650,
-                color: '#ffffff',
-                cursor: 'pointer'
-              }}
-            >
-              <Search size={12} /> New Search
-            </button>
-            <button
-              type="button"
+              data-guide-target="folders"
               onClick={() => {
                 if (typeof onOpenFolders === 'function') onOpenFolders();
                 else setActiveTab?.('sessions');
@@ -152,6 +118,9 @@ export default function CommandCenterHeader({
             >
               <FolderArchive size={12} /> Folders ({countBadge})
             </button>
+            <button type="button" data-guide-target="share" onClick={() => navigate?.('/share')} style={{ minHeight: 36, flexShrink: 0, border: 'none', borderRadius: 9, background: 'transparent', padding: '0 10px', color: '#0f172a', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>Share</button>
+            <button type="button" data-guide-target="crm" onClick={() => navigate?.('/crm')} style={{ minHeight: 36, flexShrink: 0, border: 'none', borderRadius: 9, background: 'transparent', padding: '0 10px', color: '#0f172a', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>CRM</button>
+            <button type="button" data-guide-target="api" onClick={() => navigate?.('/api-docs')} style={{ minHeight: 36, flexShrink: 0, border: 'none', borderRadius: 9, background: 'transparent', padding: '0 10px', color: '#0f172a', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>API</button>
           </div>
 
           {mobileMenuOpen && (
@@ -197,61 +166,9 @@ export default function CommandCenterHeader({
             }}
           >
           <div className="v2-cmd-brand" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap', justifySelf: 'start', minWidth: 0 }}>
-            <button
-              type="button"
-              onClick={goBack}
-              title="Back to previous page"
-              aria-label="Go back"
-              style={{
-                height: 32,
-                padding: '0 9px',
-                borderRadius: 8,
-                border: '1px solid #e2e8f0',
-                background: '#ffffff',
-                color: '#0b1220',
-                fontSize: 11.5,
-                fontWeight: 700,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 4,
-                cursor: 'pointer'
-              }}
-            >
-              <ArrowLeft size={13} />
-              <span>Back</span>
-            </button>
-            <button
-              type="button"
-              className="lp-home-btn"
-              onClick={goLandingSearch}
-              title="Go to Home Launchpad"
-              aria-label="Go Home"
-              style={{
-                height: 32,
-                padding: '0 9px',
-                borderRadius: 8,
-                border: '1px solid #0b1220',
-                background: '#0b1220',
-                color: '#ffffff',
-                fontSize: 11.5,
-                fontWeight: 700,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 4,
-                cursor: 'pointer'
-              }}
-            >
-              <Home size={13} />
-              <span>Home</span>
-            </button>
-            <button
-              type="button"
-              className="v2-cmd-home"
-              onClick={goLandingSearch}
-              title="Back to Home"
-            >
-              <Logo compact theme="light" />
-            </button>
+            <div className="v2-cmd-home" aria-label="Scraper cockpit">
+              <HeroBrandLockup compact />
+            </div>
           </div>
 
           <nav
@@ -276,6 +193,7 @@ export default function CommandCenterHeader({
               size="sm"
               variant="ghost"
               icon={FolderArchive}
+              guideTarget="folders"
               badge={countBadge}
               onClick={() => {
                 if (typeof onOpenFolders === 'function') onOpenFolders();
@@ -291,6 +209,7 @@ export default function CommandCenterHeader({
               variant="ghost"
               icon={Share2}
               onClick={() => navigate?.('/share')}
+              guideTarget="share"
               className="is-nav-link"
               style={{ height: 36, padding: '0 11px', fontSize: 12, borderRadius: 9, flexShrink: 0 }}
             >
@@ -301,6 +220,7 @@ export default function CommandCenterHeader({
               variant="ghost"
               icon={Webhook}
               onClick={() => navigate?.('/crm')}
+              guideTarget="crm"
               className="is-nav-link"
               style={{ height: 36, padding: '0 11px', fontSize: 12, borderRadius: 9, flexShrink: 0 }}
             >
@@ -311,6 +231,7 @@ export default function CommandCenterHeader({
               variant="ghost"
               icon={Code2}
               onClick={() => navigate?.('/api-docs')}
+              guideTarget="api"
               className="is-nav-link"
               style={{ height: 36, padding: '0 11px', fontSize: 12, borderRadius: 9, flexShrink: 0 }}
             >
@@ -347,6 +268,7 @@ export default function CommandCenterHeader({
             <EditionSwitchPill theme="light" isMaster={isMaster} onRequestSwitch={handleRequestSwitch} />
             <AccountMenu variant={isMaster ? 'master' : 'client'} />
           </div>
+          {searchBarSlot && <div style={{ gridColumn: '1 / -1', width: '100%', minWidth: 0 }}>{searchBarSlot}</div>}
           </div>
         </header>
       )}

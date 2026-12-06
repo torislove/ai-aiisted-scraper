@@ -16,6 +16,28 @@
   cursor: pointer;
 }
 
+.hero-lockup--icon-only { margin: 0; padding: 3px; border-radius: 12px; }
+.hero-lockup--icon-only .hero-lockup__pin { width: 32px; height: 32px; }
+.hero-lockup.hero-lockup--compact { margin: 0; padding: 4px 9px 4px 5px; gap: 6px; }
+.hero-lockup.hero-lockup--compact .hero-lockup__pin { width: 26px; height: 26px; }
+.hero-lockup.hero-lockup--compact .hero-lockup__wordmark { font-size: 17px; }
+
+.hero-lockup:not(.hero-lockup--dark) {
+  background: linear-gradient(155deg, #fff 20%, #fffaf0 71%, #f4ebdf);
+  border-color: #e9dac7;
+  box-shadow: inset 0 1px 0 #fff, inset 0 -2px 3px #a7641714, 0 9px 21px -16px #643906;
+}
+
+.hero-lockup__pin { transform-origin: center; transition: transform 260ms cubic-bezier(.2,.8,.25,1); }
+.hero-lockup__glint { transform-origin: center; }
+.aurora__brand .hero-lockup__glint { animation: scraper-pin-glint 640ms 160ms ease-out both; }
+.hero-lockup:hover .hero-lockup__pin, .hero-lockup:focus-visible .hero-lockup__pin { transform: perspective(140px) rotateY(-12deg) translateY(-2px); }
+
+@keyframes scraper-pin-glint {
+  from { transform: translate(-9px, 2px); opacity: .15; }
+  to { transform: translate(0, 0); opacity: .78; }
+}
+
 .hero-lockup.is-clickable:hover {
   border-color: #d3dae4;
   box-shadow: 0 4px 12px -2px rgba(16, 24, 40, 0.08);
@@ -89,4 +111,7 @@
   .hero-lockup {
     transition: none;
   }
+  .hero-lockup__pin { transition: none; }
+  .hero-lockup:hover .hero-lockup__pin, .hero-lockup:focus-visible .hero-lockup__pin { transform: none; }
+  .aurora__brand .hero-lockup__glint { animation: none; }
 }

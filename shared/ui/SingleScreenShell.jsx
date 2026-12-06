@@ -1,7 +1,8 @@
 import React from 'react';
-import { motion } from 'framer-motion';
-import { useNavigate, useLocation } from 'react-router-dom';
-import { ArrowLeft, Home, LayoutDashboard, FolderArchive, Share2, Webhook, Code2, Search } from 'lucide-react';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { LayoutDashboard, FolderArchive, Share2, Webhook, Code2, Search } from 'lucide-react';
+import HeroBrandLockup from './HeroBrandLockup';
+import '../design/workspacePolish.css';
 
 const QUICK_LINKS = [
   { to: '/command', label: 'Cockpit', icon: LayoutDashboard },
@@ -12,8 +13,7 @@ const QUICK_LINKS = [
 ];
 
 /**
- * Unified 100dvh Classic White Precision Single-Screen Page Shell
- * with persistent Back, Home, and Single-Click Screen Switchers.
+ * Shared viewport shell with a brand link to Search and optional workspace navigation.
  */
 export default function SingleScreenShell({
   title = '',
@@ -21,17 +21,10 @@ export default function SingleScreenShell({
   badge = '',
   headerRight = null,
   showQuickNav = true,
-  backTo = '',
   children
 }) {
   const navigate = useNavigate();
   const location = useLocation();
-
-  const handleBack = () => {
-    if (backTo) return navigate(backTo);
-    if (window.history.length > 1) return navigate(-1);
-    return navigate('/');
-  };
 
   return (
     <div
@@ -50,6 +43,7 @@ export default function SingleScreenShell({
       }}
     >
       <header
+        className="ss-shell-header"
         style={{
           width: '100%',
           boxSizing: 'border-box',
@@ -66,54 +60,9 @@ export default function SingleScreenShell({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: '1 1 200px', overflow: 'hidden' }}>
-          <button
-            type="button"
-            onClick={handleBack}
-            aria-label="Go back"
-            style={{
-              height: 34,
-              padding: '0 11px',
-              borderRadius: 9,
-              border: '1px solid #e2e8f0',
-              background: '#ffffff',
-              color: '#0b1220',
-              fontSize: 12,
-              fontWeight: 700,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
-              cursor: 'pointer',
-              flexShrink: 0
-            }}
-          >
-            <ArrowLeft size={14} />
-            <span>Back</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate('/')}
-            aria-label="Go to Home"
-            className="lp-home-btn"
-            style={{
-              height: 34,
-              padding: '0 10px',
-              borderRadius: 9,
-              border: '1px solid #0b1220',
-              background: '#0b1220',
-              color: '#ffffff',
-              fontSize: 12,
-              fontWeight: 700,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
-              cursor: 'pointer',
-              flexShrink: 0
-            }}
-          >
-            <Home size={13} />
-            <span>Home</span>
-          </button>
+          <Link to="/" className="ss-shell-brand" aria-label="Scraper search">
+            <HeroBrandLockup compact />
+          </Link>
 
           {(title || subtitle) && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, marginLeft: 4 }}>
@@ -135,7 +84,7 @@ export default function SingleScreenShell({
           )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+        <div className="ss-shell-actions">
           {showQuickNav && (
             <nav className="hidden lg:flex" aria-label="Workspace quick switch" style={{ alignItems: 'center', gap: 3, padding: 3, borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
               {QUICK_LINKS.map((item) => {
@@ -170,6 +119,8 @@ export default function SingleScreenShell({
           )}
           <button
             type="button"
+            className="ss-quick-jump"
+            aria-label="Quick navigation"
             onClick={() => window.dispatchEvent(new Event('open-command-palette'))}
             title="Open Quick Navigation & Keyboard Shortcuts (Ctrl+K / Cmd+K)"
             style={{
@@ -188,7 +139,7 @@ export default function SingleScreenShell({
             }}
           >
             <Search size={12} />
-            <span className="hidden sm:inline">Keys</span>
+            <span className="hidden sm:inline">Jump</span>
             <kbd style={{ fontSize: 10, padding: '1px 4px', borderRadius: 4, background: '#ffffff', border: '1px solid #cbd5e1', fontFamily: 'monospace' }}>⌘K</kbd>
           </button>
           {headerRight}
@@ -209,14 +160,12 @@ export default function SingleScreenShell({
           padding: '12px 16px'
         }}
       >
-        <motion.div
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+        <div
+          className="ss-shell-content"
           style={{ width: '100%', maxWidth: 1328, minWidth: 0, boxSizing: 'border-box', margin: '0 auto', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}
         >
           {children}
-        </motion.div>
+        </div>
       </div>
     </div>
   );

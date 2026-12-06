@@ -2,8 +2,9 @@ import React from 'react';
 import { X, ShieldCheck, Star, MapPin, Briefcase, ShoppingBag } from 'lucide-react';
 import { FlagSphere } from '@shared/ui/FlagChip';
 import { qualityOf } from '../../utils/leadHelpers';
+import { getLeadDisplayTaxonomy } from '@shared/data/leadDisplayTaxonomy';
 
-export default function DossierHeaderHUD({ vendor, country = 'IN', onClose }) {
+export default function DossierHeaderHUD({ vendor, country = 'IN', query = '', onClose }) {
   if (!vendor) return null;
   const cleanTitle = vendor.name?.trim() || vendor.title?.trim() || vendor.category || 'Business Establishment';
   const initials = cleanTitle.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || 'B';
@@ -11,8 +12,9 @@ export default function DossierHeaderHUD({ vendor, country = 'IN', onClose }) {
   const reviews = Number(vendor.reviewsCount || vendor.reviews || 0);
   const locality = vendor.locality || vendor.area || vendor.city || '';
   const cc = (vendor.country || country || 'IN').toUpperCase();
+  const displayTaxonomy = getLeadDisplayTaxonomy(vendor, query, cc);
   const quality = qualityOf(vendor) ?? 50;
-  const isStore = String(vendor.intentType || vendor.businessModel || '').toLowerCase().includes('store');
+  const isStore = String(displayTaxonomy.intentType || vendor.businessModel || '').toLowerCase().includes('store');
   const vendorImg = (vendor.photo || vendor.logo) && typeof (vendor.photo || vendor.logo) === 'string' && (vendor.photo || vendor.logo).startsWith('http') && !/ui-avatars|google\.com\/s2\/favicons|gstatic\.com\/faviconV2/i.test(vendor.photo || vendor.logo) ? (vendor.photo || vendor.logo) : '';
   const [imgFailed, setImgFailed] = React.useState(false);
   React.useEffect(() => { setImgFailed(false); }, [vendorImg]);
@@ -57,7 +59,7 @@ export default function DossierHeaderHUD({ vendor, country = 'IN', onClose }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 5 }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', borderRadius: 99, fontSize: 10.5, fontWeight: 800, background: isStore ? '#f0f9ff' : '#fffbeb', color: isStore ? '#0369a1' : '#92400e', border: `1px solid ${isStore ? 'rgba(2,132,199,0.28)' : 'rgba(217,119,6,0.32)'}` }}>
               {isStore ? <ShoppingBag size={10} /> : <Briefcase size={10} />}
-              {vendor.businessModel || (isStore ? 'Store / Retail' : 'Service')}
+              {displayTaxonomy.businessIntent || (isStore ? 'Store / Retail' : 'Service')}
             </span>
 
             <span style={{ padding: '2px 8px', borderRadius: 99, fontSize: 10.5, fontWeight: 750, background: '#f8fafc', color: '#334155', border: '1px solid rgba(15,23,42,0.1)' }}>

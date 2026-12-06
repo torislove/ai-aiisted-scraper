@@ -12,12 +12,15 @@ export function folderToSweepProgress(folder = {}, leadsCount = 0) {
   const doneIdxCount = Array.isArray(folder?.completedZoneIndices) ? folder.completedZoneIndices.length : 0;
   const completed = Math.min(total, Math.max(Number(folder?.completedZones || 0), doneIdxCount));
   const rawStatus = String(folder?.status || 'stopped').toLowerCase();
-  const isActuallyComplete = rawStatus === 'complete' && (total <= 1 || completed >= total);
-  const status = rawStatus === 'complete' && !isActuallyComplete ? 'stopped' : rawStatus;
+  const autoStopped = folder?.stopReason === 'target_reached' || rawStatus === 'target_reached';
+  const reportedComplete = ['complete', 'completed'].includes(rawStatus);
+  const isActuallyComplete = reportedComplete && completed >= total;
+  const status = autoStopped ? 'target_reached' : reportedComplete && !isActuallyComplete ? 'stopped' : rawStatus;
   return {
     sessionId: lastSid,
     folderId: folder?.id || '',
     status,
+    autoStopped,
     stopReason: folder?.stopReason || '',
     interrupted: Boolean(folder?.interrupted || status === 'stopped' || status === 'error'),
     overallCompletedMandals: completed,

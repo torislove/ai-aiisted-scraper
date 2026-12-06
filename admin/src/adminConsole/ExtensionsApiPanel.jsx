@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Puzzle, KeyRound, Save, Plus, Trash2, Copy, CheckCircle2, XCircle } from 'lucide-react';
+import { Puzzle, KeyRound, Save, Trash2, CheckCircle2, XCircle, ShieldCheck } from 'lucide-react';
 import { adminFetch } from '../apiConfig';
 
 const SCOPE_LABELS = {
@@ -12,8 +12,8 @@ const SCOPE_LABELS = {
 export default function ExtensionsApiPanel() {
   const [extensions, setExtensions] = useState(null);
   const [apiProgram, setApiProgram] = useState({ interestRequests: [], apiKeys: [] });
-  const [newKeyForm, setNewKeyForm] = useState({ label: '', ownerEmail: '', editionScope: 'both', rateLimitPerMin: 30 });
-  const [issuedSecret, setIssuedSecret] = useState('');
+  const [apiPlans, setApiPlans] = useState([]);
+  const [planByRequest, setPlanByRequest] = useState({});
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
@@ -23,6 +23,15 @@ export default function ExtensionsApiPanel() {
       if (data?.ok && data.config) {
         setExtensions(data.config.extensions || {});
         setApiProgram(data.config.apiProgram || { interestRequests: [], apiKeys: [] });
+        const plans = Array.isArray(data.config.pricing?.apiPlans) ? data.config.pricing.apiPlans : [];
+        setApiPlans(plans);
+        setPlanByRequest((prev) => {
+          const next = { ...prev };
+          for (const item of data.config.apiProgram?.interestRequests || []) {
+            if (!next[item.id]) next[item.id] = item.approvedApiPlanId || plans[0]?.id || '';
+          }
+          return next;
+        });
       }
     } catch (_) {}
   }, []);
@@ -48,36 +57,18 @@ export default function ExtensionsApiPanel() {
     }
   };
 
-  const issueKey = async (e) => {
-    e.preventDefault();
-    try {
-      const res = await adminFetch('/api/admin/api-keys', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newKeyForm)
-      });
-      const data = await res.json();
-      if (!data?.ok) throw new Error(data?.error || 'Key issue failed');
-      setIssuedSecret(data.rawKey || '');
-      setNewKeyForm({ label: '', ownerEmail: '', editionScope: 'both', rateLimitPerMin: 30 });
-      toast.success('Developer API key issued! Copy it now — shown once.');
-      load();
-    } catch (err) {
-      toast.error(err.message);
-    }
-  };
-
   const approveRequest = async (reqItem) => {
     try {
+      const apiPlanId = planByRequest[reqItem.id] || reqItem.approvedApiPlanId || apiPlans[0]?.id;
+      if (!apiPlanId) throw new Error('Add an API plan in Pricing settings before approving requests.');
       const res = await adminFetch(`/api/admin/api-interest/${encodeURIComponent(reqItem.id)}/approve`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ editionScope: reqItem.editionScope || 'both' })
+        body: JSON.stringify({ apiPlanId, editionScope: reqItem.editionScope || 'both' })
       });
       const data = await res.json();
       if (!data?.ok) throw new Error(data?.error || 'Approval failed');
-      setIssuedSecret(data.rawKey || '');
-      toast.success(`Approved ${reqItem.name}! Live API key generated — copy below.`);
+      toast.success(`Approved ${reqItem.name} with ${apiPlans.find((plan) => plan.id === apiPlanId)?.name || 'the selected plan'}. They can now claim the key from their workspace.`);
       load();
     } catch (err) {
       toast.error(err.message);
@@ -131,113 +122,57 @@ export default function ExtensionsApiPanel() {
         </div>
       </form>
 
-      {/* Developer API Keys & Requests */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 18 }}>
-        <form onSubmit={issueKey} style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 16, padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <strong style={{ fontSize: 15, display: 'inline-flex', alignItems: 'center', gap: 7, color: '#0f172a' }}>
-            <KeyRound size={16} color="#059669" /> Issue Developer API Key (/api/v1/*)
-          </strong>
-          <p style={{ margin: 0, fontSize: 12, color: '#64748b', lineHeight: 1.45 }}>
-            Issue live API keys for external developers, CRM pipelines, Client workspaces, or Master territory sweeps.
-          </p>
-          <input required value={newKeyForm.label} onChange={(e) => setNewKeyForm({ ...newKeyForm, label: e.target.value })} placeholder="Client / App Label (e.g. Acme CRM)" style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 12.5 }} />
-          <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr 0.8fr', gap: 8 }}>
-            <input value={newKeyForm.ownerEmail} onChange={(e) => setNewKeyForm({ ...newKeyForm, ownerEmail: e.target.value })} placeholder="Owner Email" style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 12.5 }} />
-            <select value={newKeyForm.editionScope} onChange={(e) => setNewKeyForm({ ...newKeyForm, editionScope: e.target.value })} style={{ padding: '8px 8px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 12, background: '#ffffff' }}>
-              <option value="both">Client + Master</option>
-              <option value="client">Client Only</option>
-              <option value="master">Master Only</option>
-            </select>
-            <input type="number" min={5} max={600} value={newKeyForm.rateLimitPerMin} onChange={(e) => setNewKeyForm({ ...newKeyForm, rateLimitPerMin: Number(e.target.value) })} placeholder="Req/min" style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 12.5 }} />
-          </div>
-          <button type="submit" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '9px 14px', borderRadius: 9, border: 'none', background: '#059669', color: '#ffffff', fontWeight: 800, fontSize: 12.5, cursor: 'pointer' }}>
-            <Plus size={14} /> Generate API Key
-          </button>
-
-          {issuedSecret && (
-            <div style={{ padding: 10, borderRadius: 9, background: '#ecfdf5', border: '1px solid #6ee7b7', fontSize: 11.5 }}>
-              <div style={{ fontWeight: 800, color: '#047857', marginBottom: 4 }}>New API Key (copy now — shown once):</div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <code style={{ wordBreak: 'break-all', flex: 1 }}>{issuedSecret}</code>
-                <button type="button" onClick={() => { navigator.clipboard?.writeText(issuedSecret); toast.success('API Key Copied'); }} style={{ padding: '4px 8px', borderRadius: 6, border: 'none', background: '#059669', color: '#fff', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 700 }}>
-                  <Copy size={12} /> Copy
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
-            {(apiProgram.apiKeys || []).map((k) => (
-              <div key={k.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '7px 10px', borderRadius: 9, background: '#f8fafc', border: '1px solid #e2e8f0', fontSize: 12 }}>
-                <div>
-                  <strong>{k.label}</strong>{' '}
-                  <span style={{ fontSize: 10, fontWeight: 800, padding: '1px 6px', borderRadius: 5, background: '#e0f2fe', color: '#0369a1' }}>
-                    {SCOPE_LABELS[k.editionScope] || 'Client + Master'}
-                  </span>{' '}
-                  <code style={{ color: '#64748b' }}>{k.keyPrefix}…</code>
-                  <div style={{ fontSize: 11, color: '#64748b' }}>
-                    {k.ownerEmail || '—'} · {k.usageCount || 0} calls · {k.rateLimitPerMin}/min · {k.active ? 'Active' : 'Revoked'}
-                  </div>
-                </div>
-                {k.active && (
-                  <button type="button" onClick={() => revokeKey(k.id)} title="Revoke key" style={{ padding: '4px 8px', borderRadius: 7, border: '1px solid #fecdd3', background: '#fff1f2', color: '#be123c', cursor: 'pointer' }}>
-                    <Trash2 size={12} />
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        </form>
-
-        <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 16, padding: 18 }}>
-          <strong style={{ fontSize: 15, color: '#0f172a', display: 'block', marginBottom: 4 }}>
-            Developer API Requests ({(apiProgram.interestRequests || []).length})
-          </strong>
-          <p style={{ margin: '0 0 12px', fontSize: 12, color: '#64748b' }}>
-            Requests from <code>/api-docs</code> appear here. Click <strong>Approve &amp; Generate Key</strong> to issue a live <code>sk_live_...</code> token instantly.
-          </p>
-          {(apiProgram.interestRequests || []).length === 0 ? (
-            <div style={{ color: '#64748b', fontSize: 13 }}>No developer API requests yet.</div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {(apiProgram.interestRequests || []).map((req) => (
-                <div key={req.id} style={{ padding: '10px 12px', borderRadius: 10, background: req.status === 'approved' ? '#f0fdf4' : '#f8fafc', border: '1px solid #e2e8f0', fontSize: 12 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <div style={{ fontWeight: 800, color: '#0f172a' }}>
-                      {req.name} · <span style={{ color: '#0284c7' }}>{req.email}</span>
+      <section style={{ display: 'grid', gap: 16 }}>
+        <div style={{ background: 'linear-gradient(145deg,#f0fdfa,#ffffff)', border: '1px solid #b7dcd6', borderRadius: 16, padding: 16, display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+          <ShieldCheck size={18} color="#047857" />
+          <div><strong style={{ fontSize: 14, color: '#123b38' }}>Developer API access</strong><p style={{ margin: '4px 0 0', fontSize: 12, color: '#526176', lineHeight: 1.5 }}>Approve a configured plan and scope. The requester claims the secret while signed in with the requested email; Admin sees only its prefix and status.</p></div>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(330px,1fr))', gap: 16 }}>
+          <div style={{ background: '#fff', border: '1px solid #dbe4ec', borderRadius: 16, padding: 16 }}>
+            <strong style={{ fontSize: 14, color: '#102238' }}>Requests · {(apiProgram.interestRequests || []).length}</strong>
+            <p style={{ margin: '5px 0 12px', fontSize: 11.5, color: '#66758a' }}>Set the plan and access scope for each request. Credit and rate limits come from the selected plan.</p>
+            {(apiProgram.interestRequests || []).length === 0 ? <div style={{ padding: 18, color: '#738196', background: '#f8fafc', borderRadius: 10, fontSize: 12 }}>No developer API requests yet.</div> : (
+              <div style={{ display: 'grid', gap: 9 }}>
+                {(apiProgram.interestRequests || []).map((req) => (
+                  <article key={req.id} style={{ padding: 12, borderRadius: 12, border: '1px solid #dbe4ec', background: req.status === 'approved' ? '#f0fdf8' : '#fbfdff', display: 'grid', gap: 8 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                      <div><strong style={{ fontSize: 12.5, color: '#14283d' }}>{req.name}</strong><div style={{ color: '#05729a', fontSize: 11.5 }}>{req.email}</div></div>
+                      <span style={{ padding: '3px 8px', borderRadius: 99, background: req.status === 'claimed' ? '#dcfce7' : req.status === 'approved' ? '#ecfdf5' : req.status === 'rejected' ? '#fff1f2' : '#fff7db', color: req.status === 'rejected' ? '#be123c' : req.status === 'new' ? '#a16207' : '#047857', fontSize: 10, fontWeight: 850 }}>{req.status === 'claimed' ? `Claimed · ${req.keyPrefix || 'key active'}` : req.status === 'approved' ? 'Approved · awaiting claim' : req.status === 'rejected' ? 'Rejected' : 'Pending review'}</span>
                     </div>
-                    <span style={{ fontSize: 10.5, fontWeight: 800, padding: '2px 7px', borderRadius: 999, background: req.status === 'approved' ? '#ecfdf5' : (req.status === 'rejected' ? '#fef2f2' : '#fffbeb'), color: req.status === 'approved' ? '#047857' : (req.status === 'rejected' ? '#be123c' : '#b45309') }}>
-                      {req.status === 'approved' ? `Approved (${req.keyPrefix || 'Issued'})` : (req.status === 'rejected' ? 'Dismissed' : 'Pending Approval')}
-                    </span>
-                  </div>
-                  <div style={{ color: '#475569', marginTop: 3 }}>
-                    {req.company || 'Independent'} · {req.expectedVolume || 'Standard'} · Scope: <strong>{SCOPE_LABELS[req.editionScope] || 'Client + Master'}</strong>
-                  </div>
-                  {req.useCase && <div style={{ color: '#64748b', marginTop: 3 }}>{req.useCase}</div>}
-                  {req.status !== 'approved' && req.status !== 'rejected' && (
-                    <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                      <button
-                        type="button"
-                        onClick={() => approveRequest(req)}
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px', borderRadius: 7, border: 'none', background: '#059669', color: '#ffffff', fontSize: 11.5, fontWeight: 750, cursor: 'pointer' }}
-                      >
-                        <CheckCircle2 size={13} /> Approve &amp; Generate Key
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => rejectRequest(req.id)}
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '5px 9px', borderRadius: 7, border: '1px solid #fecdd3', background: '#fff1f2', color: '#be123c', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}
-                      >
-                        <XCircle size={12} /> Dismiss
-                      </button>
-                    </div>
-                  )}
+                    <div style={{ color: '#536277', fontSize: 11.5 }}>{req.company || 'Independent'} · {req.expectedVolume || 'Volume unspecified'} · Requested: {SCOPE_LABELS[req.editionScope] || 'Client + Master'}</div>
+                    {req.useCase && <p style={{ margin: 0, color: '#68778c', fontSize: 11.5, lineHeight: 1.45 }}>{req.useCase}</p>}
+                    {!['claimed', 'rejected'].includes(req.status) && (
+                      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(150px,1fr) minmax(115px,.7fr) auto', gap: 7, alignItems: 'center' }}>
+                        <select aria-label={`API plan for ${req.email}`} value={planByRequest[req.id] || req.approvedApiPlanId || apiPlans[0]?.id || ''} onChange={(e) => setPlanByRequest({ ...planByRequest, [req.id]: e.target.value })} style={{ minWidth: 0, height: 34, padding: '0 8px', border: '1px solid #cbd5e1', borderRadius: 9, background: '#fff', color: '#14283d', fontSize: 11 }}>
+                          {apiPlans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name} · {plan.scrapes} credits</option>)}
+                        </select>
+                        <select aria-label={`API scope for ${req.email}`} value={req.editionScope || 'both'} onChange={(e) => setApiProgram({ ...apiProgram, interestRequests: apiProgram.interestRequests.map((item) => item.id === req.id ? { ...item, editionScope: e.target.value } : item) })} style={{ minWidth: 0, height: 34, padding: '0 8px', border: '1px solid #cbd5e1', borderRadius: 9, background: '#fff', color: '#14283d', fontSize: 11 }}><option value="client">Client</option><option value="both">Client + Master</option><option value="master">Master</option></select>
+                        <div style={{ display: 'flex', gap: 5 }}>
+                          <button type="button" onClick={() => approveRequest(req)} style={{ minHeight: 34, padding: '0 10px', border: 0, borderRadius: 9, background: 'linear-gradient(180deg,#10b981,#047857)', color: 'white', fontWeight: 800, fontSize: 10.5, cursor: 'pointer', boxShadow: 'inset 0 1px #ffffff66,0 4px 8px #04785733' }}><CheckCircle2 size={13} /> Approve</button>
+                          {req.status !== 'approved' && <button type="button" onClick={() => rejectRequest(req.id)} title="Reject request" style={{ width: 34, border: '1px solid #fecdd3', borderRadius: 9, background: '#fff1f2', color: '#be123c', cursor: 'pointer' }}><XCircle size={14} /></button>}
+                        </div>
+                      </div>
+                    )}
+                    {req.status === 'approved' && <small style={{ color: '#047857' }}>Assigned: {req.approvedApiPlanName || 'API plan'} · {SCOPE_LABELS[req.editionScope]} · {req.approvedScrapeCredits} credits · {req.approvedRateLimitPerMin}/min</small>}
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+          <div style={{ background: '#fff', border: '1px solid #dbe4ec', borderRadius: 16, padding: 16 }}>
+            <strong style={{ fontSize: 14, color: '#102238' }}>Issued API keys · {(apiProgram.apiKeys || []).length}</strong>
+            <p style={{ margin: '5px 0 12px', fontSize: 11.5, color: '#66758a' }}>Secrets are never shown in this list. Revoke immediately if a key is compromised.</p>
+            <div style={{ display: 'grid', gap: 8, maxHeight: 610, overflow: 'auto' }}>
+              {(apiProgram.apiKeys || []).map((key) => (
+                <div key={key.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: 10, border: '1px solid #e0e7ee', borderRadius: 11, background: '#fbfdff' }}>
+                  <div style={{ minWidth: 0 }}><strong style={{ fontSize: 12, color: '#1a2d42' }}>{key.label}</strong><div style={{ marginTop: 3, fontSize: 10.5, color: '#66758a', overflowWrap: 'anywhere' }}>{key.ownerEmail || 'Workspace'} · {SCOPE_LABELS[key.editionScope] || 'Client + Master'} · {key.apiTier || 'sandbox'}</div><div style={{ marginTop: 2, fontSize: 10.5, color: '#66758a' }}><code>{key.keyPrefix}…</code> · {key.scrapeCreditsRemaining == null ? 'unlimited legacy credits' : `${key.scrapeCreditsRemaining}/${key.scrapeCreditsTotal} credits`} · {key.rateLimitPerMin}/min · {key.usageCount || 0} calls</div></div>
+                  {key.active ? <button type="button" onClick={() => revokeKey(key.id)} title="Revoke API key" style={{ width: 34, height: 34, flex: '0 0 auto', border: '1px solid #fecdd3', borderRadius: 9, background: '#fff1f2', color: '#be123c', cursor: 'pointer' }}><Trash2 size={14} /></button> : <span style={{ color: '#be123c', fontSize: 10.5, fontWeight: 800 }}>Revoked</span>}
                 </div>
               ))}
             </div>
-          )}
+          </div>
         </div>
-      </div>
+      </section>
     </div>
   );
 }

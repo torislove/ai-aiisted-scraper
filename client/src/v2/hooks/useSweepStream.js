@@ -9,7 +9,7 @@ import { streamUrl, fallbackStreamUrl, getHealth, getScrapeJobs, getScrapeJobSta
  * real-time scrape job events, server health checks, and start/stop controls.
  * Uses stable callback refs to prevent SSE reconnection loops and React infinite updates.
  */
-export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinished } = {}) {
+export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinished, isMaster = false } = {}) {
   const [sseStatus, setSseStatus] = useState('connecting');
   const [reconnectAttempts, setReconnectAttempts] = useState(0);
   const [health, setHealth] = useState(null);
@@ -22,9 +22,11 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
 
   const streamRef = useRef(null);
   const activeSessionIdRef = useRef(getActiveStreamSessionId());
+  const selectedFolderRef = useRef(false);
   const startRequestRef = useRef(null);
   const startPendingRef = useRef(false);
   const stoppingRef = useRef(false);
+  const terminalSessionIdRef = useRef('');
   const mountedRef = useRef(true);
   const lastDoneKeyRef = useRef('');
   const wasConnectedRef = useRef(false);
@@ -37,7 +39,7 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
     if (!sid) return;
     try {
       const list = await getVendors({ session: sid });
-      if (mountedRef.current && Array.isArray(list)) {
+      if (mountedRef.current && String(sid) === activeSessionIdRef.current && Array.isArray(list)) {
         for (const lead of list) callbacksRef.current.onVendorReceived?.(lead, sid);
       }
     } catch (_) {}
@@ -49,6 +51,7 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
     setScanning(false);
     setStopping(false);
     stoppingRef.current = false;
+    terminalSessionIdRef.current = String(payload?.sessionId || activeSessionIdRef.current || '');
     setActivePoint((prev) => (prev ? { ...prev, activeWorkers: [] } : null));
     const doneKey = `${payload?.sessionId || 'active'}:${st}`;
     if (lastDoneKeyRef.current === doneKey) return;
@@ -65,22 +68,36 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
       if (mountedRef.current && data) {
         setHealth(prev => (prev?.status === data?.status ? prev : data));
       }
-      if (mountedRef.current && !activeSessionIdRef.current && !startPendingRef.current) {
+      if (mountedRef.current && !startPendingRef.current) {
         try {
           const jobsRes = await getScrapeJobs();
-          const live = (jobsRes?.jobs || []).find((j) => j.status === 'running' && !j.isMaster);
+          if (!mountedRef.current || startPendingRef.current) return;
+          const running = (jobsRes?.jobs || []).filter((j) => ['running', 'enriching'].includes(String(j.status || '').toLowerCase()) && Boolean(j.isMaster) === Boolean(isMaster));
+          const live = running.find((job) => String(job.sessionId) === activeSessionIdRef.current)
+            || (!activeSessionIdRef.current && !selectedFolderRef.current ? running[0] : null);
           if (live && mountedRef.current) {
+            const attached = activeSessionIdRef.current !== String(live.sessionId);
             activeSessionIdRef.current = String(live.sessionId);
+            terminalSessionIdRef.current = '';
             setActiveStreamSessionId(live.sessionId);
+            setCurrentRun((prev) => String(prev?.sessionId || prev?.runId || '') === String(live.sessionId) ? prev : live);
             setScanning(true);
             setSweepProgress((prev) => ({ ...prev, ...live }));
+            if (attached) streamRef.current?.reconnect();
+          } else if (activeSessionIdRef.current && mountedRef.current) {
+            const selectedId = activeSessionIdRef.current;
+            const saved = await getScrapeJobStatus(selectedId);
+            if (saved?.ok && selectedId === activeSessionIdRef.current && selectedId !== terminalSessionIdRef.current && !startPendingRef.current && ['complete', 'completed', 'target_reached', 'stopped', 'error'].includes(String(saved.status || '').toLowerCase())) {
+              setSweepProgress((prev) => ({ ...prev, ...saved }));
+              finalizeIfTerminal(saved);
+            }
           }
         } catch (_) {}
       }
     } catch {
       if (mountedRef.current) setHealth(null);
     }
-  }, []);
+  }, [isMaster, finalizeIfTerminal]);
 
   // Mount SSE stream strictly once on hook initialization
   useEffect(() => {
@@ -92,14 +109,15 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
         try {
           const v = JSON.parse(e.data);
           const actual = v.vendor || v.place || v;
-          callbacksRef.current.onVendorReceived?.(actual, v.sessionId);
+          const sid = String(v.sessionId || actual?.sessionId || '');
+          if (sid && sid === activeSessionIdRef.current) callbacksRef.current.onVendorReceived?.(actual, sid);
         } catch {}
       });
 
       es.addEventListener('activePoint', (e) => {
         try {
           const pt = JSON.parse(e.data);
-          if (mountedRef.current) {
+          if (mountedRef.current && pt.sessionId && String(pt.sessionId) === activeSessionIdRef.current && terminalSessionIdRef.current !== activeSessionIdRef.current) {
             setActivePoint(pt);
             callbacksRef.current.onActivePoint?.(pt);
           }
@@ -130,6 +148,9 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
         if (!incomingId) return false;
         const activeId = activeSessionIdRef.current;
         if (activeId && activeId !== incomingId) return false;
+        const incomingStatus = String(payload?.status || '').toLowerCase();
+        const isTerminal = ['complete', 'completed', 'target_reached', 'stopped', 'error'].includes(incomingStatus);
+        if (!startPendingRef.current && terminalSessionIdRef.current === incomingId && !isTerminal) return false;
         if (!activeId && !startPendingRef.current) return false;
         activeSessionIdRef.current = incomingId;
         setActiveStreamSessionId(incomingId);
@@ -202,7 +223,7 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
       if (!sid || startPendingRef.current) return;
       try {
         const job = await getScrapeJobStatus(sid);
-        if (cancelled || !mountedRef.current || !job?.ok) return;
+        if (cancelled || !mountedRef.current || !job?.ok || sid !== activeSessionIdRef.current || startPendingRef.current) return;
         setSweepProgress((prev) => ({ ...prev, ...job }));
         if (job.currentZone || (Array.isArray(job.activeWorkers) && job.activeWorkers.length > 0)) {
           const w0 = job.activeWorkers?.[0];
@@ -234,6 +255,7 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
   const startSweep = useCallback(async ({ query, city, country = 'IN', strategy = 'smart', zoneMode = 'all', selectedZones, subcategories, targetLeads = 0, fastSweep = true, sessionName = '', startZoneIndex = 0, locationMeta, sessionId, resumeSessionId, resumeFolderId }) => {
     try {
       lastDoneKeyRef.current = '';
+      terminalSessionIdRef.current = '';
       startPendingRef.current = true;
       setScanning(true);
       setStopping(false);
@@ -335,9 +357,14 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
         activeSessionIdRef.current = String(sessionId);
         setActiveStreamSessionId(sessionId);
       }
-      const result = await stopAllScrapes(sessionId || '');
+      if (!sessionId) throw new Error('This search has not registered yet. Try pausing again shortly.');
+      const result = await stopAllScrapes(sessionId);
       if (result?.ok === false) throw new Error(result.error || 'The server could not stop this sweep.');
-      finalizeIfTerminal({ sessionId: sessionId || result?.sessionId, status: result?.status || 'stopped', serverConfirmed: true });
+      if (String(sessionId) === activeSessionIdRef.current) {
+        const resultStatus = result?.status || 'stopped';
+        setSweepProgress((prev) => ({ ...prev, status: resultStatus }));
+        finalizeIfTerminal({ sessionId, status: resultStatus, serverConfirmed: true });
+      }
       return result;
     } finally {
       stoppingRef.current = false;
@@ -346,14 +373,19 @@ export function useSweepStream({ onVendorReceived, onActivePoint, onSweepFinishe
   }, [currentRun, finalizeIfTerminal]);
 
   const syncFolderProgress = useCallback((patch = {}) => {
-    setScanning(false);
+    selectedFolderRef.current = true;
+    const sessionId = String(patch.sessionId || '');
+    const isRunning = Boolean(sessionId) && ['running', 'enriching'].includes(patch.status);
+    setScanning(isRunning);
     setStopping(false);
     setActivePoint(null);
-    if (patch?.sessionId) {
-      activeSessionIdRef.current = String(patch.sessionId);
-      setActiveStreamSessionId(patch.sessionId);
-    }
-    setSweepProgress((prev) => ({ ...prev, ...patch }));
+    setCurrentRun(isRunning ? patch : null);
+    activeSessionIdRef.current = sessionId;
+    terminalSessionIdRef.current = isRunning ? '' : sessionId;
+    lastDoneKeyRef.current = '';
+    setActiveStreamSessionId(sessionId);
+    setSweepProgress(patch);
+    if (isRunning) streamRef.current?.reconnect();
   }, []);
 
   const syncResumeSession = useCallback((res = {}) => {

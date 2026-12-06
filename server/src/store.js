@@ -1189,51 +1189,51 @@ function getAllVendors(filters = {}) {
 
 function buildCsvForLeads(leads = []) {
   const headers = [
-    'Name', 'Category', 'Subcategory', 'Ward', 'Phone', 'Mobile', 'Mobile Verified', 'WhatsApp', 'Email', 'Email Verified', 'Website',
-    'Photo', 'Logo',
-    'Address', 'Area', 'City', 'State', 'Postal Code', 'Country',
-    'Rating', 'ReviewsCount', 'Quality Score', 'Relevance Score', 'Source Count', 'Sources Found',
-    'Instagram', 'Facebook', 'LinkedIn', 'YouTube', 'MapsLink', 'Source',
-    'Source Platform', 'Platform Link'
+    'Business Name', 'Search Group', 'Business Subcategory', 'Business Category', 'Primary Mobile', 'Mobile Verified',
+    'WhatsApp Link', 'Secondary / STD Phone', 'Email', 'All Emails', 'Website', 'Instagram', 'Facebook', 'LinkedIn', 'YouTube',
+    'Zone / Ward', 'Area', 'Address', 'City', 'State', 'Pincode', 'Country', 'Rating', 'Reviews', 'Google Maps Link',
+    'Scrape Source', 'Search Folder', 'CRM Stage', 'Source Platform', 'Platform Link'
   ];
   const rows = [headers.join(',')];
   for (const l of leads) {
     const escape = sanitizeCsvCell;
     const sourcesList = Array.isArray(l.sources) && l.sources.length ? l.sources : [l.source || 'polyglot'];
+    const primaryMobile = l.mobilePhone || (l.isMobile ? l.phone : '');
+    const secondaryPhone = l.landlinePhone || (l.phone && l.phone !== primaryMobile ? l.phone : '');
+    const emails = Array.isArray(l.emails) && l.emails.length ? l.emails : [l.email].filter(Boolean);
+    const matched = l.matchedSubcategory || l.subcategory || '';
+    const businessSubcategory = matched && String(matched).toLowerCase() !== String(l.query || '').toLowerCase() ? matched : '';
     rows.push([
       escape(l.name),
-      escape(l.category || l.matchedSubcategory || l.subcategory || l.query || 'General Business'),
-      escape(l.matchedSubcategory || l.subcategory || l.category || l.query || ''),
-      escape(l.searchZone || l.zone || l.zoneName || ''),
-      escape(l.phone),
-      escape(l.mobilePhone),
+      escape(l.query),
+      escape(businessSubcategory),
+      escape(l.category || l.primary_type || 'General Business'),
+      escape(primaryMobile),
       escape(l.mobileVerified || (l.isMobile ? 'Yes' : 'No')),
       escape(l.whatsappLink),
-      escape(l.email),
-      escape(l.emailVerified ? 'Yes' : 'No'),
+      escape(secondaryPhone),
+      escape(l.email || emails[0] || ''),
+      escape(emails.join('; ')),
       escape(l.website),
-      escape(l.photo || ''),
-      escape(l.logo || ''),
-      escape(l.address),
+      escape(l.instagram),
+      escape(l.facebook),
+      escape(l.linkedin),
+      escape(l.youtube),
+      escape(l.searchZone || l.zone || l.zoneName || ''),
       escape(l.area || l.locality),
+      escape(l.address),
       escape(l.city),
       escape(l.state),
       escape(l.postalCode || l.pincode),
       escape(l.country),
       escape(l.rating),
       escape(l.reviewsCount),
-      escape(l.qualityScore ?? computeQualityScore(l)),
-      escape(l.relevanceScore ?? computeRelevanceScore(l)),
-      escape(l.sourceCount || sourcesList.length),
-      escape(sourcesList.join(', ')),
-      escape(l.instagram),
-      escape(l.facebook),
-      escape(l.linkedin),
-      escape(l.youtube),
       escape(l.mapsLink || l.googleMapsUrl || (l.placeId
         ? `https://www.google.com/maps/place/?q=place_id:${l.placeId}`
         : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([l.name, l.locality || l.zone, l.city].filter(Boolean).join(', '))}`)),
       escape(sourcesList.join(' | ')),
+      escape(l.sessionId || ''),
+      escape(l.crmStage || 'new'),
       escape('Scraper'),
       escape('https://scraper.co.in')
     ].join(','));

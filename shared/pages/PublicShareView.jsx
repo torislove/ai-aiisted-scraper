@@ -2,14 +2,15 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import {
   Download, Phone, Globe, MapPin, Lock, Search, Contact, FileSpreadsheet,
-  Copy, ExternalLink, LayoutGrid, Table2, Share2, MessageSquare, Check, ShieldCheck
+  ExternalLink, LayoutGrid, Table2, Share2, MessageSquare, Check, ShieldCheck
 } from 'lucide-react';
 import LiquidButton from '../ui/LiquidButton';
-import { API_URL } from '../utils/apiConfig';
+import HeroBrandLockup from '../ui/HeroBrandLockup';
+import { API_URL, getAuthToken } from '../utils/apiConfig';
+import { buildLeadCsv } from '../../client/src/v2/utils/leadSource.js';
 import {
   BRAND_NAME,
   BRAND_URL,
-  buildSheetsImportFormula,
   downloadPortableHtmlSheet,
   launchCsvInGoogleSheets
 } from '../utils/googleSheetsLauncher';
@@ -22,6 +23,7 @@ export default function PublicShareView() {
   const [passcode, setPasscode] = useState('');
   const [exportToken, setExportToken] = useState('');
   const [needsPasscode, setNeedsPasscode] = useState(false);
+  const [needsSignIn, setNeedsSignIn] = useState(false);
   const [share, setShare] = useState(null);
   const [leads, setLeads] = useState([]);
   const [filter, setFilter] = useState('');
@@ -30,8 +32,18 @@ export default function PublicShareView() {
   const [viewMode, setViewMode] = useState(() => (typeof window !== 'undefined' && window.innerWidth < 820 ? 'cards' : 'cards'));
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const [copiedFormula, setCopiedFormula] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+
+  const authHeaders = () => {
+    const headers = new Headers();
+    let token = getAuthToken();
+    try {
+      const raw = localStorage.getItem('scraper.session.v1') || sessionStorage.getItem('scraper.session.v1');
+      token = token || (raw ? JSON.parse(raw)?.token : '');
+    } catch (_) { /* use token helper */ }
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    return headers;
+  };
 
   const loadShare = async (pin = '') => {
     setLoading(true);
@@ -41,10 +53,9 @@ export default function PublicShareView() {
       const url = hasPin
         ? `${API_URL}/public/shares/${encodeURIComponent(lookupKey)}/unlock`
         : `${API_URL}/public/shares/${encodeURIComponent(lookupKey)}`;
-      const res = await fetch(url, hasPin
-        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ passcode: pin }) }
-        : undefined
-      );
+      const headers = authHeaders();
+      if (hasPin) headers.set('Content-Type', 'application/json');
+      const res = await fetch(url, { method: hasPin ? 'POST' : 'GET', headers, credentials: 'include', ...(hasPin ? { body: JSON.stringify({ passcode: pin }) } : {}) });
       const data = await res.json();
       if ((res.status === 401 || res.status === 429) && data?.requiresPasscode) {
         setNeedsPasscode(true);
@@ -52,6 +63,8 @@ export default function PublicShareView() {
         setLoading(false);
         return;
       }
+      if (res.status === 401) setNeedsSignIn(true);
+      else setNeedsSignIn(false);
       if (!res.ok || !data?.ok) throw new Error(data?.error || 'Share link unavailable');
       setNeedsPasscode(false);
       setExportToken(data.exportToken || '');
@@ -105,36 +118,18 @@ export default function PublicShareView() {
     return `${API_URL}/public/shares/${encodeURIComponent(shareToken)}/export?format=${fmt}${et}`;
   };
 
-  const buildLocalCsvText = (rows = []) => {
-    const headers = ['Business Name', 'Category', 'Mobile Phone', 'Landline', 'WhatsApp Link', 'Email', 'Address', 'Zone', 'City', 'Google Maps Link', 'Source Platform', 'Platform Link'];
-    const esc = (v) => `"${String(v ?? '').replace(/\s*\r?\n+\s*/g, ', ').replace(/,\s*,+/g, ',').replace(/\t+/g, ' ').replace(/"/g, '""')}"`;
-    const body = rows.map((l) => [
-      esc(l.name),
-      esc(l.category || l.subcategory),
-      esc(l.mobilePhone || l.phone),
-      esc(l.landlinePhone),
-      esc(l.whatsappLink),
-      esc(l.email),
-      esc(l.address),
-      esc(l.zone || l.locality),
-      esc(l.city),
-      esc(l.mapsLink),
-      esc(BRAND_NAME),
-      esc(share?.contactsUrl || BRAND_URL)
-    ].join(','));
-    return [headers.join(','), ...body].join('\r\n');
-  };
+  const buildLocalCsvText = (rows = []) => buildLeadCsv(rows, {
+    query: share?.query || '', city: share?.city || '', country: share?.country || ''
+  });
 
   const handleOpenGoogleSheets = () => {
     if (!leads.length) return;
     const win = window.open('about:blank', '_blank');
     const csvText = buildLocalCsvText(leads);
-    const fullCsvUrl = exportUrl('csv');
     void launchCsvInGoogleSheets({
       csvText,
       title: share?.title || `${BRAND_NAME} Contacts`,
       shareUrl: share?.contactsUrl || (typeof window !== 'undefined' ? window.location.href : ''),
-      publicCsvUrl: fullCsvUrl,
       targetWindow: win
     });
   };
@@ -148,12 +143,28 @@ export default function PublicShareView() {
     }
   }, [loading, needsPasscode, leads.length, location.search]);
 
-  const importFormula = share?.allowCsv ? buildSheetsImportFormula(exportUrl('csv')) : '';
   const publicUrl = share?.contactsUrl || (typeof window !== 'undefined' ? window.location.href : '');
   const copyPageLink = () => {
     navigator.clipboard?.writeText(publicUrl);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
+  };
+
+  const downloadProtectedExport = async (format) => {
+    try {
+      const res = await fetch(exportUrl(format), { headers: authHeaders(), credentials: 'include' });
+      if (res.status === 401) {
+        window.location.href = `/login?next=${encodeURIComponent(`${location.pathname}${location.search}`)}`;
+        return;
+      }
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Export is unavailable.');
+      const blob = await res.blob();
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `${share?.title || 'contacts'}.${format === 'vcf' ? 'vcf' : 'csv'}`;
+      link.click();
+      URL.revokeObjectURL(link.href);
+    } catch (err) { setError(err.message || 'Export failed.'); }
   };
 
   return (
@@ -162,9 +173,7 @@ export default function PublicShareView() {
         <div style={{ maxWidth: 1280, margin: '0 auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
             <Link to="/contacts" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, textDecoration: 'none', color: '#0b1220' }} title="Browse all published lists">
-              <span style={{ width: 30, height: 30, borderRadius: 9, background: 'linear-gradient(135deg, #d97706, #b45309)', color: '#ffffff', fontWeight: 900, fontSize: 14, display: 'grid', placeItems: 'center', flexShrink: 0 }}>
-                S
-              </span>
+              <HeroBrandLockup iconOnly />
               <span style={{ fontSize: 13.5, fontWeight: 850 }}>contacts.scraper.co.in</span>
             </Link>
             {share?.publisherName && (
@@ -184,13 +193,13 @@ export default function PublicShareView() {
                 <FileSpreadsheet size={14} /> Open in Google Sheets
               </button>
               {share.allowCsv && (
-                <a
-                  href={exportUrl('csv')}
-                  onClick={() => setTimeout(() => { handleOpenGoogleSheets(); }, 120)}
+                <button
+                  type="button"
+                  onClick={() => downloadProtectedExport('csv')}
                   style={{ height: 36, padding: '0 11px', borderRadius: 9, border: '1px solid #0b1220', background: '#0b1220', color: '#ffffff', fontSize: 12, fontWeight: 700, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 5 }}
                 >
                   <Download size={13} /> CSV
-                </a>
+                </button>
               )}
               <button
                 type="button"
@@ -201,9 +210,9 @@ export default function PublicShareView() {
                 <ExternalLink size={13} /> HTML Sheet
               </button>
               {share.allowVcf && (
-                <a href={exportUrl('vcf')} style={{ height: 36, padding: '0 11px', borderRadius: 9, border: '1px solid #cbd5e1', background: '#ffffff', color: '#0b1220', fontSize: 12, fontWeight: 700, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <button type="button" onClick={() => downloadProtectedExport('vcf')} style={{ height: 36, padding: '0 11px', borderRadius: 9, border: '1px solid #cbd5e1', background: '#ffffff', color: '#0b1220', fontSize: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                   <Contact size={13} /> Save Contacts
-                </a>
+                </button>
               )}
               <button
                 type="button"
@@ -240,7 +249,10 @@ export default function PublicShareView() {
         ) : loading ? (
           <div style={{ padding: 54, textAlign: 'center', color: '#64748b', fontSize: 14 }}>Loading verified business directory…</div>
         ) : error ? (
-          <div style={{ padding: 48, textAlign: 'center', color: '#be123c', fontWeight: 700, fontSize: 15 }}>{error}</div>
+          <div style={{ padding: 48, textAlign: 'center', color: '#be123c', fontWeight: 700, fontSize: 15 }}>
+            {error}
+            {needsSignIn && <div style={{ marginTop: 14 }}><a href={`/login?next=${encodeURIComponent(`${location.pathname}${location.search}`)}`} style={{ display: 'inline-flex', padding: '9px 16px', borderRadius: 9, background: '#0f172a', color: '#fff', textDecoration: 'none', fontSize: 12 }}>Sign in with an invited email</a></div>}
+          </div>
         ) : (
           <>
             <section style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 16, padding: '18px 20px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 14 }}>
@@ -327,15 +339,6 @@ export default function PublicShareView() {
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                {importFormula && (
-                  <button
-                    type="button"
-                    onClick={() => { navigator.clipboard?.writeText(importFormula); setCopiedFormula(true); }}
-                    style={{ height: 30, padding: '0 10px', borderRadius: 8, border: '1px solid #a7f3d0', background: '#ecfdf5', color: '#047857', fontSize: 11, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                  >
-                    <Copy size={11} /> {copiedFormula ? 'Formula Copied!' : '=IMPORTDATA'}
-                  </button>
-                )}
                 <div style={{ display: 'inline-flex', padding: 2, borderRadius: 9, background: '#f1f5f9', border: '1px solid #e2e8f0' }}>
                   <button type="button" onClick={() => setViewMode('cards')} style={{ height: 28, padding: '0 9px', borderRadius: 7, border: 'none', background: viewMode === 'cards' ? '#ffffff' : 'transparent', color: '#0b1220', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                     <LayoutGrid size={12} /> Cards

@@ -31,7 +31,8 @@ export default function LiquidButton({
   className = '',
   style = {},
   title,
-  ariaLabel
+  ariaLabel,
+  guideTarget
 }) {
   const px = SIZES[size] || SIZES.md;
   const iconPx = ICON_SIZE[size] || ICON_SIZE.md;
@@ -41,6 +42,7 @@ export default function LiquidButton({
       type={type}
       title={title}
       aria-label={ariaLabel}
+      data-guide-target={guideTarget}
       onClick={disabled ? undefined : onClick}
       disabled={disabled}
       className={`lp-btn lp-btn--${variant} lp-btn--${size} ${pulse ? 'lp-btn--pulse' : ''} ${className}`}

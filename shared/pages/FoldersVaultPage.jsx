@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
   Folder, Download, Play, Trash2, Search, RefreshCw, Eye, X,
@@ -8,7 +8,6 @@ import {
 import { useScrapedFolders } from '../folders/useScrapedFolders';
 import SingleScreenShell from '../ui/SingleScreenShell';
 import LiquidButton from '../ui/LiquidButton';
-import { workspaceRequest } from '../utils/workspaceApi';
 import { BRAND_NAME, BRAND_URL, downloadPortableHtmlSheet } from '../utils/googleSheetsLauncher';
 import { openPublishContactsModal } from '../ui/PublishContactsModal';
 
@@ -17,11 +16,12 @@ export default function FoldersVaultPage() {
   const {
     folders,
     loading,
+    loadError,
     refreshFolders,
     loadFolderScope,
     exportFolderCsv,
     deleteFolder
-  } = useScrapedFolders();
+  } = useScrapedFolders({ watchRuns: true });
 
   const [search, setSearch] = useState('');
   const [previewFolder, setPreviewFolder] = useState(null);
@@ -83,34 +83,6 @@ export default function FoldersVaultPage() {
     });
   };
 
-  const handlePushFolderCrm = async (folder) => {
-    const tId = toast.loading('Pushing folder to CRM...');
-    try {
-      const [conns, scope] = await Promise.all([
-        workspaceRequest('/crm/connections'),
-        loadFolderScope(folder.id)
-      ]);
-      const active = (conns?.connections || []).find((c) => c.enabled !== false);
-      const leads = scope?.leads || [];
-      if (!active) {
-        toast('Configure a CRM connector first — opening CRM Sync', { id: tId });
-        navigate('/crm');
-        return;
-      }
-      if (!leads.length) {
-        toast.error('Folder has no leads to push.', { id: tId });
-        return;
-      }
-      const res = await workspaceRequest('/crm/push', {
-        method: 'POST',
-        body: JSON.stringify({ connectionId: active.id, leads })
-      });
-      toast.success(`Synced ${res?.pushed ?? leads.length} leads to ${active.name || active.provider}.`, { id: tId });
-    } catch (e) {
-      toast.error(e?.message || 'CRM sync failed.', { id: tId });
-    }
-  };
-
   const headerRight = (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
       <div style={{ position: 'relative', width: 220 }}>
@@ -154,9 +126,11 @@ export default function FoldersVaultPage() {
       subtitle="Export CSV, Share Link, or Sync CRM"
       headerRight={headerRight}
     >
-      <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: previewFolder ? 'minmax(0, 1.15fr) minmax(320px, 0.85fr)' : 'minmax(0, 1fr)', gap: 14 }}>
+      <div className={previewFolder ? 'scraper-folders-layout has-preview' : 'scraper-folders-layout'}>
         <div style={{ minHeight: 0, overflowY: 'auto', paddingRight: 2 }}>
-          {loading && folders.length === 0 ? (
+          {loadError && folders.length === 0 ? (
+            <div role="alert"><p>{loadError}</p><LiquidButton onClick={refreshFolders}>Try again</LiquidButton></div>
+          ) : loading && folders.length === 0 ? (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', gap: 10 }}>
               <div style={{ width: 32, height: 32, borderRadius: '50%', border: '3px solid #cbd5e1', borderTopColor: '#059669', animation: 'v2-spin 0.8s linear infinite' }} />
               <span style={{ fontSize: 13, fontWeight: 600, color: '#64748b' }}>Loading folders...</span>
@@ -168,20 +142,23 @@ export default function FoldersVaultPage() {
                 {search ? 'No matching folders found' : 'No Scraped Folders Yet'}
               </h3>
               <p style={{ fontSize: 12.5, color: '#64748b', margin: '0 0 16px' }}>
-                {search ? 'Try clearing your search filter.' : 'Run a search in the Lead Cockpit to auto-save enriched folders.'}
+                {search ? 'Try clearing your search filter.' : 'Start a search to save results here automatically.'}
               </p>
-              <LiquidButton variant="gold" onClick={() => navigate('/command')} style={{ height: 36, padding: '0 18px', fontSize: 12.5, borderRadius: 9 }}>
-                Open Lead Cockpit
+              <LiquidButton variant="gold" onClick={() => search ? setSearch('') : navigate('/')} style={{ height: 36, padding: '0 18px', fontSize: 12.5, borderRadius: 9 }}>
+                {search ? 'Clear filter' : 'New Search'}
               </LiquidButton>
             </div>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(310px, 1fr))', gap: 12 }}>
+            <div className="scraper-folder-grid">
               {filteredFolders.map((f) => {
                 const leadCount = Number(f.leadCount ?? f.totalLeads ?? f.count ?? 0);
                 const phoneCount = Number(f.phoneCount ?? f.mobileCount ?? 0);
                 const title = f.title || f.name || `${f.query || 'Scrape'} · ${f.location || ''}`;
                 const dateStr = f.createdAt ? new Date(f.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
                 const isSelected = previewFolder?.id === f.id;
+                const status = String(f.status || '').toLowerCase();
+                const statusLabel = { running: 'Running', enriching: 'Enriching', complete: 'Complete', completed: 'Complete', stopped: 'Paused', error: 'Interrupted', target_reached: 'Target reached' }[status] || 'Saved';
+                const canResume = ['stopped', 'error'].includes(status) && f.stopReason !== 'target_reached';
                 return (
                   <article
                     key={f.id}
@@ -199,9 +176,9 @@ export default function FoldersVaultPage() {
                   >
                     <div>
                       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
-                        <div
-                          onClick={() => navigate(`/command?folderId=${encodeURIComponent(f.id)}&country=${encodeURIComponent(f.country || 'IN')}`)}
-                          title="Open mission in Cockpit"
+                        <Link
+                          to={`/command?folderId=${encodeURIComponent(f.id)}&country=${encodeURIComponent(f.country || 'IN')}`}
+                          title="Open saved results"
                           style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', minWidth: 0 }}
                         >
                           <div style={{ width: 30, height: 30, borderRadius: 8, background: '#fffbeb', border: '1px solid #fde68a', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#b45309', flexShrink: 0 }}>
@@ -211,13 +188,14 @@ export default function FoldersVaultPage() {
                             <h3 style={{ fontSize: 13.5, fontWeight: 750, margin: 0, color: '#0b1220', wordBreak: 'break-word' }}>{title}</h3>
                             {dateStr && <span style={{ fontSize: 11, color: '#64748b' }}>{dateStr}</span>}
                           </div>
-                        </div>
+                        </Link>
                         <span style={{ padding: '2px 7px', borderRadius: 6, fontSize: 11, fontWeight: 700, background: leadCount > 0 ? '#ecfdf5' : '#f1f5f9', color: leadCount > 0 ? '#047857' : '#475569', flexShrink: 0 }}>
                           {leadCount.toLocaleString()} leads
                         </span>
                       </div>
 
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 8 }}>
+                        <span style={{ fontSize: 11, color: '#334155', fontWeight: 700 }}>{statusLabel}{Number(f.totalZones) > 0 ? ` · ${Number(f.completedZones || 0)}/${f.totalZones} zones` : ''}</span>
                         {f.country && (
                           <span style={{ fontSize: 10.5, padding: '2px 6px', background: '#f0f9ff', color: '#0369a1', borderRadius: 5, fontWeight: 700 }}>
                             {f.country.toUpperCase()}
@@ -254,18 +232,18 @@ export default function FoldersVaultPage() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => handlePushFolderCrm(f)}
-                          title="Push folder leads to connected CRM"
+                          onClick={() => navigate(`/crm/send?folderId=${encodeURIComponent(f.id)}`)}
+                          title="Review this folder and choose a CRM destination"
                           style={{ height: 28, padding: '0 8px', fontSize: 11, fontWeight: 700, borderRadius: 7, border: '1px solid #cbd5e1', background: '#f8fafc', color: '#0f172a', display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}
                         >
-                          <Plug size={11} /> CRM
+                          <Plug size={11} /> Send to CRM
                         </button>
                       </div>
 
                       <div style={{ display: 'flex', gap: 5 }}>
-                        <LiquidButton size="sm" variant="gold" icon={Play} onClick={() => navigate(`/command?resumeFolder=${f.id}`)} style={{ height: 28, padding: '0 9px', fontSize: 11, borderRadius: 7 }}>
-                          Resume
-                        </LiquidButton>
+                        {canResume && <LiquidButton size="sm" variant="gold" icon={Play} onClick={() => navigate(`/command?folderId=${encodeURIComponent(f.id)}`)} style={{ height: 28, padding: '0 9px', fontSize: 11, borderRadius: 7 }}>
+                          Open to resume
+                        </LiquidButton>}
                         <button
                           type="button"
                           onClick={() => handleDelete(f.id)}

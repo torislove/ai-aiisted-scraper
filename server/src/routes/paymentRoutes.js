@@ -211,6 +211,12 @@ function registerPaymentRoutes(app, { requireAuth } = {}) {
     if (!order || order.user_id !== req.user.id) {
       return res.status(404).json({ ok: false, error: 'Payment order not found for this account.' });
     }
+    if (order.status === 'paid') {
+      return res.json({ ok: true, verified: true, alreadyActive: true, user: auth.getUserById(order.user_id) });
+    }
+    if (order.status !== 'created') {
+      return res.status(409).json({ ok: false, error: 'This payment order is no longer available for verification.' });
+    }
     const updated = activatePaidPlanForUser(order.user_id, order.plan_id, order.order_id, razorpay_payment_id);
     return res.json({ ok: true, verified: true, user: updated });
   });
@@ -285,10 +291,10 @@ function registerPaymentRoutes(app, { requireAuth } = {}) {
     if (ev.type === 'checkout.session.completed') {
       const sess = ev.data?.object || {};
       const order = sess.id ? db.prepare('SELECT * FROM payment_orders WHERE order_id=?').get(String(sess.id)) : null;
-      const userId = order?.user_id || sess.metadata?.userId;
-      const planId = order?.plan_id || sess.metadata?.planId;
-      if (userId && planId && order?.status !== 'paid') {
-        activatePaidPlanForUser(userId, planId, sess.id, sess.payment_intent || '');
+      const paid = sess.payment_status === 'paid' ||
+        (Number(order?.amount_minor) === 0 && sess.payment_status === 'no_payment_required');
+      if (order && paid && order.status === 'created') {
+        activatePaidPlanForUser(order.user_id, order.plan_id, sess.id, sess.payment_intent || '');
       }
     }
     return res.json({ ok: true });
