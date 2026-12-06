@@ -148,7 +148,7 @@ test('Orchestrator O(1) counters, dynamic semaphores, Master SSE parity, and mul
 
   const leadSourceSrc = fs.readFileSync(path.join(__dirname, '..', 'client', 'src', 'v2', 'utils', 'leadSource.js'), 'utf8');
   assert.ok(leadSourceSrc.includes('linkedin:') && leadSourceSrc.includes('youtube:') && leadSourceSrc.includes('nppes:'));
-  assert.ok(leadSourceSrc.includes('lead.category || lead.matchedSubcategory || lead.subcategory || lead.query'));
+  assert.ok(leadSourceSrc.includes('getLeadDisplayTaxonomy(lead, query, country || lead.country)'), 'lead labels should use the shared country-aware display taxonomy');
 });
 
 test('Premature completion guard and false-complete Ahmedabad folder self-heal on Resume', () => {
