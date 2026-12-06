@@ -40,10 +40,14 @@ async function run() {
   assert(lines[1].includes('Scraper') && lines[1].includes('https://scraper.co.in'), 'CSV row must include Scraper & link');
   assert(lines[1].includes('Shop 4, Brodipet Main Rd, Guntur'), 'Address newlines must flatten cleanly');
 
-  // 2. Verify Share URLs include auto Google Sheets URL + CORS=* public CSV export for IMPORTDATA
+  // 2. Verify invite-only share URLs and an authenticated CSV export for Google Sheets.
   const app = express();
   app.use(express.json());
-  registerShareRoutes(app);
+  app.use((req, _res, next) => {
+    req.user = { id: 'sheets_viewer', email: 'sheets-viewer@test.local' };
+    next();
+  });
+  registerShareRoutes(app, { requireAuth: (_req, _res, next) => next() });
   registerGoogleSheetsRoutes(app);
 
   const server = http.createServer(app);
@@ -58,6 +62,7 @@ async function run() {
       query: 'jewellery',
       city: 'Guntur',
       country: 'IN',
+      recipientEmails: ['sheets-viewer@test.local'],
       leads: [
         { id: 'lead_gs_1', name: 'Test Jewellers', mobilePhone: '+91 99890 11122', city: 'Guntur', address: 'Line 1\nLine 2' }
       ]
@@ -69,7 +74,7 @@ async function run() {
 
     const csvRes = await requestJson(baseUrl, 'GET', `/api/public/shares/${encodeURIComponent(share.token)}/export?format=csv`);
     assert.strictEqual(csvRes.status, 200);
-    assert.strictEqual(csvRes.headers.get('access-control-allow-origin'), '*', 'Public CSV export must expose CORS * for Google IMPORTDATA');
+    assert.notStrictEqual(csvRes.headers.get('access-control-allow-origin'), '*', 'Private invited exports must not expose wildcard CORS');
     assert(csvRes.text.includes('Scraper') && csvRes.text.includes('https://scraper.co.in'));
 
     const sheetsRes = await requestJson(baseUrl, 'POST', '/api/google-sheets/create', {
