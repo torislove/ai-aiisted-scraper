@@ -359,7 +359,10 @@ app.post('/api/auth/login', authRateLimiter, (req, res) => {
 
 app.post('/api/auth/register', authRateLimiter, (req, res) => {
   try {
-    const { name, email, password, phone, phoneNumber, company, remember, deviceId, systemSig } = req.body || {};
+    const {
+      name, email, password, phone, phoneNumber, company, remember,
+      deviceId, systemSig, acceptedTerms, termsVersion
+    } = req.body || {};
     const deviceMeta = {
       deviceId: req.headers['x-device-id'] || deviceId,
       systemSig: req.headers['x-system-sig'] || systemSig,
@@ -367,7 +370,17 @@ app.post('/api/auth/register', authRateLimiter, (req, res) => {
       ip: req.ip,
       userAgent: req.headers['user-agent']
     };
-    const result = auth.register({ name, email, password, phone: phone || phoneNumber, company, remember, plan: 'starter' }, { deviceMeta });
+    const result = auth.register({
+      name,
+      email,
+      password,
+      phone: phone || phoneNumber,
+      company,
+      remember,
+      plan: 'starter',
+      acceptedTerms,
+      termsVersion
+    }, { deviceMeta });
     setSessionCookie(res, req, result.token);
     res.json(result);
   } catch (err) {

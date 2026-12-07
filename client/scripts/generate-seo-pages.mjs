@@ -142,6 +142,85 @@ const corePlatformPages = [
       <h1>Open Lead CSV Files Directly in Google Sheets</h1>
       <p>Upload or auto-open any exported Scraper CSV file in our interactive Sheet Viewer, export Excel (.xls), or copy clean tab-separated rows into Google Sheets in one click.</p>
     </main>${pageCss}`
+  },
+  {
+    urlPath: '/terms',
+    priority: '0.6',
+    title: 'Terms of Service (India DPDP, IT Act, US CFAA, UK GDPR, AU, UAE) | Scraper',
+    description: 'Binding B2B Terms of Service for Scraper: neutral public open-web Data Processor terms, 5-country statutory compliance, indemnification, and liability cap.',
+    content: `<main id="seo-page" class="seo-static-page">
+      <nav aria-label="Breadcrumb"><a href="/">Scraper</a> / Terms of Service</nav>
+      <h1>Scraper Terms of Service &amp; 5-Country Compliance</h1>
+      <p>Binding B2B terms governing public open-web commercial indexing across India (DPDP Act 2023, IT Act 2000, TRAI TCCCPR 2018), United States (CFAA, DMCA, CCPA, TCPA/CAN-SPAM), United Kingdom (UK GDPR, PECR), Australia (Privacy Act, Spam Act), and UAE (PDPL, TDRA).</p>
+      <p><a href="/privacy">Privacy Policy</a> · <a href="/acceptable-use">Acceptable Use</a> · <a href="/dpa">DPA</a> · <a href="/refund-policy">Refund Policy</a> · <a href="/opt-out">Opt-Out &amp; DMCA</a> · <a href="/contact">Contact Us</a></p>
+    </main>${pageCss}`
+  },
+  {
+    urlPath: '/privacy',
+    priority: '0.6',
+    title: 'Privacy Policy (India DPDP Act 2023, CCPA, UK GDPR, AU APPs, UAE PDPL) | Scraper',
+    description: 'Zero-SPDI Privacy Policy for Scraper across India, US, UK, Australia & UAE: publicly made-available commercial business data, Grievance Officer, and 48-hour delisting.',
+    content: `<main id="seo-page" class="seo-static-page">
+      <nav aria-label="Breadcrumb"><a href="/">Scraper</a> / Privacy Policy</nav>
+      <h1>Scraper Privacy Policy &amp; Public Data Architecture</h1>
+      <p>Scraper processes subscriber account metadata and publicly available commercial business listings under India DPDP Act Section 3(c)(ii), UK/EU GDPR Article 6(1)(f), CCPA/CPRA, Australian APPs, and UAE PDPL. Zero sensitive personal data (SPDI) collected.</p>
+      <p><a href="/opt-out">48-Hour Opt-Out &amp; Delisting</a> · <a href="/dpa">Data Processing Addendum</a> · <a href="/contact">Contact Grievance Officer</a></p>
+    </main>${pageCss}`
+  },
+  {
+    urlPath: '/acceptable-use',
+    priority: '0.55',
+    title: 'Acceptable Use & 5-Country Anti-Spam Rules (TRAI DND, TCPA, PECR, DNCR) | Scraper',
+    description: 'Zero-tolerance technical red lines and mandatory 5-country outreach & DND compliance rules for Scraper users.',
+    content: `<main id="seo-page" class="seo-static-page">
+      <nav aria-label="Breadcrumb"><a href="/">Scraper</a> / Acceptable Use</nav>
+      <h1>Acceptable Use, Anti-Spam &amp; Telemarketing Policy</h1>
+      <p>No private/authenticated scraping, no sensitive personal data, no DDoS, and mandatory compliance with India TRAI DND/DLT, US TCPA/CAN-SPAM, UK PECR/TPS/CTPS, Australia Spam Act/DNCR, and UAE TDRA/DNCR.</p>
+    </main>${pageCss}`
+  },
+  {
+    urlPath: '/dpa',
+    priority: '0.55',
+    title: 'Data Processing Addendum (India DPDP, UK/EU GDPR Art. 28, CCPA, UAE PDPL) | Scraper',
+    description: 'Standard B2B Data Fiduciary / Controller and Data Processor terms for Scraper workspaces, API keys, and CRM integrations.',
+    content: `<main id="seo-page" class="seo-static-page">
+      <nav aria-label="Breadcrumb"><a href="/">Scraper</a> / Data Processing Addendum</nav>
+      <h1>Scraper Data Processing Addendum (DPA)</h1>
+      <p>Defines strict Data Fiduciary/Controller and Data Processor boundaries across India, US, UK, Australia, and UAE.</p>
+    </main>${pageCss}`
+  },
+  {
+    urlPath: '/refund-policy',
+    priority: '0.6',
+    title: 'Refund, Cancellation & Billing Policy (Razorpay & Stripe) | Scraper',
+    description: 'Free Starter trial, anytime subscription cancellation, and 7-day refund eligibility for Razorpay (India) and Stripe (US, UK, AU, UAE).',
+    content: `<main id="seo-page" class="seo-static-page">
+      <nav aria-label="Breadcrumb"><a href="/">Scraper</a> / Refund Policy</nav>
+      <h1>Refund, Cancellation &amp; Billing Policy</h1>
+      <p>Evaluate free with 5 Client + 1 Master scrapes before upgrading. Cancel anytime before renewal; duplicate charges or verified activation failures refunded within 5–7 business days via Razorpay or Stripe.</p>
+    </main>${pageCss}`
+  },
+  {
+    urlPath: '/opt-out',
+    priority: '0.6',
+    title: 'Data Removal, Opt-Out & DMCA Takedown (48-Hour SLA) | Scraper',
+    description: 'Request 48-hour removal/delisting of public business contact details or submit a DMCA / India IT Act Section 79 takedown notice.',
+    content: `<main id="seo-page" class="seo-static-page">
+      <nav aria-label="Breadcrumb"><a href="/">Scraper</a> / Opt-Out &amp; DMCA</nav>
+      <h1>Opt-Out, Business Delisting &amp; DMCA Takedown</h1>
+      <p>Email privacy@scraper.co.in or dmca@scraper.co.in for 48-hour delisting and statutory takedown compliance.</p>
+    </main>${pageCss}`
+  },
+  {
+    urlPath: '/contact',
+    priority: '0.65',
+    title: 'Contact Us, Billing Support & India Grievance Officer | Scraper',
+    description: 'Reach Scraper technical support, Razorpay/Stripe billing desk, India IT Rules & DPDP Grievance Officer, and 48-hour Opt-Out / DMCA team.',
+    content: `<main id="seo-page" class="seo-static-page">
+      <nav aria-label="Breadcrumb"><a href="/">Scraper</a> / Contact Us</nav>
+      <h1>Contact Scraper &amp; Grievance Officer</h1>
+      <p>Support: support@scraper.co.in · Billing: billing@scraper.co.in · Privacy &amp; Grievance Officer: privacy@scraper.co.in · Legal &amp; DMCA: legal@scraper.co.in / dmca@scraper.co.in · Hyderabad, Telangana, India.</p>
+    </main>${pageCss}`
   }
 ];
 

@@ -193,10 +193,10 @@ export async function fetchAuthConfig() {
   return request('/auth/config');
 }
 
-export async function loginWithFirebaseIdToken(idToken, { name = '', company = '', plan = 'sovereign', remember = true } = {}) {
+export async function loginWithFirebaseIdToken(idToken, { name = '', company = '', plan = 'sovereign', remember = true, acceptedTerms = false, termsVersion = '' } = {}) {
   const result = await request('/auth/firebase', {
     method: 'POST',
-    body: JSON.stringify({ idToken, name, company, plan, remember })
+    body: JSON.stringify({ idToken, name, company, plan, remember, acceptedTerms, termsVersion })
   });
   return setSession(
     { token: result.token, expiresAt: result.expiresAt, user: result.user },
@@ -204,22 +204,24 @@ export async function loginWithFirebaseIdToken(idToken, { name = '', company = '
   );
 }
 
-export async function loginWithFirebaseGoogle({ remember = true } = {}) {
+export async function loginWithFirebaseGoogle({ remember = true, acceptedTerms = false, termsVersion = '' } = {}) {
   try {
     const { user, idToken } = await signInWithGooglePopup();
     return await loginWithFirebaseIdToken(idToken, {
       name: user?.displayName || '',
-      remember
+      remember,
+      acceptedTerms,
+      termsVersion
     });
   } catch (err) {
     throw new Error(mapFirebaseError(err, 'Google sign-in failed.'), { cause: err });
   }
 }
 
-export async function registerWithPassword({ name, email, password, company = '', plan = 'starter', remember = true }) {
+export async function registerWithPassword({ name, email, password, company = '', plan = 'starter', remember = true, acceptedTerms = false, termsVersion = '' }) {
   try {
     const { idToken } = await signUpWithEmail({ name, email, password });
-    return await loginWithFirebaseIdToken(idToken, { name, company, plan, remember });
+    return await loginWithFirebaseIdToken(idToken, { name, company, plan, remember, acceptedTerms, termsVersion });
   } catch (fbErr) {
     const code = String(fbErr?.code || '');
     const canFallbackLocal =
@@ -233,7 +235,7 @@ export async function registerWithPassword({ name, email, password, company = ''
   }
   const result = await request('/auth/register', {
     method: 'POST',
-    body: JSON.stringify({ name, email, password, company, plan, remember })
+    body: JSON.stringify({ name, email, password, company, plan, remember, acceptedTerms, termsVersion })
   });
   return setSession(
     { token: result.token, expiresAt: result.expiresAt, user: result.user },
@@ -241,14 +243,16 @@ export async function registerWithPassword({ name, email, password, company = ''
   );
 }
 
-export async function loginWithPassword(email, password, { remember = true } = {}) {
+export async function loginWithPassword(email, password, { remember = true, acceptedTerms = false, termsVersion = '' } = {}) {
   const cleanIdentifier = String(email || '').trim();
   if (cleanIdentifier.includes('@')) {
     try {
       const { user, idToken } = await signInWithEmail(cleanIdentifier, password);
       return await loginWithFirebaseIdToken(idToken, {
         name: user?.displayName || '',
-        remember
+        remember,
+        acceptedTerms,
+        termsVersion
       });
     } catch (fbErr) {
       const code = String(fbErr?.code || '');
@@ -267,7 +271,7 @@ export async function loginWithPassword(email, password, { remember = true } = {
 
   const result = await request('/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ email: cleanIdentifier, username: cleanIdentifier, password, remember })
+    body: JSON.stringify({ email: cleanIdentifier, username: cleanIdentifier, password, remember, acceptedTerms, termsVersion })
   });
   return setSession(
     { token: result.token, expiresAt: result.expiresAt, user: result.user },
@@ -275,10 +279,10 @@ export async function loginWithPassword(email, password, { remember = true } = {
   );
 }
 
-export async function loginWithGoogle(credential, { remember = true } = {}) {
+export async function loginWithGoogle(credential, { remember = true, acceptedTerms = false, termsVersion = '' } = {}) {
   const result = await request('/auth/google', {
     method: 'POST',
-    body: JSON.stringify({ credential })
+    body: JSON.stringify({ credential, acceptedTerms, termsVersion })
   });
   return setSession(
     { token: result.token, expiresAt: result.expiresAt, user: result.user },

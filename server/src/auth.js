@@ -192,12 +192,23 @@ function verifyToken(token) {
 
 function sanitizeUser(user) {
   if (!user) return null;
-  const { passwordHash, salt, searchReservations, ...safe } = user;
+  const { passwordHash, salt, searchReservations, termsAcceptedIp, termsAcceptedUa, ...safe } = user;
   const isPrivilegedOrPaid = safe.role === 'admin' || safe.role === 'superadmin' || (safe.plan && safe.plan !== 'starter');
   return {
     ...safe,
     planSelected: Boolean(isPrivilegedOrPaid || safe.planSelected === true)
   };
+}
+
+const DEFAULT_LEGAL_VERSION = '2026-12';
+
+function applyTermsConsent(user, { acceptedTerms, termsVersion, deviceMeta } = {}) {
+  if (!user || acceptedTerms !== true) return;
+  const cleanVersion = String(termsVersion || DEFAULT_LEGAL_VERSION).trim().slice(0, 32) || DEFAULT_LEGAL_VERSION;
+  user.termsAcceptedVersion = cleanVersion;
+  user.termsAcceptedAt = new Date().toISOString();
+  if (deviceMeta?.ip) user.termsAcceptedIp = String(deviceMeta.ip).slice(0, 64);
+  if (deviceMeta?.userAgent) user.termsAcceptedUa = String(deviceMeta.userAgent).slice(0, 240);
 }
 
 function saveUsersToDisk() {
@@ -344,9 +355,12 @@ function enforceDeviceTrialOnUser(user, deviceMeta) {
   }
 }
 
-function login({ email, username, password, remember = true }, options = {}) {
+function login({ email, username, password, remember = true, acceptedTerms, termsVersion }, options = {}) {
   const idStr = String(email || username || '').toLowerCase().trim();
   if (!idStr || !password) throw new Error('Email and password are required');
+  if (acceptedTerms === false) {
+    throw new Error('You must accept the Terms of Service and Privacy Policy to sign in.');
+  }
   const user = Array.from(users.values()).find(
     u => u.email.toLowerCase() === idStr || (u.username && u.username.toLowerCase() === idStr)
   );
@@ -354,6 +368,7 @@ function login({ email, username, password, remember = true }, options = {}) {
     throw new Error('Invalid email or password');
   }
   enforceDeviceTrialOnUser(user, options.deviceMeta);
+  applyTermsConsent(user, { acceptedTerms, termsVersion, deviceMeta: options.deviceMeta });
   const durationMs = remember ? 30 * 86400000 : 7 * 86400000;
   const tokenData = generateToken({ uid: user.id, email: user.email, role: user.role, tv: user.tokenVersion || 1 }, durationMs);
   user.lastLogin = new Date().toISOString();
@@ -378,7 +393,10 @@ function normalizePlanChoice(plan, allowElevated = false) {
   ].includes(mapped) ? mapped : 'starter';
 }
 
-function register({ name, email, password, phone = '', company = '', plan = 'starter', remember = true }, options = {}) {
+function register({ name, email, password, phone = '', company = '', plan = 'starter', remember = true, acceptedTerms, termsVersion }, options = {}) {
+  if (acceptedTerms === false) {
+    throw new Error('You must accept the Terms of Service, Privacy Policy, Acceptable Use Policy, Refund Policy, and DPA to create an account.');
+  }
   const cleanEmail = String(email || '').toLowerCase().trim();
   if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
     throw new Error('Valid email address is required');
@@ -423,6 +441,7 @@ function register({ name, email, password, phone = '', company = '', plan = 'sta
     company: String(company || '').trim().slice(0, 120),
     createdAt: new Date().toISOString()
   };
+  applyTermsConsent(newUser, { acceptedTerms, termsVersion, deviceMeta: options.deviceMeta });
   users.set(newUser.id, newUser);
   saveUsersToDisk();
   const durationMs = remember ? 30 * 86400000 : 7 * 86400000;
@@ -526,7 +545,10 @@ function isFounderAdminEmail(email) {
   return FOUNDER_ADMIN_EMAILS.has(String(email || '').trim().toLowerCase());
 }
 
-async function loginWithFirebase({ idToken, name, company = '', plan = 'starter', remember = true }, options = {}) {
+async function loginWithFirebase({ idToken, name, company = '', plan = 'starter', remember = true, acceptedTerms, termsVersion }, options = {}) {
+  if (acceptedTerms === false) {
+    throw new Error('You must accept the Terms of Service and Privacy Policy to continue.');
+  }
   const payload = await verifyFirebaseIdToken(idToken);
   const email = String(payload.email || '').toLowerCase().trim();
   const displayName = String(payload.name || name || email.split('@')[0]).trim().slice(0, 80);
@@ -576,6 +598,7 @@ async function loginWithFirebase({ idToken, name, company = '', plan = 'starter'
   } else {
     enforceDeviceTrialOnUser(user, options.deviceMeta);
   }
+  applyTermsConsent(user, { acceptedTerms, termsVersion, deviceMeta: options.deviceMeta });
   user.lastLogin = new Date().toISOString();
   saveUsersToDisk();
 

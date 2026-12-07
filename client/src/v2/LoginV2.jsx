@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertCircle, ArrowRight, Building2, CheckCircle2, Eye, EyeOff,
@@ -8,6 +8,8 @@ import HeroBrandLockup from '@shared/ui/HeroBrandLockup';
 import { safeReturnPath } from '@shared/auth/safeReturnPath';
 import DevSkipAuth from './components/DevSkipAuth';
 import LoginBrandPane, { LoginTopbar, GoogleMark, passwordStrength, useGoogleGsiSlot } from '@shared/auth/LoginBrandPane';
+import TermsConsentBox, { TERMS_REQUIRED_MSG } from '@shared/auth/TermsConsentBox';
+import { LEGAL_VERSION } from '@shared/data/legal/termsData';
 import { requestEditionSwitch } from '@shared/utils/editionCompareHelpers';
 import {
   AUTH_REQUIRED, confirmPasswordReset, fetchAuthConfig,
@@ -36,6 +38,10 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
   const [resetRequested, setResetRequested] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(true);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [termsWarning, setTermsWarning] = useState(false);
+  const acceptedTermsRef = useRef(false);
+  acceptedTermsRef.current = acceptedTerms;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -77,7 +83,15 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
     navigate(hasExplicitNext ? nextPath : '/?focus=search', { replace: true });
   }, [navigate, nextPath, location.search, location.state?.from]);
 
-  const googleSlot = useGoogleGsiSlot({ config, mode, isMaster, loginWithGoogle, finish, setBusy, setError });
+  const onTermsBlocked = useCallback(() => {
+    setTermsWarning(true);
+    setError(TERMS_REQUIRED_MSG);
+  }, []);
+
+  const googleSlot = useGoogleGsiSlot({
+    config, mode, isMaster, loginWithGoogle, finish, setBusy, setError,
+    acceptedTermsRef, onTermsBlocked, termsVersion: LEGAL_VERSION
+  });
 
   const switchMode = (nextMode) => {
     setMode(nextMode);
@@ -91,17 +105,19 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
     setError('');
     setNotice('');
     if (mode === 'signin') {
+      if (!acceptedTerms) return onTermsBlocked();
       if (!email.trim() || !password) return setError('Enter your email and password.');
       setBusy(true);
-      try { finish(await loginWithPassword(email.trim(), password, { remember })); }
+      try { finish(await loginWithPassword(email.trim(), password, { remember, acceptedTerms: true, termsVersion: LEGAL_VERSION })); }
       catch (err) { setError(err.message || 'Sign-in failed.'); }
       finally { setBusy(false); }
       return;
     }
     if (mode === 'signup') {
+      if (!acceptedTerms) return onTermsBlocked();
       if (!name.trim() || !email.trim() || !password) return setError('Enter your name, email, and password to create your workspace.');
       setBusy(true);
-      try { finish(await registerWithPassword({ name: name.trim(), email: email.trim(), password, company: company.trim(), plan: 'enterprise', remember })); }
+      try { finish(await registerWithPassword({ name: name.trim(), email: email.trim(), password, company: company.trim(), plan: 'enterprise', remember, acceptedTerms: true, termsVersion: LEGAL_VERSION })); }
       catch (err) { setError(err.message || 'Could not create account.'); }
       finally { setBusy(false); }
       return;
@@ -136,8 +152,9 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
   }
 
   async function handleFirebaseGoogle() {
+    if (!acceptedTerms) return onTermsBlocked();
     setError(''); setNotice(''); setBusy(true);
-    try { finish(await loginWithFirebaseGoogle({ remember })); }
+    try { finish(await loginWithFirebaseGoogle({ remember, acceptedTerms: true, termsVersion: LEGAL_VERSION })); }
     catch (err) { setError(err.message || 'Google sign-in failed.'); }
     finally { setBusy(false); }
   }
@@ -270,6 +287,7 @@ export default function LoginV2({ variant = 'client', initialMode = 'signin' }) 
 
             {mode !== 'reset' && (
               <>
+                <TermsConsentBox accepted={acceptedTerms} highlighted={termsWarning} onChange={(v) => { setAcceptedTerms(v); if (v) { setTermsWarning(false); setError(''); } }} />
                 {config.firebaseAuthEnabled === false && config.googleEnabled && config.googleClientId ? (
                   <div className="login-google-slot" ref={googleSlot} />
                 ) : (

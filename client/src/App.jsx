@@ -37,6 +37,11 @@ const LoginV2 = lazyRetry(() => import('./v2/LoginV2'));
 const CommandPalette = lazyRetry(() => import('./v2/components/CommandPalette'));
 const SeoLandingPage = lazyRetry(() => import('./pages/SeoLandingPage'));
 const DirectoryPage = lazyRetry(() => import('./pages/DirectoryPage'));
+const AcceptableUse = lazyRetry(() => import('./pages/AcceptableUse'));
+const Dpa = lazyRetry(() => import('./pages/Dpa'));
+const RefundPolicy = lazyRetry(() => import('./pages/RefundPolicy'));
+const OptOut = lazyRetry(() => import('./pages/OptOut'));
+const Contact = lazyRetry(() => import('./pages/Contact'));
 
 const IS_CONTACTS_PORTAL = typeof window !== 'undefined' && (
   window.location.hostname.toLowerCase().startsWith('contacts.')
@@ -294,6 +299,11 @@ export default function App() {
 
             <Route path="/terms" element={<Terms />} />
             <Route path="/privacy" element={<Privacy />} />
+            <Route path="/acceptable-use" element={<AcceptableUse />} />
+            <Route path="/dpa" element={<Dpa />} />
+            <Route path="/refund-policy" element={<RefundPolicy />} />
+            <Route path="/opt-out" element={<OptOut />} />
+            <Route path="/contact" element={<Contact />} />
             <Route path="/directory" element={<DirectoryPage />} />
             <Route path="/categories" element={<DirectoryPage />} />
 

@@ -25,7 +25,7 @@ export function passwordStrength(pw) {
   return { score, label: labels[score] };
 }
 
-export function useGoogleGsiSlot({ config, mode, isMaster, loginWithGoogle, finish, setBusy, setError }) {
+export function useGoogleGsiSlot({ config, mode, isMaster, loginWithGoogle, finish, setBusy, setError, acceptedTermsRef, onTermsBlocked, termsVersion }) {
   const googleSlot = useRef(null);
   const googleInit = useRef(false);
 
@@ -38,10 +38,14 @@ export function useGoogleGsiSlot({ config, mode, isMaster, loginWithGoogle, fini
         window.google.accounts.id.initialize({
           client_id: config.googleClientId,
           callback: async (response) => {
+            if (acceptedTermsRef && !acceptedTermsRef.current) {
+              onTermsBlocked?.();
+              return;
+            }
             setBusy(true);
             setError('');
             try {
-              finish(await loginWithGoogle(response.credential));
+              finish(await loginWithGoogle(response.credential, { acceptedTerms: true, termsVersion }));
             } catch (err) {
               setError(err.message || 'Google sign-in failed.');
             } finally {

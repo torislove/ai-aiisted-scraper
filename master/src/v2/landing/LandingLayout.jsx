@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import LandingNavbar from './LandingNavbar';
+import LegalFooter from '@shared/landing/LegalFooter';
 import AdminSitePopupHost from '@shared/popups/AdminSitePopupHost';
 import MobileBottomNav from '@shared/mobile/MobileBottomNav';
 
@@ -25,6 +26,7 @@ export default function LandingLayout({ children }) {
       <main id="main-content" style={{ flex: 1, width: '100%' }}>
         {children || <Outlet />}
       </main>
+      <LegalFooter isMaster />
       <MobileBottomNav mode="landing" />
       <AdminSitePopupHost isMaster />
     </div>
