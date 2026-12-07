@@ -21,7 +21,7 @@ const DESK_CARDS = [
   },
   {
     title: 'Billing, Invoices & Refunds',
-    email: OPERATOR_DETAILS.billingEmail,
+    email: OPERATOR_DETAILS.supportEmail,
     desc: 'Razorpay UPI/INR payments, Stripe international cards, GST/VAT invoices, cancellations, and 7-day refund reviews.',
     sla: OPERATOR_DETAILS.slaSupport,
     icon: CreditCard,
@@ -30,7 +30,7 @@ const DESK_CARDS = [
   },
   {
     title: 'Privacy, Opt-Out & Grievance Officer',
-    email: OPERATOR_DETAILS.privacyEmail,
+    email: OPERATOR_DETAILS.supportEmail,
     desc: 'India DPDP Act 2023 & IT Rules 2021 Grievance Officer, business listing delisting, UK/EU GDPR, CCPA, AU APPs, and UAE PDPL requests.',
     sla: OPERATOR_DETAILS.slaPrivacyDelist,
     icon: Trash2,
@@ -39,8 +39,8 @@ const DESK_CARDS = [
   },
   {
     title: 'Legal Notices & DMCA Agent',
-    email: OPERATOR_DETAILS.dmcaEmail,
-    desc: 'Copyright takedowns (17 U.S.C. § 512 / Indian IT Act Sec. 79), abuse reports, and formal legal correspondence (legal@scraper.co.in).',
+    email: OPERATOR_DETAILS.supportEmail,
+    desc: 'Copyright takedowns (17 U.S.C. § 512 / Indian IT Act Sec. 79), abuse reports, and formal legal correspondence.',
     sla: OPERATOR_DETAILS.slaPrivacyDelist,
     icon: Scale,
     bg: '#f1f5f9',
@@ -56,17 +56,9 @@ export default function ContactPage() {
   const [country, setCountry] = useState('IN');
   const [message, setMessage] = useState('');
 
-  const targetEmailByTopic = {
-    support: OPERATOR_DETAILS.supportEmail,
-    billing: OPERATOR_DETAILS.billingEmail,
-    privacy: OPERATOR_DETAILS.privacyEmail,
-    dmca: OPERATOR_DETAILS.dmcaEmail,
-    legal: OPERATOR_DETAILS.legalEmail
-  };
-
   function handleDraftEmail(e) {
     e.preventDefault();
-    const dest = targetEmailByTopic[topic] || OPERATOR_DETAILS.supportEmail;
+    const dest = OPERATOR_DETAILS.supportEmail;
     const subject = `[Scraper ${topic.toUpperCase()} · ${country}] Inquiry from ${name.trim() || 'User'}`;
     const body = [
       `Name: ${name.trim() || '-'}`,
@@ -170,7 +162,7 @@ export default function ContactPage() {
               <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Your reply email address" style={{ height: 38, padding: '0 12px', borderRadius: 9, border: '1px solid #cbd5e1', background: '#ffffff', fontSize: 13 }} />
               <textarea required rows={4} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Describe your question, order ID, or business listing URL to delist..." style={{ padding: 12, borderRadius: 9, border: '1px solid #cbd5e1', background: '#ffffff', fontSize: 13, resize: 'vertical' }} />
               <button type="submit" style={{ height: 40, borderRadius: 10, border: 'none', background: '#0f172a', color: '#ffffff', fontWeight: 800, fontSize: 13, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7 }}>
-                <Send size={14} /> Compose Email to {targetEmailByTopic[topic]}
+                <Send size={14} /> Compose Email to {OPERATOR_DETAILS.supportEmail}
               </button>
             </form>
 
@@ -194,9 +186,7 @@ export default function ContactPage() {
                 <strong>India IT Rules 2021 &amp; DPDP Act 2023 Grievance Officer</strong>
                 <div style={{ marginTop: 4 }}>
                   {OPERATOR_DETAILS.grievanceOfficer} · Direct Desk:{' '}
-                  <a href={`mailto:${OPERATOR_DETAILS.legalEmail}`} style={{ color: '#047857', fontWeight: 700 }}>{OPERATOR_DETAILS.legalEmail}</a>{' '}
-                  /{' '}
-                  <a href={`mailto:${OPERATOR_DETAILS.privacyEmail}`} style={{ color: '#047857', fontWeight: 700 }}>{OPERATOR_DETAILS.privacyEmail}</a>.
+                  <a href={`mailto:${OPERATOR_DETAILS.supportEmail}`} style={{ color: '#047857', fontWeight: 700 }}>{OPERATOR_DETAILS.supportEmail}</a>.
                   Verified opt-out &amp; DMCA delisting requests are actioned within 48 hours.
                 </div>
               </div>

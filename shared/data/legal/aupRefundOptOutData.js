@@ -54,7 +54,7 @@ export const REFUND_SECTIONS = [
     heading: '2. Monthly Subscriptions & Anytime Cancellation',
     paragraphs: [
       'Paid monthly plans (Pro Growth, Enterprise Master, Premium Server Access, and Developer API tiers) grant immediate workspace quota activation upon verified payment via Razorpay (India INR/UPI/Cards) or Stripe (US/GB/AU/AE/Global).',
-      'You may cancel renewal at any time before your next billing cycle by emailing billing@scraper.co.in or from your account settings. Cancellation stops future charges while your remaining paid quota stays active through the end of the current paid period.'
+      'You may cancel renewal at any time before your next billing cycle by emailing support@scraper.co.in or from your account settings. Cancellation stops future charges while your remaining paid quota stays active through the end of the current paid period.'
     ]
   },
   {
@@ -65,7 +65,7 @@ export const REFUND_SECTIONS = [
     ],
     bullets: [
       'Eligible for Full Refund: Duplicate billing charges, accidental double payments, or verified server-side technical failures where a paid plan failed to activate or delivered zero usable scrapes despite contacting support within 7 calendar days of purchase.',
-      'How to Request a Refund: Email billing@scraper.co.in within 7 days of the transaction with your registered account email, Razorpay/Stripe Payment ID or Order ID, and reason for request.',
+      'How to Request a Refund: Email support@scraper.co.in within 7 days of the transaction with your registered account email, Razorpay/Stripe Payment ID or Order ID, and reason for request.',
       'Processing Timeline: Approved refunds are initiated within 2 business days and credited back exclusively to your original payment method (UPI/Bank/Card via Razorpay or Stripe) within 5–7 business days depending on your bank.'
     ]
   },
@@ -73,7 +73,7 @@ export const REFUND_SECTIONS = [
     id: 'taxes-chargebacks',
     heading: '4. Taxes, Invoices & Dispute Prevention',
     paragraphs: [
-      'Applicable Indian GST or regional VAT/sales taxes are displayed during checkout where required. GST/tax invoices are issued upon payment confirmation. Please contact billing@scraper.co.in before raising a bank chargeback so we can resolve any billing error within 24–48 hours; fraudulent chargebacks after consuming paid scrape credits result in permanent account suspension.'
+      'Applicable Indian GST or regional VAT/sales taxes are displayed during checkout where required. GST/tax invoices are issued upon payment confirmation. Please contact support@scraper.co.in before raising a bank chargeback so we can resolve any billing error within 24–48 hours; fraudulent chargebacks after consuming paid scrape credits result in permanent account suspension.'
     ]
   }
 ];
@@ -86,7 +86,7 @@ export const OPTOUT_SECTIONS = [
       'Scraper indexes publicly listed commercial contact information on demand and does not sell private consumer data. If you are a business owner, authorized representative, or individual whose phone number, email address, or business listing appears on a public Scraper share link (contacts.scraper.co.in) or cached session and you want it removed, we honor verified delisting requests within 48 hours.'
     ],
     bullets: [
-      'Email: privacy@scraper.co.in (Subject: "Opt-Out / Delisting Request — [Business Name]")',
+      'Email: support@scraper.co.in (Subject: "Opt-Out / Delisting Request — [Business Name]")',
       'Include: (1) Exact business name and city/country, (2) Specific phone number, email, or contacts.scraper.co.in URL to remove, and (3) Confirmation that you are the business owner, data subject, or authorized representative.',
       'Action Taken: Within 48 hours of verification, we remove matching records from any public share link/directory and add the identifier to our suppression blocklist where applicable.'
     ]
@@ -95,7 +95,7 @@ export const OPTOUT_SECTIONS = [
     id: 'dmca-it-takedown',
     heading: '2. DMCA (17 U.S.C. § 512) & India IT Act Section 79 Takedown Procedure',
     paragraphs: [
-      'Scraper respects intellectual property and platform rights worldwide. To submit a copyright takedown notice (under the U.S. Digital Millennium Copyright Act, 17 U.S.C. § 512(c)(3), the Indian Copyright Act 1957, or Rule 3(1)(d) of India\'s IT Rules 2021), send a written notice to our Designated Agent at dmca@scraper.co.in containing:'
+      'Scraper respects intellectual property and platform rights worldwide. To submit a copyright takedown notice (under the U.S. Digital Millennium Copyright Act, 17 U.S.C. § 512(c)(3), the Indian Copyright Act 1957, or Rule 3(1)(d) of India\'s IT Rules 2021), send a written notice to our Designated Agent at support@scraper.co.in containing:'
     ],
     bullets: [
       'Identification of the copyrighted work or legal right claimed to have been infringed.',
@@ -109,7 +109,7 @@ export const OPTOUT_SECTIONS = [
     id: 'grievance-officer-india',
     heading: '3. India Grievance Officer (IT Rules 2021 & DPDP Act 2023)',
     paragraphs: [
-      'Designated Grievance & Compliance Officer: Kadiyala Manoj (Scraper Compliance Desk), Hyderabad, Telangana, India. Direct Email: legal@scraper.co.in & privacy@scraper.co.in. Acknowledgment SLA: Within 24 hours. Resolution / Takedown SLA: Within 48 hours for opt-outs/delisting and within 15 days for formal statutory grievances under Indian IT Rules.'
+      'Designated Grievance & Compliance Officer: Kadiyala Manoj (Scraper Compliance Desk), Hyderabad, Telangana, India. Direct Email: support@scraper.co.in. Acknowledgment SLA: Within 24 hours. Resolution / Takedown SLA: Within 48 hours for opt-outs/delisting and within 15 days for formal statutory grievances under Indian IT Rules.'
     ]
   }
 ];

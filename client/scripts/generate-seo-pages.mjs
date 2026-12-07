@@ -208,7 +208,7 @@ const corePlatformPages = [
     content: `<main id="seo-page" class="seo-static-page">
       <nav aria-label="Breadcrumb"><a href="/">Scraper</a> / Opt-Out &amp; DMCA</nav>
       <h1>Opt-Out, Business Delisting &amp; DMCA Takedown</h1>
-      <p>Email privacy@scraper.co.in or dmca@scraper.co.in for 48-hour delisting and statutory takedown compliance.</p>
+      <p>Email support@scraper.co.in for 48-hour delisting and statutory takedown compliance.</p>
     </main>${pageCss}`
   },
   {
@@ -219,7 +219,7 @@ const corePlatformPages = [
     content: `<main id="seo-page" class="seo-static-page">
       <nav aria-label="Breadcrumb"><a href="/">Scraper</a> / Contact Us</nav>
       <h1>Contact Scraper &amp; Grievance Officer</h1>
-      <p>Support: support@scraper.co.in · Billing: billing@scraper.co.in · Privacy &amp; Grievance Officer: privacy@scraper.co.in · Legal &amp; DMCA: legal@scraper.co.in / dmca@scraper.co.in · Hyderabad, Telangana, India.</p>
+      <p>Support, Billing, Privacy, DMCA &amp; Grievance Officer: support@scraper.co.in · Hyderabad, Telangana, India.</p>
     </main>${pageCss}`
   }
 ];

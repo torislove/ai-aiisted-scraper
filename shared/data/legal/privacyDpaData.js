@@ -24,11 +24,11 @@ export const PRIVACY_SECTIONS = [
       'We maintain transparent statutory disclosures aligned with the privacy statutes of every active market:'
     ],
     bullets: [
-      'India (DPDP Act, 2023 & IT Act, 2000 Section 43A / IT Rules 2021): Subscribers act as Data Fiduciaries for exported leads; Scraper acts as Data Processor. Public business data relies on Section 3(c)(ii) (publicly made-available data). Any Data Principal or business owner may contact our Grievance Officer at privacy@scraper.co.in for correction, erasure, or delisting within 48 hours.',
-      'United States (California CCPA/CPRA, VCDPA, CPA, CTDPA, TDPSA): Scraper does NOT sell or share subscriber personal information for cross-context behavioral advertising. Residents may exercise Rights to Know, Correct, Delete, and Opt-Out via privacy@scraper.co.in or /opt-out without discrimination.',
+      'India (DPDP Act, 2023 & IT Act, 2000 Section 43A / IT Rules 2021): Subscribers act as Data Fiduciaries for exported leads; Scraper acts as Data Processor. Public business data relies on Section 3(c)(ii) (publicly made-available data). Any Data Principal or business owner may contact our Grievance Officer at support@scraper.co.in for correction, erasure, or delisting within 48 hours.',
+      'United States (California CCPA/CPRA, VCDPA, CPA, CTDPA, TDPSA): Scraper does NOT sell or share subscriber personal information for cross-context behavioral advertising. Residents may exercise Rights to Know, Correct, Delete, and Opt-Out via support@scraper.co.in or /opt-out without discrimination.',
       'United Kingdom & EEA (UK GDPR / EU GDPR & Data Protection Act 2018): Account processing relies on Article 6(1)(b) (Contract); B2B public directory discovery relies on Article 6(1)(f) (Legitimate Interest) with Article 14 source transparency and immediate Article 21 Right to Object / Erasure (Article 17).',
       'Australia (Privacy Act 1988 (Cth) & APPs 1–13): Commercial business records are handled in line with APPs 1, 5, 11 (security), and 12–13 (access/correction). Under APP 8, cloud infrastructure may operate in international hosting regions (US/EU/India) with TLS encryption.',
-      'United Arab Emirates (UAE Federal Decree-Law No. 45 of 2021 — PDPL): Public business contact indexing is restricted to B2B commercial use under controller/processor safeguards; data subjects may request correction, restriction, or erasure via privacy@scraper.co.in.'
+      'United Arab Emirates (UAE Federal Decree-Law No. 45 of 2021 — PDPL): Public business contact indexing is restricted to B2B commercial use under controller/processor safeguards; data subjects may request correction, restriction, or erasure via support@scraper.co.in.'
     ]
   },
   {
@@ -52,7 +52,7 @@ export const PRIVACY_SECTIONS = [
     heading: '5. Grievance Officer, Opt-Out & 48-Hour Delisting Rights',
     paragraphs: [
       'In compliance with Rule 3(2) of India\'s IT (Intermediary Guidelines) Rules, 2021, the India DPDP Act, 2023, UK/EU GDPR, CCPA/CPRA, AU APPs, and UAE PDPL, any business owner or individual may request immediate suppression or removal of their contact details from our public share directories or temporary session storage.',
-      'Email privacy@scraper.co.in or submit a request via /opt-out with the business name, URL/phone number, and proof of affiliation. Verified delisting requests are acknowledged within 24 hours and completed within 48 hours.'
+      'Email support@scraper.co.in or submit a request via /opt-out with the business name, URL/phone number, and proof of affiliation. Verified delisting requests are acknowledged within 24 hours and completed within 48 hours.'
     ]
   }
 ];
@@ -91,7 +91,7 @@ export const DPA_SECTIONS = [
     id: 'dpa-transfers',
     heading: '4. Cross-Border Transfers & Deletion on Termination',
     paragraphs: [
-      'Where processing involves cross-border transfers across India, the United States, the United Kingdom, Australia, or the UAE, transfers are protected by TLS encryption, strict tenant isolation, and Standard Contractual Clauses (SCCs) / UK IDTA / UAE PDPL transfer safeguards where applicable. Upon account termination or written deletion request to privacy@scraper.co.in, Scraper purges Customer folders and lead records from active storage within 30 days.'
+      'Where processing involves cross-border transfers across India, the United States, the United Kingdom, Australia, or the UAE, transfers are protected by TLS encryption, strict tenant isolation, and Standard Contractual Clauses (SCCs) / UK IDTA / UAE PDPL transfer safeguards where applicable. Upon account termination or written deletion request to support@scraper.co.in, Scraper purges Customer folders and lead records from active storage within 30 days.'
     ]
   }
 ];

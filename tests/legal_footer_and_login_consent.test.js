@@ -23,7 +23,20 @@ function testFooterAndRoutes() {
   for (const route of expectedRoutes) {
     assert(footerSrc.includes(`to="${route}"`) || footerSrc.includes(`to: '${route}'`), `LegalFooter missing link to ${route}`);
   }
-  assert(footerSrc.includes('grievance@scraper.co.in') || footerSrc.includes('OPERATOR_DETAILS'), 'LegalFooter should reference operator/grievance contact');
+  assert(footerSrc.includes('OPERATOR_DETAILS.supportEmail'), 'LegalFooter must reference OPERATOR_DETAILS.supportEmail');
+  const legalFiles = [
+    'shared/data/legal/termsData.js',
+    'shared/data/legal/privacyDpaData.js',
+    'shared/data/legal/aupRefundOptOutData.js',
+    'shared/pages/ContactPage.jsx',
+    'shared/pages/LegalDocumentPage.jsx',
+    'shared/landing/LegalFooter.jsx',
+    'client/scripts/generate-seo-pages.mjs'
+  ];
+  for (const rel of legalFiles) {
+    const content = readText(rel);
+    assert(!/(billing|legal|privacy|dmca|grievance|optout)@scraper\.co\.in/i.test(content), `${rel} must only use support@scraper.co.in`);
+  }
 
   for (const layoutRel of [
     'client/src/v2/landing/LandingLayout.jsx',

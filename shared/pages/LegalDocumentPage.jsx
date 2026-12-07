@@ -126,9 +126,7 @@ export default function LegalDocumentPage({
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <Mail size={14} color="#047857" />
               <span>Questions, takedowns, or opt-outs? Email </span>
-              <a href={`mailto:${OPERATOR_DETAILS.legalEmail}`} style={{ color: '#0f172a', fontWeight: 700 }}>{OPERATOR_DETAILS.legalEmail}</a>
-              <span> or </span>
-              <a href={`mailto:${OPERATOR_DETAILS.privacyEmail}`} style={{ color: '#0f172a', fontWeight: 700 }}>{OPERATOR_DETAILS.privacyEmail}</a>
+              <a href={`mailto:${OPERATOR_DETAILS.supportEmail}`} style={{ color: '#0f172a', fontWeight: 700 }}>{OPERATOR_DETAILS.supportEmail}</a>
             </div>
             <Link to="/contact" style={{ padding: '7px 14px', borderRadius: 10, background: '#0f172a', color: '#ffffff', textDecoration: 'none', fontWeight: 700, fontSize: 12 }}>
               Contact &amp; Grievance Desk

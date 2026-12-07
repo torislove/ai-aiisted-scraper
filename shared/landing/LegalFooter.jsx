@@ -92,17 +92,11 @@ export default function LegalFooter({ isMaster = false }) {
                 <Mail size={13} /> Contact Us &amp; Grievance Officer
               </Link>
               <a href={`mailto:${OPERATOR_DETAILS.supportEmail}`} style={{ color: '#475569', textDecoration: 'none' }}>
-                Support: <strong>{OPERATOR_DETAILS.supportEmail}</strong>
+                All Inquiries: <strong>{OPERATOR_DETAILS.supportEmail}</strong>
               </a>
-              <a href={`mailto:${OPERATOR_DETAILS.billingEmail}`} style={{ color: '#475569', textDecoration: 'none' }}>
-                Billing: <strong>{OPERATOR_DETAILS.billingEmail}</strong>
-              </a>
-              <a href={`mailto:${OPERATOR_DETAILS.privacyEmail}`} style={{ color: '#475569', textDecoration: 'none' }}>
-                Opt-Out / Privacy: <strong>{OPERATOR_DETAILS.privacyEmail}</strong>
-              </a>
-              <a href={`mailto:${OPERATOR_DETAILS.dmcaEmail}`} style={{ color: '#475569', textDecoration: 'none' }}>
-                DMCA / Legal: <strong>{OPERATOR_DETAILS.dmcaEmail}</strong>
-              </a>
+              <span style={{ fontSize: 11.5, color: '#64748b', lineHeight: 1.5 }}>
+                Support · Billing &amp; Refunds · Opt-Out · DMCA &amp; India Grievance Officer
+              </span>
               <span style={{ fontSize: 11, color: '#64748b' }}>
                 {OPERATOR_DETAILS.jurisdictionCity} · 48h Delisting SLA
               </span>

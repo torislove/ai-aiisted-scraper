@@ -14,10 +14,6 @@ export const OPERATOR_DETAILS = {
   jurisdictionCity: 'Hyderabad, Telangana, India',
   grievanceOfficer: 'Grievance & Data Protection Officer — Scraper Compliance Desk',
   supportEmail: 'support@scraper.co.in',
-  billingEmail: 'billing@scraper.co.in',
-  legalEmail: 'legal@scraper.co.in',
-  privacyEmail: 'privacy@scraper.co.in',
-  dmcaEmail: 'dmca@scraper.co.in',
   websiteUrl: 'https://scraper.co.in',
   supportHours: 'Monday – Saturday, 09:30 – 19:00 IST (UTC+05:30)',
   slaSupport: 'Within 24 business hours',
@@ -112,7 +108,7 @@ export const TERMS_SECTIONS = [
     heading: '10. Suspension, Governing Law, Arbitration & Severability',
     paragraphs: [
       'We reserve the right to suspend or terminate any account, API key, or public share link immediately without prior notice if we detect abusive traffic, anti-spam violations, quota evasion, or upon receipt of a lawful regulatory/takedown notice.',
-      'Governing Law & Dispute Resolution: These Terms are governed by and construed in accordance with the laws of India, without regard to conflict-of-law rules. Any dispute arising out of or in connection with these Terms shall first be attempted to be resolved amicably within 30 days via written notice to legal@scraper.co.in, failing which it shall be referred to binding arbitration by a sole arbitrator in accordance with the Indian Arbitration and Conciliation Act, 1996, seated in Hyderabad, Telangana, India, in English. Subject to arbitration, the courts of Hyderabad, Telangana, India shall have exclusive jurisdiction. If any provision is held invalid, all remaining provisions remain in full force.'
+      'Governing Law & Dispute Resolution: These Terms are governed by and construed in accordance with the laws of India, without regard to conflict-of-law rules. Any dispute arising out of or in connection with these Terms shall first be attempted to be resolved amicably within 30 days via written notice to support@scraper.co.in, failing which it shall be referred to binding arbitration by a sole arbitrator in accordance with the Indian Arbitration and Conciliation Act, 1996, seated in Hyderabad, Telangana, India, in English. Subject to arbitration, the courts of Hyderabad, Telangana, India shall have exclusive jurisdiction. If any provision is held invalid, all remaining provisions remain in full force.'
     ]
   }
 ];
