@@ -7,6 +7,7 @@ Exposes high-speed HTTP API on http://127.0.0.1:5003 for Node.js backend.
 
 import sys
 import os
+os.environ.setdefault('RUST_LOG', 'off')
 import json
 import re
 import base64
@@ -111,22 +112,49 @@ def _is_public_http_url(raw):
         return False
 
 
+def _get_curl_session(impersonate="chrome"):
+    if curl_requests is None:
+        return None
+    cache = getattr(_HTTP_LOCAL, "curl_sessions", None)
+    if cache is None:
+        cache = {}
+        _HTTP_LOCAL.curl_sessions = cache
+    sess = cache.get(impersonate)
+    if sess is None:
+        sess = curl_requests.Session(impersonate=impersonate)
+        cache[impersonate] = sess
+    return sess
+
+
+def _get_primp_client(impersonate="chrome", impersonate_os="windows"):
+    if primp is None:
+        return None
+    key = f"{impersonate}:{impersonate_os}"
+    cache = getattr(_HTTP_LOCAL, "primp_clients", None)
+    if cache is None:
+        cache = {}
+        _HTTP_LOCAL.primp_clients = cache
+    client = cache.get(key)
+    if client is None:
+        client = primp.Client(impersonate=impersonate, impersonate_os=impersonate_os)
+        cache[key] = client
+    return client
+
+
 def _tls_fetch_text(url, impersonate="chrome", impersonate_os="windows", timeout=5):
     if not _is_public_http_url(url):
         return 0, ""
     is_justdial = "justdial.com" in url.lower()
     for attempt in range(2):
+        imp = "chrome124" if attempt > 0 else impersonate
         try:
             if curl_requests is not None:
-                sess = getattr(_HTTP_LOCAL, "curl_sess", None)
-                if sess is None or attempt > 0:
-                    sess = curl_requests.Session(impersonate="chrome124" if attempt > 0 else impersonate)
-                    _HTTP_LOCAL.curl_sess = sess
+                sess = _get_curl_session(imp)
                 r = sess.get(url, timeout=timeout)
                 if r.status_code == 200 and not (is_justdial and len(r.text or "") < 500):
                     return r.status_code, r.text
             if primp is not None:
-                c = primp.Client(impersonate=impersonate, impersonate_os=impersonate_os)
+                c = _get_primp_client(imp, impersonate_os)
                 r = c.get(url, timeout=timeout)
                 if r.status_code == 200 and not (is_justdial and len(r.text or "") < 500):
                     return r.status_code, r.text
@@ -558,17 +586,15 @@ class TLSEngineHandler(BaseHTTPRequestHandler):
                 resp = None
                 is_justdial_target = "justdial.com" in str(url).lower()
                 for jd_attempt in range(2 if is_justdial_target else 1):
+                    imp = "chrome124" if jd_attempt > 0 else impersonate
                     if curl_requests:
                         try:
-                            sess = getattr(_HTTP_LOCAL, "curl_sess", None)
-                            if sess is None or jd_attempt > 0:
-                                sess = curl_requests.Session(impersonate="chrome124" if jd_attempt > 0 else impersonate)
-                                _HTTP_LOCAL.curl_sess = sess
+                            sess = _get_curl_session(imp)
                             resp = sess.get(url, timeout=timeout)
                         except Exception:
                             resp = None
                     if (resp is None or resp.status_code >= 400 or (resp.status_code == 202 and len(resp.text or "") < 20000) or (is_justdial_target and len(resp.text or "") < 500)) and primp:
-                        alt = primp.Client(impersonate="chrome124" if jd_attempt > 0 else impersonate, impersonate_os=impersonate_os)
+                        alt = _get_primp_client(imp, impersonate_os)
                         alt_resp = alt.get(url, timeout=timeout)
                         if resp is None or (alt_resp.status_code == 200 and len(alt_resp.text or "") > len(resp.text or "")):
                             resp = alt_resp
@@ -605,11 +631,21 @@ class TLSEngineHandler(BaseHTTPRequestHandler):
                 def _tls_get(target_u):
                     if not _is_public_http_url(target_u):
                         return ""
+                    # Prefer pooled curl_cffi first to avoid Rust primp h2 close_notify EOF storms on websites.
+                    if curl_requests:
+                        try:
+                            sess = _get_curl_session("chrome")
+                            r = sess.get(target_u, timeout=t_out)
+                            if r.status_code < 400 and r.text:
+                                return r.text
+                        except Exception:
+                            pass
                     if primp:
-                        c = primp.Client(impersonate="chrome", impersonate_os="windows")
-                        return c.get(target_u, timeout=t_out).text
-                    elif curl_requests:
-                        return curl_requests.get(target_u, impersonate="chrome", timeout=t_out).text
+                        try:
+                            c = _get_primp_client("chrome", "windows")
+                            return c.get(target_u, timeout=t_out).text
+                        except Exception:
+                            pass
                     return ""
 
                 home_html = _tls_get(url)

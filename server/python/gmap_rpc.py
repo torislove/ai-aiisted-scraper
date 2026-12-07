@@ -69,29 +69,48 @@ COUNTRY_DEFAULT_COORDS = {
 _TLS_LOCAL = threading.local()
 
 
-def _get_session():
+def _get_session(impersonate="chrome"):
     if curl_requests is None:
         return None
-    sess = getattr(_TLS_LOCAL, "session", None)
+    cache = getattr(_TLS_LOCAL, "sessions", None)
+    if cache is None:
+        cache = {}
+        _TLS_LOCAL.sessions = cache
+    sess = cache.get(impersonate)
     if sess is None:
-        sess = curl_requests.Session(impersonate="chrome")
-        _TLS_LOCAL.session = sess
+        sess = curl_requests.Session(impersonate=impersonate)
+        cache[impersonate] = sess
     return sess
+
+
+def _get_primp_client(impersonate="chrome", impersonate_os="windows"):
+    if primp is None:
+        return None
+    key = f"{impersonate}:{impersonate_os}"
+    cache = getattr(_TLS_LOCAL, "primp_clients", None)
+    if cache is None:
+        cache = {}
+        _TLS_LOCAL.primp_clients = cache
+    client = cache.get(key)
+    if client is None:
+        client = primp.Client(impersonate=impersonate, impersonate_os=impersonate_os)
+        cache[key] = client
+    return client
 
 
 def _http_get(url, timeout=6):
     is_jd = "justdial.com" in str(url).lower()
     for attempt in range(2 if is_jd else 1):
+        imp = "chrome124" if attempt > 0 else "chrome"
         try:
             if curl_requests is not None:
-                sess = _get_session() if attempt == 0 else curl_requests.Session(impersonate="chrome124")
-                if attempt > 0:
-                    _TLS_LOCAL.session = sess
+                sess = _get_session(imp)
                 r = sess.get(url, timeout=timeout)
                 if r.status_code == 200 and not (is_jd and len(r.text or "") < 500):
                     return r.text
             if primp is not None:
-                r2 = primp.Client(impersonate="chrome", impersonate_os="windows").get(url, timeout=timeout)
+                p_client = _get_primp_client(imp, "windows")
+                r2 = p_client.get(url, timeout=timeout)
                 if r2.status_code == 200 and not (is_jd and len(r2.text or "") < 500):
                     return r2.text
         except Exception:

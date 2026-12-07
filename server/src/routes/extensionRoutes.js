@@ -183,10 +183,11 @@ function dispatchBlindTicket({ targetUrl, mode = 'fetch', userId = '', businessN
 
   const ticketId = `tkt_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
   const expiresAt = Date.now() + 30_000;
+  const normalizedMode = mode === 'render' ? 'render' : (mode === 'extract_contacts' ? 'extract_contacts' : 'fetch');
   const ticket = {
     ticketId,
     targetUrl: cleanUrl,
-    mode: mode === 'render' ? 'render' : 'fetch',
+    mode: normalizedMode,
     businessName: String(businessName || '').slice(0, 80),
     expiresAt,
     timeoutMs: Math.min(25_000, Math.max(4000, Number(timeoutMs) || 16_000)),
@@ -362,7 +363,8 @@ function registerExtensionRoutes(app) {
     if (!sigValid) {
       return res.status(403).json({ ok: false, error: 'Invalid ticket signature' });
     }
-    if (String(req.body?.rawBody || '').length > 2_000_000) {
+    const maxRawBytes = Number(process.env.MEMORY_LIMIT_MB || 0) > 0 && Number(process.env.MEMORY_LIMIT_MB) <= 820 ? 650_000 : 1_500_000;
+    if (String(req.body?.rawBody || '').length > maxRawBytes) {
       return res.status(413).json({ ok: false, error: 'Relay payload too large' });
     }
     const identity = String(req?.user?.id || req?.user?.uid || req.headers['x-user-id'] || '').trim();

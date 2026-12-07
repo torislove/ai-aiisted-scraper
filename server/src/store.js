@@ -36,7 +36,7 @@ function getMaxHotLeads() {
   const envCap = Number(process.env.STORE_MAX_HOT_LEADS || 0);
   if (Number.isFinite(envCap) && envCap >= 20) return Math.floor(envCap);
   const memMb = Number(process.env.MEMORY_LIMIT_MB || 0);
-  if (memMb > 0 && memMb <= 820) return 400;
+  if (memMb > 0 && memMb <= 820) return 200;
   if (memMb > 0 && memMb <= 1600) return 800;
   if (process.env.LOCAL_TURBO_RAM === '1' && !process.env.RAILWAY_ENVIRONMENT && process.env.NODE_ENV !== 'production') {
     return Number(process.env.LOCAL_TURBO_HEAP_MB || 6144) >= 8192 ? 30000 : 10000;
@@ -86,8 +86,9 @@ function evictOverflowLeads(targetCapOverride = null) {
     if (candidates.length >= targetEvict) break;
     if (!leadIsInActiveSession(lead)) candidates.push(lead);
   }
-  // Pass 2: if a single giant sweep exceeds maxHot + 15%, spill oldest entries to SQLite too
-  const hardCeiling = Math.ceil(maxHot * 1.15);
+  // Pass 2: if a single giant sweep exceeds hardCeiling, spill oldest entries to SQLite too
+  const memMb = Number(process.env.MEMORY_LIMIT_MB || 0);
+  const hardCeiling = (memMb > 0 && memMb <= 820) ? maxHot : Math.ceil(maxHot * 1.15);
   if (leadsById.size - candidates.length > hardCeiling) {
     const extraNeed = (leadsById.size - candidates.length) - maxHot;
     let added = 0;

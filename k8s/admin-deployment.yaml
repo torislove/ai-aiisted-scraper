@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
         - name: admin
-          image: ghcr.io/scraper-coin/scraper-admin:latest
+          image: ghcr.io/torislove/scraper-admin:latest
           imagePullPolicy: IfNotPresent
           env:
             - name: API_UPSTREAM

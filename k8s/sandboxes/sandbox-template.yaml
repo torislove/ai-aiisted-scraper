@@ -98,6 +98,8 @@ metadata:
   namespace: sandbox-__SANDBOX_ID__
 type: Opaque
 stringData:
+  ADMIN_EMAIL: "admin@scraper.co.in"
+  ADMIN_PASSWORD: "__ADMIN_PASSWORD__"
   SESSION_SECRET: "__SESSION_SECRET__"
   MASTER_KEY: __MASTER_KEY__
   JWT_SECRET: "__JWT_SECRET__"
@@ -128,7 +130,7 @@ spec:
         fsGroup: 1000
       containers:
         - name: client
-          image: ghcr.io/scraper-coin/scraper-client:latest
+          image: ghcr.io/torislove/scraper-client:latest
           imagePullPolicy: IfNotPresent
           command: ["/bin/sh", "-c", "sed -i 's/listen 80;/listen 8081;/g' /etc/nginx/templates/default.conf.template && /docker-entrypoint.sh nginx -g 'daemon off;'"]
           env:
@@ -140,7 +142,7 @@ spec:
             requests: { cpu: "50m", memory: "64Mi" }
             limits: { cpu: "300m", memory: "192Mi" }
         - name: master
-          image: ghcr.io/scraper-coin/scraper-master:latest
+          image: ghcr.io/torislove/scraper-master:latest
           imagePullPolicy: IfNotPresent
           command: ["/bin/sh", "-c", "sed -i 's/listen 80;/listen 8082;/g' /etc/nginx/templates/default.conf.template && /docker-entrypoint.sh nginx -g 'daemon off;'"]
           env:
@@ -152,13 +154,15 @@ spec:
             requests: { cpu: "50m", memory: "64Mi" }
             limits: { cpu: "300m", memory: "192Mi" }
         - name: server
-          image: ghcr.io/scraper-coin/scraper-server:latest
+          image: ghcr.io/torislove/scraper-server:latest
           imagePullPolicy: IfNotPresent
           env:
             - name: PORT
               value: "5002"
             - name: TLS_SIDECAR_URL
               value: "http://127.0.0.1:5003"
+            - name: NO_AUTOSPAWN_SIDECAR
+              value: "1"
             - name: STORAGE_ROOT
               value: "/storage"
             - name: SANDBOX_USER_ID
@@ -184,7 +188,7 @@ spec:
             initialDelaySeconds: 8
             periodSeconds: 10
         - name: tls-sidecar
-          image: ghcr.io/scraper-coin/scraper-sidecar:latest
+          image: ghcr.io/torislove/scraper-sidecar:latest
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 5003

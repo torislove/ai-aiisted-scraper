@@ -9,7 +9,7 @@ WORKDIR /workspace
 COPY shared/ ./shared/
 COPY admin/package*.json ./admin/
 WORKDIR /workspace/admin
-RUN npm ci
+RUN npm ci && ln -s /workspace/admin/node_modules /workspace/node_modules
 
 COPY client/src/ /workspace/client/src/
 COPY admin/ ./

@@ -389,6 +389,54 @@ async function mergeParsedContacts(lead, parsed, countryCode) {
 
 const DOMAIN_EMAIL_CACHE = new Map();
 const DOMAIN_EMAIL_TTL_MS = 12 * 60 * 60 * 1000;
+const MAX_DOMAIN_EMAIL_CACHE = 800;
+
+function setDomainEmailCache(domain, entry) {
+  if (!domain) return;
+  if (DOMAIN_EMAIL_CACHE.size >= MAX_DOMAIN_EMAIL_CACHE) {
+    const oldestKey = DOMAIN_EMAIL_CACHE.keys().next().value;
+    if (oldestKey) DOMAIN_EMAIL_CACHE.delete(oldestKey);
+  }
+  DOMAIN_EMAIL_CACHE.set(domain, entry);
+}
+
+async function tryExtensionContactOffload(lead, baseUrl, countryCode) {
+  const ownerId = String(lead?.ownerUserId || '').trim();
+  if (!ownerId || ownerId === 'default' || process.env.DISABLE_EXTENSION_CONTACT_OFFLOAD === '1') return null;
+  try {
+    const { getActiveWorkers, dispatchBlindTicket } = require('../../routes/extensionRoutes');
+    const edition = lead?.isMaster ? 'master' : 'client';
+    if (!getActiveWorkers(ownerId, edition).length) return null;
+    const res = await dispatchBlindTicket({
+      targetUrl: baseUrl,
+      mode: 'extract_contacts',
+      userId: ownerId,
+      businessName: lead?.name || '',
+      timeoutMs: 8000,
+      edition
+    });
+    if (!res?.ok) return null;
+    if (res.parsedContacts && typeof res.parsedContacts === 'object') {
+      const pc = res.parsedContacts;
+      const phoneInfo = extractPhonesFromText(Array.isArray(pc.phones) ? pc.phones.join(' , ') : '', countryCode);
+      return {
+        emails: Array.isArray(pc.emails) ? pc.emails : [],
+        mobilePhone: phoneInfo.mobilePhone || null,
+        landlinePhone: phoneInfo.landlinePhone || null,
+        whatsappLink: pc.whatsappLink || phoneInfo.whatsappLink || null,
+        instagram: pc.instagram || null,
+        facebook: pc.facebook || null,
+        linkedin: pc.linkedin || null,
+        twitter: pc.twitter || null,
+        youtube: pc.youtube || null
+      };
+    }
+    if (typeof res.rawBody === 'string' && res.rawBody.trim()) {
+      return parseContactDataFromHtml(res.rawBody, countryCode);
+    }
+  } catch (_) {}
+  return null;
+}
 
 async function extractDeepBusinessContacts(lead, countryCode = 'IN', opts = {}) {
   if (!lead || !lead.website) return false;
@@ -406,6 +454,16 @@ async function extractDeepBusinessContacts(lead, countryCode = 'IN', opts = {}) 
     // Email-only backfill must not re-crawl a domain that already produced
     // nothing: 400 doctor profiles on one hospital site are one crawl.
     if (opts.emailOnly) return changed;
+  }
+
+  // User-RAM Extension Offload: fetch & parse website HTML on the paired user's browser RAM first.
+  const extParsed = await tryExtensionContactOffload(lead, baseUrl, countryCode);
+  if (extParsed) {
+    if (extParsed.emails?.length && domain) {
+      setDomainEmailCache(domain, { emails: extParsed.emails.slice(0, 6), expiresAt: Date.now() + DOMAIN_EMAIL_TTL_MS });
+    }
+    if (await mergeParsedContacts(lead, extParsed, countryCode)) changed = true;
+    if (lead.email && (lead.mobilePhone || lead.instagram || lead.facebook)) return changed;
   }
 
   try {
@@ -429,7 +487,7 @@ async function extractDeepBusinessContacts(lead, countryCode = 'IN', opts = {}) 
     if (combinedHtml.trim()) {
       const parsed = parseContactDataFromHtml(combinedHtml, countryCode);
       if (parsed?.emails?.length && domain) {
-        DOMAIN_EMAIL_CACHE.set(domain, { emails: parsed.emails.slice(0, 6), expiresAt: Date.now() + DOMAIN_EMAIL_TTL_MS });
+        setDomainEmailCache(domain, { emails: parsed.emails.slice(0, 6), expiresAt: Date.now() + DOMAIN_EMAIL_TTL_MS });
       }
       if (await mergeParsedContacts(lead, parsed, countryCode)) changed = true;
       if (opts.emailOnly && lead.email) return changed;
@@ -459,7 +517,7 @@ async function extractDeepBusinessContacts(lead, countryCode = 'IN', opts = {}) 
   }
 
   if (domain && !DOMAIN_EMAIL_CACHE.has(domain)) {
-    DOMAIN_EMAIL_CACHE.set(domain, {
+    setDomainEmailCache(domain, {
       emails: lead.email && isValidBusinessEmail(lead.email) ? [lead.email] : [],
       expiresAt: Date.now() + DOMAIN_EMAIL_TTL_MS
     });

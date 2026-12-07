@@ -34,10 +34,12 @@ services:
       - NODE_ENV=production
       - COMPUTE_MODE=hybrid
       - TLS_SIDECAR_URL=http://tls-sidecar:5003
+      - NO_AUTOSPAWN_SIDECAR=1
       - STORAGE_ROOT=/storage
       - SANDBOX_USER_ID=${SANDBOX_ID:-demo}
       - MEMORY_LIMIT_MB=1024
-      - NODE_OPTIONS=--max-old-space-size=768
+      - NODE_OPTIONS=--max-old-space-size=512
+      - MAX_CONCURRENT_CLOUD_SWEEPS=${MAX_CONCURRENT_CLOUD_SWEEPS:-2}
       - "ADMIN_VAULT_SYNC_URL=${ADMIN_VAULT_SYNC_URL:?Set the central Admin API URL for protected lead replication}"
       - AUTH_REQUIRED=1
       - JWT_SECRET=${JWT_SECRET:-sandbox-dev-jwt-secret-change-before-prod}

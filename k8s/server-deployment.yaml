@@ -22,7 +22,7 @@ spec:
         fsGroup: 1000
       containers:
         - name: server
-          image: ghcr.io/scraper-coin/scraper-server:latest
+          image: ghcr.io/torislove/scraper-server:latest
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 5002
@@ -61,7 +61,7 @@ spec:
             periodSeconds: 10
             timeoutSeconds: 3
         - name: tls-sidecar
-          image: ghcr.io/scraper-coin/scraper-sidecar:latest
+          image: ghcr.io/torislove/scraper-sidecar:latest
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 5003

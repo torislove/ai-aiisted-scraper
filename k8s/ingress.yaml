@@ -17,14 +17,15 @@ metadata:
 spec:
   tls:
     - hosts:
-        - app.scraper.co.in
+        - scraper.co.in
+        - contacts.scraper.co.in
         - master.scraper.co.in
         - admin.scraper.co.in
         - api.scraper.co.in
       secretName: scraper-tls-certs
   rules:
     # 1. Client SaaS Host
-    - host: app.scraper.co.in
+    - host: scraper.co.in
       http:
         paths:
           - path: /api
@@ -91,3 +92,22 @@ spec:
                 name: scraper-server-service
                 port:
                   number: 5002
+
+    # 5. Public Contacts Portal Host
+    - host: contacts.scraper.co.in
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: scraper-server-service
+                port:
+                  number: 5002
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: scraper-client-service
+                port:
+                  number: 80

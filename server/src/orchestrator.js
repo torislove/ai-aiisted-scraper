@@ -23,7 +23,7 @@ const { queueLeadEnrichment, drainPhoneRescue, drainSessionEnrichment, abortSess
 const { normalizeLead } = require('./engines/contract');
 const { parseAddress } = require('./services/addressParser');
 const HardwareSafetyEngine = require('./services/hardwareSafety');
-const { applyResourceProfile } = require('./services/concurrency');
+const { applyResourceProfile, cloudSweepGate } = require('./services/concurrency');
 const { createSweepEtaTracker } = require('./services/sweepEta');
 const { pumpMatchingVaultLeadsOrganic } = require('./services/vaultPrePump');
 const folderStore = require('./folderStore');
@@ -265,6 +265,7 @@ class PolyglotOrchestrator {
     ));
     const safetyProfile = HardwareSafetyEngine.getProfile();
     applyResourceProfile(safetyProfile);
+    cloudSweepGate.setLimit(cloudSweepGate.resolveLimitForProfile(safetyProfile));
     // Zero floors: emergency/container profiles must not be overridden by a speed minimum.
     const isLocalTurboTier = String(safetyProfile.tier || '').startsWith('local_');
     const zoneConcurrency = Math.min(zones.length || 1, Math.max(1, Number(safetyProfile.zoneConcurrency) || 1));
@@ -393,15 +394,20 @@ class PolyglotOrchestrator {
       session.companionIsIndividual = !entityInfo.isIndividual;
     }
 
+    const gateSnapshot = cloudSweepGate.stats();
+    const initialQueuePos = gateSnapshot.active >= gateSnapshot.limit ? gateSnapshot.queued + 1 : 0;
     const startPayload = {
       sessionId, folderId: session.folderId || reuseFolderId || '', status: 'running', query: cleanQuery, location: resolvedCity, country: cc,
       totalMandalsAcrossAll: zones.length, overallCompletedMandals: completedZoneSet.size,
       vendorsFound: session.leadsHarvested, subcatTotal: queriesToRun.length, zoneConcurrency,
       maxLeads: session.maxLeads,
+      queuedPosition: initialQueuePos,
       companionSessionId: session.companionSessionId || null,
       hardwareTier: safetyProfile.tier, zones,
       ...etaTracker.snapshot(),
-      message: `Parallel sweep (${zoneConcurrency} zones live): ${queriesToRun.length} sub-categories across ${zones.length} zones in ${resolvedCity}`
+      message: initialQueuePos > 0
+        ? `Queued (#${initialQueuePos} in cloud queue) — auto-starting as soon as active slot frees...`
+        : `Parallel sweep (${zoneConcurrency} zones live): ${queriesToRun.length} sub-categories across ${zones.length} zones in ${resolvedCity}`
     };
     sse.broadcastStatus(startPayload, sessionId, sseAudience);
     sse.broadcastProgress(startPayload, sessionId, sseAudience);
@@ -676,7 +682,28 @@ class PolyglotOrchestrator {
     session.dropCounts = dropCounts;
 
     (async () => {
+      let sweepSlot = null;
       try {
+        sweepSlot = await cloudSweepGate.acquire({
+          signal,
+          onPosition: (pos) => {
+            if (signal.aborted) return;
+            session.queuedPosition = pos;
+            sse.broadcastProgress({
+              sessionId, status: 'running', queuedPosition: pos,
+              overallCompletedMandals: session.completedSteps, totalMandalsAcrossAll: zones.length,
+              vendorsFound: session.leadsHarvested, activeWorkers: [],
+              message: `Queued (#${pos} in cloud queue) — waiting for available server RAM slot...`
+            }, sessionId, sseAudience);
+          }
+        });
+        if (!sweepSlot?.acquired || signal.aborted) {
+          session.status = 'stopped';
+          session.stopReason = session.stopReason || 'user_stopped';
+          return;
+        }
+        session.queuedPosition = 0;
+
         // Prewarm Indian JustDial ncatid cache in parallel (non-blocking)
         if (cc === 'IN') {
           prewarmNcatIds(queriesToRun.slice(0, 12), resolvedCity).catch(() => { });
@@ -686,12 +713,13 @@ class PolyglotOrchestrator {
         const primarySplit = cleanPhrases.length > 1 ? cleanPhrases[1] : (cleanPhrases[0] || cleanQuery);
         const wave0City = geoData?.isMaster && geoData?.hqCity ? geoData.hqCity : resolvedCity;
         const cityCenterZone = { name: wave0City, lat: geoData.center?.lat || zones[0]?.lat || 0, lng: geoData.center?.lng || zones[0]?.lng || 0, radiusKm: 12 };
+        const compact512Wave = Number(safetyProfile.totalGb) <= 0.85;
         const extraMasterHqs = (isMasterSweep && Array.isArray(geoData?.districts) && geoData.districts.length > 1)
           ? Array.from(new Set(
               geoData.districts
                 .map((d) => String(d?.hq || d?.name || '').trim())
                 .filter((h) => h && h.toLowerCase() !== wave0City.toLowerCase())
-            )).slice(0, safetyProfile.isThrottled ? 1 : 3)
+            )).slice(0, (safetyProfile.isThrottled || compact512Wave) ? 1 : 3)
           : [];
         const masterHqSeeds = extraMasterHqs.flatMap((hq) => ([
           scrapeSovereignDirectory({
@@ -716,27 +744,29 @@ class PolyglotOrchestrator {
             onLead: (raw) => safeOnLead(raw, hq, primarySplit)
           }).catch(() => null)
         ]));
-        // Wave-0 Lightweight City/District Burst: Runs directories, SERP, registries & primary 2 Maps/Gosom city seeds
-        // without blocking zone-worker semaphores so all zones blaze from t=0.
+        // Wave-0 Lightweight City/District Burst: Runs directories, SERP, registries & primary Maps seeds.
+        // On <= 512MB compact containers, defer Gosom to serialized zone workers so two Go binaries never overlap.
         const wave0Promise = Promise.allSettled([
           ...masterHqSeeds,
-          runGosomZoneBatch({
-            queries: queriesToRun.slice(0, 2),
-            zone: cityCenterZone,
-            baseCity: wave0City,
-            countryCode: cc,
-            radius: 18000,
-            depth: 8,
-            concurrency: gosomSubConcurrency,
-            extractEmail: false,
-            timeoutMs: 18000,
-            signal
-          }).then(async (cityLeads) => {
-            for (const l of cityLeads) {
-              if (signal.aborted) break;
-              await safeOnLead(l, l.locality || wave0City, l.matchedSubcategory || primarySplit);
-            }
-          }),
+          compact512Wave
+            ? Promise.resolve([])
+            : runGosomZoneBatch({
+                queries: queriesToRun.slice(0, 2),
+                zone: cityCenterZone,
+                baseCity: wave0City,
+                countryCode: cc,
+                radius: 18000,
+                depth: 8,
+                concurrency: gosomSubConcurrency,
+                extractEmail: false,
+                timeoutMs: 18000,
+                signal
+              }).then(async (cityLeads) => {
+                for (const l of cityLeads) {
+                  if (signal.aborted) break;
+                  await safeOnLead(l, l.locality || wave0City, l.matchedSubcategory || primarySplit);
+                }
+              }),
           scrapeDirectGoogleMapsBatch({
             queries: queriesToRun.slice(0, 3),
             zone: cityCenterZone,
@@ -1206,6 +1236,7 @@ class PolyglotOrchestrator {
         }
         sse.broadcastProgress({ sessionId, status: 'error', error: fatalErr.message }, sessionId, sseAudience);
       } finally {
+        try { sweepSlot?.release?.(); } catch (_) {}
         store.markSessionActive?.(sessionId, false);
       }
     })();

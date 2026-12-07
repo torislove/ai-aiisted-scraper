@@ -1830,16 +1830,20 @@ function autoBootLocalSidecar(sidecarUrl) {
   }
 }
 
-app.ensureSidecarRunning = function ensureSidecarRunning() {
-  const sidecarUrl = process.env.TLS_SIDECAR_URL || 'http://127.0.0.1:5003';
-  return fetch(`${sidecarUrl}/health`)
-    .then((r) => r.json())
-    .then((data) => {
+app.ensureSidecarRunning = async function ensureSidecarRunning() {
+  const sidecarUrl = (process.env.TLS_SIDECAR_URL || 'http://127.0.0.1:5003').replace(/\/+$/, '');
+  const attempts = process.env.NO_AUTOSPAWN_SIDECAR === '1' ? 6 : 3;
+  for (let i = 0; i < attempts; i += 1) {
+    try {
+      const r = await fetch(`${sidecarUrl}/health`, { signal: AbortSignal.timeout(2000) });
+      const data = await r.json();
       console.log(`[Server] TLS Sidecar verified on ${sidecarUrl}:`, data?.status || 'ok');
-    })
-    .catch(() => {
-      autoBootLocalSidecar(sidecarUrl);
-    });
+      return;
+    } catch (_) {
+      if (i + 1 < attempts) await new Promise((resolve) => setTimeout(resolve, 900));
+    }
+  }
+  autoBootLocalSidecar(sidecarUrl);
 };
 
 // Structured JSON error handler prevents PayloadTooLargeError / malformed JSON from dropping responses into 502s

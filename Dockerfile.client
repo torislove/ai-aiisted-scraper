@@ -9,7 +9,7 @@ WORKDIR /workspace
 COPY shared/ ./shared/
 COPY client/package*.json ./client/
 WORKDIR /workspace/client
-RUN npm ci
+RUN npm ci && ln -s /workspace/client/node_modules /workspace/node_modules
 
 COPY client/ ./
 ARG VITE_API_URL=/api

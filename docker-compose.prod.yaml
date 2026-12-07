@@ -38,10 +38,12 @@ services:
       - NODE_ENV=production
       - COMPUTE_MODE=hybrid
       - TLS_SIDECAR_URL=http://scraper-tls-sidecar:5003
+      - NO_AUTOSPAWN_SIDECAR=1
       - STORAGE_ROOT=/storage
       - SANDBOX_USER_ID=prod_shared
       - MEMORY_LIMIT_MB=1024
-      - NODE_OPTIONS=--max-old-space-size=768
+      - NODE_OPTIONS=--max-old-space-size=512
+      - MAX_CONCURRENT_CLOUD_SWEEPS=${MAX_CONCURRENT_CLOUD_SWEEPS:-2}
       - AUTH_REQUIRED=${AUTH_REQUIRED:-1}
       - ADMIN_EMAIL=${ADMIN_EMAIL:-}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}

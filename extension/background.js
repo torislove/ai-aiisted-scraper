@@ -493,8 +493,31 @@ async function fetchTicket(ticket) {
       }
 
       const text = await res.text();
+      const isContactExtract = String(ticket.mode || '') === 'extract_contacts';
       const capped = text.length > MAX_BODY_BYTES ? text.slice(0, MAX_BODY_BYTES) : text;
-      const compacted = await compactHtml(capped);
+      let parsedContacts = null;
+      if (isContactExtract) {
+        const emailSet = new Set((capped.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,15}/g) || []).map((e) => e.toLowerCase()).slice(0, 8));
+        const tels = [];
+        const telRe = /href=["']tel:([^"'>]+)["']/gi;
+        let tm;
+        while ((tm = telRe.exec(capped)) !== null && tels.length < 6) {
+          tels.push(tm[1]);
+        }
+        const waM = capped.match(/https?:\/\/(?:api\.whatsapp\.com\/send\?phone=|wa\.me\/)([0-9+]+)/i);
+        const igM = capped.match(/https?:\/\/(?:www\.)?instagram\.com\/([a-zA-Z0-9_.-]{3,40})/i);
+        const fbM = capped.match(/https?:\/\/(?:www\.|m\.)?(?:facebook|fb)\.com\/([a-zA-Z0-9_.-]{3,40})/i);
+        const liM = capped.match(/https?:\/\/(?:www\.)?linkedin\.com\/(?:company|in)\/([a-zA-Z0-9_.-]{2,60})/i);
+        parsedContacts = {
+          emails: Array.from(emailSet),
+          phones: tels,
+          whatsappLink: waM ? `https://wa.me/${waM[1].replace(/\+/g, '')}` : '',
+          instagram: igM ? `https://instagram.com/${igM[1]}` : '',
+          facebook: fbM ? `https://facebook.com/${fbM[1]}` : '',
+          linkedin: liM ? liM[0] : ''
+        };
+      }
+      const compacted = isContactExtract ? '' : await compactHtml(capped);
       const latency = Date.now() - startTime;
       recordLatency(latency, compacted.length);
       METRICS.activeRequests = Math.max(0, METRICS.activeRequests - 1);
@@ -507,6 +530,7 @@ async function fetchTicket(ticket) {
         status: res.status,
         contentType: res.headers.get('content-type') || '',
         rawBody: compacted,
+        ...(parsedContacts ? { parsedContacts } : {}),
         originalBytes: text.length
       };
     } catch (error) {
@@ -782,6 +806,7 @@ async function postResult(pairing, ticket, result) {
         status: Number(result.status) || 0,
         contentType: String(result.contentType || ''),
         rawBody: String(result.rawBody || ''),
+        ...(result.parsedContacts ? { parsedContacts: result.parsedContacts } : {}),
         error: String(result.error || '')
       })
     });

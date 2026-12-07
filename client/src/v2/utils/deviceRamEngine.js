@@ -169,6 +169,7 @@ export function startLocalDeviceRamEngine({
   location,
   country = 'IN',
   edition = 'client',
+  sessionId = '',
   apiBase = '',
   headers = {},
   onStats
@@ -179,10 +180,12 @@ export function startLocalDeviceRamEngine({
   const controller = new AbortController();
   const hardware = detectDeviceHardware();
   const base = String(apiBase || '').replace(/\/api\/?$/, '');
+  const ramPool = createBrowserRamPool();
 
   const cleanup = () => {
     stopped = true;
     try { controller.abort(); } catch (_) { /* ignore */ }
+    try { ramPool.destroy(); } catch (_) { /* ignore */ }
   };
 
   (async () => {
@@ -202,12 +205,61 @@ export function startLocalDeviceRamEngine({
       const zones = Array.isArray(planData?.zones) ? planData.zones : [];
       if (!zones.length || stopped) return;
 
+      let dedupedInRam = 0;
+      let completedZones = 0;
+      // Execute public Photon POI zone discovery inside browser WebWorker RAM & ingest compact normalized leads.
+      if (sessionId && (headers?.Authorization || headers?.authorization)) {
+        const sampleZones = zones.slice(0, Math.max(1, Math.min(8, Number(hardware.parallelZones) || 3)));
+        for (const z of sampleZones) {
+          if (stopped) break;
+          try {
+            const qText = `${category || 'Businesses'} ${z.name || location || ''}`.trim();
+            const pUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(qText)}&limit=12${Number.isFinite(Number(z.lat)) && Number.isFinite(Number(z.lng)) ? `&lat=${z.lat}&lon=${z.lng}` : ''}`;
+            const pRes = await fetch(pUrl, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4500)]) });
+            if (pRes.ok) {
+              const gj = await pRes.json();
+              const rawBatch = (gj?.features || []).map((f) => ({
+                name: String(f?.properties?.name || '').trim(),
+                city: f?.properties?.city || f?.properties?.state || location || '',
+                locality: z.name || f?.properties?.district || '',
+                country,
+                category: f?.properties?.osm_value || category,
+                address: [f?.properties?.street, f?.properties?.housenumber, f?.properties?.city, f?.properties?.postcode].filter(Boolean).join(', '),
+                lat: f?.geometry?.coordinates?.[1],
+                lng: f?.geometry?.coordinates?.[0],
+                source: 'user_ram_worker'
+              })).filter((item) => item.name);
+              const cleaned = await ramPool.dedupeBatch(rawBatch);
+              if (cleaned.length > 0 && !stopped) {
+                await fetch(`${base}/api/scrape/client-ingest`, {
+                  method: 'POST',
+                  credentials: 'include',
+                  headers: { 'Content-Type': 'application/json', ...headers },
+                  signal: controller.signal,
+                  body: JSON.stringify({ sessionId, query: category, city: location, country, leads: cleaned.slice(0, 50) })
+                }).catch(() => {});
+                dedupedInRam += cleaned.length;
+              }
+            }
+          } catch (_) { /* skip zone */ }
+          completedZones += 1;
+          onStats?.({
+            hardware,
+            policy: planData?.policy || null,
+            completedZones,
+            totalZones: zones.length,
+            dedupedInRam,
+            done: false
+          });
+        }
+      }
+
       onStats?.({
         hardware,
         policy: planData?.policy || null,
-        completedZones: 0,
+        completedZones,
         totalZones: zones.length,
-        dedupedInRam: 0,
+        dedupedInRam,
         done: true
       });
     } catch (_) {
