@@ -234,6 +234,7 @@ jobs:
           node tests/low_ram_all_categories_zones.test.js
           node tests/instant_zones_atlas_dispatch.test.js
           node tests/local_compute_uplink.test.js
+          node tests/zero_crash_512mb_and_infra.test.js
 
       - name: Optional Desktop syntax check
         run: |

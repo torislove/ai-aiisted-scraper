@@ -19,20 +19,20 @@ function testHardwareSafety512Mb() {
   });
   assert.strictEqual(healthy512.tier, 'cloud_512mb_turbo');
   assert.strictEqual(healthy512.isThrottled, false);
-  assert.strictEqual(healthy512.zoneConcurrency, 3);
+  assert.strictEqual(healthy512.zoneConcurrency, 1);
   assert.strictEqual(healthy512.gosomConcurrency, 1);
-  assert.strictEqual(healthy512.gmapDirectConcurrency, 3);
+  assert.strictEqual(healthy512.gmapDirectConcurrency, 2);
 
   const guarded512 = calculateProfile({
     totalBytes: 512 * MIB,
     freeBytes: 110 * MIB,
-    rssBytes: 380 * MIB,
+    rssBytes: 340 * MIB,
     cpuCores: 2,
     memoryLimitBytes: 512 * MIB
   });
   assert.strictEqual(guarded512.tier, 'cloud_compact_guarded');
-  assert.strictEqual(guarded512.isThrottled, false);
-  assert.strictEqual(guarded512.zoneConcurrency, 2);
+  assert.strictEqual(guarded512.isThrottled, true);
+  assert.strictEqual(guarded512.zoneConcurrency, 1);
 
   const emergency512 = calculateProfile({
     totalBytes: 512 * MIB,
