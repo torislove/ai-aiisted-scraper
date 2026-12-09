@@ -55,6 +55,46 @@ def set_selected_brain_model(db: ClusterDB, model_name: str) -> str:
     return clean
 
 
+async def get_loaded_ollama_models() -> List[Dict[str, Any]]:
+    try:
+        async with httpx.AsyncClient(timeout=3.0) as client:
+            r = await client.get(f"{OLLAMA_URL}/api/ps")
+            if r.status_code == 200:
+                return (r.json() or {}).get("models") or []
+    except Exception:
+        pass
+    return []
+
+
+async def enforce_single_ollama_model(keep_model: str = "") -> Dict[str, Any]:
+    """
+    Strict 1-Model-Per-PC Rule: unloads (keep_alive=0) every loaded Ollama model
+    other than `keep_model` so RAM/VRAM never holds two models simultaneously.
+    """
+    keep_norm = str(keep_model or "").strip().lower()
+    loaded = await get_loaded_ollama_models()
+    unloaded: List[str] = []
+    kept: List[str] = []
+    async with httpx.AsyncClient(timeout=6.0) as client:
+        for m in loaded:
+            name = str(m.get("name") or m.get("model") or "").strip()
+            if not name:
+                continue
+            n_low = name.lower()
+            if keep_norm and (n_low == keep_norm or n_low.split(":")[0] == keep_norm):
+                kept.append(name)
+                continue
+            try:
+                await client.post(
+                    f"{OLLAMA_URL}/api/chat",
+                    json={"model": name, "keep_alive": 0, "messages": []},
+                )
+                unloaded.append(name)
+            except Exception:
+                pass
+    return {"ok": True, "kept": kept, "unloaded": unloaded}
+
+
 async def transfer_knowledge_to_model(
     db: ClusterDB,
     vector_trainer: Any,
@@ -70,6 +110,8 @@ async def transfer_knowledge_to_model(
       2) Custom Ollama Brain (`target_alias`) built directly on `base_model` (e.g. qwen2.5:7b or TwIL-8B)
     """
     chosen_base = (base_model or get_selected_brain_model(db, hw) or "qwen2.5:7b").strip()
+    if chosen_base.startswith("jarvis-"):
+        chosen_base = "qwen2.5:7b"
     idx_res = await vector_trainer.index_pending_leads_and_train(limit=400)
     epoch_res = await run_live_multi_epoch_training(db, train_dir, epochs=5, hw=hw)
 
@@ -109,6 +151,9 @@ async def transfer_knowledge_to_model(
 
     if ollama_created:
         set_selected_brain_model(db, target_alias)
+        await enforce_single_ollama_model(target_alias)
+    else:
+        await enforce_single_ollama_model(chosen_base)
 
     db.record_online_learning(
         topic=f"4-PC Knowledge Transfer -> {target_alias}",

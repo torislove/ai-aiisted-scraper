@@ -275,7 +275,7 @@ class JarvisBrain:
                                 "model": model,
                                 "stream": True,
                                 "keep_alive": "30m",
-                                "options": {"num_ctx": 4096, "temperature": 0.55, "num_predict": 320},
+                                "options": {"num_ctx": 4096, "temperature": 0.5, "num_predict": 480},
                                 "messages": messages,
                             },
                         ) as resp:

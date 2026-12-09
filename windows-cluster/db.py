@@ -1108,23 +1108,56 @@ class ClusterDB:
                 "recent_jobs": [dict(r) for r in recent_jobs],
             }
 
-    def export_leads_csv(self, country: str = "") -> str:
+    def export_leads_csv(
+        self,
+        country: str = "",
+        state: str = "",
+        category: str = "",
+        min_quality: float = 0.0,
+    ) -> str:
         buf = io.StringIO()
         writer = csv.writer(buf)
-        writer.writerow(["Name", "Country", "State", "Zone", "Category", "Phone", "Email", "Website", "Address", "PlaceId", "Source", "NodeId"])
+        writer.writerow(["Name", "Country", "State", "Zone", "Category", "Phone", "Email", "Website", "Address", "PlaceId", "Source", "QualityScore", "NodeId"])
+        clauses: List[str] = []
+        params: List[Any] = []
+        if country:
+            clauses.append("country = ?")
+            params.append(country.upper())
+        if state:
+            clauses.append("LOWER(state) = LOWER(?)")
+            params.append(state.strip())
+        if category:
+            clauses.append("LOWER(category) LIKE LOWER(?)")
+            params.append(f"%{category.strip()}%")
+        if float(min_quality or 0.0) > 0:
+            clauses.append("(quality_score >= ? OR (phone != '' AND email != ''))")
+            params.append(float(min_quality))
+        where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
         with self._lock:
-            if country:
-                rows = self._conn.execute(
-                    "SELECT name,country,state,zone,category,phone,email,website,address,place_id,source_engine,node_id FROM leads WHERE country=? ORDER BY updated_at DESC LIMIT 100000",
-                    (country.upper(),),
-                ).fetchall()
-            else:
-                rows = self._conn.execute(
-                    "SELECT name,country,state,zone,category,phone,email,website,address,place_id,source_engine,node_id FROM leads ORDER BY updated_at DESC LIMIT 100000"
-                ).fetchall()
+            rows = self._conn.execute(
+                f"SELECT name,country,state,zone,category,phone,email,website,address,place_id,source_engine,quality_score,node_id FROM leads {where_sql} ORDER BY updated_at DESC LIMIT 100000",
+                tuple(params),
+            ).fetchall()
             for r in rows:
                 writer.writerow(tuple(r))
         return buf.getvalue()
+
+    def reset_fresh_workspace(self) -> Dict[str, int]:
+        """Wipes stale jobs, mixed leads, and engine counters while preserving AI brain, taxonomies & geo universe."""
+        with self._lock:
+            del_jobs = self._conn.execute("DELETE FROM scrape_jobs").rowcount or 0
+            del_leads = self._conn.execute("DELETE FROM leads").rowcount or 0
+            self._conn.execute("DELETE FROM engine_health")
+            self._conn.execute("DELETE FROM p2p_dialogue")
+            self._conn.execute(
+                "UPDATE state_campaigns SET status = 'pending', total_jobs = 0, completed_jobs = 0, leads_extracted = 0, completeness_pct = 0.0"
+            )
+            self._conn.commit()
+            try:
+                self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+            except Exception:
+                pass
+        return {"deleted_jobs": int(del_jobs), "deleted_leads": int(del_leads)}
 
     def get_recent_structured_leads(
         self,

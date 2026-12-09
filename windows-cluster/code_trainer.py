@@ -121,9 +121,10 @@ def inspect_codebase_playbooks() -> List[Dict[str, str]]:
                 "module": "dispatch:zone_to_zone",
                 "instruction": "How does multi-computer job dispatching and missing-lead prevention work?",
                 "output": (
-                    "Coordinator enforces Strict State-Locking (either all PCs on 1 State or 1 PC = 1 Dedicated State), assigns up to worker_slots per PC/laptop/mobile "
-                    "based on live RAM and GPU thermal safety, flushes checkpoints every 25 leads to SQLite WAL, triggers 4-quadrant "
-                    "micro-grid zoom whenever dense zones exceed 45 results, and rotates healthy engines if any engine cools down."
+                    "Coordinator enforces Strict 1-PC-1-State Locking and Zone-by-Zone Sequential Dispatch (priority = zone_idx*1000 + cat_idx), "
+                    "finishing Zone #1 across 100% of all 239+ categories/subcategories/umbrellas/wildcards & all professionals BEFORE advancing to Zone #2, "
+                    "matching scraper.co.in completeness across 555,734 Indian villages & global atlases. Runs Work-Safe on Main PC (10GB reserve, <=68C) "
+                    "and delegates heavier parallel batches to worker PCs while segregating clean data into Country/State/Category Vault shards."
                 ),
             },
             {

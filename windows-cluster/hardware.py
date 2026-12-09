@@ -184,13 +184,13 @@ def get_hardware_telemetry(
     gpu_vram = float(gpu.get("gpu_vram_total_gb") or 0.0)
     gpu_temp = gpu.get("gpu_temp_c")
 
-    mode = str(perf_mode or os.getenv("PERF_MODE", "balanced")).strip().lower()
+    mode = str(perf_mode or os.getenv("PERF_MODE", "work_safe")).strip().lower()
     if mode not in ("work_safe", "balanced", "turbo"):
-        mode = "balanced"
+        mode = "work_safe"
 
-    # Anti-overheat thresholds tuned for quiet 24/7 operation
-    max_gpu_temp = int(os.getenv("MAX_GPU_TEMP_C", "72" if device_class == "laptop" else "75"))
-    max_cpu_pct = float(os.getenv("MAX_CPU_PCT", "72" if mode == "work_safe" else ("78" if device_class == "laptop" else "92")))
+    # Anti-overheat & quiet thresholds: keep Main PC cool <=68C / <=55% CPU in work_safe
+    max_gpu_temp = int(os.getenv("MAX_GPU_TEMP_C", "68" if mode == "work_safe" else ("70" if device_class == "laptop" else "72")))
+    max_cpu_pct = float(os.getenv("MAX_CPU_PCT", "55" if mode == "work_safe" else ("72" if device_class == "laptop" else "85")))
     gpu_hot = gpu_temp is not None and int(gpu_temp) >= max_gpu_temp
     cpu_hot = float(cpu_pct) >= max_cpu_pct
     thermal_throttled = bool(gpu_hot or cpu_hot)
@@ -258,8 +258,8 @@ def get_hardware_telemetry(
         can_vector_host = False
         capabilities = ["gosom", "gmap_direct", "directories", "osm_poi", "serp", "contact_enrich"]
 
-    # Foreground desktop reserve so user can work smoothly on main PC (never 512MB-capped!)
-    reserve_gb = 6.0 if mode == "work_safe" else (4.0 if mode == "balanced" else 2.5)
+    # Foreground desktop reserve so user can run other apps with zero heating or lag
+    reserve_gb = 10.0 if mode == "work_safe" else (4.0 if mode == "balanced" else 2.5)
     usable_system_ram_gb = max(2.0, total_ram_gb - reserve_gb)
 
     if should_emergency_drain:
@@ -270,17 +270,17 @@ def get_hardware_telemetry(
         worker_slots, engine_concurrency, node_heap_mb, batch_flush_size = 1, 2, 2048, 10
     elif thermal_throttled:
         tier = "thermal_cool_guard"
-        worker_slots = 1 if device_class == "laptop" else 2
-        engine_concurrency = 3 if device_class == "laptop" else 5
-        node_heap_mb, batch_flush_size = 3072, 15
+        worker_slots = 1
+        engine_concurrency = 3 if device_class == "laptop" else 4
+        node_heap_mb, batch_flush_size = 2560, 15
     elif device_class == "mobile-android":
         tier = "mobile_lightweight"
         worker_slots, engine_concurrency, node_heap_mb, batch_flush_size = 1, 2, 512, 10
     elif mode == "work_safe":
-        tier = "work_safe_desktop"
-        worker_slots = 2 if total_ram_gb >= 24.0 else 1
-        engine_concurrency = 6 if total_ram_gb >= 24.0 else 4
-        node_heap_mb = min(8192, max(3072, int(usable_system_ram_gb * 512)))
+        tier = "work_safe_quiet_desktop"
+        worker_slots = 1
+        engine_concurrency = 4
+        node_heap_mb = min(4096, max(2048, int(usable_system_ram_gb * 256)))
         batch_flush_size = int(os.getenv("CHECKPOINT_BATCH_SIZE", "25"))
     elif mode == "turbo":
         tier = "local_10gb_ultraturbo"

@@ -164,10 +164,27 @@ class TieredStorageManager:
                                 "id": r["id"], "country": r["country"], "state": r["state"],
                                 "zone": r["zone"], "category": r["category"], "name": r["name"],
                                 "phone": r["phone"], "email": r["email"], "website": r["website"],
+                                "quality_score": float(r.get("quality_score") or 0.0),
                             },
                             ensure_ascii=False,
                         ) + "\n"
                     )
+                    # Segregated Clean Data folder: Country / State / Category.jsonl
+                    cat_safe = re_safe(str(r.get("category") or "general"))
+                    seg_file = self.cold_dir / "segregated" / cc / st / f"{cat_safe}.jsonl"
+                    seg_file.parent.mkdir(parents=True, exist_ok=True)
+                    with seg_file.open("a", encoding="utf-8") as sfh:
+                        sfh.write(
+                            json.dumps(
+                                {
+                                    "name": r["name"], "phone": r["phone"], "email": r["email"],
+                                    "website": r["website"], "zone": r["zone"], "state": r["state"],
+                                    "category": r["category"], "source_engine": r["source_engine"],
+                                    "quality_score": float(r.get("quality_score") or 0.0),
+                                },
+                                ensure_ascii=False,
+                            ) + "\n"
+                        )
                 conn.commit()
                 conn.close()
 

@@ -376,12 +376,12 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
             assert httpx.get(base + asset, timeout=5.0).status_code == 200, asset
         st_live = httpx.get(base + "/api/cluster/status", timeout=5.0).json()
         assert "running_jobs" in st_live and "recent_leads" in st_live and "active_category_breakdown" in st_live
-        assert st_live.get("state_lock_mode") == "single_state"
-        assert httpx.post(base + "/api/campaign/state-lock-mode", json={"mode": "one_state_per_pc"}, timeout=5.0).json()["state_lock_mode"] == "one_state_per_pc"
+        assert st_live.get("state_lock_mode") == "one_state_per_pc"
         assert httpx.post(base + "/api/campaign/state-lock-mode", json={"mode": "single_state"}, timeout=5.0).json()["state_lock_mode"] == "single_state"
+        assert httpx.post(base + "/api/campaign/state-lock-mode", json={"mode": "one_state_per_pc"}, timeout=5.0).json()["state_lock_mode"] == "one_state_per_pc"
 
         # Verify strict state_filter isolates active State jobs from West Bengal / other leftover pending jobs
-        from state_campaign import assign_states_per_node
+        from state_campaign import assign_states_per_node, start_state_sweep
         t_db = ClusterDB(tmp / "state_lock_check.db")
         t_db.seed_jobs_bulk([
             {"country": "IN", "state": "West Bengal", "district": "Kolkata", "zone": "Kolkata", "category": "Shops", "priority": 1},
@@ -391,6 +391,14 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         assert len(ap_picks) == 1 and ap_picks[0]["state"] == "Andhra Pradesh"
         pc_map = assign_states_per_node(t_db, [1, 2], mode="one_state_per_pc")
         assert len(set(pc_map.values())) == 2
+
+        # Verify Zone-by-Zone sequential priority ordering (Zone 0 categories all before Zone 1)
+        start_state_sweep(t_db, country="IN", state_name="Telangana", max_zones=2, max_categories=5)
+        with t_db._lock:
+            z_rows = t_db._conn.execute("SELECT zone, priority FROM scrape_jobs WHERE state='Telangana' ORDER BY priority ASC").fetchall()
+        assert len(z_rows) >= 10
+        first_zone = z_rows[0]["zone"]
+        assert all(r["zone"] == first_zone for r in z_rows[:5]), "Zone 0 must complete all categories before Zone 1 starts"
         t_db.close()
 
         recent_l = httpx.get(base + "/api/leads/recent?limit=10&min_quality=10", timeout=5.0).json()
@@ -398,6 +406,21 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
 
         orch_r = httpx.get(base + "/api/orchestration/overview", timeout=5.0).json()
         assert orch_r["ok"] and len(orch_r["stages"]) == 6 and len(orch_r["engines"]) == 12 and len(orch_r["pc_roster"]) >= 1
+
+        # Verify Work-Safe RAM purge, PC-Lock MAC allowlist rejection, & Fresh Reset preserving taxonomy_tree
+        cram = httpx.post(base + "/api/cluster/clear-ram", timeout=10.0).json()
+        assert cram["ok"] and cram["hardware"]["perf_mode"] == "work_safe" and cram["hardware"]["worker_slots"] == 1
+
+        httpx.post(base + "/api/cluster/pc-lock", json={"enabled": True}, timeout=5.0)
+        deny = httpx.post(
+            base + "/api/p2p/join",
+            json={"node_id": 99, "node_url": "http://127.0.0.1:9999", "mac_addr": "DE:AD:BE:EF:00:99"},
+            headers={"X-API-Key": "test-cluster-secret"},
+            timeout=5.0,
+        )
+        assert deny.status_code == 403
+        httpx.post(base + "/api/cluster/pc-lock", json={"enabled": False}, timeout=5.0)
+
         hist_clear = httpx.delete(base + "/api/jarvis/history?session_id=test_stream", timeout=5.0).json()
         assert hist_clear["ok"]
 
@@ -414,7 +437,13 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         assert j1["ok"] and j2["ok"] and len(j2["history"]) >= 4 and j2["action"] == "tune_mode"
         est_r = httpx.get(f"http://127.0.0.1:{ports[1]}/api/cluster/estimates", timeout=5.0).json()
         assert est_r["ok"] and len(est_r["estimates"]) >= 1
-        print(f"[PASS] 3D Earth, 5-Epoch Training (Acc={ep_r['final_val_acc']}%), Streaming Voice, P2P Talk, & Quick-Scrape verified")
+
+        rf_r = httpx.post(base + "/api/cluster/reset-fresh", timeout=10.0).json()
+        assert rf_r["ok"]
+        post_rf = httpx.get(base + "/api/cluster/status", timeout=5.0).json()
+        assert post_rf["summary"]["total_leads"] == 0 and post_rf["summary"]["jobs"]["total"] == 0
+        assert post_rf["taxonomy_tree"]["umbrellas_count"] >= 12 and post_rf["taxonomy_tree"]["sub_categories_count"] >= 50
+        print(f"[PASS] Work-Safe RAM/PC-Lock, Zone-by-Zone State Sweep, Fresh Reset & Segregated Leads verified")
     finally:
         for p in procs.values():
             try:

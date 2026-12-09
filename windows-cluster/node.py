@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import gc
 import json
 import os
 import signal
@@ -36,6 +37,8 @@ from knowledge_trainer import CurriculumKnowledgeTrainer
 from llm_monitor import LocalMonitorLLM
 from llm_trainer import LocalVectorTrainer
 from model_manager import (
+    enforce_single_ollama_model,
+    get_loaded_ollama_models,
     get_selected_brain_model,
     list_local_ollama_models,
     set_selected_brain_model,
@@ -46,6 +49,7 @@ from planner import get_scrape_roadmap, prioritize_umbrella_wave
 from state_campaign import (
     assign_states_per_node,
     check_and_advance_state_campaign,
+    ensure_state_next_batch,
     get_state_category_breakdown,
     init_india_state_campaigns,
     start_state_sweep,
@@ -183,7 +187,12 @@ class TransferKnowledgeBody(BaseModel):
 
 
 class StateLockModeBody(BaseModel):
-    mode: str = "single_state"
+    mode: str = "one_state_per_pc"
+
+
+class PcLockBody(BaseModel):
+    enabled: bool = True
+    allowed_macs: Optional[List[str]] = None
 
 
 class OtaUpdateBody(BaseModel):
@@ -214,7 +223,7 @@ class ClusterRuntime:
             live_server_url=LIVE_SERVER_URL,
             master_key=MASTER_KEY,
         )
-        self.perf_mode: str = os.getenv("PERF_MODE", "balanced")
+        self.perf_mode: str = os.getenv("PERF_MODE", "work_safe")
         self.override_slots: Optional[int] = None
         self.override_concurrency: Optional[int] = None
         self.override_heap_mb: Optional[int] = None
@@ -415,13 +424,17 @@ async def coordinator_loop(rt: ClusterRuntime) -> None:
                     running_after = rt.db.get_running_jobs()
                     open_slots = rt.election.get_idle_healthy_nodes(running_after)
                     if open_slots:
-                        lock_mode = rt.db.get_meta("state_lock_mode", "single_state")
+                        lock_mode = rt.db.get_meta("state_lock_mode", "one_state_per_pc")
                         active_camps = [c for c in rt.db.get_state_campaigns("IN") if c["status"] == "active"]
                         node_state_map = assign_states_per_node(
                             rt.db,
                             [int(n["node_id"]) for n in open_slots],
                             mode=lock_mode,
                         )
+                        if active_camps:
+                            for st_target in set(node_state_map.values()):
+                                if st_target:
+                                    await asyncio.to_thread(ensure_state_next_batch, rt.db, st_target, "IN", 2)
                         for node_info in open_slots:
                             target_nid = int(node_info["node_id"])
                             st_filter = node_state_map.get(target_nid, "") if lock_mode != "free" else ""
@@ -567,10 +580,12 @@ async def worker_pool_loop(rt: ClusterRuntime) -> None:
 
 
 async def _warmup_jarvis_model(rt: ClusterRuntime) -> None:
-    model = str(rt.hw.get("jarvis_model") or "").strip()
+    model = get_selected_brain_model(rt.db, rt.hw)
     if not model or model == "none" or rt.hw.get("device_class") == "mobile-android":
         return
     try:
+        # Strict 1-Model-Per-PC: unload all other models before warming up the active one
+        await enforce_single_ollama_model(model)
         async with httpx.AsyncClient(timeout=20.0) as client:
             await client.post(
                 f"{os.getenv('OLLAMA_URL', 'http://127.0.0.1:11434').rstrip('/')}/api/chat",
@@ -582,7 +597,7 @@ async def _warmup_jarvis_model(rt: ClusterRuntime) -> None:
                     "options": {"num_predict": 4},
                 },
             )
-            rt.emit_stream_event({"type": "log", "text": f"[BRAIN WARMUP] {model} pinned warmly in VRAM/RAM ({rt.hw.get('gpu_name')})"})
+            rt.emit_stream_event({"type": "log", "text": f"[1-MODEL WARMUP] Only '{model}' loaded in VRAM/RAM ({rt.hw.get('gpu_name')})"})
     except Exception:
         pass
 
@@ -598,7 +613,10 @@ async def llm_monitor_and_vector_loop(rt: ClusterRuntime) -> None:
             peer_urls = rt.election.get_online_peer_urls()
 
             if rt.election.am_i_coordinator():
-                st = await rt.monitor_llm.evaluate_cluster(nodes, summary, rt.hw)
+                # Enforce single Ollama model on this PC by reusing selected brain instead of double-loading 1.5b
+                active_model = get_selected_brain_model(rt.db, rt.hw)
+                eval_hw = {**rt.hw, "llm_model": active_model}
+                st = await rt.monitor_llm.evaluate_cluster(nodes, summary, eval_hw)
                 rt.emit_stream_event({"type": "log", "text": f"[LLM-MONITOR] {st.get('last_summary', '')}"})
 
             await rt.peer_comms.run_autonomous_peer_turn(
@@ -897,11 +915,12 @@ async def cluster_status() -> Dict[str, Any]:
         "training_metrics": rt.db.get_training_metrics(limit=25),
         "p2p_dialogue": rt.db.get_p2p_dialogue(limit=25),
         "state_campaigns": rt.db.get_state_campaigns("IN"),
-        "state_lock_mode": rt.db.get_meta("state_lock_mode", "single_state"),
+        "state_lock_mode": rt.db.get_meta("state_lock_mode", "one_state_per_pc"),
+        "pc_lock_enabled": rt.db.get_meta("pc_lock_enabled", "0") == "1",
         "node_state_map": assign_states_per_node(
             rt.db,
             [int(n["node_id"]) for n in rt.election.get_all_nodes_snapshot(rt.db.list_peers()) if n.get("status") == "online"] or [NODE_ID],
-            mode=rt.db.get_meta("state_lock_mode", "single_state"),
+            mode=rt.db.get_meta("state_lock_mode", "one_state_per_pc"),
         ),
         "recent_leads": rt.db.get_recent_structured_leads(limit=12),
         "active_category_breakdown": get_state_category_breakdown(
@@ -951,6 +970,12 @@ async def join_cluster(body: JoinBody, x_api_key: Optional[str] = Header(default
     verify_api_key(x_api_key)
     rt = require_rt()
     clean_url = str(body.node_url or "").strip().rstrip("/")
+    clean_mac = str(body.mac_addr or "").strip().upper()
+    if rt.db.get_meta("pc_lock_enabled", "0") == "1":
+        known_macs = {str(p.get("mac_addr") or "").strip().upper() for p in rt.db.list_peers() if p.get("mac_addr")}
+        extra_allowed = {m.strip().upper() for m in rt.db.get_meta("allowed_pc_macs", "").split(",") if m.strip()}
+        if clean_mac not in (known_macs | extra_allowed):
+            raise HTTPException(status_code=403, detail=f"PC-Lock enabled: MAC '{clean_mac}' is not in approved PCs")
     assigned_id = int(body.node_id) if body.node_id and int(body.node_id) > 0 else 0
     if assigned_id <= 0:
         existing_peers = rt.db.list_peers()
@@ -1290,15 +1315,68 @@ async def seed_mandals_route(state: str = Query(default=""), max_mandals: int = 
 
 
 @app.get("/api/leads/export.csv")
-async def export_csv(country: str = Query(default="")) -> PlainTextResponse:
+async def export_csv(
+    country: str = Query(default=""),
+    state: str = Query(default=""),
+    category: str = Query(default=""),
+    min_quality: float = Query(default=0.0),
+) -> PlainTextResponse:
     rt = require_rt()
-    csv_text = rt.db.export_leads_csv(country=country)
-    fname = f"scraper_cluster_{country.upper() or 'ALL'}_leads.csv"
+    csv_text = rt.db.export_leads_csv(country=country, state=state, category=category, min_quality=min_quality)
+    tag = "_".join(x for x in (country.upper() or "ALL", state.replace(" ", "_"), category.replace(" ", "_")) if x)
+    fname = f"scraper_cluster_{tag}_leads.csv"
     return PlainTextResponse(
         content=csv_text,
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="{fname}"'},
     )
+
+
+@app.post("/api/cluster/clear-ram")
+async def cluster_clear_ram() -> Dict[str, Any]:
+    rt = require_rt()
+    keep = get_selected_brain_model(rt.db, rt.hw)
+    ollama_res = await enforce_single_ollama_model(keep)
+    rt.perf_mode = "work_safe"
+    rt.override_slots = 1
+    rt.hw = rt.sample_hw()
+    rt.db.wal_checkpoint("TRUNCATE")
+    gc.collect()
+    rt.emit_stream_event({"type": "log", "text": f"[RAM PURGE] Unloaded {ollama_res['unloaded']} extra models; kept ONLY '{keep}' + Work-Safe 10GB reserve!"})
+    return {"ok": True, "kept_model": keep, "unloaded_models": ollama_res["unloaded"], "hardware": rt.hw}
+
+
+@app.post("/api/cluster/reset-fresh")
+async def cluster_reset_fresh() -> Dict[str, Any]:
+    rt = require_rt()
+    rt.worker_stop_event.set()
+    for t in list(rt.active_tasks.values()):
+        t.cancel()
+    if rt.active_tasks:
+        await asyncio.gather(*list(rt.active_tasks.values()), return_exceptions=True)
+    rt.active_tasks.clear()
+    rt.active_jobs.clear()
+    rt.active_checkpoints.clear()
+
+    wiped = rt.db.reset_fresh_workspace()
+    keep = get_selected_brain_model(rt.db, rt.hw)
+    ollama_res = await enforce_single_ollama_model(keep)
+    rt.perf_mode = "work_safe"
+    rt.override_slots = 1
+    rt.hw = rt.sample_hw()
+    gc.collect()
+    rt.worker_stop_event.clear()
+    rt.emit_stream_event({"type": "log", "text": f"[FRESH RESET] Cleared {wiped['deleted_jobs']} jobs & {wiped['deleted_leads']} old leads; Work-Safe + 1-Model ({keep}) active!"})
+    return {"ok": True, **wiped, "kept_model": keep, "unloaded_models": ollama_res["unloaded"], "hardware": rt.hw}
+
+
+@app.post("/api/cluster/pc-lock")
+async def cluster_pc_lock(body: PcLockBody) -> Dict[str, Any]:
+    rt = require_rt()
+    rt.db.set_meta("pc_lock_enabled", "1" if body.enabled else "0")
+    if body.allowed_macs is not None:
+        rt.db.set_meta("allowed_pc_macs", ",".join(m.strip().upper() for m in body.allowed_macs if m.strip()))
+    return {"ok": True, "pc_lock_enabled": body.enabled, "peers": [p.get("mac_addr") for p in rt.db.list_peers()]}
 
 
 @app.get("/api/leads/recent")
@@ -1514,9 +1592,10 @@ async def ai_models_route() -> Dict[str, Any]:
 async def ai_select_model_route(body: SelectModelBody) -> Dict[str, Any]:
     rt = require_rt()
     sel = set_selected_brain_model(rt.db, body.model_name)
-    rt.emit_stream_event({"type": "log", "text": f"[BRAIN SWITCH] Active J.A.R.V.I.S. brain switched to '{sel}'"})
-    rt.narrate_proactively(f"Switched active neural brain to {sel}. Ready for instructions.", force=True)
-    return {"ok": True, "selected": sel}
+    purged = await enforce_single_ollama_model(sel)
+    rt.emit_stream_event({"type": "log", "text": f"[1-MODEL SWITCH] Loaded '{sel}', unloaded {purged['unloaded']}"})
+    rt.narrate_proactively(f"Switched active neural brain to {sel} and cleared other models from RAM.", force=True)
+    return {"ok": True, "selected": sel, "unloaded": purged["unloaded"]}
 
 
 @app.post("/api/ai/transfer-knowledge")

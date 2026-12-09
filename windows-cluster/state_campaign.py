@@ -262,9 +262,11 @@ def start_state_sweep(
     else:
         queries = get_universal_sweep_queries(include_wildcard=True, max_categories=6)
 
+    # Sequential Zone-by-Zone ordering: finish Zone 0 across 100% categories before Zone 1
+    db.set_meta(f"state_zone_cursor::{cc}::{state_name}", str(len(zones)))
     batch: List[Dict[str, Any]] = []
     for z_idx, z in enumerate(zones):
-        for q in queries:
+        for q_idx, q in enumerate(queries):
             batch.append(
                 {
                     "id": make_job_id(cc, z["state"], z["zone"], q["category"]),
@@ -277,7 +279,7 @@ def start_state_sweep(
                     "radius_km": z["radius_km"],
                     "category": q["category"],
                     "subcategories": q["subcategories"],
-                    "priority": int(q.get("priority") or 2) + z_idx,
+                    "priority": (z_idx * 1000) + q_idx + 1,
                 }
             )
     inserted = db.seed_jobs_bulk(batch)
@@ -293,6 +295,56 @@ def start_state_sweep(
         "campaigns": db.get_state_campaigns(cc),
         "category_breakdown": get_state_category_breakdown(db, cc, state_name),
     }
+
+
+def ensure_state_next_batch(
+    db: ClusterDB,
+    state_name: str,
+    country: str = "IN",
+    batch_zones: int = 2,
+) -> int:
+    """
+    Feeds next sequential Zone-by-Zone waves (every Category & Subcategory per Zone)
+    for `state_name` whenever pending jobs drop low, keeping SQLite fast & complete.
+    """
+    cc = country.upper()
+    with db._lock:
+        pend = db._conn.execute(
+            "SELECT COUNT(*) FROM scrape_jobs WHERE country=? AND LOWER(state)=LOWER(?) AND status='pending'",
+            (cc, state_name),
+        ).fetchone()[0]
+    if int(pend or 0) >= 25:
+        return 0
+
+    all_zones = _load_zones_for_state(db, cc, state_name, max_zones=5000)
+    cursor_key = f"state_zone_cursor::{cc}::{state_name}"
+    cursor = int(db.get_meta(cursor_key, "0") or 0)
+    if cursor >= len(all_zones):
+        return 0
+
+    nxt_zones = all_zones[cursor : cursor + max(1, int(batch_zones))]
+    queries = _collect_all_tree_sweep_queries(db, max_categories=0)
+    batch: List[Dict[str, Any]] = []
+    for offset, z in enumerate(nxt_zones):
+        z_idx = cursor + offset
+        for q_idx, q in enumerate(queries):
+            batch.append(
+                {
+                    "id": make_job_id(cc, z["state"], z["zone"], q["category"]),
+                    "country": cc,
+                    "state": z["state"],
+                    "district": z["district"],
+                    "zone": z["zone"],
+                    "lat": z["lat"],
+                    "lng": z["lng"],
+                    "radius_km": z["radius_km"],
+                    "category": q["category"],
+                    "subcategories": q["subcategories"],
+                    "priority": (z_idx * 1000) + q_idx + 1,
+                }
+            )
+    db.set_meta(cursor_key, str(cursor + len(nxt_zones)))
+    return db.seed_jobs_bulk(batch)
 
 
 def assign_states_per_node(

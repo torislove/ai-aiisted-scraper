@@ -181,6 +181,9 @@
       <button class="btn" id="btnWorkSafe" onclick="setPerfMode('work_safe')">Work-Safe</button>
       <button class="btn" id="btnBalanced" onclick="setPerfMode('balanced')">Balanced</button>
       <button class="btn" id="btnTurbo" onclick="setPerfMode('turbo')">Turbo</button>
+      <button class="btn" id="pcLockBtn" onclick="togglePcLock()">PC Lock: OFF</button>
+      <button class="btn" onclick="clearRamNow()" title="Unload extra models & keep 1 model cleanly in RAM">Clear RAM</button>
+      <button class="btn" style="border-color:var(--rose); color:#fda4af;" onclick="resetFreshNow()" title="Clear stale jobs & old leads and start fresh">Reset Fresh</button>
     </div>
   </header>
 
@@ -201,9 +204,9 @@
       <section class="wing-card">
         <div class="wing-hdr">
           <span>All Categories &amp; State Sweeper</span>
-          <select id="stateLockModeSelect" class="voice-sel" onchange="setStateLockMode(this.value)" title="Choose 1 State across all PCs or 1 Dedicated State per PC">
-            <option value="single_state">Strict 1 State Lock</option>
+          <select id="stateLockModeSelect" class="voice-sel" onchange="setStateLockMode(this.value)" title="Choose 1 Dedicated State per PC or 1 State across all PCs">
             <option value="one_state_per_pc">1 PC = 1 State</option>
+            <option value="single_state">Strict 1 State Lock</option>
           </select>
         </div>
         <div class="wing-body">
@@ -388,6 +391,12 @@
       : '';
     const lockSel = document.getElementById('stateLockModeSelect');
     if (lockSel && d.state_lock_mode) lockSel.value = d.state_lock_mode;
+    const plBtn = document.getElementById('pcLockBtn');
+    if (plBtn) {
+      window._pcLockOn = Boolean(d.pc_lock_enabled);
+      plBtn.textContent = window._pcLockOn ? 'PC Lock: ON' : 'PC Lock: OFF';
+      plBtn.classList.toggle('active', window._pcLockOn);
+    }
 
     liveMetrics = d.training_metrics || [];
     const last = liveMetrics[liveMetrics.length - 1];
@@ -465,7 +474,7 @@
         </table>
       `;
     } else if (mode === 'umbrellas') {
-      const t = (window._lastClusterData && window._lastClusterData.taxonomy_tree) || await (await fetch('/api/taxonomy/tree')).json();
+      const t = await (await fetch('/api/taxonomy/tree')).json();
       body.innerHTML = `<div style="margin-bottom:8px; color:#6ee7b7;"><b>${t.umbrellas_count||0}</b> Umbrellas · <b>${t.sub_umbrellas_count||0}</b> Sub-Umbrellas · <b>${t.sub_categories_count||0}</b> Categories</div>` +
         (t.umbrellas || []).map((u) => `
           <div style="border:1px solid rgba(34,211,238,.25); border-radius:9px; padding:8px 10px; margin-bottom:8px; background:rgba(9,20,42,.8);">
@@ -484,9 +493,12 @@
       const rows = res.leads || [];
       body.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
         <span style="color:#6ee7b7;">Showing <b>${rows.length}</b> structured leads</span>
-        <label style="cursor:pointer; font-size:11px; color:var(--cyan);">
-          <input type="checkbox" ${window._verifiedOnlyLeads ? 'checked' : ''} onchange="window._verifiedOnlyLeads=this.checked; openDrawer('leads');" /> Verified Working Contacts Only (Quality &ge; 45)
-        </label>
+        <div style="display:flex; gap:10px; align-items:center;">
+          <a class="btn" href="/api/leads/export.csv?country=IN&state=${encodeURIComponent(document.getElementById('stateCampaignSelect')?.value||'Andhra Pradesh')}&min_quality=45" target="_blank">Export Clean State CSV</a>
+          <label style="cursor:pointer; font-size:11px; color:var(--cyan);">
+            <input type="checkbox" ${window._verifiedOnlyLeads ? 'checked' : ''} onchange="window._verifiedOnlyLeads=this.checked; openDrawer('leads');" /> Verified Working Contacts Only (Quality &ge; 45)
+          </label>
+        </div>
       </div>
       <table style="width:100%; border-collapse:collapse; font-size:11px;">
         <thead><tr style="text-align:left; border-bottom:1px solid var(--cyan); color:var(--cyan);">
@@ -525,6 +537,9 @@
   async function archiveNow() { await post('/api/storage/archive-now'); refreshAll(); }
   async function startSelectedStateSweep() { const st = document.getElementById('stateCampaignSelect')?.value || 'Andhra Pradesh'; await post('/api/campaign/start-state', { country: 'IN', state_name: st, include_all_google_categories: true, max_zones: 20, max_categories: 0 }); refreshAll(); }
   async function setStateLockMode(mode) { await post('/api/campaign/state-lock-mode', { mode }); refreshAll(); }
+  async function clearRamNow() { window.plasmaCore?.pulse(0.8); await post('/api/cluster/clear-ram'); refreshAll(); }
+  async function resetFreshNow() { window.plasmaCore?.pulse(1.2); await post('/api/cluster/reset-fresh'); refreshAll(); }
+  async function togglePcLock() { await post('/api/cluster/pc-lock', { enabled: !window._pcLockOn }); refreshAll(); }
   async function loadLocalModels() {
     try {
       const d = await (await fetch('/api/ai/models')).json(); const sel = document.getElementById('brainModelSelect'); if (!sel || !d.ok) return;
