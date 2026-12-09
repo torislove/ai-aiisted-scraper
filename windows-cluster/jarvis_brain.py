@@ -54,6 +54,8 @@ class JarvisBrain:
 
     def _detect_action_intent(self, text: str) -> Dict[str, Any]:
         low = str(text or "").lower()
+        if any(k in low for k in ("train code", "learn code", "all our code", "train on code", "learn engines")):
+            return {"action": "train_code"}
         if any(k in low for k in ("transfer knowledge", "distill", "abliterated", "compile brain", "master brain")):
             return {"action": "transfer_knowledge"}
         if any(k in low for k in ("start state", "sweep state", "all google categories", "andhra pradesh", "every business")):
@@ -133,8 +135,12 @@ class JarvisBrain:
             ),
             "online_discoveries": [f"{l['topic']}: {l['summary']}" for l in online_learnings],
             "umbrellas": f"{tree_stats.get('umbrellas_count', 0)} umbrellas, {tree_stats.get('sub_categories_count', 0)} subcategories",
-            "active_state_campaign": active_state,
-            "state_progress": [f"{c['state_name']} ({c['status']}, {c['completeness_pct']}%)" for c in campaigns[:4]],
+            "active_indian_state": active_state,
+            "state_sweep_queue": [f"State={c['state_name']} ({c['status']}, {c['completeness_pct']}%, {c['live_leads']} leads)" for c in campaigns[:4]],
+            "engine_health_scoreboard": [
+                f"{e['country']}:{e['engine']}={e['leads_total']} leads (status={e['status']}, errs={e['failures']})"
+                for e in self.db.get_engine_matrix()[:8]
+            ],
             "geo_coverage": f"{geo_sum['total_places_covered']:,} places and Indian villages mapped across {geo_sum['total_hubs']:,} hubs",
             "top_cities": [f"{d.get('district')}: {d.get('actual_leads')} leads ({d.get('completeness_pct')}%)" for d in dist_estimates[:4]],
             "storage_vault": f"SSD + {storage_st.get('cold_archive_dir')}",
@@ -185,6 +191,18 @@ class JarvisBrain:
             f"Right now we have {leads:,} verified leads stored safely, with {jobs.get('pending', 0)} zones queued across India.{acc} "
             f"Ask me anything or tell me what to train or scrape next."
         )
+
+    def build_live_progress_update(self, nodes_snapshot: List[Dict[str, Any]]) -> str:
+        running = self.db.get_running_jobs()
+        summary = self.db.get_summary()
+        leads = int(summary.get("total_leads") or 0)
+        if running:
+            j = running[0]
+            return (
+                f"Live update, sir: we're up to {leads:,} clean leads. "
+                f"Right now Node #{j.get('assigned_node_id') or 1} is working {j.get('zone')} in {j.get('state')} for {j.get('category')}."
+            )
+        return f"Cluster steady at {leads:,} leads across {len(nodes_snapshot)} computer(s). Ready whenever you want to launch the next wave."
 
     def _choose_models(self, hw: Dict[str, Any]) -> List[str]:
         candidates = []

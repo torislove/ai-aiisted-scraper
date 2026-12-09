@@ -3,330 +3,468 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>J.A.R.V.I.S. Core · All-Master P2P Command</title>
+  <title>J.A.R.V.I.S. · Hollywood Arc-Reactor &amp; Twin-Globe Command HUD</title>
   <style>
-    :root { --panel: rgba(9,17,34,0.9); --border: rgba(34,211,238,0.24); --cyan:#22d3ee; --emerald:#10b981; --amber:#f59e0b; --rose:#f43f5e; --text:#e2e8f0; --muted:#94a3b8; }
+    :root {
+      --bg: #020814;
+      --panel: rgba(6, 18, 38, 0.86);
+      --border: rgba(34, 211, 238, 0.36);
+      --cyan: #22d3ee;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+    }
     * { box-sizing: border-box; }
-    html, body { margin:0; height:100vh; overflow:hidden; background: radial-gradient(circle at 50% 0%, #07192f 0%, #030712 68%); color:var(--text); font-family:'Segoe UI', system-ui, sans-serif; }
-    body::before { content:''; position:fixed; inset:0; pointer-events:none; z-index:0; background-image:linear-gradient(rgba(34,211,238,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(34,211,238,.045) 1px, transparent 1px); background-size:44px 44px; mask-image:radial-gradient(circle at 50% 40%, #000 20%, transparent 80%); }
-    body::after { content:''; position:fixed; inset:0; pointer-events:none; z-index:50; background:repeating-linear-gradient(0deg, rgba(255,255,255,.015) 0, rgba(255,255,255,.015) 1px, transparent 1px, transparent 3px); }
-    .app-shell { position:relative; z-index:1; }
-    .panel, .orbit-card, .topbar { backdrop-filter: blur(10px); transition: border-color .25s, box-shadow .25s; }
-    .panel:hover, .orbit-card:hover { border-color: rgba(34,211,238,.55); box-shadow: 0 0 22px rgba(34,211,238,.12); }
-    .btn { transition: transform .12s, box-shadow .2s, background .2s; }
-    .btn:hover { transform: translateY(-1px); box-shadow: 0 0 12px rgba(34,211,238,.35); }
-    .btn:active { transform: translateY(0) scale(.97); }
-    .run-row, .learn-card, .node-card { animation: slideIn .35s ease both; }
-    @keyframes slideIn { from { opacity:0; transform: translateY(5px);} to { opacity:1; transform:none;} }
-    ::-webkit-scrollbar { width:6px; } ::-webkit-scrollbar-thumb { background: rgba(34,211,238,.3); border-radius:6px; }
-    .app-shell { display:grid; grid-template-rows:auto 1fr; height:100vh; gap:8px; padding:8px 10px; }
-    .topbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; background:var(--panel); border:1px solid var(--border); border-radius:11px; padding:6px 12px; }
-    .brand { display:flex; align-items:center; gap:9px; }
-    .pulse-dot { width:9px; height:9px; border-radius:50%; background:var(--emerald); box-shadow:0 0 10px var(--emerald); animation:pulse 1.8s infinite; }
-    @keyframes pulse { 0%,100%{opacity:1;transform:scale(1);} 50%{opacity:.45;transform:scale(1.25);} }
-    .brand-title { font-weight:700; letter-spacing:.07em; font-size:13px; color:var(--cyan); }
-    .brand-sub { font-size:10.5px; color:var(--muted); }
-    .view-switch { display:flex; gap:4px; background:rgba(2,6,23,.7); padding:3px; border-radius:9px; border:1px solid rgba(148,163,184,.16); }
-    .view-switch a { text-decoration:none; color:var(--muted); font-size:11.5px; font-weight:700; padding:5px 12px; border-radius:7px; }
-    .view-switch a.active { background:linear-gradient(135deg, rgba(16,185,129,.25), rgba(34,211,238,.25)); color:#ecfeff; border:1px solid var(--cyan); }
-    .top-kpis { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
-    .kpi-pill { background:rgba(15,23,42,.92); border:1px solid rgba(148,163,184,.22); border-radius:7px; padding:3px 8px; font-size:11px; }
-    .kpi-pill b { color:var(--cyan); }
-    .btn { background:rgba(15,23,42,.95); color:var(--text); border:1px solid var(--border); border-radius:7px; padding:5px 9px; font-size:10.5px; font-weight:600; cursor:pointer; }
-    .btn:hover { border-color:var(--cyan); background:rgba(34,211,238,.14); }
-    .btn-primary { background:linear-gradient(135deg,#0ea5e9,#10b981); color:#020617; border:none; font-weight:700; }
-    .btn-voice-cta { background:linear-gradient(135deg,#f59e0b,#10b981); color:#020617; border:none; font-weight:800; box-shadow:0 0 14px rgba(16,185,129,.35); }
-    .btn-emerald { background:rgba(16,185,129,.18); border-color:var(--emerald); color:#6ee7b7; }
-    .btn-amber { background:rgba(245,158,11,.16); border-color:var(--amber); color:#fcd34d; }
-    .btn.mode-active, .btn-live-on { border-color:var(--emerald)!important; background:rgba(16,185,129,.24)!important; color:#6ee7b7!important; }
-    .active-mic { border-color:var(--rose)!important; color:#fda4af!important; }
+    html, body {
+      margin: 0; height: 100vh; overflow: hidden;
+      background: radial-gradient(circle at 50% 48%, #092c4c 0%, #031124 48%, #02060f 100%);
+      color: var(--text); font-family: 'Segoe UI', system-ui, sans-serif;
+    }
+    body::before {
+      content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+      background-image: linear-gradient(rgba(34,211,238,.045) 1px, transparent 1px),
+                        linear-gradient(90deg, rgba(34,211,238,.045) 1px, transparent 1px);
+      background-size: 38px 38px;
+    }
+    .shell {
+      position: relative; z-index: 1; height: 100vh;
+      display: grid; grid-template-rows: 54px 1fr; gap: 6px; padding: 6px 8px;
+    }
 
-    .hud-grid { display:grid; grid-template-columns:280px 1fr 350px; gap:8px; min-height:0; }
-    @media (max-width:1240px){ html,body{overflow:auto;height:auto;} .app-shell{height:auto;} .hud-grid{grid-template-columns:1fr;} }
-    .panel { background:var(--panel); border:1px solid var(--border); border-radius:11px; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
-    .panel-hdr { padding:7px 10px; border-bottom:1px solid rgba(148,163,184,.14); display:flex; align-items:center; justify-content:space-between; gap:6px; font-size:10.5px; font-weight:700; letter-spacing:.07em; color:var(--cyan); text-transform:uppercase; }
-    .panel-body { padding:8px 10px; overflow-y:auto; flex:1; min-height:0; }
-    .node-card { background:rgba(15,23,42,.76); border:1px solid rgba(34,211,238,.2); border-radius:9px; padding:7px 9px; margin-bottom:6px; }
-    .node-card.coord { border-color:var(--emerald); }
-    .node-row { display:flex; justify-content:space-between; align-items:center; font-size:11.5px; }
-    .badge { padding:1.5px 6px; border-radius:5px; font-size:9.5px; font-weight:700; }
-    .badge-em { background:rgba(16,185,129,.2); color:#6ee7b7; border:1px solid rgba(16,185,129,.4); }
-    .badge-cy { background:rgba(34,211,238,.18); color:#67e8f9; border:1px solid rgba(34,211,238,.35); }
-    .badge-am { background:rgba(245,158,11,.2); color:#fcd34d; border:1px solid rgba(245,158,11,.4); }
-    .meta-line { font-size:10.5px; color:var(--muted); margin-top:3px; line-height:1.38; }
-    .vault-box { background:rgba(2,6,23,.7); border:1px solid rgba(16,185,129,.25); border-radius:8px; padding:6px 8px; margin-top:7px; font-size:10.5px; }
-    .eng-chip { display:inline-block; margin:2px 3px 2px 0; padding:2px 5px; border-radius:4px; font-size:9.5px; background:rgba(15,23,42,.9); border:1px solid rgba(34,211,238,.22); }
+    /* TOP SPINE BAR */
+    .top-spine {
+      display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px;
+      background: linear-gradient(180deg, rgba(12,35,68,0.9), rgba(6,17,36,0.9));
+      border: 1px solid var(--border); border-radius: 10px; padding: 4px 12px;
+      box-shadow: 0 0 20px rgba(34,211,238,0.12);
+    }
+    .spine-left, .spine-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .spine-right { justify-content: flex-end; }
+    .spine-center {
+      display: flex; align-items: center; gap: 10px; padding: 2px 14px;
+      border-left: 1px solid var(--border); border-right: 1px solid var(--border);
+    }
+    .ram-bar-wrap { width: 92px; height: 12px; background: rgba(2,6,23,.9); border: 1px solid var(--cyan); border-radius: 6px; overflow: hidden; }
+    .ram-bar-fill { height: 100%; background: linear-gradient(90deg, var(--emerald), var(--cyan)); width: 32%; transition: width .4s; }
+    .kpi { font-size: 10.5px; background: rgba(2,6,23,.72); border: 1px solid rgba(34,211,238,.25); border-radius: 6px; padding: 3px 7px; }
+    .kpi b { color: var(--cyan); }
+    .btn {
+      background: rgba(10, 25, 52, 0.92); color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 4px 8px; font-size: 10px; font-weight: 700; cursor: pointer;
+      transition: transform .12s, box-shadow .18s; text-decoration: none; display: inline-flex; align-items: center;
+    }
+    .btn:hover { transform: translateY(-1px); border-color: var(--cyan); box-shadow: 0 0 10px rgba(34,211,238,.35); }
+    .btn-primary { background: linear-gradient(135deg, #0ea5e9, #10b981); color: #020617; border: none; }
+    .btn-voice { background: linear-gradient(135deg, #f59e0b, #10b981); color: #020617; border: none; box-shadow: 0 0 12px rgba(16,185,129,.4); }
+    .btn.active, .btn-live-on { border-color: var(--emerald) !important; background: rgba(16,185,129,.24) !important; color: #6ee7b7 !important; }
+    .active-mic { border-color: var(--rose) !important; color: #fda4af !important; }
 
-    /* CENTER: orbital cards around the plasma core */
-    .core-stage { display:grid; grid-template-columns:1fr 1fr; grid-template-rows:minmax(150px,1fr) minmax(200px,1.15fr) minmax(150px,1fr); gap:8px; min-height:0; }
-    .core-canvas-wrap { grid-column:1 / 3; position:relative; background:radial-gradient(circle at center, rgba(14,116,144,.14), rgba(2,6,23,.55) 70%); border:1px solid var(--border); border-radius:11px; overflow:hidden; min-height:0; }
-    .core-canvas-wrap canvas { position:absolute; inset:0; }
-    .orbit-card { background:var(--panel); border:1px solid var(--border); border-radius:11px; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
-    .orbit-card .panel-body { font-size:11px; }
-    .run-row { background:rgba(15,23,42,.8); border-left:3px solid var(--emerald); border-radius:5px; padding:4px 7px; margin-bottom:4px; font-size:10.5px; line-height:1.35; }
-    .learn-card { background:rgba(15,23,42,.84); border-left:3px solid var(--amber); border-radius:5px; padding:4px 7px; margin-bottom:4px; font-size:10.5px; line-height:1.35; }
-    .p2p-item { padding:3px 0; border-bottom:1px dashed rgba(148,163,184,.12); font-size:10.5px; line-height:1.35; }
-    #trainChart { width:100%; height:70px; display:block; background:rgba(2,6,23,.72); border-radius:7px; border:1px solid rgba(34,211,238,.16); margin-bottom:4px; }
-    .umb-pills { display:flex; flex-wrap:wrap; gap:4px; margin:5px 0; }
-    .umb-btn { font-size:10px; padding:2px 7px; border-radius:99px; cursor:pointer; background:rgba(15,23,42,.92); border:1px solid rgba(34,211,238,.25); color:var(--text); }
-    .umb-btn.active { border-color:var(--emerald); background:rgba(16,185,129,.24); color:#6ee7b7; font-weight:700; }
-    .cat-launch-pill { display:inline-block; margin:2px 3px 2px 0; padding:3px 7px; border-radius:6px; font-size:10px; cursor:pointer; background:rgba(2,6,23,.9); border:1px solid rgba(34,211,238,.28); color:#cffafe; }
-    .cat-launch-pill:hover { border-color:var(--emerald); background:rgba(16,185,129,.22); }
-    .voice-select { background:rgba(15,23,42,.95); color:#a5f3fc; border:1px solid var(--border); border-radius:6px; padding:2px 6px; font-size:10px; max-width:150px; }
+    /* SYMMETRICAL 3-COLUMN HOLLYWOOD HUD */
+    .cockpit {
+      display: grid; grid-template-columns: 315px 1fr 340px; gap: 8px; min-height: 0;
+    }
+    @media (max-width: 1260px) {
+      html, body { overflow: auto; height: auto; } .shell { height: auto; }
+      .cockpit { grid-template-columns: 1fr; }
+    }
+    .wing-col { display: grid; grid-template-rows: 155px 175px 1fr; gap: 7px; min-height: 0; }
+    .wing-card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+      clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+      box-shadow: inset 0 0 18px rgba(34,211,238,0.06);
+    }
+    .wing-hdr {
+      padding: 5px 10px; border-bottom: 1px solid rgba(34,211,238,.2);
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 10px; font-weight: 800; letter-spacing: .08em; color: var(--cyan); text-transform: uppercase;
+      background: rgba(14, 116, 144, 0.14);
+    }
+    .wing-body { padding: 6px 9px; overflow-y: auto; flex: 1; min-height: 0; font-size: 10.5px; }
 
-    .reactor-box { display:flex; align-items:center; gap:10px; padding:7px 10px; border-bottom:1px solid rgba(148,163,184,.14); background:rgba(2,6,23,.65); }
-    .reactor-svg { width:40px; height:40px; flex-shrink:0; }
-    .reactor-svg .ring-outer { stroke:var(--cyan); stroke-dasharray:18 8; transform-origin:50% 50%; animation:spin 10s linear infinite; }
-    .reactor-svg .ring-inner { stroke:var(--emerald); stroke-dasharray:10 6; transform-origin:50% 50%; animation:spin-rev 6s linear infinite; }
-    .reactor-svg .core-dot { fill:var(--cyan); }
-    #jarvisReactor.state-listening .core-dot { fill:var(--emerald); }
-    #jarvisReactor.state-thinking .core-dot { fill:var(--amber); }
-    #jarvisReactor.state-speaking .core-dot { fill:#67e8f9; animation:pulse .45s infinite; }
-    @keyframes spin { to { transform:rotate(360deg);} }
-    @keyframes spin-rev { to { transform:rotate(-360deg);} }
-    .jarvis-msgs { flex:1; overflow-y:auto; padding:8px 10px; display:flex; flex-direction:column; gap:7px; min-height:0; }
-    .j-msg { border-radius:9px; padding:7px 9px; font-size:11.5px; line-height:1.42; }
-    .j-user { background:rgba(14,116,144,.25); border:1px solid rgba(34,211,238,.35); align-self:flex-end; max-width:92%; }
-    .j-bot { background:rgba(15,23,42,.94); border:1px solid rgba(16,185,129,.32); align-self:flex-start; max-width:96%; }
-    .j-head { font-size:9.5px; font-weight:700; color:var(--cyan); margin-bottom:2px; }
-    .jarvis-chips { display:flex; gap:4px; flex-wrap:wrap; padding:5px 8px; border-top:1px solid rgba(148,163,184,.12); }
-    .chip-btn { font-size:10px; padding:3px 7px; border-radius:99px; cursor:pointer; background:rgba(15,23,42,.92); color:#a5f3fc; border:1px solid rgba(34,211,238,.28); }
-    .jarvis-input-row { display:flex; gap:6px; padding:7px 9px; border-top:1px solid rgba(148,163,184,.16); background:rgba(2,6,23,.8); }
-    .jarvis-input-row input { flex:1; background:rgba(15,23,42,.96); border:1px solid var(--border); color:var(--text); border-radius:7px; padding:6px 9px; font-size:11.5px; outline:none; }
+    .globe-mini {
+      position: relative; background: radial-gradient(circle at center, rgba(14,116,144,.22), rgba(2,6,23,.85) 75%);
+      border: 1px solid var(--border); border-radius: 10px; overflow: hidden; min-height: 170px;
+    }
+    .globe-mini-lbl {
+      position: absolute; top: 5px; left: 8px; z-index: 4; font-size: 9.5px; font-weight: 800;
+      letter-spacing: .08em; color: var(--cyan); background: rgba(2,6,23,.75); padding: 2px 6px; border-radius: 4px;
+    }
+
+    /* CENTER REACTOR TURBINE + 10 RADIAL BLADES */
+    .center-reactor-col {
+      display: grid; grid-template-rows: 1fr 150px; gap: 7px; min-height: 0;
+    }
+    .reactor-arena {
+      position: relative; border: 1px solid var(--border); border-radius: 14px; overflow: hidden;
+      background: radial-gradient(circle at center, rgba(14,116,144,.22) 0%, rgba(2,8,20,.88) 72%);
+      display: flex; align-items: center; justify-content: center; min-height: 300px;
+    }
+    .gear-ring-svg {
+      position: absolute; width: 350px; height: 350px; pointer-events: none; opacity: 0.72;
+    }
+    .gear-cw { transform-origin: 50% 50%; animation: spin 26s linear infinite; }
+    .gear-ccw { transform-origin: 50% 50%; animation: spin-rev 18s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes spin-rev { to { transform: rotate(-360deg); } }
+
+    #plasmaCanvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+    .blades-left, .blades-right {
+      position: absolute; top: 50%; transform: translateY(-50%); z-index: 6;
+      display: flex; flex-direction: column; gap: 7px; width: 146px;
+    }
+    .blades-left { left: 10px; }
+    .blades-right { right: 10px; }
+    .blade-btn {
+      background: linear-gradient(90deg, rgba(14,116,144,0.34), rgba(6,18,38,0.88));
+      border: 1px solid rgba(34,211,238,0.45); color: #e0f2fe;
+      padding: 6px 9px; font-size: 10px; font-weight: 700; cursor: pointer;
+      clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+      text-align: left; transition: all .16s;
+    }
+    .blade-btn:hover { background: rgba(16,185,129,0.28); border-color: var(--emerald); color: #fff; transform: scale(1.03); }
+    .blades-right .blade-btn { text-align: right; background: linear-gradient(270deg, rgba(14,116,144,0.34), rgba(6,18,38,0.88)); }
+
+    .mesh-bottom-card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+    }
+
+    .eng-chip { display: inline-block; margin: 2px; padding: 2px 6px; border-radius: 4px; font-size: 9.5px; background: rgba(2,6,23,.85); border: 1px solid rgba(34,211,238,.24); }
+    .eng-err { border-color: var(--amber); color: #fde68a; }
+    .run-row { background: rgba(15,23,42,.82); border-left: 3px solid var(--emerald); border-radius: 4px; padding: 4px 6px; margin-bottom: 4px; font-size: 10px; }
+    .badge { padding: 1.5px 5px; border-radius: 4px; font-size: 9px; font-weight: 700; }
+    .badge-em { background: rgba(16,185,129,.22); color: #6ee7b7; border: 1px solid rgba(16,185,129,.45); }
+    .badge-cy { background: rgba(34,211,238,.18); color: #67e8f9; border: 1px solid rgba(34,211,238,.35); }
+    .badge-am { background: rgba(245,158,11,.2); color: #fcd34d; border: 1px solid rgba(245,158,11,.4); }
+
+    /* VOICE & CHAT */
+    .voice-sel { background: rgba(2,6,23,.9); color: #a5f3fc; border: 1px solid var(--border); border-radius: 5px; padding: 2px 5px; font-size: 9.5px; max-width: 125px; }
+    .jarvis-msgs { flex: 1; overflow-y: auto; padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; min-height: 0; }
+    .j-msg { border-radius: 8px; padding: 5px 8px; font-size: 11px; line-height: 1.38; }
+    .j-user { background: rgba(14,116,144,.28); border: 1px solid rgba(34,211,238,.4); align-self: flex-end; max-width: 92%; }
+    .j-bot { background: rgba(15,23,42,.95); border: 1px solid rgba(16,185,129,.35); align-self: flex-start; max-width: 96%; }
+    .j-head { font-size: 9px; font-weight: 800; color: var(--cyan); margin-bottom: 1px; }
+    .j-input-row { display: flex; gap: 5px; padding: 5px 8px; border-top: 1px solid rgba(34,211,238,.2); background: rgba(2,6,23,.85); }
+    .j-input-row input { flex: 1; background: rgba(15,23,42,.95); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 5px 8px; font-size: 11px; outline: none; }
+    #trainChart { width: 100%; height: 64px; display: block; background: rgba(2,6,23,.75); border-radius: 6px; margin-bottom: 4px; }
+    ::-webkit-scrollbar { width: 5px; } ::-webkit-scrollbar-thumb { background: rgba(34,211,238,.32); border-radius: 5px; }
   </style>
 </head>
 <body>
-<div class="app-shell">
-  <header class="topbar">
-    <div class="brand">
-      <div class="pulse-dot"></div>
-      <div>
-        <div class="brand-title">J.A.R.V.I.S. CORE</div>
-        <div class="brand-sub" id="coordSub">Booting mesh...</div>
-      </div>
+<div class="shell">
+  <!-- TOP HUD SPINE -->
+  <header class="top-spine">
+    <div class="spine-left">
+      <span style="font-weight:800; letter-spacing:.08em; color:var(--cyan); font-size:12px;">J.A.R.V.I.S. CYBER COMMAND</span>
+      <button class="btn btn-voice" id="voiceUnlockBtn" onclick="jarvisUI?.unlockAudio(true)">ENABLE VOICE</button>
+      <button class="btn" onclick="openDrawer('umbrellas')">All Umbrellas</button>
+      <button class="btn" onclick="openDrawer('leads')">Live Leads Data</button>
+      <a class="btn" href="/globe">Full 3D Globe</a>
+      <span class="kpi">Leads <b id="kpiLeads">0</b></span>
+      <span class="kpi">Jobs <b id="kpiJobs">0/0</b></span>
     </div>
-    <nav class="view-switch">
-      <a href="/" class="active">J.A.R.V.I.S. Core</a>
-      <a href="/globe">3D Earth Globe</a>
-    </nav>
-    <div class="top-kpis">
-      <button class="btn btn-voice-cta" id="voiceUnlockBtn" onclick="jarvisUI?.unlockAudio(true)">ENABLE LIVE VOICE</button>
-      <div class="kpi-pill">Leads <b id="kpiLeads">0</b></div>
-      <div class="kpi-pill">Jobs <b id="kpiJobs">0/0</b></div>
-      <div class="kpi-pill">Acc <b id="kpiAcc">--%</b></div>
-      <div class="kpi-pill">Brain <b id="kpiBrain">--</b></div>
-      <div class="kpi-pill">Umb <b id="kpiUmb">--</b></div>
+
+    <div class="spine-center">
+      <div style="font-size:10px;">RAM <b id="kpiRamPct" style="color:var(--emerald);">--%</b></div>
+      <div class="ram-bar-wrap"><div class="ram-bar-fill" id="ramBarFill"></div></div>
+      <div style="font-size:10px;">Acc <b id="kpiAcc" style="color:var(--cyan);">--%</b></div>
+    </div>
+
+    <div class="spine-right">
+      <span class="kpi">Cats <b id="kpiUmb">--</b></span>
+      <span class="kpi">Brain <b id="kpiBrain">--</b></span>
       <button class="btn" id="btnWorkSafe" onclick="setPerfMode('work_safe')">Work-Safe</button>
       <button class="btn" id="btnBalanced" onclick="setPerfMode('balanced')">Balanced</button>
       <button class="btn" id="btnTurbo" onclick="setPerfMode('turbo')">Turbo</button>
-      <button class="btn btn-primary" onclick="seedAllCountries()">Seed India+4</button>
     </div>
   </header>
 
-  <div class="hud-grid">
-    <!-- LEFT: fleet -->
-    <aside class="panel">
-      <div class="panel-hdr"><span>Connected Computers</span><span id="nodesOnlineBadge" class="badge badge-em">1 Online</span></div>
-      <div class="panel-body">
-        <div id="fleetCards"></div>
-        <div class="vault-box" id="vaultBox">Storage...</div>
-        <div style="margin-top:7px;">
-          <div style="font-size:9.5px; color:var(--cyan); font-weight:700; margin-bottom:3px; text-transform:uppercase;">Engine Telemetry</div>
-          <div id="engineMatrixBox"></div>
-        </div>
-      </div>
-    </aside>
+  <!-- SYMMETRICAL 3-COLUMN COCKPIT -->
+  <div class="cockpit">
+    <!-- LEFT WING: 12-ENGINE ERRORS + INDIA GLOBE + STATE/ALL-CATEGORIES RADAR -->
+    <div class="wing-col">
+      <section class="wing-card">
+        <div class="wing-hdr"><span>12-Engine Health &amp; Errors</span><button class="btn" style="padding:1px 6px;" onclick="retryFailed()">Retry Errors</button></div>
+        <div class="wing-body" id="engineMatrixBox">Loading 12 engines...</div>
+      </section>
 
-    <!-- CENTER: plasma core with 4 orbital cards -->
-    <main class="core-stage">
-      <section class="orbit-card" style="grid-column:1; grid-row:1;">
-        <div class="panel-hdr"><span>Where We Are Scraping</span><span class="badge badge-em" id="runCount">0 live</span></div>
-        <div class="panel-body">
-          <div id="stateQueueBox" style="display:flex; gap:4px; flex-wrap:wrap; margin-bottom:5px;"></div>
+      <section class="globe-mini">
+        <div class="globe-mini-lbl">INDIA PRIORITY OPS · LIVE ARCS</div>
+        <div id="globeLeftBox" style="width:100%; height:100%;"></div>
+      </section>
+
+      <section class="wing-card">
+        <div class="wing-hdr"><span>All Categories &amp; State Sweeper</span><span class="badge badge-em" id="runCount">0 live</span></div>
+        <div class="wing-body">
+          <div style="display:flex; gap:4px; margin-bottom:4px;">
+            <select id="stateCampaignSelect" class="voice-sel" style="flex:1;"></select>
+            <button class="btn btn-primary" onclick="startSelectedStateSweep()">Sweep All 217+ Cats</button>
+          </div>
+          <div id="stateQueueBox" style="display:flex; gap:3px; flex-wrap:wrap; margin-bottom:4px;"></div>
+          <div id="catProgressSummary" style="font-size:10px; color:#6ee7b7; margin-bottom:4px;"></div>
           <div id="runningJobsBox"></div>
         </div>
       </section>
-      <section class="orbit-card" style="grid-column:2; grid-row:1;">
-        <div class="panel-hdr">
-          <span>How I'm Thinking &amp; Training</span>
-          <div style="display:flex; gap:4px;">
-            <button class="btn btn-primary" style="padding:2px 7px;" onclick="runLiveEpochs()">Train 5 Epochs</button>
-            <button class="btn btn-emerald" style="padding:2px 7px;" onclick="runInternetResearch()">Learn Online</button>
-          </div>
+    </div>
+
+    <!-- CENTER: GEARED 3D ARC REACTOR + 10 RADIAL BLADES + PC-TO-PC MESH TALK -->
+    <div class="center-reactor-col">
+      <section class="reactor-arena">
+        <!-- Concentric Geared HUD Rings matching Reference -->
+        <svg class="gear-ring-svg" viewBox="0 0 360 360">
+          <circle class="gear-cw" cx="180" cy="180" r="168" fill="none" stroke="#22d3ee" stroke-width="2" stroke-dasharray="12 6 4 6" />
+          <circle class="gear-ccw" cx="180" cy="180" r="144" fill="none" stroke="#10b981" stroke-width="3" stroke-dasharray="22 10" />
+          <circle class="gear-cw" cx="180" cy="180" r="118" fill="none" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="6 14" />
+        </svg>
+
+        <canvas id="plasmaCanvas"></canvas>
+
+        <!-- 5 LEFT RADIAL ACTION BLADES -->
+        <div class="blades-left">
+          <button class="blade-btn" onclick="trainAllCodeNow()">01 · Train All Code</button>
+          <button class="blade-btn" onclick="runLiveEpochs()">02 · Train 5 Epochs</button>
+          <button class="blade-btn" onclick="runInternetResearch()">03 · Learn Online Repos</button>
+          <button class="blade-btn" onclick="transferKnowledgeNow()">04 · Compile Master Brain</button>
+          <button class="blade-btn" onclick="prioritizeSoftwareWave()">05 · Start India Tech</button>
         </div>
-        <div class="panel-body">
-          <canvas id="trainChart" width="300" height="70"></canvas>
-          <div class="meta-line" id="mBackendLabel">Acc <b id="mValAcc">--%</b> · Loss <b id="mLoss">--</b> · <b id="mSpeed">--/s</b></div>
+
+        <!-- 5 RIGHT RADIAL ACTION BLADES -->
+        <div class="blades-right">
+          <button class="blade-btn" onclick="startSelectedStateSweep()">06 · Sweep Active State</button>
+          <button class="blade-btn" onclick="seedMandals()">07 · Queue 6,500 Mandals</button>
+          <button class="blade-btn" onclick="seedAllCountries()">08 · Seed Global 11</button>
+          <button class="blade-btn" onclick="archiveNow()">09 · Sync E:\ Vault</button>
+          <button class="blade-btn" onclick="window.location='/globe'">10 · Open 3D Globe</button>
+        </div>
+      </section>
+
+      <section class="mesh-bottom-card">
+        <div class="wing-hdr">
+          <span>Connected PCs · Mesh Talk · Live Flowing Leads</span>
+          <span id="nodesOnlineBadge" class="badge badge-em">1 Online</span>
+        </div>
+        <div class="wing-body" style="display:grid; grid-template-columns: .9fr 1.05fr 1.15fr; gap:8px;">
+          <div id="fleetCards"></div>
+          <div id="p2pTalkBox" style="border-left:1px solid rgba(34,211,238,.2); padding-left:8px;"></div>
+          <div id="flowingLeadsBox" style="border-left:1px solid rgba(16,185,129,.25); padding-left:8px;"></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- RIGHT WING: TRAINING CURVE + GLOBAL GLOBE + REAL TALKING J.A.R.V.I.S. -->
+    <div class="wing-col">
+      <section class="wing-card">
+        <div class="wing-hdr">
+          <span>Brain Compiler &amp; Throughput</span>
+          <select id="brainModelSelect" class="voice-sel" onchange="selectBrainModel(this.value)"></select>
+        </div>
+        <div class="wing-body">
+          <canvas id="trainChart" width="280" height="64"></canvas>
+          <div id="mBackendLabel" style="font-size:10px; color:var(--muted);">Waiting for epoch run...</div>
           <div id="onlineLearningsBox" style="margin-top:4px;"></div>
-          <div id="llmEventsBox"></div>
         </div>
       </section>
 
-      <section class="core-canvas-wrap"><canvas id="plasmaCanvas"></canvas></section>
-
-      <section class="orbit-card" style="grid-column:1; grid-row:3;">
-        <div class="panel-hdr"><span>Computers Talking</span></div>
-        <div class="panel-body"><div id="p2pTalkBox"><span class="meta-line">Listening for peers...</span></div></div>
+      <section class="globe-mini">
+        <div class="globe-mini-lbl">GLOBAL 11 MARKETS · LIVE MESH</div>
+        <div id="globeRightBox" style="width:100%; height:100%;"></div>
       </section>
-      <section class="orbit-card" style="grid-column:2; grid-row:3;">
-        <div class="panel-hdr"><span>Command Deck</span></div>
-        <div class="panel-body">
-          <div style="display:flex; gap:4px; margin-bottom:4px;">
-            <select id="stateCampaignSelect" class="voice-select" style="flex:1;"></select>
-            <button class="btn btn-primary" style="padding:3px 7px;" onclick="startSelectedStateSweep()">Sweep State</button>
-          </div>
-          <div style="display:flex; gap:4px; margin-bottom:4px;">
-            <select id="brainModelSelect" class="voice-select" style="flex:1;" onchange="selectBrainModel(this.value)"></select>
-            <button class="btn btn-emerald" style="padding:3px 7px;" onclick="transferKnowledgeNow()">Transfer Knowledge</button>
-          </div>
-          <div class="umb-pills" id="umbrellaPills"></div>
-          <div id="subCatLaunchBox"></div>
-          <div style="margin-top:4px; display:flex; gap:4px;">
-            <button class="btn btn-amber" onclick="prioritizeSoftwareWave()">Start India Tech</button>
-            <button class="btn" onclick="seedMandals()">+6,500 Mandals</button>
-            <button class="btn" onclick="archiveNow()">Sync HDD</button>
-          </div>
-        </div>
-      </section>
-    </main>
 
-    <!-- RIGHT: J.A.R.V.I.S. -->
-    <aside class="panel">
-      <div class="panel-hdr">
-        <span>J.A.R.V.I.S.</span>
-        <div style="display:flex; gap:4px;">
-          <button class="btn btn-live-on" id="jarvisAutoBtn" onclick="jarvisUI?.toggleAutoNarrate()">Auto: ON</button>
-          <button class="btn" id="jarvisMicBtn" onclick="jarvisUI?.toggleMic()">Mic</button>
-          <button class="btn" id="jarvisLiveBtn" onclick="jarvisUI?.toggleLiveTalk()">Talk Live</button>
-          <button class="btn" onclick="jarvisUI?.clearChat()" title="Wipe chat memory">Fresh</button>
-        </div>
-      </div>
-      <div class="reactor-box">
-        <div id="jarvisReactor" class="state-idle">
-          <svg class="reactor-svg" viewBox="0 0 100 100">
-            <circle class="ring-outer" cx="50" cy="50" r="42" fill="none" stroke-width="4" />
-            <circle class="ring-inner" cx="50" cy="50" r="28" fill="none" stroke-width="3" />
-            <circle class="core-dot" cx="50" cy="50" r="12" />
-          </svg>
-        </div>
-        <div style="flex:1; min-width:0;">
-          <div style="font-size:10.5px; font-weight:700; color:var(--cyan);" id="jarvisStateLabel">CORE ONLINE · STANDBY</div>
-          <div style="display:flex; gap:4px; align-items:center; margin-top:4px;">
-            <select id="jarvisVoiceSelect" class="voice-select"></select>
-            <button class="btn" style="padding:2px 6px; font-size:9.5px;" id="jarvisVoiceBtn" onclick="jarvisUI?.toggleVoiceOut()">Voice: ON</button>
+      <section class="wing-card">
+        <div class="wing-hdr">
+          <span>J.A.R.V.I.S. Voice Core</span>
+          <div style="display:flex; gap:3px;">
+            <button class="btn btn-live-on" id="jarvisAutoBtn" onclick="jarvisUI?.toggleAutoNarrate()">Auto: ON</button>
+            <button class="btn" id="jarvisMicBtn" onclick="jarvisUI?.toggleMic()">Mic</button>
+            <button class="btn" id="jarvisVoiceBtn" onclick="jarvisUI?.toggleVoiceOut()">Voice: ON</button>
+            <button class="btn" onclick="jarvisUI?.clearChat()">Fresh</button>
           </div>
         </div>
-      </div>
-      <div class="jarvis-msgs" id="jarvisMessages"></div>
-      <div class="jarvis-chips">
-        <button class="chip-btn" onclick="jarvisUI?.quickAsk('What time is it, and what exactly are we scraping right now?')">What's running?</button>
-        <button class="chip-btn" onclick="jarvisUI?.quickAsk('What are my PCs saying to each other?')">PC chatter</button>
-        <button class="chip-btn" onclick="jarvisUI?.quickAsk('Run live 5-epoch neural training')">Train</button>
-        <button class="chip-btn" onclick="jarvisUI?.quickAsk('Tell me a joke about web scraping')">Joke</button>
-      </div>
-      <form class="jarvis-input-row" onsubmit="event.preventDefault(); jarvisUI?.send();">
-        <input id="jarvisInput" type="text" placeholder="Talk to J.A.R.V.I.S...." />
-        <button class="btn btn-primary" type="submit">Send</button>
-      </form>
-    </aside>
+        <div style="display:flex; justify-content:space-between; align-items:center; padding:3px 8px; background:rgba(2,6,23,.7); border-bottom:1px solid rgba(34,211,238,.15);">
+          <span id="jarvisStateLabel" style="font-size:9.5px; color:var(--cyan); font-weight:700;">CORE ONLINE · STANDBY</span>
+          <select id="jarvisVoiceSelect" class="voice-sel"></select>
+        </div>
+        <div class="jarvis-msgs" id="jarvisMessages"></div>
+        <div style="display:flex; gap:4px; flex-wrap:wrap; padding:3px 7px; border-top:1px solid rgba(34,211,238,.12);">
+          <button class="btn" onclick="jarvisUI?.quickAsk('Train on all our code and engines right now')">Train Code</button>
+          <button class="btn" onclick="jarvisUI?.quickAsk('What time is it and which categories & engines are running right now?')">Live Status</button>
+          <button class="btn" onclick="jarvisUI?.quickAsk('Tell me a witty joke about web scraping')">Joke</button>
+        </div>
+        <form class="j-input-row" onsubmit="event.preventDefault(); jarvisUI?.send();">
+          <input id="jarvisInput" type="text" placeholder="Talk or command J.A.R.V.I.S...." />
+          <button class="btn btn-primary" type="submit">Send</button>
+        </form>
+      </section>
+    </div>
   </div>
+</div>
+
+<!-- HOLOGRAPHIC DRAWER FOR FULL UMBRELLAS/SUB-UMBRELLAS & STRUCTURED LEADS TABLE -->
+<div id="hudDrawer" style="display:none; position:fixed; inset:28px; z-index:60; background:rgba(4,12,28,.96); border:1px solid var(--cyan); border-radius:14px; box-shadow:0 0 40px rgba(34,211,238,.28); flex-direction:column; overflow:hidden; backdrop-filter:blur(12px);">
+  <div class="wing-hdr" style="padding:10px 14px; font-size:12px;">
+    <div style="display:flex; gap:8px; align-items:center;">
+      <button class="btn active" id="tabUmbBtn" onclick="openDrawer('umbrellas')">All Umbrellas &amp; Sub-Categories</button>
+      <button class="btn" id="tabLeadsBtn" onclick="openDrawer('leads')">Structured Leads Table</button>
+      <button class="btn btn-primary" onclick="generateAllCategoriesNow()">+ Generate All Categories Online</button>
+      <a class="btn" href="/api/leads/export.csv" target="_blank">Export CSV</a>
+    </div>
+    <button class="btn" onclick="document.getElementById('hudDrawer').style.display='none'">Close ✕</button>
+  </div>
+  <div id="drawerBody" style="flex:1; overflow-y:auto; padding:12px 16px; font-size:11.5px;"></div>
 </div>
 
 <script src="/static/vendor/three.min.js"></script>
 <script src="/static/core2d.js"></script>
 <script src="/static/core.js"></script>
+<script src="/static/vendor/globe.gl.min.js"></script>
+<script src="/static/globe.js"></script>
 <script src="/static/jarvis.js"></script>
 <script>
-  let liveMetrics = [];
-  let selectedUmbrella = 'Software & Technology';
+  let leftGlobe = null, rightGlobe = null, liveMetrics = [];
   function esc(s) { return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
-  function drawTrainingChart(metrics) {
-    const canvas = document.getElementById('trainChart');
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    const w = canvas.width = Math.max(200, canvas.parentElement.clientWidth - 20);
-    const h = canvas.height = 70;
+  function drawChart(metrics) {
+    const c = document.getElementById('trainChart'); if (!c) return;
+    const ctx = c.getContext('2d'), w = c.width = Math.max(200, c.parentElement.clientWidth - 18), h = c.height = 64;
     ctx.clearRect(0, 0, w, h);
-    if (!metrics || !metrics.length) { ctx.fillStyle = '#94a3b8'; ctx.font = '10px Segoe UI'; ctx.fillText('Train 5 Epochs to see the curve', 10, h / 2); return; }
-    const pts = metrics.slice(-5);
-    const step = pts.length > 1 ? (w - 40) / (pts.length - 1) : 0;
+    if (!metrics || !metrics.length) { ctx.fillStyle = '#94a3b8'; ctx.font = '10px Segoe UI'; ctx.fillText('Click "Train All Code" or "Train 5 Epochs"', 8, h / 2); return; }
+    const pts = metrics.slice(-5), step = pts.length > 1 ? (w - 36) / (pts.length - 1) : 0;
     ctx.strokeStyle = '#10b981'; ctx.lineWidth = 2; ctx.beginPath();
-    pts.forEach((m, i) => { const x = 20 + i * step, y = 8 + (h - 24) * (1 - Math.min(100, m.val_acc) / 100); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    pts.forEach((m, i) => { const x = 18 + i * step, y = 8 + (h - 22) * (1 - Math.min(100, m.val_acc) / 100); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
     ctx.stroke();
     ctx.fillStyle = '#e2e8f0'; ctx.font = '9px Consolas';
-    pts.forEach((m, i) => ctx.fillText(`E${m.epoch}:${Number(m.val_acc).toFixed(0)}%`, 8 + i * step, h - 4));
+    pts.forEach((m, i) => ctx.fillText(`E${m.epoch}:${Number(m.val_acc).toFixed(0)}%`, 6 + i * step, h - 3));
   }
 
-  function renderAll(data) {
-    const jobs = data.summary?.jobs || {};
-    const selfNode = (data.nodes || []).find((n) => n.node_id === data.self_node_id);
-    document.getElementById('kpiLeads').textContent = Number(data.summary?.total_leads || 0).toLocaleString();
+  function renderAll(d) {
+    const jobs = d.summary?.jobs || {};
+    const selfN = (d.nodes || []).find((n) => n.node_id === d.self_node_id);
+    const hwSelf = selfN?.hardware || {};
+    const ramPct = hwSelf.ram_used_pct ?? 40;
+    document.getElementById('kpiLeads').textContent = Number(d.summary?.total_leads || 0).toLocaleString();
     document.getElementById('kpiJobs').textContent = `${jobs.completed || 0}/${jobs.total || 0}`;
-    document.getElementById('kpiBrain').textContent = data.selected_brain || selfNode?.hardware?.jarvis_model || '--';
-    document.getElementById('coordSub').textContent = `Coordinator Node #${data.coordinator_id} · ${data.perf_mode}`;
-    ['work_safe','balanced','turbo'].forEach((m) => { const b = document.getElementById(m==='work_safe'?'btnWorkSafe':m==='balanced'?'btnBalanced':'btnTurbo'); if (b) b.classList.toggle('mode-active', data.perf_mode === m); });
+    document.getElementById('kpiBrain').textContent = d.selected_brain || hwSelf.jarvis_model || '--';
+    document.getElementById('kpiRamPct').textContent = `${ramPct}%`;
+    document.getElementById('ramBarFill').style.width = `${Math.min(100, Math.max(8, ramPct))}%`;
+    ['work_safe','balanced','turbo'].forEach((m) => { const b = document.getElementById(m==='work_safe'?'btnWorkSafe':m==='balanced'?'btnBalanced':'btnTurbo'); if (b) b.classList.toggle('active', d.perf_mode === m); });
 
-    const nodes = data.nodes || [];
-    document.getElementById('nodesOnlineBadge').textContent = `${nodes.filter((n) => n.status === 'online').length} Online`;
-    document.getElementById('fleetCards').innerHTML = nodes.map((n) => {
-      const hw = n.hardware || {}; const isC = n.node_id === data.coordinator_id;
-      return `<div class="node-card ${isC ? 'coord' : ''}"><div class="node-row"><b>Node #${esc(n.node_id)} · ${esc(hw.device_class || 'desktop')}</b><span class="badge ${isC ? 'badge-em' : 'badge-cy'}">${isC ? 'COORDINATOR' : esc(n.status)}</span></div><div class="meta-line">${esc(hw.hostname || '')} (${esc(hw.cpu_cores_logical || '?')} cores · CPU ${esc(hw.cpu_pct ?? 0)}%)<br/>GPU: ${esc(hw.gpu_name || 'CPU')}${hw.gpu_vram_total_gb ? ` (${esc(hw.gpu_vram_total_gb)}GB)` : ''} · RAM ${esc(hw.ram_avail_gb ?? '?')}/${esc(hw.ram_total_gb || '?')} GB<br/>Brain: <b>${esc(hw.jarvis_model || hw.llm_model || '--')}</b> · Slots ${esc(n.worker_slots || hw.worker_slots || 1)}</div></div>`;
-    }).join('');
-    const st = data.storage || {};
-    document.getElementById('vaultBox').innerHTML = `<b style="color:var(--emerald);">SSD + HDD VAULT</b><div class="meta-line">${esc(st.cold_archive_dir || 'Pending')} (${esc(st.archived_total || 0)} archived)</div>`;
-    document.getElementById('engineMatrixBox').innerHTML = (data.engine_matrix || []).slice(0, 8).map((e) => `<span class="eng-chip">${esc(e.country)}:${esc(e.engine)} (${esc(e.leads_total || 0)})</span>`).join('') || '<span class="meta-line">Engines standing by</span>';
+    const tree = d.taxonomy_tree || {};
+    document.getElementById('kpiUmb').textContent = `${tree.umbrellas_count || 0}/${tree.sub_categories_count || 0}`;
 
-    const run = data.running_jobs || [];
+    document.getElementById('engineMatrixBox').innerHTML = (d.engine_matrix || []).slice(0, 12).map((e) => `
+      <span class="eng-chip ${e.failures > 0 ? 'eng-err' : ''}">${esc(e.country)}:${esc(e.engine)} <b>${esc(e.leads_total || 0)}</b>${e.failures > 0 ? ` ⚠${esc(e.failures)}` : ''}</span>
+    `).join('') || '<span style="color:var(--muted);">Engines ready</span>';
+
+    const run = d.running_jobs || [];
     document.getElementById('runCount').textContent = `${run.length} live`;
-    document.getElementById('runningJobsBox').innerHTML = run.map((j) => `<div class="run-row"><b style="color:#6ee7b7;">${esc(j.state)}</b> › ${esc(j.district)} › ${esc(j.zone)}<br/><span style="color:#fcd34d;">${esc(j.category)}</span> · PC #${esc(j.assigned_node_id)} · ${esc(j.leads_found || 0)} leads</div>`).join('') || '<span class="meta-line">No zone running at this instant.</span>';
-    const states = data.state_campaigns || [];
-    document.getElementById('stateQueueBox').innerHTML = states.slice(0, 6).map((s) => `<span class="badge ${s.status === 'active' ? 'badge-em' : s.status === 'completed' ? 'badge-am' : 'badge-cy'}">${esc(s.state_name)} ${esc(s.completeness_pct || 0)}%</span>`).join('');
+    document.getElementById('runningJobsBox').innerHTML = run.map((j) => `<div class="run-row"><b>${esc(j.state)}</b> › ${esc(j.zone)}<br/><span style="color:#fcd34d;">${esc(j.category)}</span> · PC #${esc(j.assigned_node_id)} (${esc(j.leads_found || 0)})</div>`).join('') || '<span style="color:var(--muted);">No zone running right now.</span>';
+
+    const states = d.state_campaigns || [];
+    document.getElementById('stateQueueBox').innerHTML = states.slice(0, 5).map((s) => `<span class="badge ${s.status==='active'?'badge-em':s.status==='completed'?'badge-am':'badge-cy'}">${esc(s.state_name)} ${esc(s.completeness_pct||0)}%</span>`).join('');
     const stSel = document.getElementById('stateCampaignSelect');
     if (stSel && !stSel.options.length) states.forEach((s) => { const o = document.createElement('option'); o.value = s.state_name; o.textContent = s.state_name; if (s.status === 'active') o.selected = true; stSel.appendChild(o); });
 
-    liveMetrics = data.training_metrics || [];
+    const cb = d.active_category_breakdown || {};
+    document.getElementById('catProgressSummary').textContent = cb.state ? `${cb.state}: ${cb.categories_total || 0} categories queued · ${(cb.categories_completed || []).length} done` : '';
+
+    liveMetrics = d.training_metrics || [];
     const last = liveMetrics[liveMetrics.length - 1];
     document.getElementById('kpiAcc').textContent = last ? `${Number(last.val_acc).toFixed(1)}%` : '--%';
-    document.getElementById('mBackendLabel').innerHTML = last ? `Acc <b id="mValAcc">${Number(last.val_acc).toFixed(1)}%</b> · Loss <b id="mLoss">${Number(last.loss).toFixed(3)}</b> · <b id="mSpeed">${Math.round(last.samples_per_sec || 0)}/s</b> · ${esc(last.backend)}` : 'No training run yet';
-    drawTrainingChart(liveMetrics);
-    document.getElementById('onlineLearningsBox').innerHTML = (data.online_learnings || []).slice(0, 3).map((l) => `<div class="learn-card"><b style="color:#fcd34d;">${esc(l.topic)}</b><br/>${esc(l.summary)}</div>`).join('');
-    document.getElementById('llmEventsBox').innerHTML = (data.llm_events || []).slice(0, 2).map((ev) => `<div class="p2p-item"><b style="color:var(--cyan);">${esc(ev.kind)}</b>: ${esc(ev.summary)}</div>`).join('');
-    document.getElementById('p2pTalkBox').innerHTML = [...(data.p2p_dialogue || [])].reverse().slice(0, 8).map((d) => `<div class="p2p-item"><b style="color:var(--cyan);">#${esc(d.from_node_id)}${d.to_node_id ? ' → #' + esc(d.to_node_id) : ' → Mesh'}</b> ${esc(d.message)}</div>`).join('') || '<span class="meta-line">Peers syncing...</span>';
+    document.getElementById('mBackendLabel').textContent = last ? `Acc ${Number(last.val_acc).toFixed(1)}% · Loss ${Number(last.loss).toFixed(3)} · ${Math.round(last.samples_per_sec||0)}/s` : 'Ready';
+    drawChart(liveMetrics);
+    document.getElementById('onlineLearningsBox').innerHTML = (d.online_learnings || []).slice(0, 2).map((l) => `<div style="font-size:10px; padding:3px 5px; background:rgba(2,6,23,.7); border-left:2px solid var(--amber); margin-bottom:3px;"><b>${esc(l.topic)}</b>: ${esc(l.summary)}</div>`).join('');
 
-    const tree = data.taxonomy_tree || {};
-    const umbs = [...(tree.umbrellas || [])].sort((a, b) => a.umbrella.includes('Software') ? -1 : b.umbrella.includes('Software') ? 1 : a.umbrella.localeCompare(b.umbrella));
-    document.getElementById('kpiUmb').textContent = `${tree.umbrellas_count || 0}/${tree.sub_categories_count || 0}`;
-    document.getElementById('umbrellaPills').innerHTML = umbs.slice(0, 8).map((u) => `<button class="umb-btn ${u.umbrella === selectedUmbrella ? 'active' : ''}" data-umb="${esc(u.umbrella)}" onclick="selectedUmbrella=this.dataset.umb; refreshAll();">${esc(u.umbrella)}</button>`).join('');
-    const au = umbs.find((u) => u.umbrella === selectedUmbrella) || umbs[0];
-    const items = []; (au?.sub_umbrellas || []).forEach((su) => (su.items || []).forEach((it) => items.push(it)));
-    document.getElementById('subCatLaunchBox').innerHTML = items.slice(0, 10).map((it) => `<button class="cat-launch-pill" data-cat="${esc(it.sub_category)}" onclick="quickScrapeCategory(this.dataset.cat)">▶ ${esc(it.sub_category)}</button>`).join('');
+    const nodes = d.nodes || [];
+    document.getElementById('nodesOnlineBadge').textContent = `${nodes.filter((n) => n.status==='online').length} Online`;
+    document.getElementById('fleetCards').innerHTML = nodes.map((n) => {
+      const hw = n.hardware || {};
+      return `<div style="margin-bottom:5px; font-size:10px;"><b>PC #${esc(n.node_id)}</b> (${esc(hw.device_class)}) · ${esc(hw.gpu_name || 'CPU')} · RAM ${esc(hw.ram_avail_gb)}/${esc(hw.ram_total_gb)}GB · Slots ${esc(n.worker_slots || hw.worker_slots || 1)}</div>`;
+    }).join('');
+    document.getElementById('p2pTalkBox').innerHTML = [...(d.p2p_dialogue || [])].reverse().slice(0, 4).map((m) => `<div style="font-size:10px; margin-bottom:3px;"><b style="color:var(--cyan);">#${esc(m.from_node_id)}→Mesh:</b> ${esc(m.message)}</div>`).join('');
+    window._lastClusterData = d;
+    document.getElementById('flowingLeadsBox').innerHTML = (d.recent_leads || []).slice(0, 5).map((l) => `
+      <div style="font-size:10px; margin-bottom:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+        <b style="color:#6ee7b7;">${esc(l.name)}</b> · <span style="color:#fcd34d;">${esc(l.category)}</span> · ${esc(l.phone || l.email || 'Enriching')} (${esc(l.zone)}, ${esc(l.source_engine)})
+      </div>
+    `).join('') || '<span style="color:var(--muted); font-size:10px;">Waiting for flowing structured leads...</span>';
   }
 
-  async function refreshAll() {
-    try { const d = await (await fetch('/api/cluster/status')).json(); if (d.ok) renderAll(d); } catch (_) {}
+  async function openDrawer(mode) {
+    const modal = document.getElementById('hudDrawer');
+    const body = document.getElementById('drawerBody');
+    modal.style.display = 'flex';
+    document.getElementById('tabUmbBtn').classList.toggle('active', mode === 'umbrellas');
+    document.getElementById('tabLeadsBtn').classList.toggle('active', mode === 'leads');
+
+    if (mode === 'umbrellas') {
+      const t = (window._lastClusterData && window._lastClusterData.taxonomy_tree) || await (await fetch('/api/taxonomy/tree')).json();
+      body.innerHTML = `<div style="margin-bottom:8px; color:#6ee7b7;"><b>${t.umbrellas_count||0}</b> Umbrellas · <b>${t.sub_umbrellas_count||0}</b> Sub-Umbrellas · <b>${t.sub_categories_count||0}</b> Categories</div>` +
+        (t.umbrellas || []).map((u) => `
+          <div style="border:1px solid rgba(34,211,238,.25); border-radius:9px; padding:8px 10px; margin-bottom:8px; background:rgba(9,20,42,.8);">
+            <div style="font-weight:800; color:var(--cyan); margin-bottom:5px;">${esc(u.umbrella)} (${esc(u.sub_categories_count)} cats)</div>
+            ${(u.sub_umbrellas || []).map((su) => `
+              <div style="margin:4px 0 6px 10px; border-left:2px solid var(--emerald); padding-left:8px;">
+                <div style="font-weight:700; color:#6ee7b7; margin-bottom:3px;">${esc(su.sub_umbrella)}</div>
+                <div>${(su.items || []).map((it) => `<button class="btn" style="margin:2px;" data-cat="${esc(it.sub_category)}" onclick="post('/api/planner/quick-scrape',{category:this.dataset.cat,country:'IN',max_cities:8}).then(()=>refreshAll())">▶ ${esc(it.sub_category)}</button>`).join('')}</div>
+              </div>
+            `).join('')}
+          </div>
+        `).join('');
+    } else {
+      const res = await (await fetch('/api/leads/recent?limit=50')).json();
+      const rows = res.leads || [];
+      body.innerHTML = `<table style="width:100%; border-collapse:collapse; font-size:11px;">
+        <thead><tr style="text-align:left; border-bottom:1px solid var(--cyan); color:var(--cyan);">
+          <th style="padding:5px;">Business Name</th><th>Category</th><th>Phone</th><th>Email</th><th>Website</th><th>Zone / State</th><th>Engine</th>
+        </tr></thead>
+        <tbody>${rows.map((r) => `<tr style="border-bottom:1px solid rgba(148,163,184,.14);">
+          <td style="padding:5px; font-weight:700; color:#e2e8f0;">${esc(r.name)}</td>
+          <td style="color:#fcd34d;">${esc(r.category)}</td>
+          <td style="color:#6ee7b7;">${esc(r.phone || '-')}</td>
+          <td>${esc(r.email || '-')}</td>
+          <td>${esc(r.website || '-')}</td>
+          <td>${esc(r.zone)}, ${esc(r.state)}</td>
+          <td><span class="badge badge-cy">${esc(r.source_engine)}</span></td>
+        </tr>`).join('')}</tbody></table>`;
+    }
   }
+
+  async function generateAllCategoriesNow() {
+    await post('/api/taxonomy/discover', { country: 'IN', max_zones: 15 });
+    await post('/api/ai/train-code');
+    await refreshAll();
+    openDrawer('umbrellas');
+  }
+
+  async function refreshAll() { try { const d = await (await fetch('/api/cluster/status')).json(); if (d.ok) renderAll(d); } catch (_) {} }
   const post = (u, b) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined });
   async function setPerfMode(m) { await post('/api/cluster/tune', { perf_mode: m, propagate: true }); refreshAll(); }
+  async function retryFailed() { await post('/api/cluster/retry-failed'); refreshAll(); }
   async function seedAllCountries() { await post('/api/cluster/seed', { countries: ['IN','US','GB','AU','AE'], max_zones_per_country: 35 }); refreshAll(); }
   async function seedMandals() { await post('/api/cluster/seed-mandals'); refreshAll(); }
   async function prioritizeSoftwareWave() { await post('/api/planner/prioritize', { umbrella: 'Software & Technology', country: 'IN', max_cities: 12 }); refreshAll(); }
-  async function quickScrapeCategory(c) { await post('/api/planner/quick-scrape', { category: c, umbrella: selectedUmbrella, country: 'IN', max_cities: 8 }); refreshAll(); }
-  async function runLiveEpochs() { window.plasmaCore?.pulse(1); const r = await (await post('/api/ai/run-epoch-training', { epochs: 5 })).json(); if (r.history) { liveMetrics = r.history; drawTrainingChart(liveMetrics); } refreshAll(); }
+  async function trainAllCodeNow() { window.plasmaCore?.pulse(1.1); await post('/api/ai/train-code'); await loadLocalModels(); refreshAll(); }
+  async function runLiveEpochs() { window.plasmaCore?.pulse(0.9); await post('/api/ai/run-epoch-training', { epochs: 5 }); refreshAll(); }
   async function runInternetResearch() { await post('/api/taxonomy/discover', { country: 'IN', max_zones: 15 }); refreshAll(); }
   async function archiveNow() { await post('/api/storage/archive-now'); refreshAll(); }
-  async function startSelectedStateSweep() { const st = document.getElementById('stateCampaignSelect')?.value || 'Andhra Pradesh'; await post('/api/campaign/start-state', { country: 'IN', state_name: st, include_all_google_categories: true, max_zones: 20, max_categories: 12 }); refreshAll(); }
+  async function startSelectedStateSweep() { const st = document.getElementById('stateCampaignSelect')?.value || 'Andhra Pradesh'; await post('/api/campaign/start-state', { country: 'IN', state_name: st, include_all_google_categories: true, max_zones: 20, max_categories: 0 }); refreshAll(); }
   async function loadLocalModels() {
     try {
       const d = await (await fetch('/api/ai/models')).json(); const sel = document.getElementById('brainModelSelect'); if (!sel || !d.ok) return;
-      sel.innerHTML = ''; (d.models || []).forEach((m) => { const o = document.createElement('option'); o.value = m.name; o.textContent = `${m.name} (${m.size_gb} GB)`; if (m.name === d.selected) o.selected = true; sel.appendChild(o); });
+      sel.innerHTML = ''; (d.models || []).forEach((m) => { const o = document.createElement('option'); o.value = m.name; o.textContent = `${m.name} (${m.size_gb}G)`; if (m.name === d.selected) o.selected = true; sel.appendChild(o); });
     } catch (_) {}
   }
   async function selectBrainModel(n) { if (n) { await post('/api/ai/select-model', { model_name: n }); refreshAll(); } }
-  async function transferKnowledgeNow() { window.plasmaCore?.pulse(1); const b = document.getElementById('brainModelSelect')?.value || null; await post('/api/ai/transfer-knowledge', { base_model: b, target_alias: 'jarvis-master-brain' }); await loadLocalModels(); refreshAll(); }
+  async function transferKnowledgeNow() { window.plasmaCore?.pulse(1.0); const b = document.getElementById('brainModelSelect')?.value || null; await post('/api/ai/transfer-knowledge', { base_model: b, target_alias: 'jarvis-master-brain' }); await loadLocalModels(); refreshAll(); }
 
   window.addEventListener('DOMContentLoaded', () => {
     window.initPlasmaCore('plasmaCanvas');
+    try { leftGlobe = window.initCyberGlobe('globeLeftBox'); leftGlobe?.focusCountry(21.0, 78.5, 1.55); } catch (_) {}
+    try { rightGlobe = window.initCyberGlobe('globeRightBox'); rightGlobe?.focusCountry(25.0, 20.0, 2.25); } catch (_) {}
     if (window.jarvisUI) window.jarvisUI.onAfterAction = () => refreshAll();
     loadLocalModels(); refreshAll(); setInterval(refreshAll, 4500);
     try {
@@ -334,9 +472,15 @@
       es.onmessage = (ev) => {
         try {
           const m = JSON.parse(ev.data);
-          if (m.type === 'lead_pulse') window.plasmaCore?.pulse(0.35);
-          else if (m.type === 'training_tick') { window.plasmaCore?.pulse(0.7); liveMetrics = [...liveMetrics.filter((x) => x.epoch !== m.epoch), m].sort((a, b) => a.epoch - b.epoch); drawTrainingChart(liveMetrics); }
-          else if (m.type === 'p2p_msg') { window.plasmaCore?.pulse(0.4); refreshAll(); }
+          if (m.type === 'lead_pulse' && m.lat && m.lng) {
+            window.plasmaCore?.pulse(0.4);
+            leftGlobe?.firePulse(Number(m.lat), Number(m.lng), m.zone || '');
+            rightGlobe?.firePulse(Number(m.lat), Number(m.lng), m.zone || '');
+          } else if (m.type === 'training_tick') {
+            window.plasmaCore?.pulse(0.7);
+            liveMetrics = [...liveMetrics.filter((x) => x.epoch !== m.epoch), m].sort((a, b) => a.epoch - b.epoch);
+            drawChart(liveMetrics);
+          } else if (m.type === 'p2p_msg') { window.plasmaCore?.pulse(0.35); refreshAll(); }
           else if (m.type === 'jarvis_speak' && m.text) window.jarvisUI?.narrateProactive(m.text);
         } catch (_) {}
       };

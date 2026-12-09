@@ -312,10 +312,13 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
 
         sweep_r = httpx.post(
             f"http://127.0.0.1:{ports[1]}/api/campaign/start-state",
-            json={"country": "IN", "state_name": "Andhra Pradesh", "include_all_google_categories": True, "max_zones": 5, "max_categories": 6},
+            json={"country": "IN", "state_name": "Andhra Pradesh", "include_all_google_categories": True, "max_zones": 2, "max_categories": 0},
             timeout=15.0,
         ).json()
-        assert sweep_r["ok"] and sweep_r["active_state"] == "Andhra Pradesh" and sweep_r["inserted_jobs"] >= 1
+        assert sweep_r["ok"] and sweep_r["active_state"] == "Andhra Pradesh" and sweep_r["categories_per_zone"] >= 50 and sweep_r["inserted_jobs"] >= 50
+
+        code_tr = httpx.post(f"http://127.0.0.1:{ports[1]}/api/ai/train-code", timeout=45.0).json()
+        assert code_tr["ok"] and code_tr["modules_learned"] >= 12 and code_tr["categories_total"] >= 50
 
         mod_list = httpx.get(f"http://127.0.0.1:{ports[1]}/api/ai/models", timeout=5.0).json()
         assert mod_list["ok"]
@@ -371,7 +374,9 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         for asset in ("/globe", "/static/core.js", "/static/core2d.js", "/static/vendor/three.min.js"):
             assert httpx.get(base + asset, timeout=5.0).status_code == 200, asset
         st_live = httpx.get(base + "/api/cluster/status", timeout=5.0).json()
-        assert "running_jobs" in st_live
+        assert "running_jobs" in st_live and "recent_leads" in st_live and "active_category_breakdown" in st_live
+        recent_l = httpx.get(base + "/api/leads/recent?limit=10", timeout=5.0).json()
+        assert recent_l["ok"] and len(recent_l["leads"]) >= 1
         hist_clear = httpx.delete(base + "/api/jarvis/history?session_id=test_stream", timeout=5.0).json()
         assert hist_clear["ok"]
 

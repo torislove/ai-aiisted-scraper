@@ -25,6 +25,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from pydantic import BaseModel
 
 from db import ClusterDB, now_epoch
+from code_trainer import run_full_code_and_repo_training
 from discovery import WifiAutoDiscovery
 from election import ClusterElectionState, send_wake_on_lan
 from estimator import estimate_district_completeness
@@ -42,7 +43,12 @@ from model_manager import (
 )
 from peer_comms import PeerMeshComms
 from planner import get_scrape_roadmap, prioritize_umbrella_wave
-from state_campaign import check_and_advance_state_campaign, init_india_state_campaigns, start_state_sweep
+from state_campaign import (
+    check_and_advance_state_campaign,
+    get_state_category_breakdown,
+    init_india_state_campaigns,
+    start_state_sweep,
+)
 from scraper_hook import run_scraper_engine
 from seed_jobs import seed_cluster_jobs, seed_indian_mandal_jobs
 from sidecar_supervisor import TlsSidecarSupervisor
@@ -163,7 +169,7 @@ class StartStateSweepBody(BaseModel):
     state_name: str = "Andhra Pradesh"
     include_all_google_categories: bool = True
     max_zones: int = 20
-    max_categories: int = 12
+    max_categories: int = 0
 
 
 class SelectModelBody(BaseModel):
@@ -580,6 +586,8 @@ async def llm_monitor_and_vector_loop(rt: ClusterRuntime) -> None:
             await rt.peer_comms.run_autonomous_peer_turn(
                 nodes, summary, rt.hw, peer_urls, emit_cb=rt.emit_stream_event
             )
+            if cycles % 2 == 0 and rt.election.am_i_coordinator():
+                rt.narrate_proactively(rt.jarvis.build_live_progress_update(nodes), kind="live_update")
 
             if rt.hw.get("can_vector_host") or NODE_ID == 1:
                 if not rt.hw.get("thermal_throttled"):
@@ -877,6 +885,12 @@ async def cluster_status() -> Dict[str, Any]:
         "training_metrics": rt.db.get_training_metrics(limit=25),
         "p2p_dialogue": rt.db.get_p2p_dialogue(limit=25),
         "state_campaigns": rt.db.get_state_campaigns("IN"),
+        "recent_leads": rt.db.get_recent_structured_leads(limit=12),
+        "active_category_breakdown": get_state_category_breakdown(
+            rt.db,
+            "IN",
+            next((c["state_name"] for c in rt.db.get_state_campaigns("IN") if c["status"] == "active"), "Andhra Pradesh"),
+        ),
         "running_jobs": [
             {k: j.get(k) for k in ("state", "district", "zone", "category", "country", "assigned_node_id", "leads_found", "lat", "lng")}
             for j in rt.db.get_running_jobs()[:12]
@@ -1269,6 +1283,16 @@ async def export_csv(country: str = Query(default="")) -> PlainTextResponse:
     )
 
 
+@app.get("/api/leads/recent")
+async def recent_leads_route(
+    limit: int = Query(default=30, le=200),
+    country: str = Query(default=""),
+    category: str = Query(default=""),
+) -> Dict[str, Any]:
+    rt = require_rt()
+    return {"ok": True, "leads": rt.db.get_recent_structured_leads(limit=limit, country=country, category=category)}
+
+
 async def _run_jarvis_action(rt: ClusterRuntime, intent: Dict[str, Any]) -> Dict[str, Any]:
     act = intent.get("action")
     if act == "train_curriculum":
@@ -1312,7 +1336,26 @@ async def _run_jarvis_action(rt: ClusterRuntime, intent: Dict[str, Any]) -> Dict
         return await campaign_start_state_route(StartStateSweepBody(country="IN", state_name=intent.get("state", "Andhra Pradesh")))
     if act == "transfer_knowledge":
         return await ai_transfer_knowledge_route(TransferKnowledgeBody())
+    if act == "train_code":
+        return await ai_train_code_route()
     return {"ok": False}
+
+
+@app.post("/api/ai/train-code")
+async def ai_train_code_route() -> Dict[str, Any]:
+    rt = require_rt()
+    res = await run_full_code_and_repo_training(
+        rt.db,
+        rt.vector_trainer,
+        Path(TRAIN_DIR),
+        rt.hw,
+        log_cb=lambda m: rt.emit_stream_event({"type": "log", "text": m}),
+    )
+    rt.narrate_proactively(
+        f"Codebase mastery complete! I studied {res.get('modules_learned', 0)} engine modules and distilled {res.get('categories_total', 0)} categories into {res.get('target_model')}.",
+        force=True,
+    )
+    return res
 
 
 @app.get("/api/campaign/states")

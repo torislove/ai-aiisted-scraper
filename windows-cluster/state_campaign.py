@@ -170,16 +170,78 @@ def _load_zones_for_state(db: ClusterDB, country: str, state_name: str, max_zone
     return out[:max_zones]
 
 
+def _collect_all_tree_sweep_queries(db: ClusterDB, max_categories: int = 0) -> List[Dict[str, Any]]:
+    """
+    Collects Wildcard All-Business sweeps + EVERY category & subcategory from `taxonomy_tree`
+    so State sweeps never miss Software, Healthcare, Industrial, Retail, or Google Master sectors.
+    Pass max_categories <= 0 to queue 100% of all categories in `taxonomy_tree`.
+    """
+    out: List[Dict[str, Any]] = []
+    seen = set()
+
+    for w in get_universal_sweep_queries(include_wildcard=True, max_categories=4):
+        k = w["category"].lower()
+        if k not in seen:
+            seen.add(k)
+            out.append(w)
+
+    tree = db.get_structured_taxonomy_tree()
+    umbrellas = sorted(
+        tree.get("umbrellas") or [],
+        key=lambda u: (0 if "Wildcard" in u["umbrella"] else 1 if "Software" in u["umbrella"] else 2, u["umbrella"]),
+    )
+    for u in umbrellas:
+        for su in u.get("sub_umbrellas") or []:
+            for it in su.get("items") or []:
+                cat = str(it.get("sub_category") or "").strip()
+                if not cat or cat.lower() in seen:
+                    continue
+                seen.add(cat.lower())
+                syns = it.get("synonyms") or [cat]
+                out.append({"category": cat, "subcategories": syns, "priority": 3})
+                if max_categories > 0 and len(out) >= max_categories:
+                    return out
+    return out
+
+
+def get_state_category_breakdown(db: ClusterDB, country: str, state_name: str) -> Dict[str, Any]:
+    cc = str(country or "IN").upper()
+    with db._lock:
+        rows = db._conn.execute(
+            """
+            SELECT category,
+                   COUNT(*) AS zones_total,
+                   SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS zones_done,
+                   SUM(CASE WHEN status='running' THEN 1 ELSE 0 END) AS zones_running,
+                   SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS zones_pending,
+                   SUM(leads_found) AS leads
+            FROM scrape_jobs
+            WHERE country = ? AND LOWER(state) = LOWER(?)
+            GROUP BY category
+            ORDER BY zones_running DESC, leads DESC, zones_pending DESC
+            """,
+            (cc, state_name),
+        ).fetchall()
+    cats = [dict(r) for r in rows]
+    return {
+        "state": state_name,
+        "categories_total": len(cats),
+        "categories_running": [c["category"] for c in cats if c["zones_running"] > 0],
+        "categories_completed": [c["category"] for c in cats if c["zones_done"] == c["zones_total"] and c["zones_total"] > 0],
+        "top_categories": cats[:18],
+    }
+
+
 def start_state_sweep(
     db: ClusterDB,
     country: str = "IN",
     state_name: str = "Andhra Pradesh",
     include_all_google_categories: bool = True,
     max_zones: int = 20,
-    max_categories: int = 12,
+    max_categories: int = 0,
 ) -> Dict[str, Any]:
     """
-    Locks the 4-PC cluster onto ONE State, syncs Wildcard All-Business + Full Google Categories,
+    Locks the 4-PC cluster onto ONE State, syncs Wildcard All-Business + ALL 217+ Categories & Subcategories,
     and queues every District, City & Mandal hub in that State at Priority 1!
     """
     cc = country.upper()
@@ -195,7 +257,10 @@ def start_state_sweep(
     db.update_state_campaign_progress(cc, state_name, status="active")
 
     zones = _load_zones_for_state(db, cc, state_name, max_zones=max_zones)
-    queries = get_universal_sweep_queries(include_wildcard=True, max_categories=max_categories if include_all_google_categories else 4)
+    if include_all_google_categories:
+        queries = _collect_all_tree_sweep_queries(db, max_categories=max_categories)
+    else:
+        queries = get_universal_sweep_queries(include_wildcard=True, max_categories=6)
 
     batch: List[Dict[str, Any]] = []
     for z_idx, z in enumerate(zones):
@@ -224,6 +289,7 @@ def start_state_sweep(
         "categories_per_zone": len(queries),
         "inserted_jobs": inserted,
         "campaigns": db.get_state_campaigns(cc),
+        "category_breakdown": get_state_category_breakdown(db, cc, state_name),
     }
 
 

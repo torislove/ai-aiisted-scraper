@@ -1084,6 +1084,29 @@ class ClusterDB:
                 writer.writerow(tuple(r))
         return buf.getvalue()
 
+    def get_recent_structured_leads(self, limit: int = 30, country: str = "", category: str = "") -> List[Dict[str, Any]]:
+        clauses = []
+        params: List[Any] = []
+        if country:
+            clauses.append("country = ?")
+            params.append(country.upper())
+        if category:
+            clauses.append("LOWER(category) LIKE LOWER(?)")
+            params.append(f"%{category}%")
+        where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        params.append(int(limit))
+        with self._lock:
+            rows = self._conn.execute(
+                f"""
+                SELECT name, country, state, zone, category, phone, email, website,
+                       address, place_id, source_engine, quality_score, node_id, updated_at
+                FROM leads {where_sql}
+                ORDER BY updated_at DESC LIMIT ?
+                """,
+                tuple(params),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
     def upsert_peer(
         self,
         node_id: int,
