@@ -14,6 +14,7 @@ import shutil
 import socket
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import httpx
@@ -56,6 +57,41 @@ def sniff_wifi_coordinator(timeout_sec: float = 3.5) -> str:
         sock.close()
 
 
+def scan_lan_for_coordinator(lan_ip: str, port: int = 8000, timeout_sec: float = 2.0) -> str:
+    """Fast parallel subnet TCP probe when Wi-Fi routers block UDP broadcast (:49152)."""
+    parts = str(lan_ip or "").split(".")
+    if len(parts) != 4 or parts[0] == "127":
+        return ""
+    prefix = ".".join(parts[:3])
+    candidates = [f"http://{prefix}.{i}:{port}" for i in range(1, 255) if f"{prefix}.{i}" != lan_ip]
+
+    def _probe(url: str):
+        try:
+            r = httpx.get(f"{url}/api/health", timeout=0.65)
+            if r.status_code == 200:
+                d = r.json()
+                if d.get("ok"):
+                    return (int(d.get("coordinator_id") or d.get("node_id") or 999), url)
+        except Exception:
+            pass
+        return None
+
+    hits = []
+    with ThreadPoolExecutor(max_workers=48) as ex:
+        futs = [ex.submit(_probe, u) for u in candidates]
+        deadline = time.time() + timeout_sec
+        for f in as_completed(futs):
+            res = f.result()
+            if res:
+                hits.append(res)
+            if time.time() > deadline and hits:
+                break
+    if not hits:
+        return ""
+    hits.sort(key=lambda x: x[0])
+    return hits[0][1]
+
+
 def pull_small_ollama_models(hw: dict) -> None:
     ollama_bin = shutil.which("ollama")
     if not ollama_bin:
@@ -73,6 +109,9 @@ def pull_small_ollama_models(hw: dict) -> None:
             return
         existing = {str(m.get("name") or "") for m in r.json().get("models") or []}
         to_pull = [model]
+        j_model = hw.get("jarvis_model") or model
+        if j_model and j_model != "none" and j_model != model:
+            to_pull.append(j_model)
         if hw.get("can_vector_host"):
             to_pull.append("nomic-embed-text")
         for m in to_pull:
@@ -100,10 +139,12 @@ def main() -> None:
 
     hub = args.coordinator_url.strip().rstrip("/")
     if not hub and args.node_id != 1:
-        print("[Bootstrap] Scanning Wi-Fi (UDP :49152) for active cluster coordinator...")
-        hub = sniff_wifi_coordinator(timeout_sec=3.8)
+        print("[Bootstrap] Scanning Wi-Fi (UDP :49152) + LAN subnet for active cluster coordinator...")
+        hub = sniff_wifi_coordinator(timeout_sec=3.2)
+        if not hub:
+            hub = scan_lan_for_coordinator(lan_ip, port=args.port, timeout_sec=2.0)
         if hub:
-            print(f"[Bootstrap] Found active cluster on Wi-Fi at {hub}!")
+            print(f"[Bootstrap] Found active cluster on LAN at {hub}!")
 
     assigned_id = args.node_id or 1
     peers_list: list[str] = []
@@ -149,8 +190,9 @@ def main() -> None:
         "HOST=0.0.0.0",
         f"PORT={args.port}",
         f"MACHINE_ROLE={hw.get('device_class', 'auto')}",
-        "PERF_MODE=balanced",
+        "PERF_MODE=work_safe" if assigned_id == 1 else "PERF_MODE=balanced",
         f"OLLAMA_MONITOR_MODEL={hw.get('llm_model', 'qwen2.5:0.5b')}",
+        f"OLLAMA_JARVIS_MODEL={hw.get('jarvis_model', hw.get('llm_model', 'qwen2.5:0.5b'))}",
         "OLLAMA_EMBED_MODEL=nomic-embed-text",
         f"MAX_GPU_TEMP_C={hw.get('max_gpu_temp_c', 74)}",
         "UPS_MIN_BATTERY_PCT=25",

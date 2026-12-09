@@ -276,10 +276,8 @@ class ClusterRuntime:
         self.terminal_logs: List[Dict[str, Any]] = []
         self.bg_tasks: List[asyncio.Task] = []
         self._ota_pushed_at: Dict[str, float] = {}
-        try:
-            self.app_version: str = build_signed_bundle(BASE_DIR, API_KEY)[1]
-        except Exception:
-            self.app_version = "dev"
+        self.boot_sync_done = asyncio.Event()
+        self.app_version: str = "boot"
 
         self.discovery = WifiAutoDiscovery(NODE_ID, NODE_URL, API_KEY, self._on_wifi_peer_discovered)
 
@@ -444,6 +442,10 @@ async def gossip_loop(rt: ClusterRuntime) -> None:
 
 
 async def coordinator_loop(rt: ClusterRuntime) -> None:
+    try:
+        await asyncio.wait_for(rt.boot_sync_done.wait(), timeout=20.0)
+    except asyncio.TimeoutError:
+        pass
     while not rt.shutting_down.is_set():
         try:
             if rt.election.am_i_coordinator():
@@ -635,6 +637,10 @@ async def _execute_single_job(rt: ClusterRuntime, job: Dict[str, Any]) -> None:
 
 async def worker_pool_loop(rt: ClusterRuntime) -> None:
     """Runs up to `rt.hw['worker_slots']` concurrent zone tasks simultaneously on System RAM."""
+    try:
+        await asyncio.wait_for(rt.boot_sync_done.wait(), timeout=20.0)
+    except asyncio.TimeoutError:
+        pass
     while not rt.shutting_down.is_set():
         try:
             for jid in [k for k, t in list(rt.active_tasks.items()) if t.done()]:
@@ -767,6 +773,32 @@ async def periodic_maintenance_loop(rt: ClusterRuntime) -> None:
             pass
 
 
+async def _post_boot_sync_and_seed(rt: ClusterRuntime) -> None:
+    """Runs taxonomy check, state init, bundle hash, and P2P catchup AFTER port :8000 is open."""
+    try:
+        try:
+            _, ver, _ = await asyncio.to_thread(build_signed_bundle, BASE_DIR, API_KEY)
+            rt.app_version = ver
+        except Exception:
+            rt.app_version = "dev"
+
+        def _db_boot_prep() -> None:
+            sync_all_google_categories_to_tree(rt.db)
+            if not rt.db.get_state_campaigns("IN"):
+                init_india_state_campaigns(rt.db)
+            rt.db.reprioritize_pending_jobs_by_tier()
+            if os.getenv("AUTO_SEED_ON_BOOT", "0") == "1" and NODE_ID == 1 and rt.db.get_summary()["jobs"]["total"] == 0:
+                seed_cluster_jobs(rt.db, countries=["IN", "US", "GB", "AU", "AE"], max_zones_per_country=25, max_categories=5)
+
+        await asyncio.to_thread(_db_boot_prep)
+        await _register_with_seed_peers(rt)
+        await rt.sync.pull_catchup_from_peers(rt.election.get_online_peer_urls())
+    except Exception:
+        pass
+    finally:
+        rt.boot_sync_done.set()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global runtime
@@ -783,22 +815,6 @@ async def lifespan(app: FastAPI):
     )
     rt.election.update_self(rt.build_self_status())
 
-    if rt.db.get_structured_taxonomy_tree().get("sub_categories_count", 0) < 60:
-        sync_all_google_categories_to_tree(rt.db)
-    if not rt.db.get_state_campaigns("IN"):
-        init_india_state_campaigns(rt.db)
-    try:
-        sync_all_google_categories_to_tree(rt.db)
-        rt.db.reprioritize_pending_jobs_by_tier()
-    except Exception:
-        pass
-
-    if os.getenv("AUTO_SEED_ON_BOOT", "0") == "1" and NODE_ID == 1 and rt.db.get_summary()["jobs"]["total"] == 0:
-        seed_cluster_jobs(rt.db, countries=["IN", "US", "GB", "AU", "AE"], max_zones_per_country=25, max_categories=5)
-
-    await _register_with_seed_peers(rt)
-    await rt.sync.pull_catchup_from_peers(rt.election.get_online_peer_urls())
-
     def handle_graceful_exit(*_args) -> None:
         rt.shutting_down.set()
         rt.worker_stop_event.set()
@@ -812,6 +828,7 @@ async def lifespan(app: FastAPI):
                 pass
 
     rt.bg_tasks = [
+        asyncio.create_task(_post_boot_sync_and_seed(rt)),
         asyncio.create_task(gossip_loop(rt)),
         asyncio.create_task(coordinator_loop(rt)),
         asyncio.create_task(worker_pool_loop(rt)),

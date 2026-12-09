@@ -1,6 +1,10 @@
 <#
 .SYNOPSIS
-Installs J.A.R.V.I.S. Scraper Cyber Command as a native Windows Desktop App on THIS PC or ANY additional Windows PC/Laptop.
+All-in-One Hardware-Adaptive Windows App Installer for J.A.R.V.I.S. Scraper Cyber Command.
+Probes CPU, RAM, Battery/Laptop status, and NVIDIA CUDA / AMD Vulkan / Integrated GPUs cleanly,
+configures exact hardware-matched models and scraping capacity, joins your Main PC automatically
+over Wi-Fi UDP + LAN TCP scan, opens J.A.R.V.I.S. immediately (< 5s), and detaches heavy
+2.5 GB CUDA QLoRA setup in the background on eligible RTX 5.5GB+ machines.
 #>
 param(
     [ValidateSet("Auto", "MainPC", "WorkerPC")]
@@ -29,17 +33,119 @@ function Get-PrimaryLanIp {
                 $_.IPAddress -notlike "169.254.*" -and
                 $_.InterfaceAlias -notmatch "Loopback|vEthernet|WSL|Docker"
             } | Select-Object -First 1
-        if ($ipObj -and $ipObj.IPAddress) { return $ipObj.IPAddress }
+        if ($null -ne $ipObj -and $ipObj.IPAddress) { return $ipObj.IPAddress }
     } catch {}
     return "127.0.0.1"
 }
 
+function Resolve-RealPython {
+    foreach ($cmdName in @("python", "python3", "py")) {
+        $cmd = Get-Command $cmdName -ErrorAction SilentlyContinue
+        if ($null -ne $cmd -and $cmd.Source -and ($cmd.Source -notmatch "WindowsApps")) {
+            if ($cmdName -eq "py") { return @("py", "-3") }
+            return @($cmd.Source, "")
+        }
+    }
+    $localPy = Get-ChildItem -Path "$env:LOCALAPPDATA\Programs\Python\Python3*\python.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -ne $localPy) { return @($localPy.FullName, "") }
+    $progPy = Get-ChildItem -Path "$env:ProgramFiles\Python3*\python.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -ne $progPy) { return @($progPy.FullName, "") }
+    return @("", "")
+}
+
+function Invoke-Py {
+    param([string[]]$PyInfo, [string[]]$ScriptArgs)
+    if ($PyInfo[1]) {
+        & $PyInfo[0] $PyInfo[1] @ScriptArgs
+    } else {
+        & $PyInfo[0] @ScriptArgs
+    }
+}
+
+function Get-MachineHardwareProfile {
+    $cpuName = "CPU"
+    try {
+        $regCpu = (Get-ItemProperty "HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0" -ErrorAction SilentlyContinue).ProcessorNameString
+        if ($regCpu) { $cpuName = ($regCpu -replace "\s+", " ").Trim() }
+    } catch {}
+    $ramGb = 8.0
+    try {
+        $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
+        if ($null -ne $cs -and $cs.TotalPhysicalMemory) {
+            $ramGb = [math]::Round([double]$cs.TotalPhysicalMemory / 1GB, 1)
+        }
+    } catch {}
+    $isLaptop = $null -ne (Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue)
+    $gpuVendor = "cpu"
+    $gpuName = "Integrated / CPU"
+    $gpuVramGb = 0.0
+
+    if ($null -ne (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) {
+        try {
+            $nvOut = (nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits 2>$null | Select-Object -First 1)
+            if ($nvOut -and ($nvOut -match "^(.+),\s*(\d+)")) {
+                $gpuVendor = "nvidia"
+                $gpuName = $Matches[1].Trim()
+                $gpuVramGb = [math]::Round(([double]$Matches[2]) / 1024.0, 2)
+            }
+        } catch {}
+    }
+    if ($gpuVendor -eq "cpu") {
+        try {
+            $gpus = Get-ChildItem "HKLM:\SYSTEM\ControlSet001\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}" -ErrorAction SilentlyContinue | ForEach-Object {
+                $p = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue
+                if ($null -ne $p -and $p.DriverDesc -and ($p.DriverDesc -notmatch "Microsoft Basic|Virtual")) {
+                    $vb = if ($p."HardwareInformation.qwMemorySize") { [double]$p."HardwareInformation.qwMemorySize" } else { 0.0 }
+                    [PSCustomObject]@{ Name = [string]$p.DriverDesc; VramGb = [math]::Round($vb / 1GB, 2) }
+                }
+            } | Sort-Object -Property VramGb -Descending | Select-Object -First 1
+            if ($null -ne $gpus) {
+                $gpuName = $gpus.Name
+                $gpuVramGb = $gpus.VramGb
+                if ($gpuName -match "NVIDIA|RTX|GTX|GeForce") { $gpuVendor = "nvidia" }
+                elseif ($gpuName -match "Radeon|AMD|RX ") { $gpuVendor = "amd" }
+            }
+        } catch {}
+    }
+
+    return [PSCustomObject]@{
+        CpuName = $cpuName
+        RamGb = $ramGb
+        IsLaptop = $isLaptop
+        GpuVendor = $gpuVendor
+        GpuName = $gpuName
+        GpuVramGb = $gpuVramGb
+    }
+}
+
 $LanIp = Get-PrimaryLanIp
+$Hw = Get-MachineHardwareProfile
 Write-Host "========================================================================" -ForegroundColor Cyan
-Write-Host "  J.A.R.V.I.S. SCRAPER CYBER COMMAND // WINDOWS APP INSTALLER (LAN: $LanIp)" -ForegroundColor Cyan
+Write-Host "  J.A.R.V.I.S. SCRAPER CYBER COMMAND // HARDWARE-ADAPTIVE INSTALLER" -ForegroundColor Cyan
+Write-Host "  LAN: $LanIp | CPU: $($Hw.CpuName)" -ForegroundColor Gray
+Write-Host "  RAM: $($Hw.RamGb) GB | GPU: $($Hw.GpuName) ($($Hw.GpuVramGb) GB $($Hw.GpuVendor.ToUpper())) | Class: $(if ($Hw.IsLaptop) {'Laptop'} else {'Desktop'})" -ForegroundColor Gray
 Write-Host "========================================================================" -ForegroundColor Cyan
 
-# Decide target directory
+# Ensure Python & Node exist on brand-new machines automatically via winget
+$PyInfo = Resolve-RealPython
+if (-not $PyInfo[0]) {
+    if ($null -ne (Get-Command winget -ErrorAction SilentlyContinue)) {
+        Write-Host "[0/6] Installing Python 3.11 via winget..." -ForegroundColor Yellow
+        winget install --id Python.Python.3.11 -e --silent --accept-package-agreements --accept-source-agreements
+        $env:PATH = "$env:LOCALAPPDATA\Programs\Python\Python311;$env:LOCALAPPDATA\Programs\Python\Python311\Scripts;$env:PATH"
+        $PyInfo = Resolve-RealPython
+    }
+    if (-not $PyInfo[0]) {
+        throw "Python 3.10+ not found. Please install Python 3.11 from python.org and re-run."
+    }
+}
+if (($null -eq (Get-Command npm -ErrorAction SilentlyContinue)) -and ($null -ne (Get-Command winget -ErrorAction SilentlyContinue))) {
+    Write-Host "[0B/6] Installing Node.js LTS via winget..." -ForegroundColor Yellow
+    winget install --id OpenJS.NodeJS.LTS -e --silent --accept-package-agreements --accept-source-agreements
+    $env:PATH = "$env:ProgramFiles\nodejs;$env:PATH"
+}
+
+# Decide target installation folder
 if ($UseCurrentDir) {
     $TargetClusterDir = $SourceClusterDir
     $TargetRootDir = $SourceRootDir
@@ -79,45 +185,18 @@ if ($UseCurrentDir) {
 }
 
 Set-Location $TargetClusterDir
+$LogDir = Join-Path $TargetClusterDir "logs"
+New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 
-# Mode selection when interactive
-if ($Mode -eq "Auto") {
-    $ExistingEnv = Join-Path $TargetClusterDir ".env"
-    if (Test-Path $ExistingEnv) {
-        $Mode = "MainPC"
-    } else {
-        Write-Host ""
-        Write-Host "Select PC Role:" -ForegroundColor Yellow
-        Write-Host "  [1] Main PC (Coordinator + Vault - NODE_ID=1)"
-        Write-Host "  [2] Additional Worker PC / Laptop joining Main PC on Wi-Fi/LAN"
-        $ans = Read-Host "Enter 1 or 2 (Default: 1)"
-        if ($ans -eq "2") {
-            $Mode = "WorkerPC"
-            if (-not $CoordinatorUrl) {
-                $ipIn = Read-Host "Enter Main PC LAN IP or URL (leave blank to auto-detect on Wi-Fi)"
-                if ($ipIn) {
-                    $CoordinatorUrl = if ($ipIn -match "^https?://") { $ipIn } else { "http://${ipIn}:8000" }
-                }
-            }
-            if ($NodeId -le 0) {
-                $nidIn = Read-Host "Enter Node ID for this PC (e.g. 2, 3, 4; 0 = Auto)"
-                if ($nidIn -match "^\d+$") { $NodeId = [int]$nidIn }
-            }
-        } else {
-            $Mode = "MainPC"
-        }
-    }
-}
-
-# Python + Voice + Node engine deps
+# Python + Voice + Node engine deps BEFORE bootstrap_node (needs httpx/psutil)
 if (-not $SkipPip) {
-    Write-Host "[2/6] Installing Python Cluster dependencies..." -ForegroundColor Cyan
-    python -m pip install --prefer-binary -r (Join-Path $TargetClusterDir "requirements.txt")
-    if (-not $SkipVoice) {
-        Write-Host "[2B/6] Ensuring Kokoro ONNX + faster-whisper voice libraries & offline voice models..." -ForegroundColor Cyan
-        python -m pip install --prefer-binary kokoro-onnx faster-whisper soundfile
+    Write-Host "[2/6] Installing Python Cluster dependencies ($($PyInfo[0]))..." -ForegroundColor Cyan
+    Invoke-Py -PyInfo $PyInfo -ScriptArgs @("-m", "pip", "install", "--prefer-binary", "-r", (Join-Path $TargetClusterDir "requirements.txt"))
+    if (-not $SkipVoice -and $Hw.RamGb -ge 7.5) {
+        Write-Host "[2B/6] Installing Kokoro ONNX + faster-whisper Voice Engine..." -ForegroundColor Cyan
+        Invoke-Py -PyInfo $PyInfo -ScriptArgs @("-m", "pip", "install", "--prefer-binary", "kokoro-onnx", "faster-whisper", "soundfile")
         try {
-            python -c "from voice_engine import ensure_kokoro_assets; ensure_kokoro_assets()" 2>$null
+            Invoke-Py -PyInfo $PyInfo -ScriptArgs @("-c", "from voice_engine import ensure_kokoro_assets; ensure_kokoro_assets()")
         } catch {}
     }
 }
@@ -125,7 +204,7 @@ if (-not $SkipPip) {
 foreach ($pkgSub in @("server", "local-engine")) {
     $PkgDir = Join-Path $TargetRootDir $pkgSub
     if ((Test-Path (Join-Path $PkgDir "package.json")) -and -not (Test-Path (Join-Path $PkgDir "node_modules"))) {
-        if (Get-Command npm -ErrorAction SilentlyContinue) {
+        if ($null -ne (Get-Command npm -ErrorAction SilentlyContinue)) {
             Write-Host "[3/6] Installing Node scraper packages in $PkgDir ..." -ForegroundColor Cyan
             Push-Location $PkgDir
             npm install --omit=dev
@@ -133,33 +212,61 @@ foreach ($pkgSub in @("server", "local-engine")) {
         }
     }
 }
-Write-Host "[3/6] Node scraper packages verified." -ForegroundColor Green
+Write-Host "[3/6] Node scraper packages ready." -ForegroundColor Green
 
-# Auto-provision GPU/QLoRA ML Training venv automatically inside Windows App Setup
-$MlVenvPy = Join-Path $TargetClusterDir ".ml_venv\Scripts\python.exe"
-$SetupMlPs1 = Join-Path $TargetClusterDir "setup_ml_trainer.ps1"
-if ((-not $SkipMlTrainer) -and (Test-Path $SetupMlPs1) -and (-not (Test-Path $MlVenvPy))) {
-    Write-Host "[3B/6] Auto-configuring GPU/QLoRA ML Training Runtime (.ml_venv)..." -ForegroundColor Cyan
-    try {
-        & $SetupMlPs1
-    } catch {
-        Write-Host "[Note] ML trainer setup skipped/deferred (you can re-run later): $($_.Exception.Message)" -ForegroundColor Yellow
+# Smart Coordinator Auto-Detection for Mode = Auto
+if ($Mode -eq "Auto") {
+    $ExistingEnv = Join-Path $TargetClusterDir ".env"
+    if (Test-Path $ExistingEnv) {
+        $mId = Select-String -Path $ExistingEnv -Pattern "^NODE_ID=(\d+)" | Select-Object -First 1
+        $Mode = if ($null -ne $mId -and [int]$mId.Matches[0].Groups[1].Value -eq 1) { "MainPC" } else { "WorkerPC" }
+    } else {
+        Write-Host "[4A/6] Scanning Wi-Fi & LAN subnet for existing Main Coordinator PC..." -ForegroundColor Cyan
+        $FoundHub = ""
+        try {
+            $FoundHub = (Invoke-Py -PyInfo $PyInfo -ScriptArgs @("-c", "from bootstrap_node import sniff_wifi_coordinator, scan_lan_for_coordinator; from discovery import detect_lan_ip_and_mac; ip,_=detect_lan_ip_and_mac(); h=sniff_wifi_coordinator(2.5) or scan_lan_for_coordinator(ip, $Port, 2.0); print(h)") | Out-String).Trim()
+        } catch {}
+
+        if ($FoundHub) {
+            Write-Host "  [AUTO-DETECTED] Active Cluster Coordinator found at: $FoundHub" -ForegroundColor Green
+            $CoordinatorUrl = $FoundHub
+            $Mode = "WorkerPC"
+        } else {
+            Write-Host ""
+            Write-Host "No existing cluster detected on Wi-Fi/LAN right now." -ForegroundColor Yellow
+            Write-Host "  [1] Main PC (Coordinator + Storage Vault - NODE_ID=1)"
+            Write-Host "  [2] Join Another PC manually by LAN IP (e.g. 192.168.1.9)"
+            $ans = Read-Host "Enter 1 or 2 (Default: 1)"
+            if ($ans -eq "2") {
+                $Mode = "WorkerPC"
+                $ipIn = Read-Host "Enter Main PC LAN IP or URL (e.g. 192.168.1.9)"
+                if ($ipIn) {
+                    $CoordinatorUrl = if ($ipIn -match "^https?://") { $ipIn } else { "http://${ipIn}:$Port" }
+                }
+            } else {
+                $Mode = "MainPC"
+            }
+        }
     }
 }
 
-# Check Ollama local AI runtime cleanly without failing install
-if (Get-Command ollama -ErrorAction SilentlyContinue) {
-    $HasModels = (ollama list 2>$null | Out-String)
-    $HasNvidia = $null -ne (Get-Command nvidia-smi -ErrorAction SilentlyContinue)
-    $PreferredModel = if ($Mode -eq "MainPC" -and (-not $HasNvidia)) { "qwen2.5:7b" } else { "qwen2.5:1.5b" }
-    if ($HasModels -and ($HasModels -notmatch [regex]::Escape($PreferredModel))) {
-        Write-Host "[3C/6] Pulling default local AI brain ($PreferredModel) for Ollama..." -ForegroundColor Cyan
-        try { ollama pull $PreferredModel } catch {}
+# Hardware-matched Ollama daemon warm & model pull (CUDA on NVIDIA vs Vulkan on AMD)
+if ($Hw.GpuVendor -eq "nvidia") {
+    Remove-Item Env:OLLAMA_VULKAN -ErrorAction SilentlyContinue
+} elseif ($Hw.GpuVendor -eq "amd") {
+    $env:OLLAMA_VULKAN = "1"
+}
+if ($null -ne (Get-Command ollama -ErrorAction SilentlyContinue)) {
+    $OllamaUp = $false
+    try { $null = Invoke-RestMethod -Uri "http://127.0.0.1:11434/api/tags" -TimeoutSec 2; $OllamaUp = $true } catch {}
+    if (-not $OllamaUp) {
+        Start-Process -FilePath "ollama" -ArgumentList "serve" -WindowStyle Hidden
+        Start-Sleep -Seconds 2
     }
 }
 
-# Configure .env cleanly (ensure real LAN IP so Worker PCs can always connect back!)
-Write-Host "[4/6] Configuring node identity (.env -> LAN http://${LanIp}:$Port)..." -ForegroundColor Cyan
+# Configure hardware-adapted .env via bootstrap_node (unless preserving MainPC .env)
+Write-Host "[4/6] Writing hardware-tailored node profile (.env -> LAN http://${LanIp}:$Port)..." -ForegroundColor Cyan
 if ($Mode -eq "MainPC") {
     $envPath = Join-Path $TargetClusterDir ".env"
     if (Test-Path $envPath) {
@@ -180,16 +287,16 @@ if ($Mode -eq "MainPC") {
         if (-not $sawUrl) { $updated = @("NODE_ID=1", "NODE_URL=http://${LanIp}:$Port") + $updated }
         Set-Content -Path $envPath -Value $updated -Encoding UTF8
     } else {
-        python (Join-Path $TargetClusterDir "bootstrap_node.py") --node-id 1 --port $Port --api-key $ApiKey
+        Invoke-Py -PyInfo $PyInfo -ScriptArgs @((Join-Path $TargetClusterDir "bootstrap_node.py"), "--node-id", "1", "--port", "$Port", "--api-key", $ApiKey, "--pull-models")
     }
 } else {
-    $bootArgs = @((Join-Path $TargetClusterDir "bootstrap_node.py"), "--port", "$Port", "--api-key", "$ApiKey")
+    $bootArgs = @((Join-Path $TargetClusterDir "bootstrap_node.py"), "--port", "$Port", "--api-key", $ApiKey, "--pull-models")
     if ($CoordinatorUrl) { $bootArgs += @("--coordinator-url", "$CoordinatorUrl") }
     if ($NodeId -gt 0) { $bootArgs += @("--node-id", "$NodeId") }
-    python @bootArgs
+    Invoke-Py -PyInfo $PyInfo -ScriptArgs $bootArgs
 }
 
-# Windows Shortcuts, Start Menu, Uninstall Registry, Firewall, Boot Task
+# Shortcuts, Start Menu, Windows Installed Apps registry, Firewall, Boot Task
 Write-Host "[5/6] Creating Desktop App, Start Menu & Windows Installed Apps entry..." -ForegroundColor Cyan
 $Wsh = New-Object -ComObject WScript.Shell
 $AppTitle = "J.A.R.V.I.S. Cyber Command"
@@ -206,18 +313,17 @@ $ShortcutTargets += (Join-Path $StartMenuDir "$AppTitle.lnk")
 foreach ($lnkPath in $ShortcutTargets) {
     $sc = $Wsh.CreateShortcut($lnkPath)
     $sc.TargetPath = "powershell.exe"
-    $sc.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$LauncherPs1`""
+    $sc.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$LauncherPs1`""
     $sc.WorkingDirectory = $TargetClusterDir
     $sc.Description = "J.A.R.V.I.S. AI-Assisted Multi-PC P2P Scraper Desktop App"
     $sc.IconLocation = "$env:SystemRoot\System32\SHELL32.dll,14"
     $sc.Save()
 }
 
-# Register per-user Installed Apps entry (no Admin required)
 $RegPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ScraperCyberCommand"
 New-Item -Path $RegPath -Force | Out-Null
 Set-ItemProperty -Path $RegPath -Name "DisplayName" -Value $AppTitle
-Set-ItemProperty -Path $RegPath -Name "DisplayVersion" -Value "2.0.0"
+Set-ItemProperty -Path $RegPath -Name "DisplayVersion" -Value "2.1.0"
 Set-ItemProperty -Path $RegPath -Name "Publisher" -Value "Torislove Scraper Systems"
 Set-ItemProperty -Path $RegPath -Name "InstallLocation" -Value $TargetClusterDir
 Set-ItemProperty -Path $RegPath -Name "DisplayIcon" -Value "$env:SystemRoot\System32\SHELL32.dll,14"
@@ -225,7 +331,6 @@ Set-ItemProperty -Path $RegPath -Name "UninstallString" -Value "powershell.exe -
 Set-ItemProperty -Path $RegPath -Name "NoModify" -Value 1 -Type DWord
 Set-ItemProperty -Path $RegPath -Name "NoRepair" -Value 1 -Type DWord
 
-# Admin-only tasks (Firewall + Task Scheduler Boot/Wake) — graceful skip if not elevated
 $IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if ($IsAdmin) {
     foreach ($rule in @(
@@ -247,10 +352,20 @@ if ($IsAdmin) {
         Register-ScheduledTask -TaskName "ScraperP2PClusterNode" -Action $Action -Trigger @($BootTrigger, $LogonTrigger) -Settings $Settings -Principal $Principal -Force | Out-Null
     }
 } else {
-    Write-Host "[Note] Run as Administrator if you want automatic Windows Firewall & Boot-Task rules." -ForegroundColor Yellow
+    Write-Host "[Note] Run once as Administrator if Windows Firewall blocks inbound LAN port $Port." -ForegroundColor Yellow
 }
 
-Write-Host "[6/6] Installed '$AppTitle' cleanly! Shortcut on Desktop & Start Menu + Windows Installed Apps." -ForegroundColor Green
+# Launch J.A.R.V.I.S. UI IMMEDIATELY first (< 5s), then spawn heavy CUDA QLoRA setup in background on RTX >= 5.5GB!
+Write-Host "[6/6] Installed '$AppTitle' cleanly! Opening J.A.R.V.I.S. now..." -ForegroundColor Green
 if ($LaunchApp) {
     & $LauncherPs1 -Port $Port
+}
+
+$MlVenvPy = Join-Path $TargetClusterDir ".ml_venv\Scripts\python.exe"
+$SetupMlPs1 = Join-Path $TargetClusterDir "setup_ml_trainer.ps1"
+$EligibleCudaTrainer = ($Hw.GpuVendor -eq "nvidia" -and $Hw.GpuVramGb -ge 5.5 -and (-not $Hw.IsLaptop))
+if ((-not $SkipMlTrainer) -and $EligibleCudaTrainer -and (Test-Path $SetupMlPs1) -and (-not (Test-Path $MlVenvPy))) {
+    $MlLog = Join-Path $LogDir "ml_setup.log"
+    Write-Host "[BG-ML] Eligible NVIDIA CUDA trainer ($($Hw.GpuName) $($Hw.GpuVramGb) GB) detected -> installing QLoRA stack in background ($MlLog)..." -ForegroundColor Cyan
+    Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -Command `"& '$SetupMlPs1' *>> '$MlLog'`"" -WorkingDirectory $TargetClusterDir -WindowStyle Minimized
 }

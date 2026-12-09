@@ -105,7 +105,16 @@ def test_wal_india_first_and_hardware(tmp: Path) -> None:
 
     hw_laptop = get_hardware_telemetry(forced_role="laptop")
     assert hw_laptop["device_class"] == "laptop" and hw_laptop["llm_model"] == "qwen2.5:0.5b"
-    assert hw_laptop["engine_concurrency"] <= 4, "Laptop concurrency must remain cool-capped"
+    assert hw_laptop["engine_concurrency"] <= 4 and hw_laptop.get("cpu_model"), "Laptop concurrency must remain cool-capped with CPU model detected"
+
+    import hardware as _hw_mod
+    _orig_gpu = _hw_mod.detect_gpu_telemetry
+    try:
+        _hw_mod.detect_gpu_telemetry = lambda: {"gpu_vendor": "nvidia", "gpu_name": "NVIDIA GeForce GTX 1650 Ti", "gpu_vram_total_gb": 4.0, "gpu_temp_c": 52, "gpu_vram_used_mb": 200, "gpu_util_pct": 5, "cuda_supported": True}
+        hw_gtx_lap = get_hardware_telemetry(forced_role="laptop")
+        assert hw_gtx_lap["llm_backend"] == "cuda" and hw_gtx_lap["llm_model"] == "qwen2.5:1.5b" and hw_gtx_lap["engine_concurrency"] <= 4
+    finally:
+        _hw_mod.detect_gpu_telemetry = _orig_gpu
 
     hw_turbo = get_hardware_telemetry(forced_role="desktop-server", perf_mode="turbo")
     assert hw_turbo["worker_slots"] >= 3 and hw_turbo["node_heap_mb"] >= 6144, f"Expected unbottlenecked desktop RAM, got {hw_turbo}"

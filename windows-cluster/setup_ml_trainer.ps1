@@ -12,9 +12,27 @@ $ToolsDir = Join-Path $VaultRoot "tools\llama_cpp"
 New-Item -ItemType Directory -Force -Path $ModelsDir | Out-Null
 New-Item -ItemType Directory -Force -Path $ToolsDir | Out-Null
 
+function Resolve-BasePython {
+    foreach ($cmdName in @("python", "python3", "py")) {
+        $cmd = Get-Command $cmdName -ErrorAction SilentlyContinue
+        if ($null -ne $cmd -and $cmd.Source -and ($cmd.Source -notmatch "WindowsApps")) {
+            if ($cmdName -eq "py") { return @("py", "-3") }
+            return @($cmd.Source, "")
+        }
+    }
+    $localPy = Get-ChildItem -Path "$env:LOCALAPPDATA\Programs\Python\Python3*\python.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -ne $localPy) { return @($localPy.FullName, "") }
+    throw "Python 3.10+ not found for ML virtual environment creation."
+}
+
 if (-not (Test-Path $VenvDir)) {
+    $PyInfo = Resolve-BasePython
     Write-Host "[ML-SETUP] Creating isolated Python virtual environment at $VenvDir..." -ForegroundColor Cyan
-    python -m venv $VenvDir
+    if ($PyInfo[1]) {
+        & $PyInfo[0] $PyInfo[1] -m venv $VenvDir
+    } else {
+        & $PyInfo[0] -m venv $VenvDir
+    }
 }
 
 $PyExe = Join-Path $VenvDir "Scripts\python.exe"
@@ -25,7 +43,7 @@ Write-Host "[ML-SETUP] Upgrading pip..." -ForegroundColor Cyan
 
 $HasNvidia = $null -ne (Get-Command nvidia-smi -ErrorAction SilentlyContinue)
 if ($HasNvidia) {
-    Write-Host "[ML-SETUP] NVIDIA GPU detected -> Installing CUDA PyTorch + QLoRA stack (transformers, peft, trl, bitsandbytes)..." -ForegroundColor Green
+    Write-Host "[ML-SETUP] NVIDIA CUDA GPU detected -> Installing CUDA PyTorch + QLoRA stack (transformers, peft, trl, bitsandbytes)..." -ForegroundColor Green
     & $PipExe install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu124
     & $PipExe install transformers peft trl datasets accelerate bitsandbytes huggingface_hub gguf sentencepiece protobuf
 } else {

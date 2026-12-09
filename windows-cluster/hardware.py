@@ -21,6 +21,29 @@ from discovery import detect_lan_ip_and_mac
 
 
 _STATIC_GPU_CACHE: Optional[Dict[str, Any]] = None
+_STATIC_CPU_CACHE: Optional[str] = None
+
+
+def _probe_cpu_model() -> str:
+    global _STATIC_CPU_CACHE
+    if _STATIC_CPU_CACHE is not None:
+        return _STATIC_CPU_CACHE
+    name = platform.processor() or "Unknown CPU"
+    if platform.system() == "Windows":
+        try:
+            import winreg
+
+            with winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE,
+                r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+            ) as k:
+                val, _ = winreg.QueryValueEx(k, "ProcessorNameString")
+                if val and str(val).strip():
+                    name = " ".join(str(val).split())
+        except Exception:
+            pass
+    _STATIC_CPU_CACHE = name
+    return name
 
 
 def _probe_nvidia_smi() -> Optional[Dict[str, Any]]:
@@ -204,10 +227,18 @@ def get_hardware_telemetry(
     if device_class == "mobile-android":
         llm_model, jarvis_model, llm_backend, can_cuda_train, can_vector_host = "none", "none", "none", False, False
         capabilities = ["osm_poi", "serp", "practo", "nppes", "contact_enrich"]
+    elif device_class == "laptop" and gpu_vendor == "nvidia" and gpu_vram >= 3.5:
+        # e.g. i7-10870H + GTX 1650 Ti 4 GB Laptop -> native CUDA 1.5B + cool laptop guard
+        llm_model = os.getenv("OLLAMA_MONITOR_MODEL", "qwen2.5:1.5b")
+        jarvis_model = os.getenv("OLLAMA_JARVIS_MODEL", llm_model)
+        llm_backend = "cuda"
+        can_cuda_train = False
+        can_vector_host = True
+        capabilities = ["gosom", "gmap_direct", "directories", "osm_poi", "serp", "contact_enrich", "cuda_laptop_worker", "llm_monitor"]
     elif device_class == "laptop":
         llm_model = os.getenv("OLLAMA_MONITOR_MODEL", "qwen2.5:0.5b")
         jarvis_model = llm_model
-        llm_backend = "cuda" if gpu_vendor == "nvidia" else "cpu"
+        llm_backend = "cpu"
         can_cuda_train = False
         can_vector_host = False
         capabilities = ["gosom", "gmap_direct", "directories", "osm_poi", "serp", "contact_enrich", "llm_lite"]
@@ -251,7 +282,7 @@ def get_hardware_telemetry(
         can_vector_host = True
         capabilities = ["gosom", "gmap_direct", "directories", "osm_poi", "serp", "contact_enrich", "llm_monitor", "vector_db_host"]
     else:
-        llm_model = os.getenv("OLLAMA_MONITOR_MODEL", "qwen2.5:0.5b")
+        llm_model = os.getenv("OLLAMA_MONITOR_MODEL", "qwen2.5:0.5b" if total_ram_gb >= 8.0 else "none")
         jarvis_model = llm_model
         llm_backend = "cpu"
         can_cuda_train = False
@@ -311,6 +342,7 @@ def get_hardware_telemetry(
         "machine_role": device_class,
         "device_class": device_class,
         "perf_mode": mode,
+        "cpu_model": _probe_cpu_model(),
         "cpu_cores_logical": cores_logical,
         "cpu_cores_physical": cores_phys,
         "cpu_pct": round(float(cpu_pct), 1),
