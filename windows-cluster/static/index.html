@@ -167,6 +167,8 @@
           </div>
           <div id="paneTrain" class="tab-pane active">
             <div id="trainStagesBox" style="display:flex; flex-direction:column; gap:5px; font-size:10.5px;"></div>
+            <div style="margin-top:6px; font-size:9.5px; font-weight:800; color:var(--cyan); text-transform:uppercase;">What J.A.R.V.I.S. Thinks &amp; Autonomous Decisions</div>
+            <div id="thoughtsBox" style="margin-top:4px; display:flex; flex-direction:column; gap:4px; font-size:10px;"></div>
           </div>
           <div id="paneEng" class="tab-pane">
             <table><thead><tr><th>Node</th><th>CC</th><th>Engine</th><th>Status</th><th>Leads</th></tr></thead><tbody id="engBody"></tbody></table>
@@ -341,6 +343,13 @@
             <div style="color:var(--text); margin-top:3px; line-height:1.35;">${st.plain_summary}</div>
           </div>
         `).join('') || '<div style="color:var(--muted);">Click "Pre-Train AI" to learn all 555k villages, mandals, taxonomies, and engines.</div>';
+
+        const evs = d.llm_events || [];
+        document.getElementById('thoughtsBox').innerHTML = evs.slice(0, 5).map((ev) => `
+          <div style="background:#050b18; border-left:2px solid var(--cyan); padding:4px 7px; border-radius:4px; color:#bae6fd;">
+            <strong>[${ev.kind}]</strong> ${ev.summary}
+          </div>
+        `).join('') || '<div style="color:var(--muted);">Awaiting monitor thoughts...</div>';
       } catch (_) {}
     }
 

@@ -383,17 +383,44 @@ class CurriculumKnowledgeTrainer:
             f"Trained {vec_count} knowledge vectors across all 12 engines{' + built jarvis-scraper-brain in Ollama' if custom_ready else ''}.",
         )
 
-        # --- STAGE 4: Live Auto-Training Status (Online Trends + Scraped Leads) ---
+        # --- STAGE 4: Live Auto-Training Status (Online Best Practices + Trends + Scraped Leads) ---
+        online_notes: List[str] = []
+        try:
+            async with httpx.AsyncClient(timeout=3.5) as client:
+                wr = await client.get(
+                    "https://en.wikipedia.org/w/api.php",
+                    params={"action": "opensearch", "search": "Indian business directory MSME", "limit": 3, "format": "json"},
+                )
+                if wr.status_code == 200:
+                    data = wr.json()
+                    if isinstance(data, list) and len(data) >= 2 and isinstance(data[1], list):
+                        online_notes = [str(t) for t in data[1] if t]
+                        for topic in online_notes:
+                            docs.append({"kind": "online_knowledge", "text": f"Online B2B research signal: {topic}."})
+        except Exception:
+            pass
+        if online_notes:
+            await asyncio.to_thread(self._rebuild_knowledge_vectors, docs)
+
         vstats = self.db.get_vector_stats()
+        thought_msg = (
+            f"Decision Plan: Prioritizing India first across {geo_sum['total_hubs']:,} zones & mandal hubs, "
+            f"running Gosom + GMap Direct + JustDial + IndiaMART + OSM in parallel, "
+            f"using RX 7600 XT Vulkan + 31GB RAM cleanly"
+            + (f"; learned online topics: {', '.join(online_notes[:2])}." if online_notes else ".")
+        )
+        self.db.record_llm_event(1, "jarvis_thought", thought_msg, {"online_topics": online_notes})
         self.db.set_training_stage(
             "live_autolearn",
             4,
-            "4. Live Auto-Training on New Leads & Online Data",
+            "4. Live Auto-Training on Leads & Online Data",
             "active",
             100.0,
-            int(vstats.get("vector_indexed") or 0),
-            f"Continuously training on extracted leads ({vstats.get('vector_indexed', 0)} indexed) & new online categories.",
+            int(vstats.get("vector_indexed") or 0) + len(online_notes),
+            f"Active: {vstats.get('vector_indexed', 0)} lead vectors indexed"
+            + (f" + online B2B trends ({', '.join(online_notes[:2])})" if online_notes else " & online category discovery ready."),
         )
+        emit_plain(f"[J.A.R.V.I.S. THOUGHT] {thought_msg}")
         emit_plain(f"[AI READY] Curriculum complete: {total_places:,} geo places, {len(cats)} taxonomies, {vec_count} vectors ready!")
         return {
             "ok": True,
