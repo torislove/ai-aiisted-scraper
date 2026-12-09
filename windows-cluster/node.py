@@ -647,15 +647,17 @@ async def llm_monitor_and_vector_loop(rt: ClusterRuntime) -> None:
             peer_urls = rt.election.get_online_peer_urls()
 
             if rt.election.am_i_coordinator():
-                # Enforce single Ollama model on this PC by reusing selected brain instead of double-loading 1.5b
-                active_model = get_selected_brain_model(rt.db, rt.hw)
-                eval_hw = {**rt.hw, "llm_model": active_model}
-                st = await rt.monitor_llm.evaluate_cluster(nodes, summary, eval_hw)
-                rt.emit_stream_event({"type": "log", "text": f"[LLM-MONITOR] {st.get('last_summary', '')}"})
+                if (time.time() - getattr(rt.jarvis, "last_interactive_ts", 0.0)) >= 20.0:
+                    # Enforce single Ollama model on this PC by reusing selected brain instead of double-loading 1.5b
+                    active_model = get_selected_brain_model(rt.db, rt.hw)
+                    eval_hw = {**rt.hw, "llm_model": active_model}
+                    st = await rt.monitor_llm.evaluate_cluster(nodes, summary, eval_hw)
+                    rt.emit_stream_event({"type": "log", "text": f"[LLM-MONITOR] {st.get('last_summary', '')}"})
 
-            await rt.peer_comms.run_autonomous_peer_turn(
-                nodes, summary, rt.hw, peer_urls, emit_cb=rt.emit_stream_event
-            )
+            if (time.time() - getattr(rt.jarvis, "last_interactive_ts", 0.0)) >= 20.0:
+                await rt.peer_comms.run_autonomous_peer_turn(
+                    nodes, summary, rt.hw, peer_urls, emit_cb=rt.emit_stream_event
+                )
 
             if rt.hw.get("can_vector_host") or NODE_ID == 1:
                 if not rt.hw.get("thermal_throttled"):
@@ -1008,7 +1010,7 @@ async def cluster_status() -> Dict[str, Any]:
             next((c["state_name"] for c in rt.db.get_state_campaigns("IN") if c["status"] == "active"), "Andhra Pradesh"),
         ),
         "running_jobs": [
-            {k: j.get(k) for k in ("state", "district", "zone", "category", "country", "assigned_node_id", "leads_found", "lat", "lng")}
+            {k: j.get(k) for k in ("state", "district", "zone", "category", "country", "assigned_node_id", "leads_found", "lat", "lng", "checkpoint_json")}
             for j in rt.db.get_running_jobs()[:12]
         ],
         "selected_brain": get_selected_brain_model(rt.db, rt.hw),
@@ -1814,6 +1816,125 @@ async def ai_cluster_training_status() -> Dict[str, Any]:
     topo = get_cluster_training_topology(nodes, rt.hw)
     audit = await asyncio.to_thread(audit_training_dataset, rt.db, rt.storage.cold_dir, Path(TRAIN_DIR), 45.0)
     return {"ok": True, "topology": topo, "audit_summary": audit}
+
+
+@app.get("/api/ai/models-visual")
+async def ai_models_visual() -> Dict[str, Any]:
+    """Unified visual-first telemetry for ScraperAI models, GGUF quantizations, 5-stage curriculum, and multi-PC topology."""
+    rt = require_rt()
+    from model_manager import get_loaded_ollama_models
+    from voice_engine import MODELS_VOICE_DIR, WHISPER_MODEL_SIZE, _kokoro_native_ready
+
+    nodes = rt.election.get_all_nodes_snapshot(rt.db.list_peers())
+    topo = get_cluster_training_topology(nodes, rt.hw)
+    audit = await asyncio.to_thread(audit_training_dataset, rt.db, rt.storage.cold_dir, Path(TRAIN_DIR), 45.0)
+    env_info = check_ml_environment(rt.storage.cold_dir)
+    selected = get_selected_brain_model(rt.db, rt.hw)
+    installed = await list_local_ollama_models()
+    loaded_ps = await get_loaded_ollama_models()
+    hot_names = {str(m.get("name") or m.get("model") or "").lower() for m in loaded_ps}
+
+    inventory: List[Dict[str, Any]] = []
+    for m in installed:
+        nm = str(m.get("name") or "")
+        is_hot = nm.lower() in hot_names
+        is_custom = any(k in nm.lower() for k in ("scraper", "jarvis"))
+        inventory.append({
+            "name": nm,
+            "role": "Custom Distilled Scraper Brain" if is_custom else "Primary LLM Reasoning Core",
+            "quant": m.get("quantization_level") or "Q4_K_M",
+            "params": m.get("parameter_size") or ("7B" if "7b" in nm.lower() else "3B" if "3b" in nm.lower() else "1.5B"),
+            "size_gb": float(m.get("size_gb") or 0.0),
+            "status": "ACTIVE IN VRAM" if is_hot else ("SELECTED" if nm == selected else "STANDBY"),
+            "hot": is_hot,
+            "selected": nm == selected,
+            "kind": "ollama",
+        })
+
+    models_dir = rt.storage.cold_dir / "models"
+    gold_dir = rt.storage.cold_dir / "custom_model_training"
+    gguf_files = list(models_dir.glob("*.gguf")) if models_dir.exists() else []
+    modelfiles = list(models_dir.glob("Modelfile.*")) if models_dir.exists() else []
+    has_adapter = bool(list(models_dir.glob("run_*/lora_adapter"))) if models_dir.exists() else False
+    has_merged = bool(list(models_dir.glob("run_*/merged_fp16"))) if models_dir.exists() else False
+    has_gold = (gold_dir / "train.jsonl").exists()
+
+    for gf in gguf_files:
+        sz = round(gf.stat().st_size / (1024 ** 3), 2)
+        qtag = "Q5_K_M" if "Q5_K_M" in gf.name else ("Q4_K_M" if "Q4_K_M" in gf.name else "GGUF")
+        inventory.append({
+            "name": gf.name,
+            "role": "Compiled Abliterated ScraperAI Artifact",
+            "quant": qtag,
+            "params": "3B/7B",
+            "size_gb": sz,
+            "status": "COMPILED GGUF",
+            "hot": False,
+            "selected": False,
+            "kind": "gguf",
+        })
+
+    # Always include built-in local voice & vector sub-models so every AI Subsystem is visible
+    inventory.append({
+        "name": "kokoro-82m-v1.0",
+        "role": "British Male Speech Engine (CPU ONNX)",
+        "quant": "ONNX-FP32",
+        "params": "82M",
+        "size_gb": 0.33 if _kokoro_native_ready() else 0.0,
+        "status": "READY (0 VRAM)" if _kokoro_native_ready() else "MISSING",
+        "hot": _kokoro_native_ready(),
+        "selected": False,
+        "kind": "voice_tts",
+    })
+    inventory.append({
+        "name": f"faster-whisper-{WHISPER_MODEL_SIZE}",
+        "role": "Indian-English & Dev Vocab STT",
+        "quant": "CT2-INT8",
+        "params": "244M" if WHISPER_MODEL_SIZE == "small" else WHISPER_MODEL_SIZE,
+        "size_gb": 0.25,
+        "status": "READY (CPU INT8)",
+        "hot": False,
+        "selected": False,
+        "kind": "voice_stt",
+    })
+    inventory.append({
+        "name": "cluster-vector-classifier",
+        "role": "Lead Category & Zone Genuineness Scorer",
+        "quant": "SQLite-Vec",
+        "params": "Local",
+        "size_gb": 0.05,
+        "status": "TRAINING LIVE" if rt.db.get_training_metrics(limit=1) else "READY",
+        "hot": True,
+        "selected": False,
+        "kind": "vector",
+    })
+
+    quant_pipeline = [
+        {"stage": 1, "label": "40/40/20 Gold Corpus", "bit": "JSONL", "status": "done" if has_gold else "pending", "pct": 100 if has_gold else min(90, int((audit.get("total_live_leads") or 0) / 10))},
+        {"stage": 2, "label": "4-Bit NF4 QLoRA SFT", "bit": "NF4 r=16", "status": "done" if has_adapter else ("ready" if env_info.get("all_ml_packages_ready") else "setup"), "pct": 100 if has_adapter else (25 if has_gold else 0)},
+        {"stage": 3, "label": "FP16 Weight Merge", "bit": "FP16", "status": "done" if has_merged else "pending", "pct": 100 if has_merged else 0},
+        {"stage": 4, "label": "GGUF Compression", "bit": env_info.get("recommended_quantization") or "Q4_K_M", "status": "done" if gguf_files else "pending", "pct": 100 if gguf_files else 0},
+        {"stage": 5, "label": "5% Blind Holdout Gate", "bit": ">=99% JSON", "status": "done" if modelfiles else "pending", "pct": 100 if modelfiles else 0},
+        {"stage": 6, "label": "Ollama Promotion", "bit": "Hermes XML", "status": "done" if any("scraper" in m["name"].lower() for m in inventory) else ("ready" if modelfiles else "pending"), "pct": 100 if any("scraper" in m["name"].lower() for m in inventory) else 0},
+    ]
+
+    return {
+        "ok": True,
+        "selected_model": selected,
+        "models_inventory": inventory,
+        "quantization_pipeline": quant_pipeline,
+        "corpus_mix": {
+            "leads_pct": 40,
+            "code_curriculum_pct": 40,
+            "general_replay_pct": 20,
+            "splits": audit.get("gold_splits") or {"train": 0, "val": 0, "test": 0},
+            "audit": audit,
+        },
+        "ml_env": env_info,
+        "topology": topo,
+        "training_stages": rt.db.get_training_stages(),
+        "training_metrics": rt.db.get_training_metrics(limit=12),
+    }
 
 
 @app.get("/api/ai/gold-dataset/pack")

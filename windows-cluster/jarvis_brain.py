@@ -122,39 +122,41 @@ class JarvisBrain:
         self.storage = storage
         self.node_id = int(node_id)
         self.knowledge = knowledge
+        self.last_interactive_ts: float = 0.0
 
     def _detect_action_intent(self, text: str) -> Dict[str, Any]:
-        low = str(text or "").lower()
-        if any(k in low for k in ("train code", "learn code", "all our code", "train on code", "learn engines")):
-            return {"action": "train_code"}
-        if any(k in low for k in ("transfer knowledge", "distill", "abliterated", "compile brain", "master brain")):
-            return {"action": "transfer_knowledge"}
-        if any(k in low for k in ("start state", "sweep state", "all google categories", "andhra pradesh", "every business")):
-            return {"action": "start_state_sweep", "state": "Andhra Pradesh"}
-        if any(k in low for k in ("run live training", "5 epochs", "train neural", "epoch training", "improve accuracy", "train now")):
-            return {"action": "run_epoch_training"}
-        if any(k in low for k in ("software companies", "prioritize tech", "it companies", "start software")):
-            return {"action": "prioritize_software"}
-        if any(k in low for k in ("pretrain", "pre-train", "train curriculum", "learn taxonom")):
-            return {"action": "train_curriculum"}
-        if any(k in low for k in ("mandal", "village")):
-            if any(k in low for k in ("seed", "start", "queue", "scrape", "run")):
-                return {"action": "seed_mandals"}
-        if any(k in low for k in ("work safe", "work-safe", "slow down main pc", "quiet mode")):
+        low = str(text or "").strip().lower()
+        is_question = low.endswith("?") or low.startswith(("what ", "where ", "how ", "which ", "when ", "why ", "show ", "tell me", "list ", "check "))
+        if not is_question:
+            if any(k in low for k in ("train code", "learn code", "train on code", "learn engines")):
+                return {"action": "train_code"}
+            if any(k in low for k in ("transfer knowledge", "distill", "compile brain", "master brain")):
+                return {"action": "transfer_knowledge"}
+            if any(k in low for k in ("start state sweep", "launch state sweep", "sweep state", "start andhra pradesh", "sweep andhra pradesh", "scrape all google categories")):
+                return {"action": "start_state_sweep", "state": "Andhra Pradesh"}
+            if any(k in low for k in ("run live training", "5 epochs", "train neural", "epoch training", "improve accuracy")):
+                return {"action": "run_epoch_training"}
+            if any(k in low for k in ("prioritize tech", "start software wave", "prioritize software")):
+                return {"action": "prioritize_software"}
+            if any(k in low for k in ("pretrain curriculum", "pre-train curriculum", "learn taxonomies")):
+                return {"action": "train_curriculum"}
+        if any(k in low for k in ("mandal", "village")) and any(k in low for k in ("seed", "start", "queue", "scrape")):
+            return {"action": "seed_mandals"}
+        if ("work safe" in low or "work-safe" in low or "quiet mode" in low) and any(k in low for k in ("switch", "enable", "mode", "set", "use")):
             return {"action": "tune_mode", "perf_mode": "work_safe"}
-        if any(k in low for k in ("turbo", "full speed", "max ram", "full potential", "peak")):
+        if "turbo" in low and any(k in low for k in ("switch", "enable", "mode", "set", "use")):
             return {"action": "tune_mode", "perf_mode": "turbo"}
         if "balanced" in low and ("mode" in low or "switch" in low):
             return {"action": "tune_mode", "perf_mode": "balanced"}
-        if any(k in low for k in ("discover", "missing categor", "new taxonom", "internet taxonom", "learn online", "learn from internet")):
+        if any(k in low for k in ("discover categories", "internet taxonom", "discover missing categor")):
             return {"action": "discover_taxonomies", "country": "IN"}
-        if any(k in low for k in ("archive", "2 tb", "2tb", "hdd", "vault")):
+        if any(k in low for k in ("archive now", "sync vault now", "backup to hdd")):
             return {"action": "archive_vault"}
-        if any(k in low for k in ("update all", "push update", "ota update", "update apps")):
+        if any(k in low for k in ("push ota", "update all nodes")):
             return {"action": "push_ota_update"}
-        if any(k in low for k in ("retry failed", "retry err")):
+        if any(k in low for k in ("retry failed", "retry errors")):
             return {"action": "retry_failed"}
-        if any(k in low for k in ("seed india", "start india", "seed all")):
+        if any(k in low for k in ("seed india", "seed all countries")):
             return {"action": "seed_india"}
         return {"action": "none"}
 
@@ -186,6 +188,7 @@ class JarvisBrain:
         ]
         ctx_payload = {
             "exact_local_time_ist": __import__("datetime").datetime.now().strftime("%A %d %B %Y, %I:%M %p IST"),
+            "live_zone_story": self.db.get_natural_zone_story(ttl_sec=5.0).get("story_text", ""),
             "running_jobs_right_now": [
                 f"{j.get('state')} / {j.get('district')} / {j.get('zone')} -> {j.get('category')} (PC #{j.get('assigned_node_id')}, {j.get('leads_found', 0)} leads so far)"
                 for j in self.db.get_running_jobs()[:8]
@@ -248,6 +251,9 @@ class JarvisBrain:
             action_note = f" I've just run {intent['action'].replace('_', ' ')} for you right away."
         top_c = bundle["dist_estimates"][0] if bundle["dist_estimates"] else None
         city_note = f" Right now {top_c.get('district')} is leading at {top_c.get('actual_leads')} leads." if top_c else ""
+        story_txt = (bundle.get("ctx_payload") or {}).get("live_zone_story") or ""
+        if story_txt:
+            return f"{story_txt}{acc_str}{action_note}"
         return (
             f"All systems are strong on {len(bundle['online_nodes'])} computer(s). "
             f"We have {lead_cnt:,} verified business leads across {jobs.get('completed', 0)} completed zones out of {jobs.get('total', 0)} queued, "
@@ -344,6 +350,7 @@ class JarvisBrain:
             yield {"type": "done", "model": "ready", "action": "none", "spoken_text": "Ready whenever you are."}
             return
 
+        self.last_interactive_ts = __import__("time").time()
         self.db.append_jarvis_message("user", clean_msg, session_id=session_id)
         intent = self._detect_action_intent(clean_msg)
         action_result: Optional[Dict[str, Any]] = None

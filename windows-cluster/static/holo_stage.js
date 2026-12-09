@@ -111,11 +111,61 @@
     }
 
     _buildHoloLab(T) {
-      this.labMesh = new T.Mesh(
-        new T.TorusKnotGeometry(1.65, 0.46, 88, 14),
-        this._reg(new T.MeshBasicMaterial({ color: 0x22d3ee, wireframe: true, transparent: true, opacity: 0.8 }), 'primary')
-      );
-      this.groups.HOLOLAB.add(this.labMesh);
+      const g = this.groups.HOLOLAB;
+      this.labCoreGroup = new T.Group();
+      g.add(this.labCoreGroup);
+
+      // 3-Layer Neural Network (Gold Corpus -> LoRA r=16 -> Quantized GGUF)
+      const layers = [
+        { x: -2.4, count: 5, role: 'alert', sz: 0.16 },
+        { x: 0.0, count: 7, role: 'primary', sz: 0.2 },
+        { x: 2.4, count: 4, role: 'secondary', sz: 0.22 },
+      ];
+      const layerPts = [];
+      layers.forEach((L) => {
+        const pts = [];
+        for (let i = 0; i < L.count; i++) {
+          const ang = (i / L.count) * Math.PI * 2;
+          const rad = L.x === 0 ? 1.35 : 1.05;
+          const p = new T.Vector3(L.x, Math.cos(ang) * rad, Math.sin(ang) * rad);
+          pts.push(p);
+          const node = new T.Mesh(
+            new T.IcosahedronGeometry(L.sz, 1),
+            this._reg(new T.MeshBasicMaterial({ color: L.role === 'alert' ? 0xf59e0b : L.role === 'secondary' ? 0x10b981 : 0x22d3ee, wireframe: true }), L.role)
+          );
+          node.position.copy(p);
+          this.labCoreGroup.add(node);
+        }
+        layerPts.push(pts);
+      });
+
+      this.neuralPulses = [];
+      for (let li = 0; li < layerPts.length - 1; li++) {
+        const src = layerPts[li], dst = layerPts[li + 1];
+        src.forEach((sp, si) => {
+          dst.forEach((dp, di) => {
+            if ((si + di) % 2 === 0) {
+              this.labCoreGroup.add(new T.Line(
+                new T.BufferGeometry().setFromPoints([sp, dp]),
+                this._reg(new T.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.28 }), 'primary')
+              ));
+              if (this.neuralPulses.length < 18) {
+                const pm = new T.Mesh(new T.SphereGeometry(0.065, 8, 8), this._reg(new T.MeshBasicMaterial({ color: 0xf59e0b }), 'alert'));
+                this.labCoreGroup.add(pm);
+                this.neuralPulses.push({ mesh: pm, from: sp, to: dp, phase: (si * 0.23 + di * 0.17) % 1 });
+              }
+            }
+          });
+        });
+      }
+
+      // 3 Concentric Quantization Bit-Rings (NF4 -> FP16 -> GGUF Q5_K_M)
+      this.quantRings = [
+        new T.Mesh(new T.TorusGeometry(2.85, 0.03, 8, 64), this._reg(new T.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.7 }), 'alert')),
+        new T.Mesh(new T.TorusGeometry(3.15, 0.03, 8, 64), this._reg(new T.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.6 }), 'primary')),
+        new T.Mesh(new T.TorusGeometry(3.45, 0.035, 8, 64), this._reg(new T.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.72 }), 'secondary')),
+      ];
+      this.quantRings.forEach((r, idx) => { r.rotation.x = 0.5 * (idx + 1); g.add(r); });
     }
 
     _resize() {
@@ -148,9 +198,11 @@
             cb.mesh.material.color.setHex(cyc < 1 ? 0xf59e0b : cyc < 2 ? 0x22d3ee : 0x10b981);
           });
         }
-        if (this.groups.HOLOLAB.visible && this.labMesh) {
-          this.labMesh.rotation.y = t * 0.42;
-          this.labMesh.rotation.x = Math.sin(t * 0.5) * 0.2;
+        if (this.groups.HOLOLAB.visible && this.labCoreGroup) {
+          this.labCoreGroup.rotation.y = t * 0.28;
+          this.labCoreGroup.rotation.x = Math.sin(t * 0.35) * 0.14;
+          (this.neuralPulses || []).forEach((p) => p.mesh.position.lerpVectors(p.from, p.to, (t * 0.95 + p.phase) % 1));
+          (this.quantRings || []).forEach((r, idx) => { r.rotation.z = t * (0.28 + idx * 0.15) * (idx % 2 ? -1 : 1); });
         }
         if (this.mode !== 'CORE') this.renderer.render(this.scene, this.camera);
       }
@@ -198,7 +250,7 @@
     }
 
     setGraph(graph) {
-      this.activeGraph = ['zones', 'tiers', 'velocity', 'arch'].includes(graph) ? graph : 'zones';
+      this.activeGraph = ['zones', 'tiers', 'velocity', 'arch', 'ai'].includes(graph) ? graph : 'zones';
       document.querySelectorAll('.holo-tab-btn[data-graph]').forEach((b) => b.classList.toggle('active', b.dataset.graph === this.activeGraph));
       this.toggleProjector(true);
     }
@@ -298,6 +350,42 @@
           ctx.font = '9px Consolas';
           ctx.fillText(b.lbl.slice(0, 22), b.x + 6, b.y + 20);
         });
+      } else if (this.activeGraph === 'ai') {
+        if (ttl) ttl.textContent = 'HOLO-PROJECTOR // SCRAPER-AI MODELS & QUANTIZATION';
+        // Left: 40/40/20 Gold Corpus Donut
+        const cx = 64, cy = 76, rad = 40;
+        const slices = [
+          { label: '40% Leads', pct: 0.40, col: th.emerald },
+          { label: '40% Code', pct: 0.40, col: th.primary },
+          { label: '20% Replay', pct: 0.20, col: th.alert },
+        ];
+        let a0 = -Math.PI / 2;
+        slices.forEach((s) => {
+          const a1 = a0 + s.pct * Math.PI * 2;
+          ctx.beginPath(); ctx.strokeStyle = s.col; ctx.lineWidth = 12; ctx.arc(cx, cy, rad, a0, a1); ctx.stroke();
+          a0 = a1;
+        });
+        ctx.fillStyle = '#e2e8f0'; ctx.font = 'bold 10px Consolas'; ctx.fillText('40/40/20', cx - 22, cy + 4);
+        ctx.font = '9px Consolas'; ctx.fillStyle = th.emerald; ctx.fillText('L40', 14, 136);
+        ctx.fillStyle = th.primary; ctx.fillText('C40', 48, 136);
+        ctx.fillStyle = th.alert; ctx.fillText('R20', 82, 136);
+
+        // Right: Quantization Footprint Compression Bars
+        const qBars = [
+          { lbl: 'FP16 Merge (14.5 GB)', w: 1.0, col: '#94a3b8' },
+          { lbl: '7B-Q5_K_M (5.4 GB)', w: 0.38, col: th.primary },
+          { lbl: '3B-Q4_K_M (2.0 GB)', w: 0.16, col: th.emerald },
+        ];
+        qBars.forEach((q, idx) => {
+          const y = 20 + idx * 36;
+          ctx.fillStyle = '#cbd5e1'; ctx.font = '9.5px Consolas'; ctx.fillText(q.lbl, 135, y + 8);
+          ctx.fillStyle = 'rgba(15,23,42,0.9)'; ctx.fillRect(135, y + 13, W - 150, 9);
+          ctx.fillStyle = q.col; ctx.fillRect(135, y + 13, Math.max(8, (W - 150) * q.w), 9);
+        });
+        const metrics = st.training_metrics || [];
+        const acc = metrics.length ? Number(metrics[metrics.length - 1].val_acc || 0).toFixed(1) : '--';
+        ctx.fillStyle = '#6ee7b7'; ctx.font = 'bold 10px Consolas';
+        ctx.fillText(`Selected Brain: ${st.selected_brain || 'qwen2.5:7b'} · Vector Acc: ${acc}%`, 135, H - 10);
       }
     }
   }

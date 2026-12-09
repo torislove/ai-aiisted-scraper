@@ -32,8 +32,24 @@
     async _probeVoiceBackend() {
       try {
         const d = await (await fetch('/api/voice/status')).json();
-        if (d.ok) this.voiceStatus = d;
+        if (d.ok) {
+          this.voiceStatus = d;
+          const badge = this._el('voiceStackBadge');
+          if (badge) {
+            const ttsLbl = d.kokoro_online ? 'Kokoro ONNX' : 'Browser TTS';
+            const sttLbl = d.faster_whisper_installed ? 'Whisper STT' : 'Chrome SR';
+            badge.textContent = `${ttsLbl} · ${sttLbl}`;
+          }
+        }
       } catch (_) {}
+    }
+
+    stopSpeaking() {
+      this.speakQueue = [];
+      this.isSpeaking = false;
+      window.SoundEngine?.stopPlayback();
+      try { window.speechSynthesis?.cancel(); } catch (_) {}
+      if (!this.listening) this.setReactorState('idle');
     }
 
     _el(id) {
@@ -118,21 +134,16 @@
       } catch (_) {}
     }
 
-    setReactorState(state) {
-      const reactor = this._el('jarvisReactor');
+    setReactorState(state, detail) {
       const label = this._el('jarvisStateLabel');
       const map = {
         idle: 'CORE ONLINE · STANDBY',
-        listening: 'LISTENING TO COMMANDER...',
-        thinking: 'REASONING (QWEN BRAIN)...',
+        listening: 'LISTENING (SPEAK NOW)...',
+        thinking: 'TRANSCRIBING & REASONING...',
         speaking: 'SPEAKING LIVE BRIEFING',
       };
-      if (reactor) {
-        reactor.classList.remove('state-idle', 'state-listening', 'state-thinking', 'state-speaking');
-        reactor.classList.add('state-' + (state || 'idle'));
-      }
       if (label) {
-        label.textContent = map[state] || map.idle;
+        label.textContent = detail || map[state] || map.idle;
       }
       if (window.plasmaCore) window.plasmaCore.setMode(state || 'idle');
     }
@@ -183,49 +194,120 @@
       this.recognition = rec;
     }
 
+    _pickMimeType() {
+      const cands = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', ''];
+      for (const m of cands) {
+        if (!m || (window.MediaRecorder && MediaRecorder.isTypeSupported(m))) return m;
+      }
+      return '';
+    }
+
+    _updateMicMeter(pct) {
+      const fill = this._el('micLevelFill');
+      if (fill) fill.style.width = `${Math.max(0, Math.min(100, Math.round(pct * 100)))}%`;
+    }
+
     async toggleMic() {
-      this.unlockAudio(false);
-      window.SoundEngine?.enableMicAnalyser();
+      await this.unlockAudio(false);
+      this.stopSpeaking();
+      if (!this.voiceStatus?.faster_whisper_installed) {
+        await this._probeVoiceBackend();
+      }
       window.SoundEngine?.playMicOn();
 
-      // Upgrade 1: Use local faster-whisper via MediaRecorder when backend Whisper is ready
+      // Primary path: single shared MediaStream -> AnalyserNode VAD -> local faster-whisper STT
       if (this.voiceStatus?.faster_whisper_installed && navigator.mediaDevices?.getUserMedia) {
         if (this.listening && this.mediaRecorder && this.mediaRecorder.state === 'recording') {
           this.mediaRecorder.stop();
           return;
         }
+        let stream = null;
         try {
-          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          });
+        } catch (err) {
+          this.appendBubble('assistant', `Microphone blocked or unavailable (${err?.message || 'permission denied'}). Enable mic permission in Chrome address bar.`);
+          this.setReactorState('idle', 'MIC PERMISSION NEEDED');
+          return;
+        }
+
+        try {
+          window.SoundEngine?.attachMicStream(stream);
           this.mediaChunks = [];
-          const rec = new MediaRecorder(stream);
+          const mime = this._pickMimeType();
+          const rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
           this.mediaRecorder = rec;
           this.listening = true;
-          this.setReactorState('listening');
-          this._el('jarvisMicBtn')?.classList.add('active-mic');
+          this.setReactorState('listening', 'LISTENING (AUTO-STOPS ON SILENCE)...');
+          const micBtn = this._el('jarvisMicBtn');
+          if (micBtn) { micBtn.classList.add('active-mic'); micBtn.textContent = 'Stop Mic'; }
+
+          const startedAt = performance.now();
+          let lastVoiceAt = startedAt;
+          let heardVoice = false;
+          const vadTimer = setInterval(() => {
+            if (!this.listening || rec.state !== 'recording') { clearInterval(vadTimer); return; }
+            const rms = window.SoundEngine?.getMicRms() || 0;
+            this._updateMicMeter(rms);
+            const now = performance.now();
+            if (rms > 0.055) {
+              heardVoice = true;
+              lastVoiceAt = now;
+            }
+            if (heardVoice && (now - lastVoiceAt) > 1450 && (now - startedAt) > 1600) {
+              rec.stop();
+            } else if ((now - startedAt) > 15000) {
+              rec.stop();
+            }
+          }, 120);
+
           rec.ondataavailable = (ev) => { if (ev.data?.size) this.mediaChunks.push(ev.data); };
           rec.onstop = async () => {
+            clearInterval(vadTimer);
             this.listening = false;
-            this._el('jarvisMicBtn')?.classList.remove('active-mic');
-            this.setReactorState('thinking');
+            this._updateMicMeter(0);
+            if (micBtn) { micBtn.classList.remove('active-mic'); micBtn.textContent = 'Mic'; }
+            window.SoundEngine?.releaseMicStream();
             stream.getTracks().forEach((t) => t.stop());
-            const blob = new Blob(this.mediaChunks, { type: 'audio/webm' });
+
+            const blob = new Blob(this.mediaChunks, { type: mime || 'audio/webm' });
+            if (blob.size < 2048) {
+              this.setReactorState('idle', 'CLIP TOO SHORT — HOLD & SPEAK');
+              this.appendBubble('assistant', 'Mic clip was under 2 KB (too short). Click Mic, speak clearly, then click Stop Mic or pause briefly.');
+              return;
+            }
+
+            this.setReactorState('thinking', 'WHISPER TRANSCRIBING...');
             try {
               const stt = await (await fetch('/api/voice/stt', {
                 method: 'POST',
                 headers: { 'Content-Type': blob.type || 'audio/webm', 'X-Audio-Filename': 'mic.webm' },
                 body: blob,
               })).json();
-              if (stt.ok && stt.text) {
-                this.send(stt.text);
+              if (stt.ok && stt.text && stt.text.trim()) {
+                this.send(stt.text.trim());
                 return;
               }
-            } catch (_) {}
+              this.appendBubble('assistant', stt.error || 'I could not catch clear English words in that audio clip. Please check your Windows default microphone and try again.');
+            } catch (err) {
+              this.appendBubble('assistant', `Voice transcription error: ${err?.message || 'network failure'}`);
+            }
             this.setReactorState('idle');
+            if (this.wakeWordMode && !this.isSpeaking) {
+              setTimeout(() => { if (this.wakeWordMode && !this.listening) this.toggleMic(); }, 600);
+            }
           };
-          rec.start();
-          setTimeout(() => { if (rec.state === 'recording') rec.stop(); }, 6500);
+
+          rec.start(250);
           return;
-        } catch (_) {}
+        } catch (err) {
+          stream?.getTracks().forEach((t) => t.stop());
+          window.SoundEngine?.releaseMicStream();
+          this.appendBubble('assistant', `Mic recorder error: ${err?.message || 'unsupported codec'}`);
+          this.setReactorState('idle');
+          return;
+        }
       }
 
       if (!this.recognition) {
@@ -235,9 +317,7 @@
       if (this.listening) {
         this.recognition.stop();
       } else {
-        try {
-          this.recognition.start();
-        } catch (_) {}
+        try { this.recognition.start(); } catch (_) {}
       }
     }
 
@@ -246,11 +326,18 @@
       this.wakeWordMode = !this.wakeWordMode;
       const btn = this._el('wakeWordBtn');
       if (btn) {
-        btn.textContent = this.wakeWordMode ? 'WAKE: ON' : 'WAKE: OFF';
+        btn.textContent = this.wakeWordMode ? 'HANDS-FREE: ON' : 'HANDS-FREE: OFF';
         btn.classList.toggle('btn-live-on', this.wakeWordMode);
       }
+      if (this.voiceStatus?.faster_whisper_installed && navigator.mediaDevices?.getUserMedia) {
+        if (this.wakeWordMode && !this.listening) {
+          this.toggleMic();
+        } else if (!this.wakeWordMode && this.listening && this.mediaRecorder?.state === 'recording') {
+          this.mediaRecorder.stop();
+        }
+        return;
+      }
       if (this.wakeWordMode && this.recognition && !this.listening) {
-        window.SoundEngine?.enableMicAnalyser();
         try { this.recognition.start(); } catch (_) {}
       } else if (!this.wakeWordMode && this.recognition && this.listening) {
         this.recognition.stop();
@@ -340,8 +427,12 @@
           this._drainSpeakQueue();
         } else {
           this.setReactorState('idle');
-          if ((this.liveTalkMode || this.wakeWordMode) && this.recognition && !this.listening) {
-            setTimeout(() => { try { this.recognition.start(); } catch (_) {} }, 260);
+          if (this.wakeWordMode && !this.listening) {
+            if (this.voiceStatus?.faster_whisper_installed && navigator.mediaDevices?.getUserMedia) {
+              setTimeout(() => { if (this.wakeWordMode && !this.listening && !this.isSpeaking) this.toggleMic(); }, 350);
+            } else if (this.recognition) {
+              setTimeout(() => { try { this.recognition.start(); } catch (_) {} }, 260);
+            }
           }
         }
       };
@@ -537,12 +628,12 @@
   window.addEventListener('DOMContentLoaded', () => {
     window.jarvisUI = new JarvisClient();
     window.jarvisUI.loadHistory();
-    // Unlock audio gracefully on the very first click anywhere in the HUD
+    // Wake AudioContext cleanly without triggering welcome TTS over user Mic/UI clicks
     window.addEventListener(
       'pointerdown',
       () => {
         if (window.jarvisUI && !window.jarvisUI.audioUnlocked) {
-          window.jarvisUI.unlockAudio(true);
+          window.jarvisUI.unlockAudio(false);
         }
       },
       { once: true }

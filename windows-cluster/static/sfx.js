@@ -96,18 +96,36 @@
     playLeadPing() { this.playTone(1120, 1480, 0.05, 'sine', 0.02); }
     playMicOn() { this.playTone(620, 980, 0.1, 'sine', 0.05); }
 
-    async enableMicAnalyser() {
-      if (this.analyser) return;
+    attachMicStream(stream) {
+      this.releaseMicStream();
       try {
         const ctx = this._ensureCtx();
-        if (!ctx || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
-        this.micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const src = ctx.createMediaStreamSource(this.micStream);
+        if (!ctx || !stream) return;
+        this.micSource = ctx.createMediaStreamSource(stream);
         this.analyser = ctx.createAnalyser();
         this.analyser.fftSize = 64;
-        src.connect(this.analyser);
+        this.micSource.connect(this.analyser);
         this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
       } catch (_) {}
+    }
+
+    releaseMicStream() {
+      try { if (this.micSource) this.micSource.disconnect(); } catch (_) {}
+      this.micSource = null;
+      this.analyser = null;
+    }
+
+    getMicRms() {
+      if (!this.analyser || !this.freqData) return 0;
+      this.analyser.getByteFrequencyData(this.freqData);
+      let sum = 0;
+      for (let i = 0; i < this.freqData.length; i++) sum += this.freqData[i];
+      return Math.min(1, (sum / this.freqData.length) / 140);
+    }
+
+    async enableMicAnalyser() {
+      // No-op compat shim: callers share a single MediaStream via attachMicStream(stream).
+      this._ensureCtx();
     }
 
     getReactiveLevel(t) {

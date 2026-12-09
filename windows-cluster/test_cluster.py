@@ -459,8 +459,20 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         assert dedup_db._conn.execute("SELECT COUNT(*) FROM india_pincodes").fetchone()[0] >= 18000, "Must load full India Post >=18,000 6-digit pincode dataset"
         dedup_db.close()
 
-        # Verify Speech Sanitizer, Offline 6-Digit PIN Lookup, Voice Status API, & 40/40/20 Anti-Zombie Corpus
+        # Verify Speech Sanitizer, HUD/Mic Stream Fixes, Intent Question Guard & Voice Status API
         from voice_engine import sanitize_for_speech
+        from jarvis_brain import JarvisBrain
+        _jb_probe = JarvisBrain(db=None, trainer=None, storage=None, node_id=1)  # type: ignore[arg-type]
+        assert _jb_probe._detect_action_intent("Where are we scraping in Andhra Pradesh?")["action"] == "none"
+        assert _jb_probe._detect_action_intent("Start state sweep now")["action"] == "start_state_sweep"
+        _cluster_dir = Path(__file__).resolve().parent
+        hud_html = (_cluster_dir / "static" / "index.html").read_text(encoding="utf-8")
+        assert hud_html.count('id="runCount"') == 1 and 'id="liveActivityBox"' in hud_html and 'id="liveBannerText"' in hud_html and 'id="micLevelFill"' in hud_html
+        assert 'id="ownModelOut"' not in hud_html and 'id="modelVisualStrip"' in hud_html and 'id="trainStagesVisual"' in hud_html and 'data-graph="ai"' in hud_html
+        holo_js = (_cluster_dir / "static" / "holo_stage.js").read_text(encoding="utf-8")
+        assert "quantRings" in holo_js and "neuralPulses" in holo_js and "this.activeGraph === 'ai'" in holo_js
+        sfx_js = (_cluster_dir / "static" / "sfx.js").read_text(encoding="utf-8")
+        assert "attachMicStream(" in sfx_js and "releaseMicStream(" in sfx_js
         san = sanitize_for_speech("Here is code:\n```python\nprint(1)\n```\nSee https://example.com [MODE:GLOBE] `fast_var` **OK**")
         assert "```" not in san and "https://" not in san and "[MODE:GLOBE]" not in san and "**" not in san
         vs_r = httpx.get(base + "/api/voice/status", timeout=5.0).json()
@@ -570,6 +582,9 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
             timeout=10.0,
         ).json()
         assert dry_r["ok"] and dry_r["dry_run"] and dry_r["abliterated"] and Path(dry_r["modelfile"]).exists()
+        mv_r = httpx.get(base + "/api/ai/models-visual", timeout=10.0).json()
+        assert mv_r["ok"] and len(mv_r["models_inventory"]) >= 3 and len(mv_r["quantization_pipeline"]) == 6
+        assert mv_r["corpus_mix"]["leads_pct"] == 40 and mv_r["corpus_mix"]["code_curriculum_pct"] == 40 and mv_r["corpus_mix"]["general_replay_pct"] == 20
         mf_txt = Path(dry_r["modelfile"]).read_text(encoding="utf-8")
         assert 'TEMPLATE """' in mf_txt and "<tool_call>" in mf_txt and "<|im_start|>" in mf_txt
 

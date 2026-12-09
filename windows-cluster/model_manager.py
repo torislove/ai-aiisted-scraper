@@ -32,6 +32,9 @@ async def list_local_ollama_models() -> List[Dict[str, Any]]:
                         "name": m.get("name"),
                         "size_gb": round(float(m.get("size") or 0) / (1024 ** 3), 2),
                         "modified_at": m.get("modified_at", ""),
+                        "parameter_size": ((m.get("details") or {}).get("parameter_size") or ""),
+                        "quantization_level": ((m.get("details") or {}).get("quantization_level") or "Q4_K_M"),
+                        "family": ((m.get("details") or {}).get("family") or ""),
                     }
                     for m in models
                     if m.get("name")

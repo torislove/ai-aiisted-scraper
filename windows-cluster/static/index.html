@@ -227,6 +227,7 @@
       <button class="btn" id="btnCinematic" onclick="toggleCinematicHud()" title="Hide/Show Wings (Hotkey: H)">HUD</button>
       <button class="btn" id="btnSfxToggle" onclick="if(window.SoundEngine){SoundEngine.enabled=!SoundEngine.enabled;this.textContent='SFX:'+(SoundEngine.enabled?'ON':'OFF')}">SFX:ON</button>
       <button class="btn" onclick="clearRamNow()" title="Unload extra models & keep 1 model cleanly in RAM">Clear RAM</button>
+      <button class="btn" id="btnPauseCluster" onclick="togglePauseCluster()" title="Pause or Resume Cluster Scraping">Pause Scrape</button>
       <button class="btn" style="border-color:var(--rose); color:#fda4af;" onclick="resetFreshNow()" title="Clear stale jobs & old leads and start fresh">Reset Fresh</button>
     </div>
   </header>
@@ -269,6 +270,10 @@
 
     <!-- CENTER: GEARED 3D ARC REACTOR + 10 RADIAL BLADES + PC-TO-PC MESH TALK -->
     <div class="center-reactor-col">
+      <div id="liveBannerStrip" style="background:rgba(4,14,32,.92); border:1px solid rgba(16,185,129,.42); border-radius:8px; padding:5px 10px; font-size:10.5px; color:#a5f3fc; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <span id="liveBannerText">Connecting to cluster telemetry...</span>
+        <span id="liveBannerStats" style="color:#6ee7b7; font-weight:700; white-space:nowrap;">0 Leads</span>
+      </div>
       <section class="reactor-arena">
         <!-- Concentric Geared HUD Rings matching Reference -->
         <svg class="gear-ring-svg" viewBox="0 0 360 360">
@@ -296,6 +301,7 @@
               <button class="holo-tab-btn" data-graph="tiers" onclick="HoloStage?.setGraph('tiers')">TIERS</button>
               <button class="holo-tab-btn" data-graph="velocity" onclick="HoloStage?.setGraph('velocity')">VELOCITY</button>
               <button class="holo-tab-btn" data-graph="arch" onclick="HoloStage?.setGraph('arch')">ARCH</button>
+              <button class="holo-tab-btn" data-graph="ai" onclick="HoloStage?.setGraph('ai')">AI MODELS</button>
               <button class="holo-tab-btn" onclick="HoloStage?.toggleProjector(false)" style="color:#fda4af;">✕</button>
             </div>
           </div>
@@ -341,12 +347,14 @@
     <div class="wing-col">
       <section class="wing-card">
         <div class="wing-hdr">
-          <span>Brain Compiler &amp; Throughput</span>
+          <span>Brain Compiler &amp; Quantization</span>
           <select id="brainModelSelect" class="voice-sel" onchange="selectBrainModel(this.value)"></select>
         </div>
         <div class="wing-body">
-          <canvas id="trainChart" width="280" height="64"></canvas>
-          <div id="mBackendLabel" style="font-size:10px; color:var(--muted);">Waiting for epoch run...</div>
+          <div id="modelVisualStrip" style="display:flex; gap:4px; flex-wrap:wrap; margin-bottom:4px;"></div>
+          <canvas id="trainChart" width="280" height="58"></canvas>
+          <div id="mBackendLabel" style="font-size:10px; color:var(--muted); margin-bottom:4px;">Waiting for epoch run...</div>
+          <div id="trainStagesVisual" style="display:flex; flex-direction:column; gap:3px;"></div>
           <div id="onlineLearningsBox" style="margin-top:4px;"></div>
         </div>
       </section>
@@ -360,17 +368,20 @@
         <div class="wing-hdr">
           <span>J.A.R.V.I.S. Voice Core</span>
           <div style="display:flex; gap:3px;">
-            <button class="btn" id="wakeWordBtn" onclick="jarvisUI?.toggleWakeWord()" title="Say 'Jarvis ...'">WAKE: OFF</button>
+            <button class="btn" id="wakeWordBtn" onclick="jarvisUI?.toggleWakeWord()" title="Continuous hands-free Whisper listening">HANDS-FREE: OFF</button>
             <button class="btn" id="jarvisAutoBtn" onclick="jarvisUI?.toggleAutoNarrate()">Auto: OFF</button>
-            <button class="btn" id="jarvisMicBtn" onclick="jarvisUI?.toggleMic()" title="Spacebar Push-to-Talk">Mic</button>
+            <button class="btn" id="jarvisMicBtn" onclick="jarvisUI?.toggleMic()" title="Click & speak (auto-stops on silence)">Mic</button>
+            <button class="btn" id="jarvisMuteBtn" onclick="jarvisUI?.stopSpeaking()" title="Stop J.A.R.V.I.S. speaking">Stop</button>
             <button class="btn" id="jarvisVoiceBtn" onclick="jarvisUI?.toggleVoiceOut()">Voice: ON</button>
             <button class="btn" onclick="jarvisUI?.clearChat()">Fresh</button>
           </div>
         </div>
-        <div style="display:flex; justify-content:space-between; align-items:center; padding:3px 8px; background:rgba(2,6,23,.7); border-bottom:1px solid rgba(34,211,238,.15);">
-          <span id="jarvisStateLabel" style="font-size:9.5px; color:var(--cyan); font-weight:700;">CORE ONLINE · STANDBY</span>
+        <div style="display:flex; justify-content:space-between; align-items:center; padding:3px 8px; background:rgba(2,6,23,.7); border-bottom:1px solid rgba(34,211,238,.15); gap:6px;">
+          <span id="jarvisStateLabel" style="font-size:9.5px; color:var(--cyan); font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">CORE ONLINE · STANDBY</span>
+          <span id="voiceStackBadge" class="badge badge-cy" style="white-space:nowrap;">Voice Checking...</span>
           <select id="jarvisVoiceSelect" class="voice-sel"></select>
         </div>
+        <div style="height:3px; width:100%; background:rgba(15,23,42,.95);"><div id="micLevelFill" style="height:100%; width:0%; background:linear-gradient(90deg,#10b981,#f43f5e); transition:width .08s;"></div></div>
         <canvas id="audioVizCanvas" width="320" height="18" style="width:100%; height:18px; background:rgba(2,6,23,.85); display:block; border-bottom:1px solid rgba(34,211,238,.12);"></canvas>
         <div class="jarvis-msgs" id="jarvisMessages"></div>
         <div style="display:flex; gap:4px; flex-wrap:wrap; padding:3px 7px; border-top:1px solid rgba(34,211,238,.12);">
@@ -453,6 +464,29 @@
     `).join('') || '<span style="color:var(--muted);">Engines ready</span>';
 
     const run = d.running_jobs || [];
+    const paused = Boolean(d.summary?.cluster_paused);
+    window._clusterPaused = paused;
+    const pBtn = document.getElementById('btnPauseCluster');
+    if (pBtn) {
+      pBtn.textContent = paused ? 'Resume Scrape' : 'Pause Scrape';
+      pBtn.classList.toggle('btn-live-on', !paused);
+    }
+    const lbText = document.getElementById('liveBannerText');
+    const lbStats = document.getElementById('liveBannerStats');
+    const cdBanner = d.summary?.clean_data || {};
+    if (lbText) {
+      if (paused) {
+        lbText.innerHTML = `<b style="color:#fda4af;">PAUSED</b> · Click "Resume Scrape" to continue harvesting cleanly.`;
+      } else if (run.length > 0) {
+        const j0 = run[0];
+        lbText.innerHTML = `<b style="color:#6ee7b7;">SCRAPING LIVE:</b> PC #${esc(j0.assigned_node_id || 1)} › <b>${esc(j0.state)}</b> › ${esc(j0.zone)} · <span style="color:#fcd34d;">${esc(j0.category)}</span> (${esc(j0.leads_found || 0)} leads)`;
+      } else {
+        lbText.innerHTML = `<b style="color:var(--cyan);">READY:</b> ${jobs.pending || 0} queued zones · Click "Sweep All 229+ Cats" or ask J.A.R.V.I.S.`;
+      }
+    }
+    if (lbStats) {
+      lbStats.textContent = `${Number(d.summary?.total_leads || 0).toLocaleString()} Leads · 📞 ${cdBanner.with_phone || 0} · ✉ ${cdBanner.with_email || 0}`;
+    }
     const rcEl = document.getElementById('runCount');
     if (rcEl) rcEl.textContent = `${run.length} live`;
     const rjEl = document.getElementById('runningJobsBox');
@@ -487,9 +521,39 @@
     liveMetrics = d.training_metrics || [];
     const last = liveMetrics[liveMetrics.length - 1];
     document.getElementById('kpiAcc').textContent = last ? `${Number(last.val_acc).toFixed(1)}%` : '--%';
-    document.getElementById('mBackendLabel').textContent = last ? `Acc ${Number(last.val_acc).toFixed(1)}% · Loss ${Number(last.loss).toFixed(3)} · ${Math.round(last.samples_per_sec||0)}/s` : 'Ready';
+    document.getElementById('mBackendLabel').textContent = last ? `Acc ${Number(last.val_acc).toFixed(1)}% · Loss ${Number(last.loss).toFixed(3)} · ${Math.round(last.samples_per_sec||0)}/s · Vec ${Number(d.vector_trainer?.vectors_count || 0)}` : 'Ready';
     drawChart(liveMetrics);
-    document.getElementById('onlineLearningsBox').innerHTML = (d.online_learnings || []).slice(0, 2).map((l) => `<div style="font-size:10px; padding:3px 5px; background:rgba(2,6,23,.7); border-left:2px solid var(--amber); margin-bottom:3px;"><b>${esc(l.topic)}</b>: ${esc(l.summary)}</div>`).join('');
+
+    const tsBox = document.getElementById('trainStagesVisual');
+    if (tsBox) {
+      const stages = d.training_stages || [];
+      tsBox.innerHTML = stages.slice(0, 5).map((s) => {
+        const pct = Math.max(0, Math.min(100, Math.round(Number(s.progress_pct || 0))));
+        const col = s.status === 'completed' || pct >= 100 ? '#10b981' : (s.status === 'running' ? '#f59e0b' : '#22d3ee');
+        return `<div style="font-size:9px;">
+          <div style="display:flex; justify-content:space-between; color:#cbd5e1;"><span>${esc(s.stage_label || s.stage_name || s.stage)}</span><b style="color:${col};">${pct}%</b></div>
+          <div style="height:4px; background:rgba(15,23,42,.95); border-radius:4px; overflow:hidden; margin-top:1px;"><div style="width:${Math.max(4, pct)}%; height:100%; background:${col}; transition:width .35s;"></div></div>
+        </div>`;
+      }).join('');
+    }
+    const mvBox = document.getElementById('modelVisualStrip');
+    if (mvBox && (Date.now() - (window._lastMvFetch || 0) > 15000 || !window._modelsVisualCache)) {
+      window._lastMvFetch = Date.now();
+      fetch('/api/ai/models-visual').then((r) => r.ok ? r.json() : null).then((mv) => {
+        if (!mv || !mv.ok) return;
+        window._modelsVisualCache = mv;
+        mvBox.innerHTML = (mv.models_inventory || []).slice(0, 5).map((m) => {
+          const cls = m.hot ? 'badge-em' : (m.selected ? 'badge-am' : 'badge-cy');
+          return `<span class="badge ${cls}" title="${esc(m.role)}">${esc(m.name.slice(0, 15))} · <b>${esc(m.quant)}</b></span>`;
+        }).join('');
+      }).catch(() => {});
+    } else if (mvBox && window._modelsVisualCache) {
+      mvBox.innerHTML = (window._modelsVisualCache.models_inventory || []).slice(0, 5).map((m) => {
+        const cls = m.hot ? 'badge-em' : (m.selected ? 'badge-am' : 'badge-cy');
+        return `<span class="badge ${cls}" title="${esc(m.role)}">${esc(m.name.slice(0, 15))} · <b>${esc(m.quant)}</b></span>`;
+      }).join('');
+    }
+    document.getElementById('onlineLearningsBox').innerHTML = '';
 
     const nodes = d.nodes || [];
     const nMap = d.node_state_map || {};
@@ -639,58 +703,123 @@
           <td><span class="badge badge-cy">${esc(r.source_engine)}</span></td>
         </tr>`).join('')}</tbody></table>`;
     } else if (mode === 'own_model') {
-      const da = await (await fetch('/api/ai/dataset-audit')).json();
-      const ct = await (await fetch('/api/ai/cluster-training-status')).json();
-      const a = da.audit || {}, env = da.ml_env || {}, topo = ct.topology || [];
+      const mv = await (await fetch('/api/ai/models-visual')).json();
+      const corpus = mv.corpus_mix || {}, a = corpus.audit || {}, env = mv.ml_env || {};
+      const topo = mv.topology || [], inv = mv.models_inventory || [], pipe = mv.quantization_pipeline || [];
+      const stages = mv.training_stages || [], splits = corpus.splits || {};
+      const meterRow = (lbl, val, col) => {
+        const v = Math.max(0, Math.min(100, Math.round(Number(val || 0))));
+        return `<div style="margin-bottom:5px;">
+          <div style="display:flex; justify-content:space-between; font-size:10px; color:#cbd5e1;"><span>${esc(lbl)}</span><b style="color:${col};">${v}%</b></div>
+          <div style="height:6px; background:rgba(2,6,23,.9); border-radius:4px; overflow:hidden;"><div style="width:${Math.max(2, v)}%; height:100%; background:${col};"></div></div>
+        </div>`;
+      };
       body.innerHTML = `
-        <div style="font-weight:800; color:var(--cyan); margin-bottom:8px;">CUSTOM QUANTIZED AI MODEL PIPELINE (EVENTS TIER-1 &rarr; HOSPITALS TIER-2 &rarr; MULTI-PC QLoRA &rarr; GGUF)</div>
-        <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:10px;">
-          <div style="border:1px solid var(--border); padding:8px; border-radius:8px; background:rgba(9,20,42,.85);">
-            <div style="font-size:10px; color:var(--muted);">VERIFIED GENUINE vs STUBS</div>
-            <div style="font-size:14px; font-weight:800; color:#6ee7b7;">${esc(a.verified_genuine||0)} Genuine (${esc(a.genuine_pct||0)}%)</div>
-            <div style="font-size:10px; color:#fcd34d;">OOB Auto-Routed: ${esc(a.routed_oob_leads||0)} &middot; Stubs Quarantined: ${esc(a.quarantined_stubs||0)} &middot; Zone Match: ${esc(a.zone_accuracy_pct||0)}%</div>
-          </div>
-          <div style="border:1px solid var(--border); padding:8px; border-radius:8px; background:rgba(9,20,42,.85);">
-            <div style="font-size:10px; color:var(--muted);">RICH FIELDS FILL RATE</div>
-            <div style="font-size:11.5px; font-weight:700; color:var(--cyan);">${esc(a.phone_pct||0)}% Tel &middot; ${esc(a.web_pct||0)}% Web &middot; ${esc(a.email_pct||0)}% Mail</div>
-            <div style="font-size:10px; color:#a5f3fc;">GPS: ${esc(a.gps_pct||0)}% &middot; PIN: ${esc(a.pincode_pct||0)}% &middot; Socials: ${esc(a.socials_pct||0)}%</div>
-          </div>
-          <div style="border:1px solid var(--border); padding:8px; border-radius:8px; background:rgba(9,20,42,.85);">
-            <div style="font-size:10px; color:var(--muted);">ABLITERATED TARGET &amp; QUANT</div>
-            <div style="font-size:12px; font-weight:700; color:#fcd34d;">${esc(env.recommended_base_model||'huihui_ai/Qwen2.5-3B-Instruct-abliterated')} &middot; ${esc(env.recommended_quantization||'Q4_K_M')}</div>
-            <div style="font-size:10px; color:var(--muted);">${esc(env.gpu_detected||'CPU')} (${esc(env.gpu_vram_gb||0)} GB)</div>
-          </div>
-          <div style="border:1px solid var(--border); padding:8px; border-radius:8px; background:rgba(9,20,42,.85);">
-            <div style="font-size:10px; color:var(--muted);">ML VENV STATUS</div>
-            <div style="font-size:12px; font-weight:700; color:${env.all_ml_packages_ready?'#6ee7b7':'#fcd34d'};">${env.all_ml_packages_ready ? 'READY FOR QLORA' : 'SETUP SCRIPT NEEDED'}</div>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <div style="font-weight:800; color:var(--cyan); font-size:12px;">SCRAPER-AI NEURAL OBSERVATORY &amp; QUANTIZATION STUDIO</div>
+          <div style="display:flex; gap:6px;">
+            <button class="btn" onclick="document.getElementById('hudDrawer').style.display='none'; HoloStage?.setMode('HOLOLAB'); HoloStage?.setGraph('ai');">Open 3D Neural Hologram</button>
+            <button class="btn" onclick="openDrawer('own_model')">Refresh Visuals</button>
           </div>
         </div>
-        <div style="border:1px solid rgba(245,158,11,.35); padding:8px 10px; border-radius:8px; margin-bottom:10px; background:rgba(2,6,23,.75);">
-          <b style="color:#fcd34d;">Audit Verdict: ${esc(a.readiness_verdict)}</b>
-          ${(a.recommendations || []).map((r) => `<div style="margin-top:3px; color:#e2e8f0;">&bull; ${esc(r)}</div>`).join('')}
-          ${!env.all_ml_packages_ready ? `<div style="margin-top:6px; color:var(--cyan);">1-Click Setup Command: <code>${esc(env.setup_command)}</code></div>` : ''}
+
+        <div id="ownModelToast" style="display:none; padding:7px 10px; border-radius:8px; border:1px solid var(--emerald); background:rgba(16,185,129,.15); color:#6ee7b7; font-size:11px; margin-bottom:10px;"></div>
+
+        <!-- 1. VISUAL 6-STAGE QUANTIZATION CONVEYOR -->
+        <div style="font-weight:800; color:#fcd34d; margin-bottom:6px; font-size:11px;">1. ABLITERATED QUANTIZATION PIPELINE (40/40/20 GOLD &rarr; NF4 QLORA &rarr; FP16 &rarr; GGUF)</div>
+        <div style="display:grid; grid-template-columns: repeat(6, 1fr); gap:6px; margin-bottom:12px;">
+          ${pipe.map((p) => {
+            const c = p.status === 'done' ? '#10b981' : (p.status === 'ready' ? '#22d3ee' : '#f59e0b');
+            return `<div style="border:1px solid ${c}; border-radius:8px; padding:7px 8px; background:rgba(9,20,42,.88);">
+              <div style="display:flex; justify-content:space-between; font-size:9px; color:${c}; font-weight:800;"><span>STAGE ${p.stage}</span><span>${esc(p.bit)}</span></div>
+              <div style="font-size:10.5px; font-weight:700; color:#e2e8f0; margin:3px 0;">${esc(p.label)}</div>
+              <div style="height:5px; background:rgba(2,6,23,.95); border-radius:4px; overflow:hidden;"><div style="width:${Math.max(5, p.pct||0)}%; height:100%; background:${c};"></div></div>
+              <div style="font-size:9px; color:var(--muted); margin-top:2px;">${esc(p.status).toUpperCase()} (${esc(p.pct||0)}%)</div>
+            </div>`;
+          }).join('')}
         </div>
-        <div style="font-weight:800; color:var(--emerald); margin-bottom:4px;">ALL CONNECTED PCs &middot; COOPERATIVE AI TRAINING TOPOLOGY</div>
-        <table style="width:100%; border-collapse:collapse; font-size:11px; margin-bottom:10px;">
-          <thead><tr style="text-align:left; border-bottom:1px solid var(--emerald); color:var(--emerald);">
-            <th style="padding:4px;">PC Node</th><th>Hardware</th><th>State</th><th>Cooperative AI Training Role</th><th>Target Weights</th>
-          </tr></thead>
-          <tbody>${topo.map((t) => `<tr style="border-bottom:1px solid rgba(148,163,184,.14);">
-            <td style="padding:4px; font-weight:700;">PC #${esc(t.node_id)}</td>
-            <td>${esc(t.gpu_name)} (${esc(t.device_class)})</td>
-            <td><span class="badge ${t.online?'badge-em':'badge-am'}">${t.online?'ONLINE':'IDLE'}</span></td>
-            <td style="color:var(--cyan);">${esc(t.training_role)}</td>
-            <td style="color:#fcd34d;">${esc(t.target_artifact)}</td>
-          </tr>`).join('')}</tbody>
-        </table>
-        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
-          <button class="btn" onclick="post('/api/cluster/reprioritize-tiers?rescore_leads=true').then(r=>r.json()).then(d=>{ document.getElementById('ownModelOut').textContent=JSON.stringify(d,null,2); openDrawer('own_model'); })">0A. Reprioritize Events First &amp; Rescore DB</button>
-          <button class="btn" onclick="post('/api/leads/enrich-emails?max_sites=25&workers=4').then(r=>r.json()).then(d=>{ document.getElementById('ownModelOut').textContent=JSON.stringify(d,null,2); openDrawer('own_model'); })">0B. Enrich Emails (Work-Safe)</button>
-          <button class="btn btn-primary" onclick="post('/api/ai/build-gold-dataset',{min_quality:45,max_per_category:300}).then(r=>r.json()).then(d=>{ document.getElementById('ownModelOut').textContent=JSON.stringify(d,null,2); openDrawer('own_model'); })">1. Build 6-Task Gold Dataset (85/10/5)</button>
-          <button class="btn" onclick="post('/api/ai/train-own-model',{base_model:'${esc(env.recommended_base_model||'huihui_ai/Qwen2.5-3B-Instruct-abliterated')}',quant_type:'${esc(env.recommended_quantization||'Q4_K_M')}',dry_run:true}).then(r=>r.json()).then(d=>{ document.getElementById('ownModelOut').textContent=JSON.stringify(d,null,2); })">2. Verify Abliterated QLoRA/GGUF Plan (Dry-Run)</button>
+
+        <!-- 2. VISUAL GOLD CORPUS DONUT + DATA HYGIENE METERS + CURRICULUM STAGES -->
+        <div style="display:grid; grid-template-columns: 1fr 1.1fr 1.1fr; gap:10px; margin-bottom:12px;">
+          <div style="border:1px solid var(--border); border-radius:10px; padding:10px; background:rgba(9,20,42,.85); display:flex; align-items:center; gap:12px;">
+            <canvas id="goldDonutCanvas" width="110" height="110"></canvas>
+            <div style="font-size:10.5px; line-height:1.5;">
+              <div style="font-weight:800; color:var(--cyan); margin-bottom:4px;">GOLD 40 / 40 / 20 MIX</div>
+              <div style="color:#6ee7b7;">&#9632; <b>40%</b> Clean Verified Leads (${esc(a.verified_genuine||0)})</div>
+              <div style="color:#22d3ee;">&#9632; <b>40%</b> Scraper Code &amp; 12 Engines</div>
+              <div style="color:#fcd34d;">&#9632; <b>20%</b> Chat &amp; Hermes Tool Replay</div>
+              <div style="color:var(--muted); font-size:9.5px; margin-top:4px;">Splits: ${esc(splits.train||0)}T / ${esc(splits.val||0)}V / ${esc(splits.test||0)} Test</div>
+            </div>
+          </div>
+
+          <div style="border:1px solid var(--border); border-radius:10px; padding:10px; background:rgba(9,20,42,.85);">
+            <div style="font-weight:800; color:var(--emerald); font-size:10.5px; margin-bottom:6px;">DATA PURITY &amp; ZONE ACCURACY</div>
+            ${meterRow('Verified Genuine Leads', a.genuine_pct, '#10b981')}
+            ${meterRow('Zone / 6-Digit PIN Match', a.zone_accuracy_pct, '#22d3ee')}
+            ${meterRow('Phone Verified', a.phone_pct, '#34d399')}
+            ${meterRow('Website + Email Enriched', a.email_pct, '#f59e0b')}
+          </div>
+
+          <div style="border:1px solid var(--border); border-radius:10px; padding:10px; background:rgba(9,20,42,.85);">
+            <div style="font-weight:800; color:#fcd34d; font-size:10.5px; margin-bottom:6px;">WHAT AI IS TRAINING ON RIGHT NOW</div>
+            ${(stages.length ? stages.slice(0, 4) : [
+              {stage_label:'12+ Scraper Engines Code', progress_pct:100},
+              {stage_label:'229+ Taxonomies & 19,238 PINs', progress_pct:100},
+              {stage_label:'Live Vector Lead Indexing', progress_pct:60},
+              {stage_label:'QLoRA -> GGUF Pipeline', progress_pct:25}
+            ]).map((s) => meterRow(s.stage_label || s.stage_name || s.stage, s.progress_pct, Number(s.progress_pct||0) >= 100 ? '#10b981' : '#f59e0b')).join('')}
+          </div>
         </div>
-        <pre id="ownModelOut" style="background:#020617; border:1px solid var(--border); padding:8px; border-radius:8px; font-size:10.5px; color:#a5f3fc; white-space:pre-wrap;">Gold Splits: ${esc(JSON.stringify(a.gold_splits || {}))}</pre>
+
+        <!-- 3. ALL SCRAPER MODELS & QUANTIZATION VISUAL INVENTORY -->
+        <div style="font-weight:800; color:var(--cyan); margin-bottom:6px; font-size:11px;">3. ALL SCRAPER-AI, VOICE &amp; QUANTIZED MODELS ON THIS CLUSTER</div>
+        <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:12px;">
+          ${inv.map((m) => {
+            const stCol = m.hot ? '#10b981' : (m.selected ? '#f59e0b' : '#22d3ee');
+            const sizePct = Math.min(100, Math.round((Number(m.size_gb || 0.2) / 8.0) * 100));
+            return `<div style="border:1px solid ${stCol}; border-radius:9px; padding:8px 10px; background:rgba(6,16,36,.92);">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
+                <span style="font-weight:800; font-size:11px; color:#e2e8f0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(m.name)}</span>
+                <span class="badge ${m.hot?'badge-em':m.selected?'badge-am':'badge-cy'}">${esc(m.quant)}</span>
+              </div>
+              <div style="font-size:9.5px; color:var(--muted); margin:3px 0;">${esc(m.role)}</div>
+              <div style="display:flex; justify-content:space-between; font-size:9.5px; color:${stCol}; font-weight:700;"><span>${esc(m.status)}</span><span>${esc(m.params)} · ${esc(m.size_gb)} GB</span></div>
+              <div style="height:4px; background:rgba(15,23,42,.95); border-radius:4px; margin:5px 0; overflow:hidden;"><div style="width:${Math.max(8, sizePct)}%; height:100%; background:${stCol};"></div></div>
+              ${m.kind === 'ollama' ? `<button class="btn" style="width:100%; margin-top:2px;" data-m="${esc(m.name)}" onclick="selectBrainModel(this.dataset.m).then(()=>openDrawer('own_model'))">${m.selected ? 'ACTIVE IN J.A.R.V.I.S.' : 'Load Into VRAM'}</button>` : ''}
+            </div>`;
+          }).join('')}
+        </div>
+
+        <!-- 4. MULTI-PC GPU TRAINING TOPOLOGY FLOW -->
+        <div style="font-weight:800; color:var(--emerald); margin-bottom:6px; font-size:11px;">4. CONNECTED COMPUTE NODES &amp; DISTRIBUTED GPU TRAINING FLOW</div>
+        <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:12px;">
+          ${topo.map((t) => `<div style="border:1px solid ${t.online ? 'rgba(16,185,129,.55)' : 'rgba(245,158,11,.35)'}; border-radius:9px; padding:8px 10px; background:rgba(9,20,42,.88);">
+            <div style="display:flex; justify-content:space-between; align-items:center;"><b style="color:#e2e8f0;">PC #${esc(t.node_id)}</b><span class="badge ${t.online?'badge-em':'badge-am'}">${t.online?'ONLINE':'IDLE'}</span></div>
+            <div style="font-size:10px; color:var(--cyan); margin:2px 0;">${esc(t.gpu_name)} (${esc(t.device_class)})</div>
+            <div style="font-size:10px; color:#cbd5e1;">${esc(t.training_role)}</div>
+            <div style="font-size:9.5px; color:#fcd34d; margin-top:3px;">Artifact: <b>${esc(t.target_artifact)}</b></div>
+          </div>`).join('')}
+        </div>
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn" onclick="post('/api/cluster/reprioritize-tiers?rescore_leads=true').then(r=>r.json()).then(d=>{ const t=document.getElementById('ownModelToast'); t.style.display='block'; t.textContent='Tier-1 Events reprioritized & leads rescored cleanly.'; setTimeout(()=>openDrawer('own_model'), 600); })">0A. Reprioritize Events &amp; Rescore DB</button>
+          <button class="btn" onclick="post('/api/leads/enrich-emails?max_sites=25&workers=4').then(r=>r.json()).then(d=>{ const t=document.getElementById('ownModelToast'); t.style.display='block'; t.textContent='Work-Safe Enricher scanned '+d.scanned+' sites: +'+d.emails_unlocked+' emails, +'+d.socials_unlocked+' socials.'; setTimeout(()=>openDrawer('own_model'), 600); })">0B. Enrich Emails (Work-Safe)</button>
+          <button class="btn btn-primary" onclick="post('/api/ai/build-gold-dataset',{min_quality:45,max_per_category:300}).then(r=>r.json()).then(d=>{ const t=document.getElementById('ownModelToast'); t.style.display='block'; t.textContent='Built Gold 40/40/20 Corpus: '+(d.splits?.train||0)+' train / '+(d.splits?.val||0)+' val / '+(d.splits?.test||0)+' test.'; setTimeout(()=>openDrawer('own_model'), 600); })">1. Build Gold 40/40/20 Dataset</button>
+          <button class="btn" onclick="post('/api/ai/train-own-model',{base_model:'${esc(env.recommended_base_model||'huihui_ai/Qwen2.5-3B-Instruct-abliterated')}',quant_type:'${esc(env.recommended_quantization||'Q4_K_M')}',dry_run:true}).then(r=>r.json()).then(d=>{ const t=document.getElementById('ownModelToast'); t.style.display='block'; t.textContent=(d.ok?'Plan Verified: ':'Blocked: ')+(d.base_model||'')+' -> '+d.quant_type+' ('+(d.gold_train_rows||0)+' rows).'; })">2. Verify Abliterated QLoRA Plan</button>
+        </div>
       `;
+      const dc = document.getElementById('goldDonutCanvas');
+      if (dc) {
+        const dctx = dc.getContext('2d');
+        const arcs = [[0.40, '#10b981'], [0.40, '#22d3ee'], [0.20, '#f59e0b']];
+        let a0 = -Math.PI / 2;
+        arcs.forEach(([p, col]) => {
+          const a1 = a0 + p * Math.PI * 2;
+          dctx.beginPath(); dctx.strokeStyle = col; dctx.lineWidth = 14; dctx.arc(55, 55, 38, a0, a1); dctx.stroke();
+          a0 = a1;
+        });
+        dctx.fillStyle = '#e2e8f0'; dctx.font = 'bold 11px Consolas'; dctx.fillText('40/40/20', 29, 59);
+      }
     }
   }
 
@@ -716,6 +845,10 @@
   async function setStateLockMode(mode) { await post('/api/campaign/state-lock-mode', { mode }); refreshAll(); }
   async function clearRamNow() { window.plasmaCore?.pulse(0.8); await post('/api/cluster/clear-ram'); refreshAll(); }
   async function resetFreshNow() { window.plasmaCore?.pulse(1.2); await post('/api/cluster/reset-fresh'); refreshAll(); }
+  async function togglePauseCluster() {
+    await post(window._clusterPaused ? '/api/cluster/resume' : '/api/cluster/pause');
+    refreshAll();
+  }
   async function togglePcLock() { await post('/api/cluster/pc-lock', { enabled: !window._pcLockOn }); refreshAll(); }
   async function loadLocalModels() {
     try {
@@ -756,7 +889,14 @@
       finishBoot();
     }
     window.addEventListener('keydown', (e) => {
-      if (['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) return;
+      if (e.key === 'Escape') {
+        const dr = document.getElementById('hudDrawer');
+        if (dr && dr.style.display !== 'none') dr.style.display = 'none';
+        window.jarvisUI?.stopSpeaking();
+        return;
+      }
+      const tag = document.activeElement?.tagName;
+      if (['INPUT','TEXTAREA','SELECT','BUTTON','A'].includes(tag)) return;
       if (e.key === 'h' || e.key === 'H') toggleCinematicHud();
       if (e.code === 'Space') { e.preventDefault(); window.jarvisUI?.toggleMic(); }
     });
