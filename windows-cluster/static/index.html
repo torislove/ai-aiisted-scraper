@@ -3,241 +3,354 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Scraper · Multi-Device Dual-LLM P2P Cluster</title>
+  <meta name="theme-color" content="#050914" />
+  <link rel="manifest" href="/manifest.json" />
+  <title>SCRAPER // CYBER COMMAND CLUSTER</title>
   <style>
     :root {
-      --bg: #0b111e; --card: #121b2e; --border: #1e2d4a;
-      --text: #e2e8f0; --muted: #94a3b8;
-      --emerald: #10b981; --amber: #f59e0b; --rose: #ef4444; --sky: #38bdf8;
+      --bg: #040814; --panel: rgba(11, 18, 34, 0.92); --border: #172b47;
+      --text: #e2e8f0; --muted: #849bb5; --emerald: #10b981; --cyan: #22d3ee;
+      --amber: #f59e0b; --rose: #ef4444;
     }
     * { box-sizing: border-box; }
-    body { margin: 0; background: var(--bg); color: var(--text); font-family: Inter, "Segoe UI", system-ui, sans-serif; padding: 18px; }
-    .wrap { max-width: 1340px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
-    .topbar, .panel { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px 20px; }
-    .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-    .title { font-size: 19px; font-weight: 900; letter-spacing: -0.02em; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .pill { font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 999px; background: rgba(16,185,129,0.14); color: var(--emerald); border: 1px solid rgba(16,185,129,0.3); }
-    .controls { display: flex; flex-wrap: wrap; gap: 8px; }
-    button { border: 1px solid var(--border); border-radius: 10px; padding: 8px 13px; cursor: pointer; font-weight: 700; font-size: 12px; color: var(--text); background: #18233a; }
-    button:hover { border-color: var(--sky); }
-    button.primary { background: var(--emerald); color: #052e16; border-color: transparent; }
-    button.warn { background: #78350f; color: #fef3c7; border-color: #b45309; }
-    .grid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(275px, 1fr)); gap: 12px; }
-    .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
-    .node-card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 15px; display: flex; flex-direction: column; gap: 8px; }
-    .node-card.coord { border-color: var(--emerald); box-shadow: 0 0 0 1px rgba(16,185,129,0.25); }
-    .node-card.offline { opacity: 0.65; border-color: #334155; }
-    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-    .badge { font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 999px; text-transform: uppercase; }
-    .badge.online, .badge.ok { background: rgba(16,185,129,0.16); color: var(--emerald); }
-    .badge.offline, .badge.failed, .badge.sleeping { background: rgba(239,68,68,0.16); color: var(--rose); }
-    .badge.draining_ups, .badge.cooldown, .badge.rate_limited { background: rgba(245,158,11,0.2); color: var(--amber); }
-    .badge.paused, .badge.idle, .badge.empty, .badge.skipped { background: rgba(148,163,184,0.2); color: var(--muted); }
-    .badge.running { background: rgba(56,189,248,0.2); color: var(--sky); }
-    .stat-row { font-size: 11.8px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
-    .stat-row strong { color: var(--text); text-align: right; }
-    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
-    .kpi { background: #0e1628; border: 1px solid var(--border); border-radius: 12px; padding: 11px 14px; }
-    .kpi-label { font-size: 10.5px; color: var(--muted); font-weight: 700; text-transform: uppercase; }
-    .kpi-val { font-size: 21px; font-weight: 900; margin-top: 3px; }
-    table { width: 100%; border-collapse: collapse; font-size: 12px; }
-    th, td { text-align: left; padding: 8px 9px; border-bottom: 1px solid var(--border); }
-    th { font-size: 10.5px; text-transform: uppercase; color: var(--muted); font-weight: 800; }
-    .bar { height: 7px; border-radius: 999px; background: #1e293b; overflow: hidden; }
-    .bar > div { height: 100%; background: var(--emerald); }
-    input[type="text"] {
-      flex: 1; background: #0b1220; border: 1px solid var(--border); border-radius: 10px;
-      padding: 9px 12px; color: var(--text); font-size: 12.5px; min-width: 200px;
+    html, body {
+      margin: 0; height: 100%; background: radial-gradient(circle at 50% 18%, #0a1930 0%, #040814 70%);
+      color: var(--text); font-family: Inter, "Segoe UI", system-ui, sans-serif;
     }
+    @media (min-width: 1080px) {
+      body { overflow: hidden; }
+      .deck { height: 100dvh; display: grid; grid-template-rows: 58px 1fr; padding: 10px; gap: 10px; }
+      .main-grid { display: grid; grid-template-columns: 310px 1fr 370px; gap: 10px; min-height: 0; }
+    }
+    @media (max-width: 1079px) {
+      .deck { display: flex; flex-direction: column; padding: 10px; gap: 10px; }
+      .main-grid { display: flex; flex-direction: column; gap: 10px; }
+    }
+    .glass {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+      box-shadow: inset 0 1px 0 rgba(34, 211, 238, 0.08);
+    }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 14px; flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 900; font-size: 14.5px; letter-spacing: 0.04em; color: var(--cyan); }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 10px var(--emerald); animation: pulse 1.6s infinite; }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+    .pill { font-size: 10.5px; font-weight: 800; padding: 3px 9px; border-radius: 999px; background: rgba(16,185,129,0.14); color: var(--emerald); border: 1px solid rgba(16,185,129,0.35); font-family: monospace; }
+    .btn-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    button {
+      border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; cursor: pointer;
+      font-weight: 800; font-size: 11px; color: var(--text); background: #0d1a30; letter-spacing: 0.02em;
+    }
+    button:hover { border-color: var(--cyan); }
+    button.active, button.primary { background: var(--emerald); color: #042f2e; border-color: transparent; }
+    button.warn { background: #78350f; color: #fef3c7; border-color: #b45309; }
+    .col { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+    .scroll-box { overflow-y: auto; min-height: 0; padding: 10px; }
+    .sec-hdr {
+      font-size: 10.5px; font-weight: 900; letter-spacing: 0.08em; color: var(--cyan);
+      text-transform: uppercase; margin-bottom: 7px; display: flex; justify-content: space-between; align-items: center;
+    }
+    .node-card {
+      background: #070e1d; border: 1px solid var(--border); border-radius: 10px; padding: 9px 10px; margin-bottom: 7px;
+      font-size: 11px; display: flex; flex-direction: column; gap: 4px;
+    }
+    .node-card.coord { border-color: var(--emerald); }
+    .badge { font-size: 9.5px; font-weight: 800; padding: 2px 6px; border-radius: 999px; text-transform: uppercase; font-family: monospace; }
+    .badge.online, .badge.ok { background: rgba(16,185,129,0.18); color: var(--emerald); }
+    .badge.offline, .badge.failed, .badge.sleeping { background: rgba(239,68,68,0.18); color: var(--rose); }
+    .badge.running { background: rgba(34,211,238,0.2); color: var(--cyan); }
+    .badge.cooldown, .badge.rate_limited, .badge.draining_ups { background: rgba(245,158,11,0.2); color: var(--amber); }
+    .badge.empty, .badge.skipped, .badge.idle, .badge.paused { background: rgba(132,155,181,0.18); color: var(--muted); }
+    .center-stage { display: grid; grid-template-rows: 74px 1fr 175px; gap: 8px; min-height: 0; }
+    .kpi-strip { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+    .kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 8px 11px; display: flex; flex-direction: column; justify-content: center; }
+    .kpi-lbl { font-size: 9.5px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+    .kpi-num { font-size: 20px; font-weight: 900; font-family: monospace; color: var(--emerald); margin-top: 2px; }
+    .globe-wrap { position: relative; overflow: hidden; min-height: 240px; }
+    .globe-overlay {
+      position: absolute; top: 10px; left: 12px; pointer-events: none; font-family: monospace; font-size: 11px; color: var(--cyan);
+    }
+    .sliders-bar {
+      position: absolute; bottom: 8px; left: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+      justify-content: space-between; background: rgba(4, 8, 20, 0.84); border: 1px solid var(--border); border-radius: 9px; padding: 6px 10px; font-size: 11px;
+    }
+    .terminal {
+      background: #030711; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px;
+      font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: #34d399; overflow-y: auto; line-height: 1.45;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 11px; }
+    th, td { padding: 4px 5px; border-bottom: 1px solid rgba(23,43,71,0.7); text-align: left; }
+    th { color: var(--muted); font-size: 9.5px; text-transform: uppercase; }
+    input[type="text"] {
+      width: 100%; background: #040814; border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; color: var(--text); font-size: 11.5px;
+    }
+    .modal {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.72); z-index: 50; place-items: center; padding: 16px;
+    }
+    .modal.open { display: grid; }
+    .modal-card { background: #0b1222; border: 1px solid var(--cyan); border-radius: 14px; padding: 20px; max-width: 560px; width: 100%; }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <header class="topbar">
-      <div>
-        <div class="title">
-          <span>Scraper · Unlimited Multi-PC &amp; Mobile P2P Cluster</span>
-          <span id="coordPill" class="pill">Coordinator: Node #1</span>
-        </div>
-        <div id="monitorBanner" style="font-size:12px; color:var(--sky); margin-top:4px;">
-          Monitor LLM initializing...
-        </div>
+  <div class="deck">
+    <header class="glass topbar">
+      <div class="brand">
+        <span class="dot"></span>
+        <span>SCRAPER // CYBER COMMAND</span>
+        <span id="coordBadge" class="pill">COORD #1</span>
+        <span id="wifiBadge" class="pill" style="color:var(--cyan); border-color:rgba(34,211,238,0.35);">WIFI AUTO-MESH</span>
       </div>
-      <div class="controls">
-        <button class="primary" onclick="postAction('/api/cluster/resume')">Resume Cluster</button>
-        <button class="warn" onclick="postAction('/api/cluster/pause')">Pause</button>
-        <button onclick="postAction('/api/cluster/retry-failed')">Retry Failed</button>
-        <button onclick="postAction('/api/ai/train-now')">Sync Vector + Train</button>
-        <button onclick="seedIndiaFirst()">Seed India + 5 Markets</button>
-        <button onclick="window.location='/api/leads/export.csv'">Export CSV</button>
+      <div class="btn-row">
+        <button id="btnWorkSafe" onclick="setMode('work_safe')">Work-Safe</button>
+        <button id="btnBalanced" class="active" onclick="setMode('balanced')">Balanced</button>
+        <button id="btnTurbo" onclick="setMode('turbo')">Turbo RAM</button>
+        <button class="primary" onclick="post('/api/cluster/resume')">Resume</button>
+        <button class="warn" onclick="post('/api/cluster/pause')">Pause</button>
+        <button onclick="post('/api/cluster/retry-failed')">Retry Err</button>
+        <button onclick="seedWave('IN,US,GB,AU,AE', 40)">Seed India+5</button>
+        <button onclick="seedWave('ALL', 20)">Seed All 11</button>
+        <button onclick="post('/api/ai/train-now')">Train+Vec</button>
+        <button onclick="openAndroidModal()">+ Android / PC</button>
+        <button onclick="window.location='/api/leads/export.csv'">CSV</button>
       </div>
     </header>
 
-    <section class="kpis">
-      <div class="kpi"><div class="kpi-label">Total Deduplicated Leads</div><div id="kpiLeads" class="kpi-val">0</div></div>
-      <div class="kpi"><div class="kpi-label">Vectors Indexed (SSD)</div><div id="kpiVecs" class="kpi-val">0</div></div>
-      <div class="kpi"><div class="kpi-label">Training Samples</div><div id="kpiTrain" class="kpi-val">0</div></div>
-      <div class="kpi"><div class="kpi-label">Completed Zones</div><div id="kpiDone" class="kpi-val">0</div></div>
-      <div class="kpi"><div class="kpi-label">Running</div><div id="kpiRunning" class="kpi-val">0</div></div>
-      <div class="kpi"><div class="kpi-label">Pending Queue</div><div id="kpiPending" class="kpi-val">0</div></div>
-    </section>
-
-    <section id="nodesGrid" class="grid4"></section>
-
-    <section class="grid2">
-      <div class="panel">
-        <div class="row" style="margin-bottom:10px;">
-          <h3 style="margin:0; font-size:14.5px;">Local Vector RAG Q&amp;A (Trained Extracted Data)</h3>
-          <span id="vecMeta" style="font-size:11px; color:var(--muted);">Lance/Numpy Vector Store</span>
+    <div class="main-grid">
+      <!-- LEFT: FLEET HARDWARE + AUTO MACS -->
+      <aside class="glass col scroll-box">
+        <div class="sec-hdr">
+          <span>Active Fleet (PCs · Laptop · Mobiles)</span>
+          <span id="nodeCount">0 Nodes</span>
         </div>
-        <div class="row" style="margin-bottom:10px;">
-          <input id="ragInput" type="text" placeholder="Ask about scraped businesses (e.g. Hospitals in Hyderabad with email)..." />
-          <button class="primary" onclick="askVectors()">Ask AI</button>
-        </div>
-        <div id="ragAnswer" style="font-size:12.2px; color:var(--text); line-height:1.55; max-height:170px; overflow:auto;">
-          Type a question above to search across your vector-indexed scraped leads on all PCs.
-        </div>
-      </div>
+        <div id="nodesList"></div>
+      </aside>
 
-      <div class="panel">
-        <div class="row" style="margin-bottom:10px;">
-          <h3 style="margin:0; font-size:14.5px;">Monitor LLM Directives &amp; Telemetry</h3>
-          <span id="llmMeta" style="font-size:11px; color:var(--muted);">Ollama Local</span>
+      <!-- CENTER: 3D SPINNING GLOBE + KPIS + TERMINAL FEED -->
+      <main class="center-stage">
+        <section class="kpi-strip">
+          <div class="kpi"><div class="kpi-lbl">Clean Leads</div><div id="kLeads" class="kpi-num">0</div></div>
+          <div class="kpi"><div class="kpi-lbl">Vectors Trained</div><div id="kVecs" class="kpi-num">0</div></div>
+          <div class="kpi"><div class="kpi-lbl">Jobs Done</div><div id="kDone" class="kpi-num">0</div></div>
+          <div class="kpi"><div class="kpi-lbl">Active Slots</div><div id="kRun" class="kpi-num" style="color:var(--cyan);">0</div></div>
+          <div class="kpi"><div class="kpi-lbl">Queued Targets</div><div id="kPend" class="kpi-num" style="color:var(--amber);">0</div></div>
+        </section>
+
+        <section class="glass globe-wrap">
+          <canvas id="globeCanvas" style="width:100%; height:100%; display:block; cursor:grab;"></canvas>
+          <div class="globe-overlay">
+            <div>TARGET MATRIX // INDIA PRIORITY → GLOBAL 11</div>
+            <div id="monLine" style="color:#a7f3d0; margin-top:3px; max-width:460px;">Monitor LLM Standby</div>
+          </div>
+          <div class="sliders-bar">
+            <label>Parallel Slots/PC: <strong id="lblSlots">3</strong>
+              <input id="rngSlots" type="range" min="1" max="6" value="3" oninput="document.getElementById('lblSlots').textContent=this.value" onchange="applySliders()" />
+            </label>
+            <label>Engine Concurrency: <strong id="lblConc">10</strong>
+              <input id="rngConc" type="range" min="2" max="16" value="10" oninput="document.getElementById('lblConc').textContent=this.value" onchange="applySliders()" />
+            </label>
+            <label>Heap RAM Cap: <strong id="lblHeap">8 GB</strong>
+              <input id="rngHeap" type="range" min="2" max="14" value="8" oninput="document.getElementById('lblHeap').textContent=this.value+' GB'" onchange="applySliders()" />
+            </label>
+          </div>
+        </section>
+
+        <section id="termFeed" class="terminal"></section>
+      </main>
+
+      <!-- RIGHT: 12-ENGINE RADAR + COUNTRIES + VECTOR RAG AI -->
+      <aside class="col">
+        <div class="glass scroll-box" style="flex:1.15;">
+          <div class="sec-hdr"><span>12-Engine Status Matrix</span><span>Auto-Failover</span></div>
+          <table>
+            <thead><tr><th>Node</th><th>CC</th><th>Engine</th><th>State</th><th>Leads</th></tr></thead>
+            <tbody id="engBody"></tbody>
+          </table>
         </div>
-        <div id="llmEvents" style="display:flex; flex-direction:column; gap:6px; max-height:200px; overflow:auto; font-size:11.8px;"></div>
-      </div>
-    </section>
 
-    <section class="panel">
-      <div class="row" style="margin-bottom:10px;">
-        <h3 style="margin:0; font-size:14.5px;">Live 12-Engine Health Matrix (Per Node × Country × Engine)</h3>
-        <span style="font-size:11.5px; color:var(--muted);">Auto-cooldown + fault isolation enabled</span>
-      </div>
-      <table>
-        <thead>
-          <tr><th>Node</th><th>Country</th><th>Engine</th><th>Status</th><th>Runs</th><th>Leads</th><th>Avg Latency</th><th>Cooldown</th></tr>
-        </thead>
-        <tbody id="engineBody"></tbody>
-      </table>
-    </section>
+        <div class="glass scroll-box" style="flex:0.85;">
+          <div class="sec-hdr"><span>Country Progress</span><span>IN Priority</span></div>
+          <table>
+            <thead><tr><th>CC</th><th>Done / Total</th><th>Running</th><th>Leads</th></tr></thead>
+            <tbody id="ccBody"></tbody>
+          </table>
+        </div>
 
-    <section class="panel">
-      <div class="row" style="margin-bottom:10px;">
-        <h3 style="margin:0; font-size:14.5px;">Country Progress (India First → Global)</h3>
-      </div>
-      <table>
-        <thead>
-          <tr><th>Country</th><th>Completed / Total Jobs</th><th>Progress</th><th>Running</th><th>Failed</th><th>Leads</th></tr>
-        </thead>
-        <tbody id="countryBody"></tbody>
-      </table>
-    </section>
+        <div class="glass scroll-box" style="flex:0.9;">
+          <div class="sec-hdr"><span>Vector RAG + LLM Query</span><span id="vecMeta">0 vecs</span></div>
+          <div style="display:flex; gap:6px; margin-bottom:6px;">
+            <input id="ragQ" type="text" placeholder="Query trained leads (e.g. Orthopedics Hyderabad)..." onkeydown="if(event.key==='Enter')askRag()" />
+            <button class="primary" onclick="askRag()">ASK</button>
+          </div>
+          <div id="ragOut" style="font-size:11px; color:var(--muted); line-height:1.45;">Ready to search local vector store.</div>
+        </div>
+      </aside>
+    </div>
   </div>
 
-  <script>
-    async function postAction(url) { await fetch(url, { method: 'POST' }); refresh(); }
+  <!-- MODAL: 1-CLICK ANDROID / EXTRA PC JOIN -->
+  <div id="joinModal" class="modal" onclick="if(event.target===this)this.classList.remove('open')">
+    <div class="modal-card">
+      <div class="sec-hdr"><span>Attach Unlimited PCs, Laptops &amp; Android Phones</span><button onclick="document.getElementById('joinModal').classList.remove('open')">Close</button></div>
+      <p style="font-size:12px; color:var(--muted); line-height:1.5;">
+        All devices on the same Wi-Fi auto-discover each other &amp; assign MAC addresses automatically within 3 seconds.
+      </p>
+      <div style="font-size:11.5px; font-weight:800; color:var(--emerald); margin-top:8px;">1. Windows PC / Laptop (1-Click):</div>
+      <pre id="winCmd" style="background:#040814; padding:9px; border-radius:8px; font-size:11px; overflow:auto;"></pre>
+      <div style="font-size:11.5px; font-weight:800; color:var(--cyan); margin-top:8px;">2. Android Phone Termux Worker (1-Line):</div>
+      <pre id="andCmd" style="background:#040814; padding:9px; border-radius:8px; font-size:11px; overflow:auto;"></pre>
+      <div style="font-size:11px; color:var(--muted); margin-top:6px;">
+        Or open <strong id="mobUrl"></strong> in Android Chrome and tap <em>Add to Home Screen</em> for the mobile Cyber App.
+      </div>
+    </div>
+  </div>
 
-    async function wakeNode(nid) {
-      await fetch(`/api/p2p/wake/${nid}`, { method: 'POST' });
+  <script src="/static/globe.js"></script>
+  <script>
+    const globe = window.initCyberGlobe('globeCanvas');
+    let currentPerfMode = 'balanced';
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+
+    async function post(url) { await fetch(url, { method: 'POST' }); refresh(); }
+    async function wakeNode(nid) { await fetch(`/api/p2p/wake/${nid}`, { method: 'POST' }); }
+
+    async function setMode(mode) {
+      currentPerfMode = mode;
+      await fetch('/api/cluster/tune', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ perf_mode: mode, propagate: true })
+      });
       refresh();
     }
 
-    async function seedIndiaFirst() {
+    async function applySliders() {
+      await fetch('/api/cluster/tune', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          perf_mode: currentPerfMode,
+          worker_slots: Number(document.getElementById('rngSlots').value),
+          engine_concurrency: Number(document.getElementById('rngConc').value),
+          node_heap_mb: Number(document.getElementById('rngHeap').value) * 1024,
+          propagate: true
+        })
+      });
+      refresh();
+    }
+
+    async function seedWave(cc, maxZones) {
+      const list = cc === 'ALL' ? ['IN','US','GB','AU','AE','CA','DE','FR','IE','NZ','SG'] : cc.split(',');
       await fetch('/api/cluster/seed', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ countries: ['IN', 'US', 'GB', 'AU', 'AE'], max_zones_per_country: 30, max_categories: 8 })
+        body: JSON.stringify({ countries: list, max_zones_per_country: maxZones, max_categories: 10 })
       });
       refresh();
     }
 
-    async function askVectors() {
-      const q = document.getElementById('ragInput').value.trim();
+    async function askRag() {
+      const q = document.getElementById('ragQ').value.trim();
       if (!q) return;
-      document.getElementById('ragAnswer').textContent = 'Querying local Vector Store + Small LLM...';
-      const r = await fetch('/api/ai/ask', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question: q })
-      });
-      const d = await r.json();
-      const top = (d.matches || []).slice(0, 4).map(m => `• ${m.doc} (sim=${m.score})`).join('<br>');
-      document.getElementById('ragAnswer').innerHTML = `<strong>${d.answer}</strong><div style="margin-top:6px; color:var(--muted);">${top}</div>`;
+      document.getElementById('ragOut').textContent = 'Searching trained vectors...';
+      const d = await (await fetch('/api/ai/ask', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q })
+      })).json();
+      const top = (d.matches || []).slice(0, 3).map(m => `• ${m.name} (${m.zone}, ${m.country}) [${m.phone || '-'}]`).join('<br>');
+      document.getElementById('ragOut').innerHTML = `<strong style="color:var(--text);">${d.answer}</strong><div style="margin-top:4px;">${top}</div>`;
     }
+
+    function openAndroidModal() {
+      const origin = window.location.origin;
+      document.getElementById('winCmd').textContent = `1_CLICK_WINDOWS_SETUP.bat  (or: .\\install_windows.ps1 -CoordinatorUrl "${origin}" -PullModels -RegisterBootTask)`;
+      document.getElementById('andCmd').textContent = `curl -s ${origin}/android/install.sh | sh`;
+      document.getElementById('mobUrl').textContent = origin;
+      document.getElementById('joinModal').classList.add('open');
+    }
+
+    function appendLog(txt) {
+      const el = document.getElementById('termFeed');
+      const line = document.createElement('div');
+      line.textContent = `[${new Date().toLocaleTimeString()}] ${txt}`;
+      el.appendChild(line);
+      while (el.children.length > 50) el.removeChild(el.firstChild);
+      el.scrollTop = el.scrollHeight;
+    }
+
+    const es = new EventSource('/api/stream');
+    es.onmessage = (e) => {
+      try {
+        const ev = JSON.parse(e.data);
+        if (ev.type === 'lead_pulse' && globe) {
+          globe.firePulse(Number(ev.lat), Number(ev.lng), ev.zone);
+        } else if (ev.type === 'log' && ev.text) {
+          appendLog(ev.text);
+        }
+      } catch (_) {}
+    };
 
     async function refresh() {
       try {
-        const res = await fetch('/api/cluster/status');
-        const d = await res.json();
+        const d = await (await fetch('/api/cluster/status')).json();
         if (!d.ok) return;
+        currentPerfMode = d.perf_mode || 'balanced';
+        ['work_safe', 'balanced', 'turbo'].forEach((m, idx) => {
+          const btnId = ['btnWorkSafe', 'btnBalanced', 'btnTurbo'][idx];
+          document.getElementById(btnId).className = currentPerfMode === m ? 'active' : '';
+        });
+
         const sum = d.summary || {};
         const jobs = sum.jobs || {};
         const vec = d.vector_trainer || {};
         const mon = d.llm_monitor || {};
+        document.getElementById('kLeads').textContent = (sum.total_leads || 0).toLocaleString();
+        document.getElementById('kVecs').textContent = (vec.vectors_count || 0).toLocaleString();
+        document.getElementById('kDone').textContent = (jobs.completed || 0).toLocaleString();
+        document.getElementById('kRun').textContent = (jobs.running || 0).toLocaleString();
+        document.getElementById('kPend').textContent = (jobs.pending || 0).toLocaleString();
+        document.getElementById('coordBadge').textContent = `COORD #${d.coordinator_id} · ${sum.cluster_paused ? 'PAUSED' : 'ONLINE'}`;
+        document.getElementById('monLine').textContent = `[${mon.mode || 'guard'}] ${mon.last_summary || ''}`;
+        document.getElementById('vecMeta').textContent = `${vec.vectors_count || 0} vecs · ${vec.training_samples || 0} train`;
 
-        document.getElementById('kpiLeads').textContent = (sum.total_leads || 0).toLocaleString();
-        document.getElementById('kpiVecs').textContent = (vec.vectors_count || 0).toLocaleString();
-        document.getElementById('kpiTrain').textContent = (vec.training_samples || 0).toLocaleString();
-        document.getElementById('kpiDone').textContent = (jobs.completed || 0).toLocaleString();
-        document.getElementById('kpiRunning').textContent = (jobs.running || 0).toLocaleString();
-        document.getElementById('kpiPending').textContent = (jobs.pending || 0).toLocaleString();
-        document.getElementById('coordPill').textContent = `Coordinator: Node #${d.coordinator_id} · ${sum.cluster_paused ? 'PAUSED' : 'ACTIVE'}`;
-        document.getElementById('monitorBanner').textContent = `Monitor [${mon.mode || 'guard'}]: ${mon.last_summary || ''}`;
-        document.getElementById('llmMeta').textContent = `Model: ${mon.model || 'qwen2.5:1.5b'} · Ollama ${mon.ollama_online ? 'Online' : 'Standby'}`;
-        document.getElementById('vecMeta').textContent = `${vec.vectors_count || 0} / ${vec.total_leads || 0} leads indexed`;
-
-        document.getElementById('nodesGrid').innerHTML = (d.nodes || []).map((n) => {
+        const nodes = d.nodes || [];
+        document.getElementById('nodeCount').textContent = `${nodes.filter(n => n.online).length}/${nodes.length} Online`;
+        document.getElementById('nodesList').innerHTML = nodes.map((n) => {
           const hw = n.hardware || {};
-          const tempStr = hw.gpu_temp_c != null ? ` · ${hw.gpu_temp_c}°C` : '';
-          const gpuLabel = `${hw.gpu_name || 'CPU'}${tempStr}`;
-          const pwr = hw.has_battery_sensor ? (hw.power_plugged ? `AC + ${hw.battery_pct}%` : `UPS/Batt ${hw.battery_pct}%`) : 'Desktop AC';
-          const wakeBtn = (!n.online && hw.mac_addr) ? `<button style="padding:4px 8px; font-size:11px;" onclick="wakeNode(${n.node_id})">Wake LAN</button>` : '';
+          const temp = hw.gpu_temp_c != null ? ` ${hw.gpu_temp_c}°C` : '';
+          const wake = (!n.online && hw.mac_addr) ? `<button style="padding:2px 6px; font-size:9.5px;" onclick="wakeNode(${n.node_id})">Wake</button>` : '';
+          const heapG = hw.node_heap_mb ? `${Math.round(hw.node_heap_mb / 1024)}G` : '-';
           return `
-            <div class="node-card ${n.is_coordinator ? 'coord' : ''} ${n.online ? '' : 'offline'}">
-              <div class="row">
-                <strong>Node #${n.node_id} · ${hw.device_class || 'pc'}</strong>
-                <span class="badge ${n.status || 'offline'}">${n.is_coordinator ? 'COORD · ' : ''}${n.status}</span>
+            <div class="node-card ${n.is_coordinator ? 'coord' : ''}">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <strong>#${n.node_id} ${hw.device_class || 'node'}</strong>
+                <span class="badge ${n.status || 'offline'}">${n.is_coordinator ? 'COORD·' : ''}${n.status}</span>
               </div>
-              <div class="stat-row"><span>GPU / Thermal</span><strong>${gpuLabel}</strong></div>
-              <div class="stat-row"><span>CPU / RAM Free</span><strong>${hw.cpu_pct ?? 0}% · ${hw.ram_avail_gb ?? '-'} / ${hw.ram_total_gb ?? '-'} GB</strong></div>
-              <div class="stat-row"><span>Small LLM</span><strong>${hw.llm_model || '-'} (${hw.llm_backend || 'cpu'}${hw.can_cuda_train ? '+QLoRA' : ''})</strong></div>
-              <div class="stat-row"><span>Power / UPS</span><strong>${pwr} ${wakeBtn}</strong></div>
-              <div class="stat-row"><span>Scraping Now</span><strong>${n.current_label || 'Idle'}</strong></div>
-              <div class="stat-row"><span>Speed / HB Age</span><strong>${n.leads_per_min || 0}/min · ${n.heartbeat_age_sec ?? '-'}s</strong></div>
+              <div style="color:var(--muted); font-family:monospace; font-size:10px;">MAC: ${hw.mac_addr || 'auto'} · IP: ${hw.lan_ip || '-'} ${wake}</div>
+              <div style="display:flex; justify-content:space-between;"><span>GPU: ${hw.gpu_name || 'CPU'}${temp}</span><strong>RAM ${hw.ram_avail_gb ?? '-'}G (Heap ${heapG})</strong></div>
+              <div style="display:flex; justify-content:space-between;"><span>Slots: ${n.active_slots || 0}/${hw.worker_slots || 1} · LLM: ${hw.llm_model || '-'}</span><strong>${n.leads_per_min || 0}/m</strong></div>
+              <div style="color:var(--cyan); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${n.current_label || 'Idle / Waiting assignment'}</div>
             </div>
           `;
         }).join('');
 
-        document.getElementById('engineBody').innerHTML = (d.engine_matrix || []).map((e) => `
+        document.getElementById('engBody').innerHTML = (d.engine_matrix || []).slice(0, 18).map((e) => `
           <tr>
-            <td>Node #${e.node_id}</td>
-            <td><strong>${e.country}</strong></td>
-            <td><code>${e.engine}</code></td>
-            <td><span class="badge ${e.status}">${e.status}</span></td>
-            <td>${e.runs} (${e.failures} err)</td>
-            <td><strong>${e.leads_total}</strong></td>
-            <td>${e.avg_ms} ms</td>
-            <td>${e.cooldown_left_sec > 0 ? e.cooldown_left_sec + 's' : '-'}</td>
+            <td>#${e.node_id}</td><td><strong>${e.country}</strong></td><td><code>${e.engine}</code></td>
+            <td><span class="badge ${e.status}">${e.status}</span></td><td><strong>${e.leads_total}</strong></td>
           </tr>
-        `).join('') || '<tr><td colspan="8" style="color:var(--muted);">Waiting for first zone dispatch...</td></tr>';
+        `).join('') || '<tr><td colspan="5" style="color:var(--muted);">Awaiting engine telemetry...</td></tr>';
 
-        document.getElementById('countryBody').innerHTML = (sum.countries || []).map((c) => {
-          const pct = c.total_jobs ? Math.round((c.completed_jobs / c.total_jobs) * 100) : 0;
-          return `<tr>
+        document.getElementById('ccBody').innerHTML = (sum.countries || []).map((c) => `
+          <tr>
             <td><strong>${c.country}</strong></td>
             <td>${c.completed_jobs} / ${c.total_jobs}</td>
-            <td style="width:160px;"><div class="bar"><div style="width:${pct}%"></div></div></td>
             <td>${c.running_jobs}</td>
-            <td>${c.failed_jobs}</td>
             <td><strong>${c.job_leads || 0}</strong></td>
-          </tr>`;
-        }).join('') || '<tr><td colspan="6" style="color:var(--muted);">Click "Seed India + 5 Markets" to start.</td></tr>';
-
-        document.getElementById('llmEvents').innerHTML = (d.llm_events || []).map((ev) => `
-          <div style="padding:7px 9px; border-radius:9px; background:#0b1220; border:1px solid var(--border);">
-            <strong style="color:var(--emerald);">[Node #${ev.node_id} · ${ev.kind}]</strong> ${ev.summary}
-          </div>
-        `).join('') || '<div style="color:var(--muted);">No monitor events logged yet.</div>';
+          </tr>
+        `).join('') || '<tr><td colspan="4" style="color:var(--muted);">Click "Seed India+5" above.</td></tr>';
       } catch (_) {}
     }
 

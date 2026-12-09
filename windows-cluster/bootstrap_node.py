@@ -1,13 +1,14 @@
 """
 windows-cluster/bootstrap_node.py
-Zero-touch hardware discovery & auto-provisioner for attaching ANY Windows PC or Laptop.
-Detects NVIDIA/AMD/CPU/Laptop hardware, assigns/pulls only small cool Ollama models,
-auto-joins an active coordinator via POST /api/p2p/join, and writes local .env.
+Zero-touch hardware discovery & Wi-Fi auto-provisioner for attaching ANY Windows PC or Laptop.
+Listens for Wi-Fi UDP beacons if no --coordinator-url is supplied, detects active NIC MAC + GPU/CPU,
+installs tiny cool Ollama models, joins cluster, and writes unbottlenecked local .env.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import socket
@@ -17,38 +18,58 @@ from pathlib import Path
 
 import httpx
 
+from discovery import BEACON_PORT, detect_lan_ip_and_mac
 from hardware import get_hardware_telemetry
 
 
 BASE_DIR = Path(__file__).resolve().parent
 
 
-def detect_lan_ip(target_host: str = "8.8.8.8") -> str:
+def sniff_wifi_coordinator(timeout_sec: float = 3.5) -> str:
+    """Listens briefly on UDP port 49152 to auto-discover an active cluster node on Wi-Fi."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect((target_host, 80))
-        ip = s.getsockname()[0]
-        s.close()
-        return ip
+        sock.bind(("0.0.0.0", BEACON_PORT))
+        sock.settimeout(0.5)
+        deadline = time.time() + timeout_sec
+        best_url = ""
+        best_id = 999999
+        while time.time() < deadline:
+            try:
+                data, _ = sock.recvfrom(4096)
+                obj = json.loads(data.decode("utf-8"))
+                payload = obj.get("payload") or {}
+                nid = int(payload.get("node_id") or 0)
+                url = str(payload.get("node_url") or "").rstrip("/")
+                if nid > 0 and url and nid < best_id:
+                    best_id = nid
+                    best_url = url
+            except socket.timeout:
+                continue
+            except Exception:
+                continue
+        return best_url
     except Exception:
-        return "127.0.0.1"
+        return ""
+    finally:
+        sock.close()
 
 
 def pull_small_ollama_models(hw: dict) -> None:
     ollama_bin = shutil.which("ollama")
     if not ollama_bin:
-        print("[Bootstrap] Ollama CLI not found — deterministic guard + local fast vector embeddings will still run cleanly.")
+        print("[Bootstrap] Ollama CLI not found — deterministic guard + local vector store will still run cleanly.")
         return
 
     model = hw.get("llm_model") or "qwen2.5:0.5b"
     if model == "none":
         return
 
-    # Only pull small, cool-running models matched to this device (0.5b laptop, 1.5b desktop)
     try:
         r = httpx.get("http://127.0.0.1:11434/api/tags", timeout=2.5)
         if r.status_code != 200:
-            print("[Bootstrap] Ollama service not listening on :11434 yet; start Ollama and models pull cleanly.")
+            print("[Bootstrap] Ollama daemon not listening on :11434 yet; skipping pull.")
             return
         existing = {str(m.get("name") or "") for m in r.json().get("models") or []}
         to_pull = [model]
@@ -58,30 +79,36 @@ def pull_small_ollama_models(hw: dict) -> None:
             if any(e == m or e.startswith(f"{m}:") for e in existing):
                 print(f"[Bootstrap] Model '{m}' already cached locally.")
                 continue
-            print(f"[Bootstrap] Pulling small cool model '{m}'...")
+            print(f"[Bootstrap] Pulling tiny cool model '{m}'...")
             subprocess.run([ollama_bin, "pull", m], check=False, timeout=300)
     except Exception as exc:
-        print(f"[Bootstrap] Skipping model pull (Ollama offline: {exc})")
+        print(f"[Bootstrap] Skipping model pull ({exc})")
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description="Auto-configure and join this computer to the Scraper P2P cluster.")
-    p.add_argument("--coordinator-url", default="", help="Existing cluster node URL, e.g. http://192.168.1.101:8000")
-    p.add_argument("--node-id", type=int, default=0, help="Explicit NODE_ID (0 = auto-assign from coordinator)")
+    p = argparse.ArgumentParser(description="Auto-configure and join this computer to the Scraper Wi-Fi P2P cluster.")
+    p.add_argument("--coordinator-url", default="", help="Existing cluster node URL (blank = auto-discover over Wi-Fi)")
+    p.add_argument("--node-id", type=int, default=0, help="Explicit NODE_ID (0 = auto-assign)")
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--api-key", default="scraper-p2p-secret-key")
     p.add_argument("--pull-models", action="store_true")
     args = p.parse_args()
 
     hw = get_hardware_telemetry()
+    lan_ip, mac_addr = detect_lan_ip_and_mac()
+    node_url = f"http://{lan_ip}:{args.port}"
+
     hub = args.coordinator_url.strip().rstrip("/")
-    local_ip = detect_lan_ip(hub.split("//")[-1].split(":")[0] if hub else "8.8.8.8")
-    node_url = f"http://{local_ip}:{args.port}"
+    if not hub and args.node_id != 1:
+        print("[Bootstrap] Scanning Wi-Fi (UDP :49152) for active cluster coordinator...")
+        hub = sniff_wifi_coordinator(timeout_sec=3.8)
+        if hub:
+            print(f"[Bootstrap] Found active cluster on Wi-Fi at {hub}!")
 
     assigned_id = args.node_id or 1
     peers_list: list[str] = []
 
-    if hub:
+    if hub and hub != node_url:
         try:
             r = httpx.post(
                 f"{hub}/api/p2p/join",
@@ -89,7 +116,7 @@ def main() -> None:
                 json={
                     "node_id": args.node_id if args.node_id > 0 else None,
                     "node_url": node_url,
-                    "mac_addr": hw.get("mac_addr", ""),
+                    "mac_addr": mac_addr,
                     "device_class": hw.get("device_class", "desktop-pc"),
                     "gpu_name": hw.get("gpu_name", ""),
                     "gpu_vendor": hw.get("gpu_vendor", "cpu"),
@@ -104,11 +131,11 @@ def main() -> None:
                     pu = str(peer.get("node_url") or "").rstrip("/")
                     if pu and pu != node_url:
                         peers_list.append(pu)
-                if hub not in peers_list and hub != node_url:
+                if hub not in peers_list:
                     peers_list.append(hub)
-                print(f"[Bootstrap] Joined cluster at {hub} as Node #{assigned_id}!")
+                print(f"[Bootstrap] Auto-joined Wi-Fi cluster as Node #{assigned_id} (MAC {mac_addr})!")
         except Exception as exc:
-            print(f"[Bootstrap] Could not reach {hub} right now ({exc}); writing offline-ready .env.")
+            print(f"[Bootstrap] Coordinator {hub} unreachable right now ({exc}); peer discovery will connect when online.")
             peers_list = [hub]
 
     if args.pull_models:
@@ -122,12 +149,14 @@ def main() -> None:
         "HOST=0.0.0.0",
         f"PORT={args.port}",
         f"MACHINE_ROLE={hw.get('device_class', 'auto')}",
+        "PERF_MODE=balanced",
         f"OLLAMA_MONITOR_MODEL={hw.get('llm_model', 'qwen2.5:0.5b')}",
         "OLLAMA_EMBED_MODEL=nomic-embed-text",
         f"MAX_GPU_TEMP_C={hw.get('max_gpu_temp_c', 74)}",
         "UPS_MIN_BATTERY_PCT=25",
         "SCRAPER_BRIDGE_MODE=real",
         "ENABLE_TLS_SIDECAR=1",
+        "ENABLE_WIFI_DISCOVERY=1",
         "AUTO_SEED_ON_BOOT=1" if assigned_id == 1 else "AUTO_SEED_ON_BOOT=0",
     ]
     if hw.get("llm_backend") == "vulkan":
@@ -135,7 +164,7 @@ def main() -> None:
 
     env_path = BASE_DIR / ".env"
     env_path.write_text("\n".join(env_lines) + "\n", encoding="utf-8")
-    print(f"[Bootstrap] Wrote hardware-tuned {env_path} for {hw['device_class']} ({hw['gpu_name']}, model={hw['llm_model']}).")
+    print(f"[Bootstrap] Configured Node #{assigned_id} · MAC={mac_addr} · Heap={hw['node_heap_mb']}MB · Slots={hw['worker_slots']} · LLM={hw['llm_model']}")
 
 
 if __name__ == "__main__":

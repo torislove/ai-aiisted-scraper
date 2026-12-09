@@ -174,15 +174,25 @@ class ClusterElectionState:
         return sorted(dead)
 
     def get_idle_healthy_nodes(self, running_jobs: List[Dict[str, Any]], now: Optional[float] = None) -> List[Dict[str, Any]]:
-        busy_ids = {int(j["assigned_node_id"]) for j in running_jobs if j.get("assigned_node_id") is not None}
+        busy_counts: Dict[int, int] = {}
+        for j in running_jobs:
+            nid = j.get("assigned_node_id")
+            if nid is not None:
+                busy_counts[int(nid)] = busy_counts.get(int(nid), 0) + 1
         online = self.get_online_nodes(now)
-        return [
-            n
-            for n in online
-            if n.get("status") == "online"
-            and int(n["node_id"]) not in busy_ids
-            and not (n.get("hardware") or {}).get("should_emergency_drain", False)
-        ]
+        slots: List[Dict[str, Any]] = []
+        for n in online:
+            if n.get("status") != "online":
+                continue
+            hw = n.get("hardware") or {}
+            if hw.get("should_emergency_drain", False):
+                continue
+            nid = int(n["node_id"])
+            max_slots = max(1, min(6, int(hw.get("worker_slots") or 1)))
+            open_cnt = max(0, max_slots - busy_counts.get(nid, 0))
+            for _ in range(open_cnt):
+                slots.append(n)
+        return slots
 
     def get_online_peer_urls(self, now: Optional[float] = None) -> List[str]:
         with self._lock:

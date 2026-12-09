@@ -52,7 +52,8 @@ class TlsSidecarSupervisor:
         if self.proc is not None and self.proc.poll() is None:
             return
         env = os.environ.copy()
-        env["TLS_BATCH_WORKERS"] = env.get("TLS_BATCH_WORKERS", "8")
+        env["TLS_BATCH_WORKERS"] = env.get("TLS_BATCH_WORKERS", "16")
+        env["PYTHONUNBUFFERED"] = "1"
         creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
             self.proc = subprocess.Popen(

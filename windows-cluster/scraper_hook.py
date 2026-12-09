@@ -113,12 +113,17 @@ async def run_scraper_engine(
     payload = {
         "job": job,
         "checkpoint": checkpoint or {},
-        "concurrency": int(hw.get("engine_concurrency") or 6),
+        "concurrency": int(hw.get("engine_concurrency") or 10),
+        "heapMb": int(hw.get("node_heap_mb") or 8192),
         "deviceClass": hw.get("device_class") or "desktop-pc",
         "disabledEngines": disabled_engines or [],
     }
     b64_payload = base64.b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
-    heap_mb = int(hw.get("node_heap_mb") or 4096)
+    heap_mb = int(hw.get("node_heap_mb") or 8192)
+    child_env = os.environ.copy()
+    child_env["LOCAL_TURBO_RAM"] = "1"
+    child_env["LOCAL_TURBO_HEAP_MB"] = str(heap_mb)
+    child_env["ENFORCE_LOCAL_QUOTA"] = "0"
 
     proc = await asyncio.create_subprocess_exec(
         "node",
@@ -128,6 +133,7 @@ async def run_scraper_engine(
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
         cwd=str(BRIDGE_JS_PATH.parent),
+        env=child_env,
     )
 
     buffer: List[Dict[str, Any]] = []

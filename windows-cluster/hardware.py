@@ -1,8 +1,8 @@
 """
 windows-cluster/hardware.py
-Universal Hardware, Multi-Vendor GPU (NVIDIA CUDA / AMD Vulkan / Intel / CPU),
-Thermal Guard, MAC Address (Wake-on-LAN), and Battery/UPS Profiler.
-Designed so NO PC or gaming laptop overheats during 24/7 cluster operation.
+Universal Hardware, Active-NIC MAC, Multi-Vendor GPU (NVIDIA CUDA / AMD Vulkan / CPU),
+Thermal Guard, and Unbottlenecked Local System-RAM Allocator (Work-Safe / Balanced / Turbo).
+Removes all 512 MB cloud bottlenecks locally while reserving foreground RAM on your main PC.
 """
 
 from __future__ import annotations
@@ -13,21 +13,14 @@ import shutil
 import socket
 import subprocess
 import time
-import uuid
 from typing import Any, Dict, List, Optional
 
 import psutil
 
+from discovery import detect_lan_ip_and_mac
+
 
 _STATIC_GPU_CACHE: Optional[Dict[str, Any]] = None
-
-
-def _get_mac_address() -> str:
-    mac_num = uuid.getnode()
-    if (mac_num >> 40) % 2:
-        # Locally administered fallback; still return formatted bytes if real absent
-        pass
-    return ":".join(f"{(mac_num >> ele) & 0xFF:02X}" for ele in range(40, -1, -8))
 
 
 def _probe_nvidia_smi() -> Optional[Dict[str, Any]]:
@@ -95,7 +88,7 @@ def _probe_windows_static_gpu() -> Dict[str, Any]:
 
                 raw = json.loads(res.stdout)
                 items = raw if isinstance(raw, list) else [raw]
-                # Prefer discrete AMD/NVIDIA over Intel/Microsoft Basic Display
+
                 def score(it: Dict[str, Any]) -> int:
                     nm = str(it.get("Name") or "").lower()
                     if "nvidia" in nm or "geforce" in nm or "rtx" in nm or "gtx" in nm:
@@ -109,9 +102,7 @@ def _probe_windows_static_gpu() -> Dict[str, Any]:
                 items.sort(key=score, reverse=True)
                 best = items[0] if items else {}
                 name = str(best.get("Name") or "").strip()
-                ram_bytes = int(best.get("AdapterRAM") or 0)
-                if ram_bytes < 0:
-                    ram_bytes = 0
+                ram_bytes = max(0, int(best.get("AdapterRAM") or 0))
                 low = name.lower()
                 if "radeon" in low or "amd" in low or "rx " in low:
                     info["gpu_vendor"] = "amd"
@@ -159,12 +150,17 @@ def _detect_device_class(forced_role: str, has_battery: bool, os_name: str, tota
 def get_hardware_telemetry(
     forced_role: str = "auto",
     ups_min_battery_pct: int = 25,
+    perf_mode: str = "balanced",
+    override_slots: Optional[int] = None,
+    override_concurrency: Optional[int] = None,
+    override_heap_mb: Optional[int] = None,
 ) -> Dict[str, Any]:
     vm = psutil.virtual_memory()
     disk = psutil.disk_usage(os.path.abspath(os.sep))
     cpu_pct = psutil.cpu_percent(interval=None)
     cores_logical = psutil.cpu_count(logical=True) or 4
     cores_phys = psutil.cpu_count(logical=False) or max(2, cores_logical // 2)
+    lan_ip, mac_addr = detect_lan_ip_and_mac()
 
     batt = None
     try:
@@ -186,9 +182,13 @@ def get_hardware_telemetry(
     gpu_vram = float(gpu.get("gpu_vram_total_gb") or 0.0)
     gpu_temp = gpu.get("gpu_temp_c")
 
-    # Anti-overheat thresholds tuned for 24/7 stability & laptop acoustics
+    mode = str(perf_mode or os.getenv("PERF_MODE", "balanced")).strip().lower()
+    if mode not in ("work_safe", "balanced", "turbo"):
+        mode = "balanced"
+
+    # Anti-overheat thresholds tuned for quiet 24/7 operation
     max_gpu_temp = int(os.getenv("MAX_GPU_TEMP_C", "72" if device_class == "laptop" else "75"))
-    max_cpu_pct = float(os.getenv("MAX_CPU_PCT", "78" if device_class == "laptop" else "88"))
+    max_cpu_pct = float(os.getenv("MAX_CPU_PCT", "72" if mode == "work_safe" else ("78" if device_class == "laptop" else "92")))
     gpu_hot = gpu_temp is not None and int(gpu_temp) >= max_gpu_temp
     cpu_hot = float(cpu_pct) >= max_cpu_pct
     thermal_throttled = bool(gpu_hot or cpu_hot)
@@ -196,36 +196,29 @@ def get_hardware_telemetry(
     on_ups_battery = bool(has_battery and not power_plugged)
     should_emergency_drain = bool(on_ups_battery and battery_pct <= int(ups_min_battery_pct))
 
-    # Auto-assign optimal TINY / COOL LLM & Capabilities for THIS exact hardware
+    # Small cool LLM routing
     if device_class == "mobile-android":
-        llm_model = "none"
-        llm_backend = "none"
-        can_cuda_train = False
-        can_vector_host = False
+        llm_model, llm_backend, can_cuda_train, can_vector_host = "none", "none", False, False
         capabilities = ["osm_poi", "serp", "practo", "nppes", "contact_enrich"]
     elif device_class == "laptop":
-        # Protect i7-10870H + GTX 1650 Ti 4GB from heating up
         llm_model = os.getenv("OLLAMA_MONITOR_MODEL", "qwen2.5:0.5b")
         llm_backend = "cuda" if gpu_vendor == "nvidia" else "cpu"
-        can_cuda_train = os.getenv("ALLOW_LAPTOP_TRAIN", "0") == "1" and gpu_vendor == "nvidia" and gpu_vram >= 4.0 and power_plugged
+        can_cuda_train = False
         can_vector_host = False
         capabilities = ["gosom", "gmap_direct", "directories", "osm_poi", "serp", "contact_enrich", "llm_lite"]
     elif gpu_vendor == "nvidia" and gpu_vram >= 5.5:
-        # e.g. i7-7700 + RTX 3050 6 GB -> Real CUDA QLoRA 4-bit fine-tuning + fast small Ollama
         llm_model = os.getenv("OLLAMA_MONITOR_MODEL", "qwen2.5:1.5b")
         llm_backend = "cuda"
         can_cuda_train = True
         can_vector_host = True
         capabilities = ["gosom", "gmap_direct", "directories", "osm_poi", "serp", "contact_enrich", "llm_monitor", "cuda_qlora_trainer"]
     elif gpu_vendor == "amd":
-        # e.g. i5-9500 + RX 580 8 GB -> Ollama Vulkan + Multi-Engine Scraping (no CUDA crash!)
         llm_model = os.getenv("OLLAMA_MONITOR_MODEL", "qwen2.5:1.5b")
         llm_backend = "vulkan"
         can_cuda_train = False
         can_vector_host = True
         capabilities = ["gosom", "gmap_direct", "directories", "osm_poi", "serp", "contact_enrich", "llm_vulkan"]
     elif total_ram_gb >= 24.0:
-        # e.g. 18-core Intel + 31.3 GB RAM -> Primary Vector Store + Cool CPU Monitor LLM
         llm_model = os.getenv("OLLAMA_MONITOR_MODEL", "qwen2.5:1.5b")
         llm_backend = "cpu"
         can_cuda_train = False
@@ -238,60 +231,66 @@ def get_hardware_telemetry(
         can_vector_host = False
         capabilities = ["gosom", "gmap_direct", "directories", "osm_poi", "serp", "contact_enrich"]
 
-    # Adaptive Engine Concurrency & Batch Size
+    # Foreground desktop reserve so user can work smoothly on main PC (never 512MB-capped!)
+    reserve_gb = 6.0 if mode == "work_safe" else (4.0 if mode == "balanced" else 2.5)
+    usable_system_ram_gb = max(2.0, total_ram_gb - reserve_gb)
+
     if should_emergency_drain:
         tier = "ups_emergency_drain"
-        engine_concurrency = 1
-        node_heap_mb = 1536
-        batch_flush_size = 5
+        worker_slots, engine_concurrency, node_heap_mb, batch_flush_size = 1, 1, 1536, 5
     elif on_ups_battery:
         tier = "battery_cool_saver"
-        engine_concurrency = 2
-        node_heap_mb = 2048
-        batch_flush_size = 10
+        worker_slots, engine_concurrency, node_heap_mb, batch_flush_size = 1, 2, 2048, 10
     elif thermal_throttled:
         tier = "thermal_cool_guard"
-        engine_concurrency = 2 if device_class == "laptop" else 4
-        node_heap_mb = 3072
-        batch_flush_size = 15
+        worker_slots = 1 if device_class == "laptop" else 2
+        engine_concurrency = 3 if device_class == "laptop" else 5
+        node_heap_mb, batch_flush_size = 3072, 15
     elif device_class == "mobile-android":
         tier = "mobile_lightweight"
-        engine_concurrency = 2
-        node_heap_mb = 512
-        batch_flush_size = 10
-    elif device_class == "laptop":
-        tier = "laptop_cool_balanced"
-        engine_concurrency = 4
-        node_heap_mb = 3584
+        worker_slots, engine_concurrency, node_heap_mb, batch_flush_size = 1, 2, 512, 10
+    elif mode == "work_safe":
+        tier = "work_safe_desktop"
+        worker_slots = 2 if total_ram_gb >= 24.0 else 1
+        engine_concurrency = 6 if total_ram_gb >= 24.0 else 4
+        node_heap_mb = min(8192, max(3072, int(usable_system_ram_gb * 512)))
         batch_flush_size = int(os.getenv("CHECKPOINT_BATCH_SIZE", "25"))
-    elif total_ram_gb >= 24.0 and avail_ram_gb >= 8.0:
-        tier = "server_32gb_ultra"
-        engine_concurrency = min(12, max(8, cores_phys))
-        node_heap_mb = 6144
-        batch_flush_size = int(os.getenv("CHECKPOINT_BATCH_SIZE", "25"))
-    elif total_ram_gb >= 12.0 and avail_ram_gb >= 4.0:
-        tier = "desktop_16gb_cool"
-        engine_concurrency = min(8, max(4, cores_phys))
-        node_heap_mb = 4096
+    elif mode == "turbo":
+        tier = "local_10gb_ultraturbo"
+        worker_slots = 4 if total_ram_gb >= 24.0 else (2 if device_class == "laptop" else 3)
+        engine_concurrency = min(14, max(8, cores_logical)) if device_class != "laptop" else 6
+        node_heap_mb = min(12288, max(4096, int(usable_system_ram_gb * 600)))
         batch_flush_size = int(os.getenv("CHECKPOINT_BATCH_SIZE", "25"))
     else:
-        tier = "compact_safe"
-        engine_concurrency = 3
-        node_heap_mb = 2048
-        batch_flush_size = 15
+        # Balanced: high-speed local system RAM while keeping main PC responsive & cool
+        tier = "local_10gb_ultraturbo" if total_ram_gb >= 24.0 else "local_6gb_ultraturbo"
+        worker_slots = 3 if total_ram_gb >= 24.0 else (1 if device_class == "laptop" else 2)
+        engine_concurrency = min(12, max(6, cores_phys)) if device_class != "laptop" else 4
+        node_heap_mb = min(10240, max(4096, int(usable_system_ram_gb * 512)))
+        batch_flush_size = int(os.getenv("CHECKPOINT_BATCH_SIZE", "25"))
+
+    if override_slots is not None and not should_emergency_drain:
+        worker_slots = max(1, min(6, int(override_slots)))
+    if override_concurrency is not None and not should_emergency_drain:
+        engine_concurrency = max(1, min(16, int(override_concurrency)))
+    if override_heap_mb is not None and not should_emergency_drain:
+        node_heap_mb = max(1536, min(14336, int(override_heap_mb)))
 
     return {
         "hostname": socket.gethostname(),
         "os": f"{platform.system()} {platform.release()}",
-        "mac_addr": _get_mac_address(),
+        "lan_ip": lan_ip,
+        "mac_addr": mac_addr,
         "machine_role": device_class,
         "device_class": device_class,
+        "perf_mode": mode,
         "cpu_cores_logical": cores_logical,
         "cpu_cores_physical": cores_phys,
         "cpu_pct": round(float(cpu_pct), 1),
         "ram_total_gb": total_ram_gb,
         "ram_avail_gb": avail_ram_gb,
         "ram_used_pct": round(float(vm.percent), 1),
+        "ram_reserved_for_work_gb": reserve_gb,
         "disk_free_gb": round(disk.free / (1024 ** 3), 1),
         **gpu,
         "max_gpu_temp_c": max_gpu_temp,
@@ -308,6 +307,7 @@ def get_hardware_telemetry(
         "battery_secs_left": secs_left,
         "should_emergency_drain": should_emergency_drain,
         "tier": tier,
+        "worker_slots": worker_slots,
         "engine_concurrency": engine_concurrency,
         "node_heap_mb": node_heap_mb,
         "batch_flush_size": batch_flush_size,

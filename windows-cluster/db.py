@@ -270,17 +270,21 @@ class ClusterDB:
             return dict(row) if row else None
 
     def get_my_assigned_job(self, node_id: int) -> Optional[Dict[str, Any]]:
+        jobs = self.get_my_assigned_jobs(node_id, limit=1)
+        return jobs[0] if jobs else None
+
+    def get_my_assigned_jobs(self, node_id: int, limit: int = 4) -> List[Dict[str, Any]]:
         with self._lock:
-            row = self._conn.execute(
+            rows = self._conn.execute(
                 """
                 SELECT * FROM scrape_jobs
                 WHERE assigned_node_id = ? AND status = 'running'
-                ORDER BY priority ASC, updated_at ASC
-                LIMIT 1
+                ORDER BY CASE WHEN country = 'IN' THEN 0 ELSE 1 END ASC, priority ASC, updated_at ASC
+                LIMIT ?
                 """,
-                (node_id,),
-            ).fetchone()
-            return dict(row) if row else None
+                (node_id, max(1, int(limit))),
+            ).fetchall()
+            return [dict(r) for r in rows]
 
     def get_running_jobs(self) -> List[Dict[str, Any]]:
         with self._lock:

@@ -2,13 +2,15 @@
 
 /**
  * windows-cluster/engine_bridge.js
- * Zero-modification Node bridge connecting every P2P node to ALL 12 existing engines
- * under ../server/src/engines/* with per-engine telemetry, cooldown support,
- * India-first B2B/practitioner coverage, and contact enrichment.
+ * Zero-Sandbox Full System-RAM Parallel Bridge connecting every cluster worker to ALL 12
+ * existing engines under ../server/src/engines/* at maximum local throughput.
  */
 
 const fs = require('fs');
 const path = require('path');
+
+process.env.LOCAL_TURBO_RAM = '1';
+process.env.ENFORCE_LOCAL_QUOTA = '0';
 
 function readJobInput() {
   const b64Arg = process.argv.find((a) => a.startsWith('--job-b64='));
@@ -27,12 +29,25 @@ async function main() {
   const input = readJobInput();
   const job = input.job || {};
   const ckpt = input.checkpoint || {};
-  const concurrency = Math.max(1, Math.min(12, Number(input.concurrency || 6)));
+  const concurrency = Math.max(2, Math.min(16, Number(input.concurrency || 10)));
+  const heapMb = Math.max(2048, Number(input.heapMb || 8192));
   const disabledSet = new Set((input.disabledEngines || []).map((e) => String(e).toLowerCase()));
+  const doneSet = new Set((ckpt.done_engines || []).map((e) => String(e).toLowerCase()));
   const deviceClass = String(input.deviceClass || 'desktop-pc').toLowerCase();
   const isMobile = deviceClass === 'mobile-android';
 
   const serverRoot = path.resolve(__dirname, '../server/src');
+  const { applyResourceProfile } = require(path.join(serverRoot, 'services/concurrency'));
+  const is10Gb = heapMb >= 8192;
+  applyResourceProfile({
+    totalGb: String(Math.max(6, Math.round(heapMb / 1024))),
+    tier: is10Gb ? 'local_10gb_ultraturbo' : 'local_6gb_ultraturbo',
+    zoneConcurrency: concurrency,
+    gosomConcurrency: Math.min(14, concurrency),
+    gmapDirectConcurrency: concurrency,
+    directoryConcurrency: concurrency
+  });
+
   const { runGosomZoneBatch, isGosomAvailable } = require(path.join(serverRoot, 'engines/gosom'));
   const { scrapeDirectGoogleMapsBatch } = require(path.join(serverRoot, 'engines/gmapDirect'));
   const { scrapeSovereignSingleZone } = require(path.join(serverRoot, 'engines/directories'));
@@ -55,7 +70,7 @@ async function main() {
   } catch (_) {
     subcategories = [];
   }
-  const queries = Array.from(new Set([category, ...subcategories].filter(Boolean))).slice(0, 6);
+  const queries = Array.from(new Set([category, ...subcategories].filter(Boolean))).slice(0, 8);
   const specificity = classifyQuery(category || 'businesses', country);
 
   const zObj = {
@@ -91,14 +106,14 @@ async function main() {
     if (seen.has(k)) return;
     seen.add(k);
     if (counterObj) counterObj.count += 1;
-    if (candidate.website && !candidate.email && pendingEnrich.length < 15) {
+    if (candidate.website && !candidate.email && pendingEnrich.length < 30) {
       pendingEnrich.push(candidate);
     }
     emit({ type: 'lead', lead: candidate });
   };
 
-  async function runEngineStage(stageIdx, engineId, fn) {
-    if (controller.signal.aborted) return;
+  async function runEngineParallel(engineId, fn) {
+    if (controller.signal.aborted || doneSet.has(engineId)) return;
     if (disabledSet.has(engineId)) {
       emit({ type: 'engine_status', engine: engineId, country, status: 'cooldown', leads: 0, ms: 0 });
       return;
@@ -106,11 +121,11 @@ async function main() {
     const t0 = Date.now();
     const counter = { count: 0 };
     emit({ type: 'engine_status', engine: engineId, country, status: 'running', leads: 0, ms: 0 });
-    emit({ type: 'checkpoint', checkpoint: { stage_idx: stageIdx, stage: engineId, zone: zoneName } });
     try {
       const outcome = await fn(counter);
       const ms = Date.now() - t0;
       const explicitStatus = outcome?.status || (counter.count > 0 ? 'ok' : 'empty');
+      doneSet.add(engineId);
       emit({
         type: 'engine_status',
         engine: engineId,
@@ -120,6 +135,7 @@ async function main() {
         ms,
         error: outcome?.error || ''
       });
+      emit({ type: 'checkpoint', checkpoint: { done_engines: Array.from(doneSet), zone: zoneName } });
     } catch (err) {
       const ms = Date.now() - t0;
       const msg = String(err?.message || err || 'error');
@@ -136,47 +152,39 @@ async function main() {
     }
   }
 
-  const startStage = Number(ckpt.stage_idx || 0);
   const locStr = zoneName === baseCity ? baseCity : `${zoneName}, ${baseCity}`;
+  const dirEngineName = country === 'IN' ? 'justdial_sulekha_osm' : (country === 'US' || country === 'CA' ? 'yellowpages_osm' : 'intl_dirs_osm');
+  const regName = country === 'IN' ? 'practo_registry' : (country === 'US' ? 'nppes_registry' : 'intl_registry');
 
-  // Stage 0: Gosom Native Go Engine (desktop/laptop only, skips cleanly on Android/mobile)
-  if (startStage <= 0) {
-    await runEngineStage(0, 'gosom', async (counter) => {
+  // Wave A: Fire ALL primary country scrapers simultaneously using full System RAM semaphores
+  const waveATasks = [
+    runEngineParallel('gosom', async (counter) => {
       if (isMobile || !isGosomAvailable()) return { status: 'skipped', error: isMobile ? 'mobile_skip' : 'gosom_bin_missing' };
       const rows = await runGosomZoneBatch({
-        queries: queries.slice(0, 3),
+        queries: queries.slice(0, 4),
         zone: zObj,
         baseCity,
         countryCode: country,
-        concurrency: Math.min(6, concurrency),
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(35000)])
+        concurrency: Math.min(10, concurrency),
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(40000)])
       });
       for (const r of rows || []) emitLead(r, 'gosom', counter);
       return null;
-    });
-  }
-
-  // Stage 1: Direct Google Maps RPC (:5003 TLS Sidecar)
-  if (startStage <= 1) {
-    await runEngineStage(1, 'gmap_direct', async (counter) => {
+    }),
+    runEngineParallel('gmap_direct', async (counter) => {
       await scrapeDirectGoogleMapsBatch({
-        queries: queries.slice(0, 3),
+        queries: queries.slice(0, 4),
         zone: zObj,
         baseCity,
         countryCode: country,
-        maxPages: 3,
+        maxPages: 4,
         secondaryMaxPages: 2,
         concurrency,
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(40000)]),
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(45000)]),
         onLead: (r) => emitLead(r, 'gmap_direct', counter)
       });
-    });
-  }
-
-  // Stage 2: Country Directories (IN: JustDial + Sulekha, US/CA: YellowPages, GB/AU/AE: Intl TLS + OSM POI)
-  if (startStage <= 2) {
-    const dirEngineName = country === 'IN' ? 'justdial_sulekha_osm' : (country === 'US' || country === 'CA' ? 'yellowpages_osm' : 'intl_dirs_osm');
-    await runEngineStage(2, dirEngineName, async (counter) => {
+    }),
+    runEngineParallel(dirEngineName, async (counter) => {
       await scrapeSovereignSingleZone({
         country,
         category: queries[0] || category,
@@ -187,78 +195,76 @@ async function main() {
         zoneIndex: Number(ckpt.zone_idx || 0),
         intentType: specificity?.intentType || 'service',
         subcategories: queries,
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(40000)]),
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(45000)]),
         onLead: (r) => emitLead(r, dirEngineName, counter)
       });
-    });
-  }
-
-  // Stage 3: IndiaMART B2B Directory (India only)
-  if (startStage <= 3 && country === 'IN') {
-    await runEngineStage(3, 'indiamart', async (counter) => {
-      await scrapeIndiaMartDirectory({
-        category: queries[0] || category,
-        subcategories: queries,
-        city: baseCity,
-        district: job.district || '',
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]),
-        onLead: (r) => emitLead(r, 'indiamart', counter)
-      });
-    });
-  }
-
-  // Stage 4: Licensed Practitioner & Investor Registries (Practo IN, NPPES US, Doctify/Okadoc/HotDoc Intl)
-  if (startStage <= 4) {
-    const regName = country === 'IN' ? 'practo_registry' : (country === 'US' ? 'nppes_registry' : 'intl_registry');
-    await runEngineStage(4, regName, async (counter) => {
+    }),
+    runEngineParallel(regName, async (counter) => {
       await scrapeSovereignRegistries({
         category: queries[0] || category,
         city: baseCity,
         countryCode: country,
-        maxResults: 25,
+        maxResults: 30,
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(25000)]),
         onLead: (r) => emitLead(r, regName, counter)
       });
-    });
-  }
-
-  // Stage 5: Deep Web SERP + Social Dorks (All Countries)
-  if (startStage <= 5) {
-    await runEngineStage(5, 'serp_social', async (counter) => {
+    }),
+    runEngineParallel('serp_social', async (counter) => {
       await Promise.allSettled([
         scrapeDeepWebSerp({
           category: queries[0] || category,
           city: locStr,
           country,
-          maxPages: 2,
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]),
+          maxPages: 3,
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(35000)]),
           onLead: (r) => emitLead(r, 'deep_serp', counter)
         }),
         scrapeSocialDorks({
           category: queries[0] || category,
           location: locStr,
           countryCode: country,
-          maxPages: 1,
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]),
+          maxPages: 2,
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(35000)]),
           onLead: (r) => emitLead(r, 'social_dork', counter)
         })
       ]);
-    });
+    })
+  ];
+
+  if (country === 'IN') {
+    waveATasks.push(
+      runEngineParallel('indiamart', async (counter) => {
+        await scrapeIndiaMartDirectory({
+          category: queries[0] || category,
+          subcategories: queries,
+          city: baseCity,
+          district: job.district || '',
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]),
+          onLead: (r) => emitLead(r, 'indiamart', counter)
+        });
+      })
+    );
   }
 
-  // Stage 6: Website Contact Extractor (Emails + WhatsApp + Socials on found websites)
-  if (startStage <= 6 && pendingEnrich.length > 0 && !controller.signal.aborted) {
-    await runEngineStage(6, 'contact_enrich', async (counter) => {
-      await Promise.allSettled(
-        pendingEnrich.map(async (lead) => {
-          if (controller.signal.aborted) return;
-          const changed = await extractDeepBusinessContacts(lead, country, { emailOnly: false });
-          if (changed) {
-            counter.count += 1;
-            emit({ type: 'lead', lead: { ...lead, source_engine: `${lead.source_engine || 'bridge'}+contact` } });
-          }
-        })
-      );
+  await Promise.allSettled(waveATasks);
+
+  // Wave B: Deep Contact Extraction in fast parallel chunks
+  if (pendingEnrich.length > 0 && !controller.signal.aborted) {
+    await runEngineParallel('contact_enrich', async (counter) => {
+      const chunkSize = Math.min(8, concurrency);
+      for (let i = 0; i < pendingEnrich.length; i += chunkSize) {
+        if (controller.signal.aborted) break;
+        const slice = pendingEnrich.slice(i, i + chunkSize);
+        await Promise.allSettled(
+          slice.map(async (lead) => {
+            const changed = await extractDeepBusinessContacts(lead, country, { emailOnly: false });
+            if (changed) {
+              counter.count += 1;
+              emit({ type: 'lead', lead: { ...lead, source_engine: `${lead.source_engine || 'bridge'}+contact` } });
+            }
+          })
+        );
+      }
     });
   }
 
@@ -266,7 +272,7 @@ async function main() {
     type: 'done',
     aborted: controller.signal.aborted,
     checkpoint: {
-      stage_idx: controller.signal.aborted ? startStage : 7,
+      done_engines: Array.from(doneSet),
       stage: controller.signal.aborted ? 'interrupted' : 'completed',
       zone: zoneName
     }

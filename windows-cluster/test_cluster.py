@@ -23,6 +23,7 @@ from pathlib import Path
 import httpx
 
 from db import ClusterDB
+from discovery import WifiAutoDiscovery, detect_lan_ip_and_mac
 from hardware import get_hardware_telemetry
 from seed_jobs import seed_cluster_jobs
 
@@ -98,7 +99,17 @@ def test_wal_india_first_and_hardware(tmp: Path) -> None:
     hw_laptop = get_hardware_telemetry(forced_role="laptop")
     assert hw_laptop["device_class"] == "laptop" and hw_laptop["llm_model"] == "qwen2.5:0.5b"
     assert hw_laptop["engine_concurrency"] <= 4, "Laptop concurrency must remain cool-capped"
-    print(f"[PASS] SQLite WAL, India-first dispatch priority, and Laptop cool guard verified (model={hw_laptop['llm_model']}, conc={hw_laptop['engine_concurrency']})")
+
+    hw_turbo = get_hardware_telemetry(forced_role="desktop-server", perf_mode="turbo")
+    assert hw_turbo["worker_slots"] >= 3 and hw_turbo["node_heap_mb"] >= 6144, f"Expected unbottlenecked desktop RAM, got {hw_turbo}"
+
+    ip, mac = detect_lan_ip_and_mac()
+    disc = WifiAutoDiscovery(1, f"http://{ip}:8000", "test-cluster-secret", lambda _p: None)
+    pkt = disc.build_beacon(hw_turbo)
+    disc_peer = WifiAutoDiscovery(2, "http://127.0.0.1:8001", "test-cluster-secret", lambda _p: None)
+    parsed = disc_peer.parse_and_verify(pkt)
+    assert parsed and parsed["mac_addr"] == mac and parsed["node_id"] == 1
+    print(f"[PASS] SQLite WAL, India-first priority, Wi-Fi HMAC auto-MAC ({mac}), & Full System-RAM ({hw_turbo['node_heap_mb']}MB, slots={hw_turbo['worker_slots']}) verified")
 
 
 def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
@@ -114,6 +125,27 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
 
         for nid, port in ports.items():
             wait_http(f"http://127.0.0.1:{port}/api/health")
+
+        # Verify 3D Globe asset, Android PWA manifest, 1-line installer, and Live System-RAM Tune slider API
+        assert httpx.get(f"http://127.0.0.1:{ports[1]}/static/globe.js", timeout=3.0).status_code == 200
+        assert httpx.get(f"http://127.0.0.1:{ports[1]}/manifest.json", timeout=3.0).status_code == 200
+        sh_resp = httpx.get(f"http://127.0.0.1:{ports[1]}/android/install.sh", timeout=3.0)
+        assert sh_resp.status_code == 200 and "mobile_worker.py" in sh_resp.text
+        tune_resp = httpx.post(
+            f"http://127.0.0.1:{ports[1]}/api/cluster/tune",
+            json={"perf_mode": "turbo", "worker_slots": 3, "engine_concurrency": 12, "node_heap_mb": 8192, "propagate": True},
+            timeout=5.0,
+        ).json()
+        assert tune_resp["ok"] and tune_resp["hardware"]["worker_slots"] == 3 and tune_resp["hardware"]["node_heap_mb"] == 8192
+        print("[PASS] 3D Globe, Android PWA + 1-line Termux installer, and Live Turbo RAM Tuner propagated cleanly")
+
+        # Wait for all 4 core nodes to register before dynamic 5th device joins
+        deadline_4 = time.time() + 10.0
+        while time.time() < deadline_4:
+            st0 = httpx.get(f"http://127.0.0.1:{ports[1]}/api/cluster/status", timeout=2.0).json()
+            if sum(1 for n in st0["nodes"] if n["online"]) == 4:
+                break
+            time.sleep(0.25)
 
         # Test dynamic join of an extra Mobile Android Worker (#5) via /api/p2p/join
         join_r = httpx.post(
