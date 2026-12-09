@@ -806,9 +806,127 @@ class ClusterDB:
             cleaned["address"],
             str(cleaned.get("source_engine") or cleaned.get("source") or "bridge")[:64],
             int(cleaned.get("node_id") or node_id),
+            float(cleaned.get("quality_score") or 0.0),
             json.dumps(cleaned, ensure_ascii=False),
             float(cleaned.get("updated_at") or ts),
         )
+
+    def _find_existing_lead_locked(
+        self,
+        lead_id: str,
+        country: str,
+        place_id: str,
+        phone_norm: str,
+        name: str,
+        zone: str,
+    ) -> Optional[sqlite3.Row]:
+        row = self._conn.execute("SELECT * FROM leads WHERE id = ? LIMIT 1", (lead_id,)).fetchone()
+        if row:
+            return row
+        if place_id:
+            row = self._conn.execute(
+                "SELECT * FROM leads WHERE country = ? AND place_id = ? LIMIT 1",
+                (country, place_id),
+            ).fetchone()
+            if row:
+                return row
+        if phone_norm and len(phone_norm) >= 8:
+            row = self._conn.execute(
+                "SELECT * FROM leads WHERE country = ? AND phone_normalized = ? LIMIT 1",
+                (country, phone_norm),
+            ).fetchone()
+            if row:
+                return row
+        if name and zone:
+            row = self._conn.execute(
+                "SELECT * FROM leads WHERE country = ? AND LOWER(zone) = LOWER(?) AND LOWER(name) = LOWER(?) LIMIT 1",
+                (country, zone, name),
+            ).fetchone()
+            if row:
+                return row
+        return None
+
+    def _upsert_golden_lead_locked(self, row_tuple: Tuple) -> Tuple[bool, Optional[Dict[str, Any]]]:
+        """
+        Strong 3-Key Golden-Merge Deduplication:
+        Matches by place_id -> normalized phone -> name+zone. Never duplicates leads;
+        merges newly discovered email, website, socials, GPS, pincode & true OOB zone cleanly.
+        """
+        (
+            lead_id, job_id, country, state, zone, category, place_id, name,
+            phone, phone_norm, email, website, address, source_engine,
+            node_id, qscore, raw_json_str, ts,
+        ) = row_tuple
+        existing = self._find_existing_lead_locked(lead_id, country, place_id, phone_norm, name, zone)
+        if not existing:
+            self._conn.execute(
+                """
+                INSERT INTO leads (
+                    id, job_id, country, state, zone, category, place_id, name,
+                    phone, phone_normalized, email, website, address, source_engine,
+                    node_id, quality_score, raw_json, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                row_tuple,
+            )
+            return True, {
+                "id": lead_id, "job_id": job_id, "country": country, "state": state, "zone": zone,
+                "category": category, "place_id": place_id, "name": name, "phone": phone,
+                "phone_normalized": phone_norm, "email": email, "website": website, "address": address,
+                "source_engine": source_engine, "node_id": node_id, "quality_score": qscore,
+                "raw_json": raw_json_str, "updated_at": ts,
+            }
+
+        try:
+            old_rj = json.loads(existing["raw_json"] or "{}")
+        except Exception:
+            old_rj = {}
+        try:
+            new_rj = json.loads(raw_json_str or "{}")
+        except Exception:
+            new_rj = {}
+
+        merged_rj = {**old_rj}
+        for k, v in new_rj.items():
+            if v not in (None, "", [], {}):
+                if k in ("emails", "phones", "sources"):
+                    prev = merged_rj.get(k) if isinstance(merged_rj.get(k), list) else []
+                    merged_rj[k] = list(dict.fromkeys([*prev, *(v if isinstance(v, list) else [v])]))[:12]
+                elif not merged_rj.get(k):
+                    merged_rj[k] = v
+
+        old_srcs = [s for s in ([existing["source_engine"]] + (old_rj.get("sources") or [])) if s]
+        new_srcs = [s for s in ([source_engine] + (new_rj.get("sources") or [])) if s]
+        all_srcs = list(dict.fromkeys([*old_srcs, *new_srcs]))[:8]
+        merged_rj["sources"] = all_srcs
+        merged_rj["sourceCount"] = len(all_srcs)
+
+        best_phone = existing["phone"] or phone
+        best_pnorm = existing["phone_normalized"] or phone_norm
+        best_email = existing["email"] or email
+        best_web = existing["website"] or website
+        best_addr = address if len(address or "") > len(existing["address"] or "") else existing["address"]
+        best_pid = existing["place_id"] or place_id
+        best_state = state if new_rj.get("routed_to_true_zone") else (existing["state"] or state)
+        best_zone = zone if new_rj.get("routed_to_true_zone") else (existing["zone"] or zone)
+        best_q = round(max(float(existing["quality_score"] or 0.0), float(qscore or 0.0)), 1)
+        merged_rj["quality_score"] = best_q
+
+        self._conn.execute(
+            """
+            UPDATE leads
+            SET state = ?, zone = ?, place_id = ?, phone = ?, phone_normalized = ?,
+                email = ?, website = ?, address = ?, quality_score = ?, raw_json = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                best_state, best_zone, best_pid, best_phone[:64], best_pnorm,
+                best_email[:180], best_web[:300], best_addr, best_q,
+                json.dumps(merged_rj, ensure_ascii=False), max(float(existing["updated_at"] or 0.0), float(ts)),
+                existing["id"],
+            ),
+        )
+        return False, None
 
     def flush_batch_and_checkpoint(
         self,
@@ -835,38 +953,9 @@ class ClusterDB:
             inserted_rows: List[Dict[str, Any]] = []
             if prepared:
                 for row in prepared:
-                    cur = self._conn.execute(
-                        """
-                        INSERT OR IGNORE INTO leads (
-                            id, job_id, country, state, zone, category, place_id, name,
-                            phone, phone_normalized, email, website, address, source_engine,
-                            node_id, raw_json, updated_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        row,
-                    )
-                    if cur.rowcount > 0:
-                        inserted_rows.append(
-                            {
-                                "id": row[0],
-                                "job_id": row[1],
-                                "country": row[2],
-                                "state": row[3],
-                                "zone": row[4],
-                                "category": row[5],
-                                "place_id": row[6],
-                                "name": row[7],
-                                "phone": row[8],
-                                "phone_normalized": row[9],
-                                "email": row[10],
-                                "website": row[11],
-                                "address": row[12],
-                                "source_engine": row[13],
-                                "node_id": row[14],
-                                "raw_json": row[15],
-                                "updated_at": row[16],
-                            }
-                        )
+                    created, rec = self._upsert_golden_lead_locked(row)
+                    if created and rec:
+                        inserted_rows.append(rec)
 
             next_leads_found = int(job["leads_found"]) + len(inserted_rows)
             next_status = mark_status or job["status"]
@@ -890,16 +979,19 @@ class ClusterDB:
             return len(inserted_rows), self.get_job(job_id), inserted_rows
 
     def merge_sync_deltas(self, jobs_delta: List[Dict[str, Any]], leads_delta: List[Dict[str, Any]]) -> Tuple[int, int]:
-        """Idempotent merge of peer jobs and leads during P2P push or startup catch-up."""
+        """Idempotent Golden-Merge of peer jobs and leads during P2P push or startup catch-up."""
         merged_jobs = 0
         merged_leads = 0
         with self._lock:
+            floor_ts = float(self.get_meta("sync_floor_ts", "0") or 0.0)
             for j in jobs_delta or []:
                 jid = str(j.get("id") or "")
                 if not jid:
                     continue
-                local = self.get_job(jid)
                 remote_ts = float(j.get("updated_at") or 0.0)
+                if floor_ts > 0.0 and remote_ts < floor_ts:
+                    continue
+                local = self.get_job(jid)
                 if not local:
                     self._conn.execute(
                         """
@@ -974,41 +1066,40 @@ class ClusterDB:
             for l in leads_delta or []:
                 if not l or not l.get("name"):
                     continue
-                cur = self._conn.execute(
-                    """
-                    INSERT OR IGNORE INTO leads (
-                        id, job_id, country, state, zone, category, place_id, name,
-                        phone, phone_normalized, email, website, address, source_engine,
-                        node_id, raw_json, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        str(l.get("id") or make_lead_id(
-                            str(l.get("country") or "IN"),
-                            str(l.get("place_id") or ""),
-                            str(l.get("phone_normalized") or ""),
-                            str(l.get("name") or ""),
-                            str(l.get("zone") or ""),
-                        )),
-                        str(l.get("job_id") or ""),
-                        str(l.get("country") or "IN").upper(),
-                        str(l.get("state") or ""),
-                        str(l.get("zone") or ""),
-                        str(l.get("category") or ""),
+                l_ts = float(l.get("updated_at") or now_epoch())
+                if floor_ts > 0.0 and l_ts < floor_ts:
+                    continue
+                q_val = float(l.get("quality_score") or 0.0)
+                if 0.0 < q_val <= 1.0:
+                    q_val = round(q_val * 100.0, 1)
+                row_t = (
+                    str(l.get("id") or make_lead_id(
+                        str(l.get("country") or "IN"),
                         str(l.get("place_id") or ""),
+                        str(l.get("phone_normalized") or ""),
                         str(l.get("name") or ""),
-                        str(l.get("phone") or ""),
-                        str(l.get("phone_normalized") or normalize_phone(l.get("phone") or "")),
-                        str(l.get("email") or ""),
-                        str(l.get("website") or ""),
-                        str(l.get("address") or ""),
-                        str(l.get("source_engine") or ""),
-                        int(l.get("node_id") or 0),
-                        str(l.get("raw_json") or "{}"),
-                        float(l.get("updated_at") or now_epoch()),
-                    ),
+                        str(l.get("zone") or ""),
+                    )),
+                    str(l.get("job_id") or ""),
+                    str(l.get("country") or "IN").upper(),
+                    str(l.get("state") or ""),
+                    str(l.get("zone") or ""),
+                    str(l.get("category") or ""),
+                    str(l.get("place_id") or ""),
+                    str(l.get("name") or ""),
+                    str(l.get("phone") or ""),
+                    str(l.get("phone_normalized") or normalize_phone(l.get("phone") or "")),
+                    str(l.get("email") or ""),
+                    str(l.get("website") or ""),
+                    str(l.get("address") or ""),
+                    str(l.get("source_engine") or ""),
+                    int(l.get("node_id") or 0),
+                    q_val,
+                    str(l.get("raw_json") or "{}"),
+                    l_ts,
                 )
-                if cur.rowcount > 0:
+                created, _rec = self._upsert_golden_lead_locked(row_t)
+                if created:
                     merged_leads += 1
             self._conn.commit()
             return merged_jobs, merged_leads
@@ -1114,10 +1205,18 @@ class ClusterDB:
         state: str = "",
         category: str = "",
         min_quality: float = 0.0,
+        verified_only: bool = False,
     ) -> str:
         buf = io.StringIO()
         writer = csv.writer(buf)
-        writer.writerow(["Name", "Country", "State", "Zone", "Category", "Phone", "Email", "Website", "Address", "PlaceId", "Source", "QualityScore", "NodeId"])
+        writer.writerow([
+            "Business Name", "Business Intent", "Subcategory", "Category",
+            "Primary Mobile", "Mobile Verified", "WhatsApp Link", "Secondary / STD Phone",
+            "Email", "All Emails", "Website", "Instagram", "Facebook", "LinkedIn", "YouTube",
+            "Zone / Ward", "District / Area", "Address", "State", "Pincode", "Country",
+            "Lat", "Lng", "Rating", "Reviews", "Genuineness Score", "Verified Genuine",
+            "Zone Match", "Google Maps Link", "Scrape Source",
+        ])
         clauses: List[str] = []
         params: List[Any] = []
         if country:
@@ -1130,17 +1229,150 @@ class ClusterDB:
             clauses.append("LOWER(category) LIKE LOWER(?)")
             params.append(f"%{category.strip()}%")
         if float(min_quality or 0.0) > 0:
-            clauses.append("(quality_score >= ? OR (phone != '' AND email != ''))")
+            clauses.append("(quality_score >= ? OR (phone != '' AND (email != '' OR website != '')))")
             params.append(float(min_quality))
         where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
         with self._lock:
             rows = self._conn.execute(
-                f"SELECT name,country,state,zone,category,phone,email,website,address,place_id,source_engine,quality_score,node_id FROM leads {where_sql} ORDER BY updated_at DESC LIMIT 100000",
+                f"SELECT name,country,state,zone,category,phone,email,website,address,place_id,source_engine,quality_score,raw_json FROM leads {where_sql} ORDER BY updated_at DESC LIMIT 100000",
                 tuple(params),
             ).fetchall()
             for r in rows:
-                writer.writerow(tuple(r))
+                try:
+                    rj = json.loads(r["raw_json"] or "{}")
+                except Exception:
+                    rj = {}
+                is_gen = rj.get("is_genuine")
+                if verified_only and is_gen is False:
+                    continue
+                q_val = float(r["quality_score"] or 0.0)
+                if 0.0 < q_val <= 1.0:
+                    q_val = round(q_val * 100.0, 1)
+                phones_list = rj.get("phones") or []
+                std_phone = rj.get("landlinePhone") or (", ".join(str(x) for x in phones_list if x and str(x) != r["phone"]))
+                all_emails = "; ".join(str(x) for x in (rj.get("emails") or ([r["email"]] if r["email"] else [])) if x)
+                maps_url = rj.get("googleMapsUrl") or rj.get("mapsLink") or (f"https://www.google.com/maps/place/?q=place_id:{r['place_id']}" if r["place_id"] else "")
+                writer.writerow([
+                    r["name"],
+                    rj.get("business_intent") or "",
+                    rj.get("matchedSubcategory") or rj.get("subcategory") or r["category"],
+                    r["category"],
+                    r["phone"],
+                    "Yes" if r["phone"] else "No",
+                    rj.get("whatsappLink") or "",
+                    std_phone,
+                    r["email"],
+                    all_emails,
+                    r["website"],
+                    rj.get("instagram") or "",
+                    rj.get("facebook") or "",
+                    rj.get("linkedin") or "",
+                    rj.get("youtube") or "",
+                    r["zone"],
+                    rj.get("district") or rj.get("city") or r["zone"],
+                    r["address"],
+                    r["state"],
+                    rj.get("pincode") or rj.get("postalCode") or "",
+                    r["country"],
+                    rj.get("lat") or "",
+                    rj.get("lng") or "",
+                    rj.get("rating") or "",
+                    rj.get("reviewsCount") or "",
+                    q_val,
+                    "Yes" if (is_gen is not False and (r["phone"] or r["website"] or r["email"])) else "Quarantined",
+                    "Yes" if rj.get("zone_match_verified", True) else "No",
+                    maps_url,
+                    r["source_engine"],
+                ])
         return buf.getvalue()
+
+    def reprioritize_pending_jobs_by_tier(self) -> Dict[str, int]:
+        """
+        Reorders ALL pending jobs strictly into Tier 1 Events -> Tier 2 Hospitals -> Tier 3 High-Value -> Tier 4 Wildcards
+        and removes German/French duplicate categories queued against IN/US/GB/AU/AE runs.
+        """
+        from google_categories import classify_category_tier, is_foreign_specialist_noise
+        tier_counts = {1: 0, 2: 0, 3: 0, 4: 0}
+        removed_foreign = 0
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, country, category, priority FROM scrape_jobs WHERE status = 'pending'"
+            ).fetchall()
+            for r in rows:
+                if is_foreign_specialist_noise(r["category"], r["country"]):
+                    self._conn.execute("DELETE FROM scrape_jobs WHERE id = ? AND status = 'pending'", (r["id"],))
+                    removed_foreign += 1
+                    continue
+                tier = classify_category_tier(r["category"])
+                tier_counts[tier] += 1
+                sub_pri = int(r["priority"] or 1) % 10_000_000
+                new_pri = ((tier - 1) * 10_000_000) + sub_pri
+                if int(r["priority"] or 0) != new_pri:
+                    self._conn.execute("UPDATE scrape_jobs SET priority = ? WHERE id = ?", (new_pri, r["id"]))
+            self._conn.commit()
+        return {"updated": sum(tier_counts.values()), "removed_foreign_pending": removed_foreign, **{f"tier_{k}": v for k, v in tier_counts.items()}}
+
+    def reclean_and_verify_all_leads(self) -> Dict[str, Any]:
+        """Fixes 0-1 vs 0-100 quality scores, repairs zones, and tags genuineness/geofence flags on all live leads."""
+        total = genuine = quarantined = zone_fixed = 0
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, country, state, zone, category, name, phone, email, website, address, source_engine, raw_json FROM leads"
+            ).fetchall()
+            for r in rows:
+                total += 1
+                try:
+                    rj = json.loads(r["raw_json"] or "{}")
+                except Exception:
+                    rj = {}
+                payload = {
+                    **rj,
+                    "country": r["country"],
+                    "state": r["state"],
+                    "zone": r["zone"],
+                    "category": r["category"],
+                    "name": r["name"],
+                    "phone": r["phone"],
+                    "email": r["email"],
+                    "website": r["website"],
+                    "address": r["address"],
+                    "source_engine": r["source_engine"],
+                }
+                cleaned = clean_lead_record(
+                    payload,
+                    default_country=r["country"] or "IN",
+                    default_state=r["state"] or "",
+                    default_zone=r["zone"] or "",
+                    default_category=r["category"] or "",
+                )
+                if cleaned["zone"] != r["zone"]:
+                    zone_fixed += 1
+                if cleaned.get("is_genuine"):
+                    genuine += 1
+                else:
+                    quarantined += 1
+                cleaned.pop("raw_json", None)
+                self._conn.execute(
+                    """
+                    UPDATE leads
+                    SET state = ?, zone = ?, phone = ?, phone_normalized = ?, email = ?, website = ?,
+                        quality_score = ?, raw_json = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        cleaned["state"],
+                        cleaned["zone"],
+                        cleaned["phone"][:64],
+                        cleaned["phone_normalized"],
+                        cleaned["email"][:180],
+                        cleaned["website"][:300],
+                        float(cleaned["quality_score"]),
+                        json.dumps(cleaned, ensure_ascii=False),
+                        r["id"],
+                    ),
+                )
+            self._conn.commit()
+        return {"ok": True, "total_rescored": total, "verified_genuine": genuine, "quarantined_stubs": quarantined, "zones_repaired": zone_fixed}
 
     def reset_fresh_workspace(self) -> Dict[str, int]:
         """Wipes stale jobs, mixed leads, and engine counters while preserving AI brain, taxonomies & geo universe."""
@@ -1152,6 +1384,7 @@ class ClusterDB:
             self._conn.execute(
                 "UPDATE state_campaigns SET status = 'pending', total_jobs = 0, completed_jobs = 0, leads_extracted = 0, completeness_pct = 0.0"
             )
+            self.set_meta("sync_floor_ts", str(now_epoch() + 1.0))
             self._conn.commit()
             try:
                 self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
@@ -1184,10 +1417,11 @@ class ClusterDB:
                 f"""
                 SELECT name, country, state, zone, category, phone, email, website,
                        address, place_id, source_engine,
-                       CASE WHEN quality_score > 0 THEN quality_score
+                       CASE WHEN quality_score > 1.0 THEN quality_score
+                            WHEN quality_score > 0.0 THEN ROUND(quality_score * 100.0, 1)
                             ELSE (CASE WHEN phone != '' THEN 45 ELSE 10 END + CASE WHEN email != '' THEN 25 ELSE 0 END + CASE WHEN website != '' THEN 15 ELSE 0 END + CASE WHEN address != '' THEN 10 ELSE 0 END)
                        END AS quality_score,
-                       node_id, updated_at
+                       node_id, raw_json, updated_at
                 FROM leads {where_sql}
                 ORDER BY updated_at DESC LIMIT ?
                 """,

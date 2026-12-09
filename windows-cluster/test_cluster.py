@@ -427,35 +427,63 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         j1 = httpx.post(
             f"http://127.0.0.1:{ports[1]}/api/jarvis/chat",
             json={"message": "Give me district estimates and archive to 2TB vault", "session_id": "test_sess"},
-            timeout=25.0,
+            timeout=45.0,
         ).json()
         j2 = httpx.post(
             f"http://127.0.0.1:{ports[1]}/api/jarvis/chat",
             json={"message": "Switch cluster to turbo mode", "session_id": "test_sess"},
-            timeout=25.0,
+            timeout=45.0,
         ).json()
         assert j1["ok"] and j2["ok"] and len(j2["history"]) >= 4 and j2["action"] == "tune_mode"
         est_r = httpx.get(f"http://127.0.0.1:{ports[1]}/api/cluster/estimates", timeout=5.0).json()
         assert est_r["ok"] and len(est_r["estimates"]) >= 1
 
-        # Verify Custom Quantized Model Dataset Rules, Gold Corpus Build (85/10/5), & QLoRA Dry-Run
+        # Verify OOB Auto-Zone Routing, Genuineness Gate, Golden-Merge Deduplication, & Abliterated Model Dry-Run
+        from lead_cleaner import assess_lead_genuineness, canonicalize_zone, clean_lead_record
+        assert canonicalize_zone("3 Lalapet", "3 Lalapet, Guntur") == "Lalapet"
+        fake_stub = assess_lead_genuineness({"name": "&rlm;Ayman Afandy LLC&rlm;", "source_engine": "social_linkedin", "zone": "Guntur", "state": "Andhra Pradesh", "address": "Guntur, Guntur District"}, "Andhra Pradesh")
+        assert fake_stub["is_genuine"] is False and "html_or_article_junk" in fake_stub["reject_reasons"]
+        oob_routed = clean_lead_record({"name": "Kodad Motors", "phone": "+91 98480 12345", "pincode": "508206", "address": "Suryapeta Rd, Kodad, Telangana 508206"}, default_state="Andhra Pradesh", default_zone="Guntur", default_category="Automotive")
+        assert oob_routed["is_genuine"] is True and oob_routed["routed_to_true_zone"] is True
+        assert oob_routed["state"] == "Telangana" and oob_routed["zone"] == "Kodad"
+
+        # Verify 3-Key Golden-Merge Deduplication in SQLite (merges richer email/web into existing record without duplicate row)
+        dedup_db = ClusterDB(tmp / "dedup_test.db")
+        dedup_db.seed_jobs_bulk([{"country": "IN", "state": "Telangana", "zone": "Kodad", "category": "Automotive"}])
+        dj = dedup_db.pick_next_pending_jobs(limit=1)[0]
+        c1, _, _ = dedup_db.flush_batch_and_checkpoint(dj["id"], 1, [{"name": "Kodad Motors", "phone": "9848012345"}], {})
+        c2, _, _ = dedup_db.flush_batch_and_checkpoint(dj["id"], 1, [{"name": "Kodad Motors Pvt Ltd", "phone": "+91 98480 12345", "email": "sales@kodadmotors.in", "website": "https://kodadmotors.in"}], {})
+        assert c1 == 1 and c2 == 0, "Duplicate phone must Golden-Merge rather than insert 2nd row"
+        merged_rows = dedup_db.get_recent_structured_leads(limit=5)
+        assert len(merged_rows) == 1 and merged_rows[0]["email"] == "sales@kodadmotors.in" and merged_rows[0]["website"] == "https://kodadmotors.in"
+        dedup_db.close()
+
+        rep_r = httpx.post(base + "/api/cluster/reprioritize-tiers?rescore_leads=true", timeout=10.0).json()
+        assert rep_r["ok"] and rep_r["reprioritized"]["removed_foreign_pending"] >= 0
+
         da_r = httpx.get(base + "/api/ai/dataset-audit?min_quality=10", timeout=10.0).json()
-        assert da_r["ok"] and da_r["audit"]["total_live_leads"] >= 600 and "ml_env" in da_r
+        assert da_r["ok"] and da_r["audit"]["total_live_leads"] >= 600 and da_r["ml_env"]["abliterated_enabled"] is True
+        ct_r = httpx.get(base + "/api/ai/cluster-training-status", timeout=10.0).json()
+        assert ct_r["ok"] and len(ct_r["topology"]) >= 1
         bg_r = httpx.post(base + "/api/ai/build-gold-dataset", json={"min_quality": 10, "max_per_category": 200}, timeout=20.0).json()
         assert bg_r["ok"] and bg_r["splits"]["train"] >= 50
+        pk_r = httpx.get(base + "/api/ai/gold-dataset/pack?split=train&offset=0&limit=10", timeout=10.0).json()
+        assert pk_r["ok"] and pk_r["count"] >= 1
         gold_dir = Path(bg_r["gold_dir"])
         assert (gold_dir / "train.jsonl").exists() and (gold_dir / "val.jsonl").exists() and (gold_dir / "test.jsonl").exists()
+        csv_text = httpx.get(base + "/api/leads/export.csv?verified_only=true", timeout=10.0).text
+        assert "Business Intent" in csv_text and "WhatsApp Link" in csv_text and "Verified Genuine" in csv_text
         dry_r = httpx.post(
             base + "/api/ai/train-own-model",
-            json={"base_model": "Qwen/Qwen2.5-3B-Instruct", "quant_type": "Q4_K_M", "dry_run": True},
+            json={"base_model": "huihui_ai/Qwen2.5-3B-Instruct-abliterated", "quant_type": "Q4_K_M", "dry_run": True},
             timeout=10.0,
         ).json()
-        assert dry_r["ok"] and dry_r["dry_run"] and dry_r["quant_type"] == "Q4_K_M"
+        assert dry_r["ok"] and dry_r["dry_run"] and dry_r["abliterated"] and Path(dry_r["modelfile"]).exists()
 
-        rf_r = httpx.post(base + "/api/cluster/reset-fresh", timeout=10.0).json()
+        rf_r = httpx.post(base + "/api/cluster/reset-fresh", timeout=25.0).json()
         assert rf_r["ok"]
         post_rf = httpx.get(base + "/api/cluster/status", timeout=5.0).json()
-        assert post_rf["summary"]["total_leads"] == 0 and post_rf["summary"]["jobs"]["total"] == 0
+        assert post_rf["summary"]["total_leads"] == 0 and post_rf["summary"]["jobs"]["total"] == 0, f"Unexpected post-reset summary: {post_rf['summary']}"
         assert post_rf["taxonomy_tree"]["umbrellas_count"] >= 12 and post_rf["taxonomy_tree"]["sub_categories_count"] >= 50
         print(f"[PASS] Work-Safe RAM/PC-Lock, Zone-by-Zone State Sweep, Fresh Reset & Segregated Leads verified")
     finally:

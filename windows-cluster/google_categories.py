@@ -43,8 +43,24 @@ WILDCARD_AREA_SWEEPS: List[Dict[str, Any]] = [
     },
 ]
 
-# Pass B: Exhaustive Google Business Profile (GBP) Master Umbrella Pack across all commercial trades
+# Tier-1 Event Master Pack + Pass B Comprehensive Google Business Categories
 GOOGLE_CATEGORY_MASTER_PACK: Dict[str, Dict[str, List[Dict[str, Any]]]] = {
+    "Events, Weddings & Occasions": {
+        "Event Planners, Venues & Catering": [
+            {"sub_category": "Events, Weddings & Event Planners", "synonyms": ["Wedding Planners", "Corporate Event Organizers", "Party Planners"]},
+            {"sub_category": "Banquet Halls, Mandapams & Venues", "synonyms": ["Function Halls", "Kalyana Mandapam", "Convention Centers", "Marriage Lawns"]},
+            {"sub_category": "Catering Services & Food Caterers", "synonyms": ["Wedding Caterers", "Veg & Non-Veg Catering", "Outdoor Event Catering"]},
+            {"sub_category": "Tent House, Stage & Event Decoration", "synonyms": ["Shamiyana Pandal", "Flower Stage Decor", "Event Furniture Hire"]},
+            {"sub_category": "Event Planners, Sound & Photography", "synonyms": ["Wedding Photographers", "DJ Lights Rental", "Tent House"]},
+        ],
+        "Photography, Decor, Sound & Bridal": [
+            {"sub_category": "Photographers, Studios & Videography", "synonyms": ["Candid Wedding Photography", "Drone Filming", "Pre-Wedding Studio"]},
+            {"sub_category": "Florists, Garland & Stage Flower Decorators", "synonyms": ["Fresh Flower Market", "Wedding Stage Florists", "Bouquet Delivery"]},
+            {"sub_category": "DJ, Sound Systems & LED Video Walls", "synonyms": ["Concert Sound Rental", "Event Lighting Trusses", "Silent DG Generator"]},
+            {"sub_category": "Bridal Makeup Artists & Wedding Salons", "synonyms": ["Bridal Makeup Studio", "Mehndi Artist", "Groom Stylist"]},
+            {"sub_category": "Wedding Cards, Return Gifts & Car Rental", "synonyms": ["Wedding Invitation Printers", "Wedding Luxury Cars", "Live Barat Band"]},
+        ],
+    },
     "Retail, Jewellery & Shopping": {
         "Jewellery, Bullion & Luxury": [
             {"sub_category": "Gold & Diamond Jewellery Showrooms", "synonyms": ["Jewellery Store", "Bullion Dealers", "Goldsmith"]},
@@ -186,16 +202,80 @@ def sync_all_google_categories_to_tree(db: ClusterDB) -> Dict[str, Any]:
     return {"ok": True, "synced_count": inserted, **tree}
 
 
+def is_foreign_specialist_noise(category: str, country: str = "IN") -> bool:
+    """
+    Prevents German/French medical category strings in the repo seed pack from polluting
+    IN/US/GB/AU/AE scraping waves or counting against English/Indian completeness.
+    """
+    cc = str(country or "IN").upper()
+    if cc in ("DE", "AT", "CH", "FR"):
+        return False
+    low = str(category or "").lower()
+    if any(ch in low for ch in ("ä", "ö", "ü", "ß", "é", "è", "ê", "à")):
+        return True
+    foreign_tokens = (
+        "allgemeinmedizin", "hausärzte", "orthopäden", "kardiologen", "hautärzte",
+        "frauenärzte", "kinderärzte", "neurologen", "augenärzte", "hno-ärzte",
+        "gastroenterologie", "urologen", "onkologie", "diabetologie", "lungenärzte",
+        "nephrologie", "psychiatrie", "médecins", "chirurgiens", "cardiologues",
+        "dermatologues", "généralistes", "herzpraxen", "unfallchirurgie", "innere medizin",
+    )
+    return any(tok in low for tok in foreign_tokens)
+
+
+def classify_category_tier(category: str, umbrella: str = "") -> int:
+    """
+    Strict Global 4-Tier Execution Priority across ALL connected PCs:
+      Tier 1: ALL Event-related categories FIRST
+      Tier 2: ALL Hospitals, Clinics, Diagnostics & Medical Healthcare SECOND
+      Tier 3: High-Value Commercial, Real Estate, Professionals, IT & Hotels THIRD
+      Tier 4: All-Business Wildcards & Remaining Long-Tail Sectors FOURTH
+    """
+    text = f"{category} {umbrella}".lower()
+    tier1_events = (
+        "event", "wedding", "banquet", "mandapam", "function hall", "convention",
+        "cater", "tent house", "shamiyana", "pandal", "stage decor", "florist",
+        "flower", "garland", "photographer", "videograph", "bridal", "mehndi",
+        "dj", "sound system", "led wall", "invitation", "return gift", "barat",
+    )
+    if any(k in text for k in tier1_events):
+        return 1
+
+    tier2_hospitals = (
+        "hospital", "clinic", "medical", "doctor", "physician", "surgeon",
+        "dental", "dentist", "ortho", "cardio", "gynec", "maternity", "pediatric",
+        "diagnostic", "pathology", "pharmacy", "chemist", "pharma", "nursing home",
+        "eye care", "ophthalmolog", "ent ", "dermatolog", "neurolog", "urolog",
+        "oncolog", "diabet", "physiotherap", "ayurveda", "healthcare",
+    )
+    if any(k in text for k in tier2_hospitals):
+        return 2
+
+    tier3_high_value = (
+        "jewel", "gold", "diamond", "architect", "interior", "builder", "real estate",
+        "hotel", "resort", "restaurant", "bakery", "chartered accountant", "tax",
+        "lawyer", "advocate", "insurance", "financial", "software", "it ", "saas",
+        "ai ", "cybersecurity", "cloud", "digital marketing", "coaching", "college",
+        "university", "school", "dealership", "auto spare", "cctv",
+    )
+    if any(k in text for k in tier3_high_value):
+        return 3
+
+    return 4
+
+
 def get_universal_sweep_queries(include_wildcard: bool = True, max_categories: int = 24) -> List[Dict[str, Any]]:
-    """Returns Wildcard + Broad Master GBP sweep queries so zones extract EVERY business."""
+    """Returns Tier-ordered master GBP sweep queries (Events Tier 1 -> Hospitals Tier 2 -> High-Value -> Wildcards)."""
     out: List[Dict[str, Any]] = []
-    if include_wildcard:
-        for w in WILDCARD_AREA_SWEEPS:
-            out.append({"category": w["sub_category"], "subcategories": w["synonyms"], "priority": 1})
     for umb, subs in GOOGLE_CATEGORY_MASTER_PACK.items():
         for _, items in subs.items():
             for it in items:
-                out.append({"category": it["sub_category"], "subcategories": it["synonyms"], "priority": 4})
-                if len(out) >= max_categories:
-                    return out
+                tier = classify_category_tier(it["sub_category"], umb)
+                out.append({"category": it["sub_category"], "subcategories": it["synonyms"], "priority": tier, "tier": tier})
+    if include_wildcard:
+        for w in WILDCARD_AREA_SWEEPS:
+            out.append({"category": w["sub_category"], "subcategories": w["synonyms"], "priority": 4, "tier": 4})
+    out.sort(key=lambda x: (int(x.get("tier") or 4), x["category"]))
+    if max_categories > 0:
+        return out[:max_categories]
     return out

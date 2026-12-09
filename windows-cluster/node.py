@@ -30,6 +30,7 @@ from code_trainer import run_full_code_and_repo_training
 from dataset_builder import audit_training_dataset, build_gold_training_corpus
 from discovery import WifiAutoDiscovery
 from election import ClusterElectionState, send_wake_on_lan
+from email_enricher import run_work_safe_email_enrichment
 from estimator import estimate_district_completeness
 from google_categories import sync_all_google_categories_to_tree
 from hardware import get_hardware_telemetry
@@ -61,7 +62,7 @@ from sidecar_supervisor import TlsSidecarSupervisor
 from storage_tier import TieredStorageManager
 from sync import PeerSyncManager
 from taxonomy_explorer import discover_and_seed_new_taxonomies, sync_structured_taxonomy_tree
-from train_own_llm import check_ml_environment, launch_custom_model_training
+from train_own_llm import check_ml_environment, get_cluster_training_topology, launch_custom_model_training
 from trainer_gpu import run_live_multi_epoch_training, train_fast_local_category_model
 from updater import build_signed_bundle, verify_and_apply_bundle
 
@@ -698,6 +699,11 @@ async def lifespan(app: FastAPI):
         sync_all_google_categories_to_tree(rt.db)
     if not rt.db.get_state_campaigns("IN"):
         init_india_state_campaigns(rt.db)
+    try:
+        sync_all_google_categories_to_tree(rt.db)
+        rt.db.reprioritize_pending_jobs_by_tier()
+    except Exception:
+        pass
 
     if os.getenv("AUTO_SEED_ON_BOOT", "0") == "1" and NODE_ID == 1 and rt.db.get_summary()["jobs"]["total"] == 0:
         seed_cluster_jobs(rt.db, countries=["IN", "US", "GB", "AU", "AE"], max_zones_per_country=25, max_categories=5)
@@ -1269,6 +1275,11 @@ async def get_taxonomy_tree_route() -> Dict[str, Any]:
         sync_all_google_categories_to_tree(rt.db)
     if not rt.db.get_state_campaigns("IN"):
         init_india_state_campaigns(rt.db)
+    try:
+        sync_all_google_categories_to_tree(rt.db)
+        rt.db.reprioritize_pending_jobs_by_tier()
+    except Exception:
+        pass
     return {"ok": True, **rt.db.get_structured_taxonomy_tree()}
 
 
@@ -1285,6 +1296,11 @@ async def planner_prioritize_route(body: PrioritizeWaveBody) -> Dict[str, Any]:
         sync_all_google_categories_to_tree(rt.db)
     if not rt.db.get_state_campaigns("IN"):
         init_india_state_campaigns(rt.db)
+    try:
+        sync_all_google_categories_to_tree(rt.db)
+        rt.db.reprioritize_pending_jobs_by_tier()
+    except Exception:
+        pass
     res = await asyncio.to_thread(prioritize_umbrella_wave, rt.db, body.umbrella, body.country, body.max_cities)
     deltas = rt.db.get_deltas_since(now_epoch() - 20.0, limit=500)
     asyncio.create_task(rt.sync.push_delta_to_peers(rt.election.get_online_peer_urls(), deltas["jobs"], []))
@@ -1335,9 +1351,16 @@ async def export_csv(
     state: str = Query(default=""),
     category: str = Query(default=""),
     min_quality: float = Query(default=0.0),
+    verified_only: bool = Query(default=False),
 ) -> PlainTextResponse:
     rt = require_rt()
-    csv_text = rt.db.export_leads_csv(country=country, state=state, category=category, min_quality=min_quality)
+    csv_text = rt.db.export_leads_csv(
+        country=country,
+        state=state,
+        category=category,
+        min_quality=min_quality,
+        verified_only=verified_only,
+    )
     tag = "_".join(x for x in (country.upper() or "ALL", state.replace(" ", "_"), category.replace(" ", "_")) if x)
     fname = f"scraper_cluster_{tag}_leads.csv"
     return PlainTextResponse(
@@ -1345,6 +1368,28 @@ async def export_csv(
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="{fname}"'},
     )
+
+
+@app.post("/api/cluster/reprioritize-tiers")
+async def reprioritize_tiers_route(rescore_leads: bool = Query(default=True)) -> Dict[str, Any]:
+    rt = require_rt()
+    await asyncio.to_thread(sync_all_google_categories_to_tree, rt.db)
+    rep = await asyncio.to_thread(rt.db.reprioritize_pending_jobs_by_tier)
+    clean_res = await asyncio.to_thread(rt.db.reclean_and_verify_all_leads) if rescore_leads else {"ok": True, "skipped": True}
+    rt.emit_stream_event(
+        {"type": "log", "text": f"[TIER ORDER SYNC] Events Tier-1 ({rep['tier_1']}), Hospitals Tier-2 ({rep['tier_2']}), Removed {rep['removed_foreign_pending']} foreign noise pending jobs."}
+    )
+    return {"ok": True, "reprioritized": rep, "rescore": clean_res}
+
+
+@app.post("/api/leads/enrich-emails")
+async def enrich_emails_route(max_sites: int = Query(default=40), workers: int = Query(default=4)) -> Dict[str, Any]:
+    rt = require_rt()
+    res = await asyncio.to_thread(run_work_safe_email_enrichment, rt.db, max_sites, workers)
+    rt.emit_stream_event(
+        {"type": "log", "text": f"[EMAIL ENRICHER] Scanned {res['scanned']} websites -> unlocked {res['emails_unlocked']} emails & {res['socials_unlocked']} social links!"}
+    )
+    return res
 
 
 @app.post("/api/cluster/clear-ram")
@@ -1362,7 +1407,7 @@ async def cluster_clear_ram() -> Dict[str, Any]:
 
 
 @app.post("/api/cluster/reset-fresh")
-async def cluster_reset_fresh() -> Dict[str, Any]:
+async def cluster_reset_fresh(propagate: bool = Query(default=True)) -> Dict[str, Any]:
     rt = require_rt()
     rt.worker_stop_event.set()
     for t in list(rt.active_tasks.values()):
@@ -1373,9 +1418,18 @@ async def cluster_reset_fresh() -> Dict[str, Any]:
     rt.active_jobs.clear()
     rt.active_checkpoints.clear()
 
+    if propagate:
+        peers = rt.election.get_online_peer_urls()
+        if peers:
+            async with httpx.AsyncClient(timeout=3.0) as client:
+                await asyncio.gather(
+                    *[client.post(f"{u}/api/cluster/reset-fresh?propagate=false") for u in peers],
+                    return_exceptions=True,
+                )
+
     wiped = rt.db.reset_fresh_workspace()
     keep = get_selected_brain_model(rt.db, rt.hw)
-    ollama_res = await enforce_single_ollama_model(keep)
+    ollama_res = (await enforce_single_ollama_model(keep)) if propagate else {"unloaded": []}
     rt.perf_mode = "work_safe"
     rt.override_slots = 1
     rt.hw = rt.sample_hw()
@@ -1663,6 +1717,27 @@ async def ai_build_gold_dataset_route(body: Optional[BuildGoldBody] = None) -> D
     )
     rt.emit_stream_event({"type": "log", "text": f"[GOLD DATASET] Built {res['total_training_examples']} clean rows -> {res['gold_dir']}"})
     return res
+
+
+@app.get("/api/ai/cluster-training-status")
+async def ai_cluster_training_status() -> Dict[str, Any]:
+    rt = require_rt()
+    nodes = rt.election.get_all_nodes_snapshot(rt.db.list_peers())
+    topo = get_cluster_training_topology(nodes, rt.hw)
+    audit = await asyncio.to_thread(audit_training_dataset, rt.db, rt.storage.cold_dir, Path(TRAIN_DIR), 45.0)
+    return {"ok": True, "topology": topo, "audit_summary": audit}
+
+
+@app.get("/api/ai/gold-dataset/pack")
+async def ai_gold_dataset_pack(split: str = Query(default="train"), offset: int = Query(default=0), limit: int = Query(default=500)) -> Dict[str, Any]:
+    rt = require_rt()
+    clean_split = split if split in ("train", "val", "test") else "train"
+    target = rt.storage.cold_dir / "custom_model_training" / f"{clean_split}.jsonl"
+    if not target.exists():
+        return {"ok": False, "error": f"{clean_split}.jsonl not built yet. Run POST /api/ai/build-gold-dataset first."}
+    lines = [ln for ln in target.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    chunk = [json.loads(x) for x in lines[max(0, offset) : max(0, offset) + min(limit, 1000)]]
+    return {"ok": True, "split": clean_split, "total": len(lines), "offset": offset, "count": len(chunk), "rows": chunk}
 
 
 @app.post("/api/ai/train-own-model")

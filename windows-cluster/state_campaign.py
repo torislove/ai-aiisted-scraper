@@ -14,7 +14,12 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from db import ClusterDB, make_job_id
-from google_categories import get_universal_sweep_queries, sync_all_google_categories_to_tree
+from google_categories import (
+    classify_category_tier,
+    get_universal_sweep_queries,
+    is_foreign_specialist_noise,
+    sync_all_google_categories_to_tree,
+)
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -170,37 +175,46 @@ def _load_zones_for_state(db: ClusterDB, country: str, state_name: str, max_zone
     return out[:max_zones]
 
 
-def _collect_all_tree_sweep_queries(db: ClusterDB, max_categories: int = 0) -> List[Dict[str, Any]]:
+def _collect_all_tree_sweep_queries(
+    db: ClusterDB,
+    max_categories: int = 0,
+    country: str = "IN",
+) -> List[Dict[str, Any]]:
     """
-    Collects Wildcard All-Business sweeps + EVERY category & subcategory from `taxonomy_tree`
-    so State sweeps never miss Software, Healthcare, Industrial, Retail, or Google Master sectors.
-    Pass max_categories <= 0 to queue 100% of all categories in `taxonomy_tree`.
+    Collects ALL categories strictly ordered into 4 Priority Tiers across every PC:
+      Tier 1: ALL Event-Related Categories FIRST
+      Tier 2: ALL Hospitals, Clinics, Diagnostics & Medical Care SECOND
+      Tier 3: High-Value Commercial & Licensed Professionals THIRD
+      Tier 4: All-Business Wildcards & Remaining Long-Tail Sectors FOURTH
+    Filters foreign-language duplicates (e.g., German/French) on non-DE/FR waves.
     """
     out: List[Dict[str, Any]] = []
     seen = set()
 
-    for w in get_universal_sweep_queries(include_wildcard=True, max_categories=4):
-        k = w["category"].lower()
-        if k not in seen:
-            seen.add(k)
-            out.append(w)
+    for w in get_universal_sweep_queries(include_wildcard=True, max_categories=0):
+        cat = str(w.get("category") or "").strip()
+        if not cat or cat.lower() in seen or is_foreign_specialist_noise(cat, country):
+            continue
+        seen.add(cat.lower())
+        tier = classify_category_tier(cat)
+        out.append({"category": cat, "subcategories": w.get("subcategories") or [cat], "priority": tier, "tier": tier})
 
     tree = db.get_structured_taxonomy_tree()
-    umbrellas = sorted(
-        tree.get("umbrellas") or [],
-        key=lambda u: (0 if "Wildcard" in u["umbrella"] else 1 if "Software" in u["umbrella"] else 2, u["umbrella"]),
-    )
-    for u in umbrellas:
+    for u in tree.get("umbrellas") or []:
+        u_name = u["umbrella"]
         for su in u.get("sub_umbrellas") or []:
             for it in su.get("items") or []:
                 cat = str(it.get("sub_category") or "").strip()
-                if not cat or cat.lower() in seen:
+                if not cat or cat.lower() in seen or is_foreign_specialist_noise(cat, country):
                     continue
                 seen.add(cat.lower())
                 syns = it.get("synonyms") or [cat]
-                out.append({"category": cat, "subcategories": syns, "priority": 3})
-                if max_categories > 0 and len(out) >= max_categories:
-                    return out
+                tier = classify_category_tier(cat, u_name)
+                out.append({"category": cat, "subcategories": syns, "priority": tier, "tier": tier})
+
+    out.sort(key=lambda x: (int(x.get("tier") or 4), x["category"]))
+    if max_categories > 0:
+        return out[:max_categories]
     return out
 
 
@@ -222,13 +236,31 @@ def get_state_category_breakdown(db: ClusterDB, country: str, state_name: str) -
             """,
             (cc, state_name),
         ).fetchall()
-    cats = [dict(r) for r in rows]
+    cats = []
+    tier_summary = {
+        1: {"tier": 1, "label": "Events, Weddings & Occasions", "total": 0, "done": 0, "running": 0, "pending": 0, "leads": 0},
+        2: {"tier": 2, "label": "Hospitals, Clinics & Medical", "total": 0, "done": 0, "running": 0, "pending": 0, "leads": 0},
+        3: {"tier": 3, "label": "High-Value Commercial & Pro", "total": 0, "done": 0, "running": 0, "pending": 0, "leads": 0},
+        4: {"tier": 4, "label": "Wildcards & Other Sectors", "total": 0, "done": 0, "running": 0, "pending": 0, "leads": 0},
+    }
+    for r in rows:
+        d = dict(r)
+        t = classify_category_tier(d["category"])
+        d["tier"] = t
+        cats.append(d)
+        ts = tier_summary[t]
+        ts["total"] += int(d["zones_total"] or 0)
+        ts["done"] += int(d["zones_done"] or 0)
+        ts["running"] += int(d["zones_running"] or 0)
+        ts["pending"] += int(d["zones_pending"] or 0)
+        ts["leads"] += int(d["leads"] or 0)
     return {
         "state": state_name,
         "categories_total": len(cats),
         "categories_running": [c["category"] for c in cats if c["zones_running"] > 0],
         "categories_completed": [c["category"] for c in cats if c["zones_done"] == c["zones_total"] and c["zones_total"] > 0],
-        "top_categories": cats[:18],
+        "tier_summary": [tier_summary[i] for i in (1, 2, 3, 4)],
+        "top_categories": sorted(cats, key=lambda c: (c["tier"], -(c["zones_running"] or 0), -(c["leads"] or 0)))[:18],
     }
 
 
@@ -258,15 +290,17 @@ def start_state_sweep(
 
     zones = _load_zones_for_state(db, cc, state_name, max_zones=max_zones)
     if include_all_google_categories:
-        queries = _collect_all_tree_sweep_queries(db, max_categories=max_categories)
+        queries = _collect_all_tree_sweep_queries(db, max_categories=max_categories, country=cc)
     else:
-        queries = get_universal_sweep_queries(include_wildcard=True, max_categories=6)
+        queries = get_universal_sweep_queries(include_wildcard=True, max_categories=8)
 
-    # Sequential Zone-by-Zone ordering: finish Zone 0 across 100% categories before Zone 1
+    # Tier-First -> Sequential Zone-by-Zone ordering across ALL PCs:
+    # Tier 1 (ALL Events) finishes across Zone 0..N before Tier 2 (Hospitals), then Tier 3, then Tier 4.
     db.set_meta(f"state_zone_cursor::{cc}::{state_name}", str(len(zones)))
     batch: List[Dict[str, Any]] = []
     for z_idx, z in enumerate(zones):
         for q_idx, q in enumerate(queries):
+            tier = int(q.get("tier") or classify_category_tier(q["category"]))
             batch.append(
                 {
                     "id": make_job_id(cc, z["state"], z["zone"], q["category"]),
@@ -279,7 +313,7 @@ def start_state_sweep(
                     "radius_km": z["radius_km"],
                     "category": q["category"],
                     "subcategories": q["subcategories"],
-                    "priority": (z_idx * 1000) + q_idx + 1,
+                    "priority": ((tier - 1) * 10_000_000) + (z_idx * 1000) + q_idx + 1,
                 }
             )
     inserted = db.seed_jobs_bulk(batch)
@@ -323,11 +357,12 @@ def ensure_state_next_batch(
         return 0
 
     nxt_zones = all_zones[cursor : cursor + max(1, int(batch_zones))]
-    queries = _collect_all_tree_sweep_queries(db, max_categories=0)
+    queries = _collect_all_tree_sweep_queries(db, max_categories=0, country=cc)
     batch: List[Dict[str, Any]] = []
     for offset, z in enumerate(nxt_zones):
         z_idx = cursor + offset
         for q_idx, q in enumerate(queries):
+            tier = int(q.get("tier") or classify_category_tier(q["category"]))
             batch.append(
                 {
                     "id": make_job_id(cc, z["state"], z["zone"], q["category"]),
@@ -340,7 +375,7 @@ def ensure_state_next_batch(
                     "radius_km": z["radius_km"],
                     "category": q["category"],
                     "subcategories": q["subcategories"],
-                    "priority": (z_idx * 1000) + q_idx + 1,
+                    "priority": ((tier - 1) * 10_000_000) + (z_idx * 1000) + q_idx + 1,
                 }
             )
     db.set_meta(cursor_key, str(cursor + len(nxt_zones)))

@@ -435,7 +435,18 @@
 
     if (mode === 'orchestration') {
       const ov = await (await fetch('/api/orchestration/overview')).json();
+      const cs = await (await fetch('/api/cluster/status')).json();
+      const tiers = (cs.state_category_breakdown && cs.state_category_breakdown.tier_summary) || [];
       body.innerHTML = `
+        <div style="font-weight:800; color:var(--cyan); margin-bottom:6px;">4-TIER PRIORITY WAVE EXECUTION (TIER 1 EVENTS FIRST ACROSS ALL PCs &rarr; TIER 2 HOSPITALS)</div>
+        <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:10px;">
+          ${tiers.map((t) => `
+            <div style="border:1px solid ${t.tier===1?'rgba(245,158,11,.6)':'rgba(34,211,238,.3)'}; background:rgba(9,20,42,.85); border-radius:8px; padding:7px 9px;">
+              <div style="font-size:10px; font-weight:800; color:${t.tier===1?'#fcd34d':t.tier===2?'#6ee7b7':'var(--cyan)'};">TIER ${esc(t.tier)} &middot; ${esc(t.label)}</div>
+              <div style="font-size:11px; color:#e2e8f0; margin-top:2px;">Done <b>${esc(t.done)}</b>/${esc(t.total)} &middot; Run ${esc(t.running)} &middot; <b>${esc(t.leads)} leads</b></div>
+            </div>
+          `).join('')}
+        </div>
         <div style="font-weight:800; color:var(--cyan); margin-bottom:6px;">6-STAGE SCRAPING &amp; ENHANCEMENT ORCHESTRATION (${esc(ov.state_lock_mode)})</div>
         <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; margin-bottom:12px;">
           ${(ov.stages || []).map((s) => `
@@ -490,16 +501,16 @@
             `).join('')}
           </div>
         `).join('');
-    } else {
+    } else if (mode === 'leads') {
       const minQ = window._verifiedOnlyLeads ? 45 : 0;
       const res = await (await fetch(`/api/leads/recent?limit=60&min_quality=${minQ}`)).json();
       const rows = res.leads || [];
       body.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
         <span style="color:#6ee7b7;">Showing <b>${rows.length}</b> structured leads</span>
         <div style="display:flex; gap:10px; align-items:center;">
-          <a class="btn" href="/api/leads/export.csv?country=IN&state=${encodeURIComponent(document.getElementById('stateCampaignSelect')?.value||'Andhra Pradesh')}&min_quality=45" target="_blank">Export Clean State CSV</a>
+          <a class="btn" href="/api/leads/export.csv?country=IN&state=${encodeURIComponent(document.getElementById('stateCampaignSelect')?.value||'Andhra Pradesh')}&verified_only=true&min_quality=45" target="_blank">Export 28-Col Clean CSV</a>
           <label style="cursor:pointer; font-size:11px; color:var(--cyan);">
-            <input type="checkbox" ${window._verifiedOnlyLeads ? 'checked' : ''} onchange="window._verifiedOnlyLeads=this.checked; openDrawer('leads');" /> Verified Working Contacts Only (Quality &ge; 45)
+            <input type="checkbox" ${window._verifiedOnlyLeads ? 'checked' : ''} onchange="window._verifiedOnlyLeads=this.checked; openDrawer('leads');" /> Verified Genuine Contacts Only (Quality &ge; 45)
           </label>
         </div>
       </div>
@@ -519,35 +530,54 @@
         </tr>`).join('')}</tbody></table>`;
     } else if (mode === 'own_model') {
       const da = await (await fetch('/api/ai/dataset-audit')).json();
-      const a = da.audit || {}, env = da.ml_env || {};
+      const ct = await (await fetch('/api/ai/cluster-training-status')).json();
+      const a = da.audit || {}, env = da.ml_env || {}, topo = ct.topology || [];
       body.innerHTML = `
-        <div style="font-weight:800; color:var(--cyan); margin-bottom:8px;">CUSTOM QUANTIZED AI MODEL PIPELINE (6 RULES -> QLoRA -> GGUF Q4_K_M / Q5_K_M)</div>
+        <div style="font-weight:800; color:var(--cyan); margin-bottom:8px;">CUSTOM QUANTIZED AI MODEL PIPELINE (EVENTS TIER-1 &rarr; HOSPITALS TIER-2 &rarr; MULTI-PC QLoRA &rarr; GGUF)</div>
         <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:10px;">
           <div style="border:1px solid var(--border); padding:8px; border-radius:8px; background:rgba(9,20,42,.85);">
-            <div style="font-size:10px; color:var(--muted);">LIVE CLEAN DB LEADS</div>
-            <div style="font-size:16px; font-weight:800; color:#6ee7b7;">${esc(a.total_live_leads||0)} (Qual: ${esc(a.qualified_leads||0)})</div>
+            <div style="font-size:10px; color:var(--muted);">VERIFIED GENUINE vs STUBS</div>
+            <div style="font-size:14px; font-weight:800; color:#6ee7b7;">${esc(a.verified_genuine||0)} Genuine (${esc(a.genuine_pct||0)}%)</div>
+            <div style="font-size:10px; color:#fcd34d;">OOB Auto-Routed: ${esc(a.routed_oob_leads||0)} &middot; Stubs Quarantined: ${esc(a.quarantined_stubs||0)} &middot; Zone Match: ${esc(a.zone_accuracy_pct||0)}%</div>
           </div>
           <div style="border:1px solid var(--border); padding:8px; border-radius:8px; background:rgba(9,20,42,.85);">
-            <div style="font-size:10px; color:var(--muted);">PHONES / WEBSITES / EMAILS</div>
-            <div style="font-size:13px; font-weight:700; color:var(--cyan);">${esc(a.phone_pct||0)}% 📞 · ${esc(a.web_pct||0)}% 🌐 · ${esc(a.email_pct||0)}% ✉</div>
+            <div style="font-size:10px; color:var(--muted);">RICH FIELDS FILL RATE</div>
+            <div style="font-size:11.5px; font-weight:700; color:var(--cyan);">${esc(a.phone_pct||0)}% Tel &middot; ${esc(a.web_pct||0)}% Web &middot; ${esc(a.email_pct||0)}% Mail</div>
+            <div style="font-size:10px; color:#a5f3fc;">GPS: ${esc(a.gps_pct||0)}% &middot; PIN: ${esc(a.pincode_pct||0)}% &middot; Socials: ${esc(a.socials_pct||0)}%</div>
           </div>
           <div style="border:1px solid var(--border); padding:8px; border-radius:8px; background:rgba(9,20,42,.85);">
-            <div style="font-size:10px; color:var(--muted);">RECOMMENDED BASE &amp; QUANT</div>
-            <div style="font-size:12px; font-weight:700; color:#fcd34d;">${esc(env.recommended_base_model||'Qwen2.5')} · ${esc(env.recommended_quantization||'Q4_K_M')}</div>
+            <div style="font-size:10px; color:var(--muted);">ABLITERATED TARGET &amp; QUANT</div>
+            <div style="font-size:12px; font-weight:700; color:#fcd34d;">${esc(env.recommended_base_model||'huihui_ai/Qwen2.5-3B-Instruct-abliterated')} &middot; ${esc(env.recommended_quantization||'Q4_K_M')}</div>
+            <div style="font-size:10px; color:var(--muted);">${esc(env.gpu_detected||'CPU')} (${esc(env.gpu_vram_gb||0)} GB)</div>
           </div>
           <div style="border:1px solid var(--border); padding:8px; border-radius:8px; background:rgba(9,20,42,.85);">
             <div style="font-size:10px; color:var(--muted);">ML VENV STATUS</div>
-            <div style="font-size:12px; font-weight:700; color:${env.all_ml_packages_ready?'#6ee7b7':'#fcd34d'};">${env.all_ml_packages_ready ? 'READY FOR QLORA' : 'RUN SETUP SCRIPT FIRST'}</div>
+            <div style="font-size:12px; font-weight:700; color:${env.all_ml_packages_ready?'#6ee7b7':'#fcd34d'};">${env.all_ml_packages_ready ? 'READY FOR QLORA' : 'SETUP SCRIPT NEEDED'}</div>
           </div>
         </div>
         <div style="border:1px solid rgba(245,158,11,.35); padding:8px 10px; border-radius:8px; margin-bottom:10px; background:rgba(2,6,23,.75);">
           <b style="color:#fcd34d;">Audit Verdict: ${esc(a.readiness_verdict)}</b>
-          ${(a.recommendations || []).map((r) => `<div style="margin-top:3px; color:#e2e8f0;">• ${esc(r)}</div>`).join('')}
+          ${(a.recommendations || []).map((r) => `<div style="margin-top:3px; color:#e2e8f0;">&bull; ${esc(r)}</div>`).join('')}
           ${!env.all_ml_packages_ready ? `<div style="margin-top:6px; color:var(--cyan);">1-Click Setup Command: <code>${esc(env.setup_command)}</code></div>` : ''}
         </div>
+        <div style="font-weight:800; color:var(--emerald); margin-bottom:4px;">ALL CONNECTED PCs &middot; COOPERATIVE AI TRAINING TOPOLOGY</div>
+        <table style="width:100%; border-collapse:collapse; font-size:11px; margin-bottom:10px;">
+          <thead><tr style="text-align:left; border-bottom:1px solid var(--emerald); color:var(--emerald);">
+            <th style="padding:4px;">PC Node</th><th>Hardware</th><th>State</th><th>Cooperative AI Training Role</th><th>Target Weights</th>
+          </tr></thead>
+          <tbody>${topo.map((t) => `<tr style="border-bottom:1px solid rgba(148,163,184,.14);">
+            <td style="padding:4px; font-weight:700;">PC #${esc(t.node_id)}</td>
+            <td>${esc(t.gpu_name)} (${esc(t.device_class)})</td>
+            <td><span class="badge ${t.online?'badge-em':'badge-am'}">${t.online?'ONLINE':'IDLE'}</span></td>
+            <td style="color:var(--cyan);">${esc(t.training_role)}</td>
+            <td style="color:#fcd34d;">${esc(t.target_artifact)}</td>
+          </tr>`).join('')}</tbody>
+        </table>
         <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
-          <button class="btn btn-primary" onclick="post('/api/ai/build-gold-dataset',{min_quality:45,max_per_category:300}).then(r=>r.json()).then(d=>{ document.getElementById('ownModelOut').textContent=JSON.stringify(d,null,2); openDrawer('own_model'); })">1. Build Gold Dataset (85/10/5 &amp; Clean Leads)</button>
-          <button class="btn" onclick="post('/api/ai/train-own-model',{base_model:'${esc(env.recommended_base_model||'Qwen/Qwen2.5-3B-Instruct')}',quant_type:'${esc(env.recommended_quantization||'Q4_K_M')}',dry_run:true}).then(r=>r.json()).then(d=>{ document.getElementById('ownModelOut').textContent=JSON.stringify(d,null,2); })">2. Verify QLoRA/GGUF Plan (Dry-Run)</button>
+          <button class="btn" onclick="post('/api/cluster/reprioritize-tiers?rescore_leads=true').then(r=>r.json()).then(d=>{ document.getElementById('ownModelOut').textContent=JSON.stringify(d,null,2); openDrawer('own_model'); })">0A. Reprioritize Events First &amp; Rescore DB</button>
+          <button class="btn" onclick="post('/api/leads/enrich-emails?max_sites=25&workers=4').then(r=>r.json()).then(d=>{ document.getElementById('ownModelOut').textContent=JSON.stringify(d,null,2); openDrawer('own_model'); })">0B. Enrich Emails (Work-Safe)</button>
+          <button class="btn btn-primary" onclick="post('/api/ai/build-gold-dataset',{min_quality:45,max_per_category:300}).then(r=>r.json()).then(d=>{ document.getElementById('ownModelOut').textContent=JSON.stringify(d,null,2); openDrawer('own_model'); })">1. Build 6-Task Gold Dataset (85/10/5)</button>
+          <button class="btn" onclick="post('/api/ai/train-own-model',{base_model:'${esc(env.recommended_base_model||'huihui_ai/Qwen2.5-3B-Instruct-abliterated')}',quant_type:'${esc(env.recommended_quantization||'Q4_K_M')}',dry_run:true}).then(r=>r.json()).then(d=>{ document.getElementById('ownModelOut').textContent=JSON.stringify(d,null,2); })">2. Verify Abliterated QLoRA/GGUF Plan (Dry-Run)</button>
         </div>
         <pre id="ownModelOut" style="background:#020617; border:1px solid var(--border); padding:8px; border-radius:8px; font-size:10.5px; color:#a5f3fc; white-space:pre-wrap;">Gold Splits: ${esc(JSON.stringify(a.gold_splits || {}))}</pre>
       `;

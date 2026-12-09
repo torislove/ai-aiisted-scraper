@@ -1,12 +1,13 @@
 """
 windows-cluster/dataset_builder.py
-Enforces the 6 Gold Dataset Constitution Rules before training our own QLoRA/GGUF AI model:
+Enforces the 6 Gold Dataset Constitution Rules + Exact Zone & Genuineness Training Gates:
   1) Zero stale data leakage (builds strictly from live verified DB + active curriculum)
-  2) Minimum lead quality gate (valid name + valid contact/website + quality_score >= min_quality)
-  3) Stratified per-category balancing across all 18+ Umbrellas & 239+ Categories
-  4) 5-Task Multi-Skill Instruction Schema (85% train / 10% val / 5% blind test holdout)
-  5) Public commercial directory records only (no private personal data)
-  6) Clean audit metrics surfaced before any GPU training launches
+  2) Minimum lead genuineness & quality gate (strips zero-contact social stubs, HTML/blog junk, border spills)
+  3) Stratified per-category balancing across Events (Tier 1), Hospitals (Tier 2), High-Value & Wildcards
+  4) 6-Skill Instruction Schema (85% train / 10% val / 5% blind test holdout), INCLUDING contrastive
+     GENUINE vs QUARANTINE training examples so the AI learns to verify zone accuracy & genuineness itself
+  5) Full 28-field rich structured contact promotion (GPS, pincode, WhatsApp, socials, rating, reviews, business intent)
+  6) Clean audit metrics surfaced before any multi-PC GPU training launches
 """
 
 from __future__ import annotations
@@ -19,7 +20,8 @@ from typing import Any, Dict, List
 
 from db import ClusterDB
 from estimator import get_country_psychology_synonyms
-from lead_cleaner import clean_lead_record
+from google_categories import classify_category_tier
+from lead_cleaner import assess_lead_genuineness, clean_lead_record
 
 
 def audit_training_dataset(
@@ -28,26 +30,70 @@ def audit_training_dataset(
     train_dir: Path,
     min_quality: float = 45.0,
 ) -> Dict[str, Any]:
-    summary = db.get_summary()
-    total_leads = int(summary.get("total_leads") or 0)
-    clean_meta = summary.get("clean_data") or {}
-    with_phone = int(clean_meta.get("with_phone") or 0)
-    with_email = int(clean_meta.get("with_email") or 0)
-    with_web = int(clean_meta.get("with_website") or 0)
-
     with db._lock:
-        qual_rows = db._conn.execute(
+        rows = db._conn.execute(
             """
-            SELECT category, state, COUNT(*) AS cnt,
-                   SUM(CASE WHEN quality_score >= ? OR (phone != '' AND (email != '' OR website != '')) THEN 1 ELSE 0 END) AS qualified
+            SELECT country, state, zone, category, name, phone, email, website, address,
+                   source_engine, quality_score, raw_json
             FROM leads
-            GROUP BY category, state
-            ORDER BY cnt DESC
-            """,
-            (float(min_quality),),
+            ORDER BY updated_at DESC
+            LIMIT 100000
+            """
         ).fetchall()
 
-    qualified_total = sum(int(r["qualified"] or 0) for r in qual_rows)
+    total_leads = len(rows)
+    with_phone = with_email = with_web = with_gps = with_pincode = with_socials = 0
+    verified_genuine = quarantined_stubs = zone_matched = qualified_total = routed_oob = 0
+    cat_stats: Dict[tuple[str, str], Dict[str, int]] = {}
+    tier_counts = {1: 0, 2: 0, 3: 0, 4: 0}
+
+    for r in rows:
+        try:
+            rj = json.loads(r["raw_json"] or "{}")
+        except Exception:
+            rj = {}
+        payload = {**rj, **dict(r)}
+        audit = assess_lead_genuineness(payload, target_state=r["state"] or "")
+        q = float(audit["genuineness_score"] or 0.0)
+        tier = classify_category_tier(r["category"] or "")
+        tier_counts[tier] += 1
+
+        if r["phone"]:
+            with_phone += 1
+        if r["email"] or rj.get("emails"):
+            with_email += 1
+        if r["website"]:
+            with_web += 1
+        if audit["lat"] is not None:
+            with_gps += 1
+        if audit["pincode"]:
+            with_pincode += 1
+        if any(rj.get(k) for k in ("instagram", "facebook", "linkedin", "youtube", "whatsappLink")):
+            with_socials += 1
+        if audit["zone_match_verified"]:
+            zone_matched += 1
+        if audit.get("routed_to_true_zone") or rj.get("routed_to_true_zone"):
+            routed_oob += 1
+        if audit["is_genuine"]:
+            verified_genuine += 1
+        else:
+            quarantined_stubs += 1
+
+        is_qual = audit["is_genuine"] and (q >= float(min_quality) or (bool(r["phone"]) and (bool(r["email"]) or bool(r["website"]))))
+        if is_qual:
+            qualified_total += 1
+
+        ck = (r["category"] or "General", r["state"] or "")
+        st = cat_stats.setdefault(ck, {"cnt": 0, "qualified": 0, "genuine": 0, "tier": tier})
+        st["cnt"] += 1
+        st["qualified"] += 1 if is_qual else 0
+        st["genuine"] += 1 if audit["is_genuine"] else 0
+
+    top_cats = [
+        {"category": k[0], "state": k[1], **v}
+        for k, v in sorted(cat_stats.items(), key=lambda kv: (kv[1]["tier"], -kv[1]["cnt"]))
+    ][:12]
+
     tree = db.get_structured_taxonomy_tree()
 
     stale_jsonl_rows = 0
@@ -68,85 +114,148 @@ def audit_training_dataset(
             except Exception:
                 gold_counts[split_name] = 0
 
-    phone_pct = round((with_phone * 100.0 / total_leads), 1) if total_leads else 0.0
-    email_pct = round((with_email * 100.0 / total_leads), 1) if total_leads else 0.0
-    web_pct = round((with_web * 100.0 / total_leads), 1) if total_leads else 0.0
+    denom = max(1, total_leads)
+    phone_pct = round(with_phone * 100.0 / denom, 1) if total_leads else 0.0
+    email_pct = round(with_email * 100.0 / denom, 1) if total_leads else 0.0
+    web_pct = round(with_web * 100.0 / denom, 1) if total_leads else 0.0
+    gps_pct = round(with_gps * 100.0 / denom, 1) if total_leads else 0.0
+    pincode_pct = round(with_pincode * 100.0 / denom, 1) if total_leads else 0.0
+    socials_pct = round(with_socials * 100.0 / denom, 1) if total_leads else 0.0
+    zone_accuracy_pct = round(zone_matched * 100.0 / denom, 1) if total_leads else 0.0
+    genuine_pct = round(verified_genuine * 100.0 / denom, 1) if total_leads else 0.0
 
     recs: List[str] = []
-    if total_leads < 5000:
-        recs.append("Keep scraping active Indian states (target >= 15,000+ clean multi-state leads for strongest flagship Q5_K_M / Q4_K_M weights).")
-    if with_web > 200 and email_pct < 15.0:
-        recs.append(f"Detected {with_web:,} official websites with {email_pct}% email fill — enable full contact_enrich sweeps to boost email completeness.")
+    if quarantined_stubs > 0:
+        recs.append(f"Quarantined {quarantined_stubs:,} unverified social/stub/border rows (excluded from clean exports, included as negative reject examples for AI accuracy).")
+    if with_web > 100 and email_pct < 15.0:
+        recs.append(f"Detected {with_web:,} official websites with only {email_pct}% emails — run 'Enrich Emails (Work-Safe)' before building final model.")
+    if tier_counts[1] < 500:
+        recs.append("Tier 1 Event-Related categories are prioritized first across all connected PCs to boost Event coverage before Tier 2 Hospitals.")
     if stale_jsonl_rows > total_leads + 500:
-        recs.append(f"leads_train.jsonl has {stale_jsonl_rows:,} stale rows vs {total_leads:,} live DB leads — click 'Build Gold Dataset' to purge stale rows cleanly.")
+        recs.append(f"leads_train.jsonl has {stale_jsonl_rows:,} stale rows vs {total_leads:,} live leads — click 'Build Gold Dataset' to purge stale rows cleanly.")
 
     verdict = "ready_for_qlora" if (qualified_total >= 2000 and email_pct >= 10.0) else ("ready_with_warnings" if qualified_total >= 500 else "collect_more_leads")
     return {
         "ok": True,
         "total_live_leads": total_leads,
         "qualified_leads": qualified_total,
+        "verified_genuine": verified_genuine,
+        "quarantined_stubs": quarantined_stubs,
+        "routed_oob_leads": routed_oob,
+        "genuine_pct": genuine_pct,
+        "zone_accuracy_pct": zone_accuracy_pct,
         "min_quality_gate": float(min_quality),
         "with_phone": with_phone,
         "with_email": with_email,
         "with_website": with_web,
+        "with_gps": with_gps,
+        "with_pincode": with_pincode,
+        "with_socials": with_socials,
         "phone_pct": phone_pct,
         "email_pct": email_pct,
         "web_pct": web_pct,
+        "gps_pct": gps_pct,
+        "pincode_pct": pincode_pct,
+        "socials_pct": socials_pct,
+        "tier_lead_counts": {f"tier_{k}": v for k, v in tier_counts.items()},
         "stale_jsonl_rows": stale_jsonl_rows,
         "umbrellas_count": tree.get("umbrellas_count", 0),
         "categories_count": tree.get("sub_categories_count", 0),
-        "top_categories": [dict(r) for r in qual_rows[:10]],
+        "top_categories": top_cats,
         "gold_dir": str(gold_dir),
         "gold_splits": gold_counts,
         "readiness_verdict": verdict,
-        "recommendations": recs or ["Gold corpus rules healthy. Ready for QLoRA fine-tuning -> GGUF Q4_K_M / Q5_K_M quantization."],
+        "recommendations": recs or ["Gold corpus healthy across Event/Hospital tiers, zones & genuineness checks. Ready for Multi-PC QLoRA -> GGUF training."],
     }
 
 
-def _row_to_tasks(lead: Dict[str, Any]) -> List[Dict[str, str]]:
+def _row_to_tasks(lead: Dict[str, Any], is_genuine: bool = True, reject_reasons: Optional[List[str]] = None) -> List[Dict[str, str]]:
     name = lead["name"]
     cat = lead["category"] or "Commercial Business"
+    intent = lead.get("business_intent") or "Commercial Business & Service"
     zone = lead["zone"] or ""
+    district = str(lead.get("district") or lead.get("city") or zone)
     state = lead["state"] or ""
     cc = lead["country"] or "IN"
     phone = lead["phone"] or ""
     email = lead["email"] or ""
     website = lead["website"] or ""
     addr = lead["address"] or ""
+    pin = str(lead.get("pincode") or "")
+    lat = lead.get("lat")
+    lng = lead.get("lng")
+    wa = str(lead.get("whatsappLink") or "")
     qscore = float(lead.get("quality_score") or 0.0)
+    z_ok = bool(lead.get("zone_match_verified", True))
 
-    tasks = [
+    if not is_genuine:
+        reasons_str = ", ".join(reject_reasons or ["unverified_stub"])
+        return [
+            {
+                "task": "verify_genuineness_and_zone",
+                "instruction": "Audit whether this scraped business record is GENUINE & IN-ZONE or should be QUARANTINED.",
+                "input": f"Name: {name} | Source: {lead.get('source_engine','')} | Claimed Zone: {zone}, {state} | Address: {addr or 'none'} | Phone: {phone or 'missing'} | Web: {website or 'missing'} | GPS: {lat},{lng}",
+                "output": f"VERDICT: QUARANTINE / REJECT | Genuineness Score: {qscore:.1f}/100 | Reasons: {reasons_str} | Action: Exclude from verified exports.",
+            }
+        ]
+
+    rich_payload = {
+        "business_name": name,
+        "business_intent": intent,
+        "category": cat,
+        "subcategory": lead.get("matchedSubcategory") or lead.get("subcategory") or cat,
+        "country": cc,
+        "state": state,
+        "district": district,
+        "zone": zone,
+        "pincode": pin,
+        "lat": lat,
+        "lng": lng,
+        "phone": phone,
+        "whatsapp": wa,
+        "email": email,
+        "all_emails": lead.get("emails") or ([email] if email else []),
+        "website": website,
+        "instagram": lead.get("instagram") or "",
+        "facebook": lead.get("facebook") or "",
+        "linkedin": lead.get("linkedin") or "",
+        "youtube": lead.get("youtube") or "",
+        "rating": lead.get("rating"),
+        "reviews_count": lead.get("reviewsCount"),
+        "zone_match_verified": z_ok,
+        "genuineness_score": qscore,
+    }
+
+    routed_flag = " | OOB Auto-Routed to True Zone" if lead.get("routed_to_true_zone") else ""
+    return [
         {
             "task": "classify_business",
-            "instruction": "Classify this public commercial business into its canonical trade category and return normalized contact JSON.",
-            "input": f"Name: {name} | Address: {addr or zone} | Location: {zone}, {state}, {cc} | Website: {website}",
-            "output": json.dumps(
-                {
-                    "category": cat,
-                    "country": cc,
-                    "state": state,
-                    "zone": zone,
-                    "phone": phone,
-                    "email": email,
-                    "website": website,
-                    "quality_score": qscore,
-                },
-                ensure_ascii=False,
+            "instruction": "Classify this verified commercial business into Business Intent & Category and return rich structured 28-field JSON.",
+            "input": f"Name: {name} | Address: {addr or zone} | Zone: {zone}, {state}, {cc} | PIN: {pin or 'n/a'} | Web: {website or 'n/a'}",
+            "output": json.dumps(rich_payload, ensure_ascii=False),
+        },
+        {
+            "task": "verify_genuineness_and_zone",
+            "instruction": "Audit whether this scraped business record is GENUINE and verify/assign its exact Zone, District & State.",
+            "input": f"Name: {name} | Source: {lead.get('source_engine','')} | Claimed Zone: {zone}, {state} | Address: {addr or 'none'} | Phone: {phone or 'missing'} | Web: {website or 'missing'} | GPS: {lat},{lng} | PIN: {pin or 'n/a'}",
+            "output": (
+                f"VERDICT: GENUINE KEEP{routed_flag} | Genuineness Score: {qscore:.1f}/100 | "
+                f"Resolved Location: {zone}, {state} (PIN: {pin or 'n/a'}) | "
+                f"Contact Evidence: Phone={'Yes' if phone else 'No'}, Web={'Yes' if website else 'No'}, Email={'Yes' if email else 'Needs Enrich'}, GPS={'Yes' if lat else 'No'}."
             ),
         },
         {
             "task": "audit_quality",
-            "instruction": "Audit this business directory record for completeness and verification score (0-100).",
+            "instruction": "Audit this verified directory lead for contact completeness and next enrichment action.",
             "input": f"Business: {name} ({cat}) in {zone}, {state} | Phone: {phone or 'missing'} | Email: {email or 'missing'} | Web: {website or 'missing'}",
             "output": (
-                f"Quality Score: {qscore:.1f}/100. "
+                f"Quality Score: {qscore:.1f}/100. Intent: {intent}. "
                 f"Phone: {'verified' if phone else 'needs phone'}; "
-                f"Email: {'verified' if email else ('needs contact_enrich from ' + website if website else 'missing')}; "
-                f"Official Site: {'present' if website else 'not listed'}."
+                f"Email: {'verified' if email else ('run contact_enrich on ' + website if website else 'not listed')}; "
+                f"WhatsApp: {'ready' if wa else 'none'}."
             ),
         },
     ]
-    return tasks
 
 
 def build_gold_training_corpus(
@@ -157,24 +266,33 @@ def build_gold_training_corpus(
     max_per_category: int = 300,
 ) -> Dict[str, Any]:
     """
-    Executes the 6 Training Constitution Rules to emit clean stratified `train.jsonl` (85%),
-    `val.jsonl` (10%), and `test.jsonl` (5%) + refreshes `leads_train.jsonl` cleanly without stale leakage.
+    Executes the 6 Training Constitution Rules + Contrastive Genuineness & Exact-Zone Verification
+    to emit stratified `train.jsonl` (85%), `val.jsonl` (10%), and `test.jsonl` (5%).
     """
     raw_rows = db.get_recent_structured_leads(limit=100000, min_quality=0.0)
     by_cat: Dict[str, List[Dict[str, Any]]] = {}
+    quarantine_samples: List[Dict[str, Any]] = []
     rejected = 0
 
     for raw in raw_rows:
+        try:
+            rj = json.loads(raw.get("raw_json") or "{}")
+        except Exception:
+            rj = {}
+        merged_raw = {**rj, **raw}
         cleaned = clean_lead_record(
-            raw,
+            merged_raw,
             default_country=raw.get("country") or "IN",
             default_state=raw.get("state") or "",
             default_zone=raw.get("zone") or "",
             default_category=raw.get("category") or "",
         )
         q = float(cleaned.get("quality_score") or 0.0)
-        if not cleaned["name"] or q < float(min_quality):
+        is_gen = bool(cleaned.get("is_genuine", False))
+        if not cleaned["name"] or not is_gen or q < float(min_quality):
             rejected += 1
+            if cleaned["name"] and not is_gen and len(quarantine_samples) < 400:
+                quarantine_samples.append(cleaned)
             continue
         cat_key = cleaned["category"] or "General"
         bucket = by_cat.setdefault(cat_key, [])
@@ -194,10 +312,16 @@ def build_gold_training_corpus(
     for cat_key, items in by_cat.items():
         for lead in items:
             kept_leads.append(lead)
-            for ex in _row_to_tasks(lead):
+            for ex in _row_to_tasks(lead, is_genuine=True):
                 add_example(ex)
 
-    # Inject All 18+ Umbrellas, 239+ Categories & Buyer Psychology Synonyms
+    # Contrastive negative examples (capped <= 25% of genuine leads) so AI learns real vs stub/border rejection
+    neg_cap = min(len(quarantine_samples), max(20, len(kept_leads) // 4))
+    for q_item in quarantine_samples[:neg_cap]:
+        for ex in _row_to_tasks(q_item, is_genuine=False, reject_reasons=q_item.get("genuineness_reasons")):
+            add_example(ex)
+
+    # Inject Tier-Tagged Taxonomies & Buyer Psychology Synonyms
     tree = db.get_structured_taxonomy_tree()
     for u in tree.get("umbrellas") or []:
         u_name = u["umbrella"]
@@ -208,16 +332,17 @@ def build_gold_training_corpus(
                 syns = it.get("synonyms") or []
                 in_syns = get_country_psychology_synonyms("IN", sc)
                 merged_syns = list(dict.fromkeys([*syns, *in_syns]))[:10]
+                tier = classify_category_tier(sc, u_name)
                 add_example(
                     {
                         "task": "taxonomy_expansion",
-                        "instruction": "Map this sub-category into its canonical Umbrella, Sub-Umbrella, and local Indian search synonyms.",
+                        "instruction": "Map this sub-category into its Priority Tier, Canonical Umbrella, and local Indian search synonyms.",
                         "input": f"Sub-Category: {sc}",
-                        "output": f"Umbrella: {u_name} > Sub-Umbrella: {su_name} | Search Synonyms: {', '.join(merged_syns)}",
+                        "output": f"Tier {tier} | Umbrella: {u_name} > Sub-Umbrella: {su_name} | Search Synonyms: {', '.join(merged_syns)}",
                     }
                 )
 
-    # Inject Codebase & 6-Stage Orchestrator curriculum
+    # Inject Codebase & Tiered Multi-PC Orchestrator curriculum
     curr_path = train_dir / "curriculum_knowledge.jsonl"
     if curr_path.exists():
         for ln in curr_path.read_text(encoding="utf-8").splitlines():
@@ -254,15 +379,28 @@ def build_gold_training_corpus(
             encoding="utf-8",
         )
 
-    # Purge stale leads_train.jsonl and replace cleanly with strictly qualified live rows
+    # Purge stale leads_train.jsonl and replace cleanly with strictly verified genuine rows
     train_dir.mkdir(parents=True, exist_ok=True)
     lt_path = train_dir / "leads_train.jsonl"
     lt_rows = [
         json.dumps(
             {
                 "instruction": "Classify & verify extracted commercial lead",
-                "input": f"Name: {l['name']} | Zone: {l['zone']}, {l['state']} | Web: {l['website']}",
-                "output": json.dumps({"category": l["category"], "phone": l["phone"], "email": l["email"], "quality": l["quality_score"]}, ensure_ascii=False),
+                "input": f"Name: {l['name']} | Zone: {l['zone']}, {l['state']} | PIN: {l.get('pincode','')} | Web: {l['website']}",
+                "output": json.dumps(
+                    {
+                        "business_intent": l.get("business_intent"),
+                        "category": l["category"],
+                        "phone": l["phone"],
+                        "whatsapp": l.get("whatsappLink", ""),
+                        "email": l["email"],
+                        "lat": l.get("lat"),
+                        "lng": l.get("lng"),
+                        "quality": l["quality_score"],
+                        "is_genuine": True,
+                    },
+                    ensure_ascii=False,
+                ),
             },
             ensure_ascii=False,
         )
@@ -274,6 +412,7 @@ def build_gold_training_corpus(
         "ok": True,
         "gold_dir": str(gold_dir),
         "qualified_leads_used": len(kept_leads),
+        "negative_quarantine_examples": neg_cap,
         "rejected_low_quality": rejected,
         "categories_balanced": len(by_cat),
         "total_training_examples": n,

@@ -83,7 +83,8 @@ class PeerSyncManager:
         if not peer_urls:
             return {"merged_jobs": 0, "merged_leads": 0}
 
-        since = max(0.0, self.db.get_max_updated_at() - 120.0)
+        floor_ts = float(self.db.get_meta("sync_floor_ts", "0") or 0.0)
+        since = max(floor_ts, self.db.get_max_updated_at() - 120.0)
         async with httpx.AsyncClient(timeout=6.0) as client:
             for url in peer_urls:
                 cursor = since

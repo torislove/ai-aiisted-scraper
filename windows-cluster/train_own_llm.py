@@ -20,7 +20,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from hardware import detect_gpu_telemetry
 
@@ -63,7 +63,7 @@ def check_ml_environment(cold_dir: Path) -> Dict[str, Any]:
 
     qbin = _find_quantize_bin(cold_dir)
     gpu = detect_gpu_telemetry()
-    recommended_base = "Qwen/Qwen2.5-7B-Instruct" if float(gpu.get("gpu_vram_total_gb") or 0.0) >= 12.0 else "Qwen/Qwen2.5-3B-Instruct"
+    recommended_base = "huihui_ai/Qwen2.5-7B-Instruct-abliterated" if float(gpu.get("gpu_vram_total_gb") or 0.0) >= 12.0 else "huihui_ai/Qwen2.5-3B-Instruct-abliterated"
     recommended_quant = "Q5_K_M" if float(gpu.get("gpu_vram_total_gb") or 0.0) >= 12.0 else "Q4_K_M"
 
     return {
@@ -74,10 +74,81 @@ def check_ml_environment(cold_dir: Path) -> Dict[str, Any]:
         "llama_quantize_bin": str(qbin) if qbin else "",
         "recommended_base_model": recommended_base,
         "recommended_quantization": recommended_quant,
+        "abliterated_enabled": True,
         "gpu_detected": gpu.get("gpu_name", "CPU"),
         "gpu_vram_gb": gpu.get("gpu_vram_total_gb", 0.0),
         "setup_command": "powershell -ExecutionPolicy Bypass -File windows-cluster\\setup_ml_trainer.ps1",
     }
+
+
+def generate_zero_hallucination_modelfile(gguf_path: Path, model_alias: str = "scraper-ai-custom") -> Path:
+    """Writes an Ollama Modelfile with low-temp deterministic settings and strict LIVE FACTS grounding."""
+    mf = gguf_path.parent / f"Modelfile.{model_alias}"
+    content = (
+        f"FROM {gguf_path}\n"
+        "PARAMETER temperature 0.12\n"
+        "PARAMETER repeat_penalty 1.1\n"
+        "PARAMETER top_p 0.85\n"
+        "SYSTEM \"\"\"You are ScraperAI, Manoj's custom quantized B2B commercial directory & scraping cluster engineer. "
+        "STRICT ZERO-HALLUCINATION RULE: Never invent phone numbers, emails, pincodes, or addresses from memory. "
+        "Always retrieve exact contact values from the provided LIVE FACTS / SQLite Vault / Vector DB, "
+        "report missing fields honestly as 'missing', classify accurately across Event Tier-1 -> Hospital Tier-2 -> All Subcategories, "
+        "route out-of-bounds leads to their exact true State/Zone/Pincode, and operate strictly on public commercial directory records.\"\"\"\n"
+    )
+    mf.write_text(content, encoding="utf-8")
+    return mf
+
+
+def get_cluster_training_topology(peers: List[Dict[str, Any]], self_hw: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """
+    Assigns optimal distributed AI training & data-enrichment roles across EVERY connected PC/Laptop:
+      - High-VRAM AMD/Desktop (>=12 GB): Master Gold Vault, FP16 Merge & Q5_K_M/Q4_K_M GGUF Quantizer + Blind Holdout Eval
+      - NVIDIA RTX CUDA (6+ GB): Primary 4-bit NF4 QLoRA GPU Fine-Tuner
+      - NVIDIA GTX CUDA (4 GB) / Secondary AMD (RX 580 8 GB): Website Email Enricher, Genuineness Grader & Edge Micro-Trainer
+      - CPU / Mobile Peers: Zone Geofence Validation & Shard Sync
+    """
+    topo: List[Dict[str, Any]] = []
+    seen_ids = set()
+    all_nodes = [{"node_id": self_hw.get("node_id", 1), "gpu_name": self_hw.get("gpu_name", ""), "gpu_vendor": self_hw.get("gpu_vendor", "cpu"), "gpu_vram_gb": self_hw.get("gpu_vram_total_gb", 0), "device_class": self_hw.get("device_class", "desktop-pc"), "ram_total_gb": self_hw.get("ram_total_gb", 0), "online": True}]
+    for p in peers or []:
+        if int(p.get("node_id") or 0) == int(all_nodes[0]["node_id"]):
+            continue
+        all_nodes.append(p)
+
+    for node in sorted(all_nodes, key=lambda x: int(x.get("node_id") or 99)):
+        nid = int(node.get("node_id") or 0)
+        if nid in seen_ids:
+            continue
+        seen_ids.add(nid)
+        gname = str(node.get("gpu_name") or "").lower()
+        vram = float(node.get("gpu_vram_gb") or node.get("gpu_vram_total_gb") or 0.0)
+        dev = str(node.get("device_class") or "desktop-pc").lower()
+
+        if "7600" in gname or vram >= 12.0 or nid == 1:
+            role = "Master Vault + FP16 Merge + Q5_K_M GGUF Quantizer & Eval Host"
+            model_target = "ScraperAI-7B-Q5_K_M / Q4_K_M"
+        elif "rtx" in gname or ("nvidia" in gname and vram >= 5.5):
+            role = "Primary CUDA QLoRA GPU Trainer (4-bit NF4 SFT)"
+            model_target = "ScraperAI-3B / 7B LoRA Adapter"
+        elif "rx 580" in gname or "rx580" in gname or vram >= 7.5:
+            role = "Distributed Website-to-Email Enricher + Vulkan Eval Validator"
+            model_target = "ScraperAI-3B-Q4_K_M (Vulkan)"
+        elif "1650" in gname or "gtx" in gname or "laptop" in dev:
+            role = "Worker-Safe Genuineness & Zone Micro-Trainer / Enricher"
+            model_target = "ScraperAI-3B-Q4_K_M (Thermal Safe)"
+        else:
+            role = "Distributed Zone Verifier & Lead Sync Contributor"
+            model_target = "OTA Synced Worker Weights"
+
+        topo.append({
+            "node_id": nid,
+            "gpu_name": node.get("gpu_name") or "CPU",
+            "device_class": dev,
+            "online": bool(node.get("online", True)),
+            "training_role": role,
+            "target_artifact": model_target,
+        })
+    return topo
 
 
 def _execute_qlora_worker(
@@ -191,7 +262,7 @@ def _execute_qlora_worker(
 
 def launch_custom_model_training(
     cold_dir: Path,
-    base_model: str = "Qwen/Qwen2.5-3B-Instruct",
+    base_model: str = "huihui_ai/Qwen2.5-3B-Instruct-abliterated",
     quant_type: str = "Q4_K_M",
     epochs: int = 2,
     max_steps: int = 0,
@@ -206,15 +277,25 @@ def launch_custom_model_training(
     if not train_file.exists():
         return {"ok": False, "reason": "Gold Dataset not built yet. Run Build Gold Dataset first.", "env": env_info}
 
+    gguf_out = models_dir / f"ScraperAI-Abliterated-{quant_type}.gguf"
+    modelfile_path = generate_zero_hallucination_modelfile(gguf_out)
     plan_summary = {
         "ok": True,
         "dry_run": dry_run,
+        "abliterated": True,
         "base_model": base_model,
         "quant_type": quant_type,
         "epochs": epochs,
         "gold_train_rows": sum(1 for ln in train_file.read_text(encoding="utf-8").splitlines() if ln.strip()),
         "models_output_dir": str(models_dir),
-        "gguf_target": str(models_dir / f"ScraperAI-{quant_type}.gguf"),
+        "gguf_target": str(gguf_out),
+        "modelfile": str(modelfile_path),
+        "promotion_gate": {
+            "min_json_valid_pct": 99.0,
+            "min_zone_accuracy_pct": 95.0,
+            "zero_hallucinated_contacts": True,
+            "temperature": 0.12,
+        },
         "env": env_info,
     }
     if dry_run:
