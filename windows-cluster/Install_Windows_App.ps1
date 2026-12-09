@@ -339,7 +339,7 @@ if ($IsAdmin) {
         @{ Name = "ScraperCluster_WiFi_49152"; Proto = "UDP"; Port = 49152 }
     )) {
         if (-not (Get-NetFirewallRule -DisplayName $rule.Name -ErrorAction SilentlyContinue)) {
-            New-NetFirewallRule -DisplayName $rule.Name -Direction Inbound -Protocol $rule.Proto -LocalPort $rule.Port -Action Allow | Out-Null
+            New-NetFirewallRule -DisplayName $rule.Name -Direction Inbound -Protocol $rule.Proto -LocalPort $rule.Port -Profile Any -Action Allow | Out-Null
         }
     }
     if ($RegisterBootTask) {

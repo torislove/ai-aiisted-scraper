@@ -96,10 +96,26 @@ class SetupLauncher {
 }
 '@ | Set-Content -Path $ProgCs -Encoding UTF8
 
+  $ManifestPath = Join-Path $CsDir "Setup.manifest"
+  @'
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <assemblyIdentity version="2.1.0.0" processorArchitecture="*" name="Torislove.ScraperCyberCommand.Setup" type="win32"/>
+  <description>J.A.R.V.I.S. Scraper Cyber Command All-Permissions Installer</description>
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security>
+      <requestedPrivileges>
+        <requestedExecutionLevel level="requireAdministrator" uiAccess="false"/>
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+</assembly>
+'@ | Set-Content -Path $ManifestPath -Encoding UTF8
+
   $ZipRes = Join-Path $CsDir "bundle.zip"
   Copy-Item $ZipPath -Destination $ZipRes -Force
   $SysComp = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\System.IO.Compression.FileSystem.dll"
-  & $Csc /nologo /target:exe /optimize+ /reference:"$SysComp" /resource:"$ZipRes,bundle.zip" /out:"$ExePath" "$ProgCs"
+  & $Csc /nologo /target:exe /optimize+ /win32manifest:"$ManifestPath" /reference:"$SysComp" /resource:"$ZipRes,bundle.zip" /out:"$ExePath" "$ProgCs"
   Remove-Item $CsDir -Recurse -Force -ErrorAction SilentlyContinue
   if (Test-Path $ExePath) {
     Write-Host "Built standalone Windows Installer EXE: $ExePath ($([math]::Round((Get-Item $ExePath).Length/1MB,2)) MB)" -ForegroundColor Green

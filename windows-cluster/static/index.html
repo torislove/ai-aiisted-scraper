@@ -203,6 +203,24 @@
       box-shadow: 0 0 12px rgba(34,211,238,.25); backdrop-filter: blur(4px);
     }
     .holo-pc-tag.active { border-color: rgba(16,185,129,.8); box-shadow: 0 0 14px rgba(16,185,129,.3); }
+    .core-arcs-overlay {
+      position: absolute; inset: 40px 10px 44px 10px; z-index: 6; pointer-events: none;
+      display: grid; grid-template-columns: 205px 1fr 205px; grid-template-rows: 1fr 1fr; gap: 8px;
+      align-items: center;
+    }
+    .core-arc {
+      pointer-events: auto; cursor: pointer; background: rgba(4,13,30,.76);
+      border: 1px solid rgba(34,211,238,.36); border-radius: 10px; padding: 7px 9px;
+      backdrop-filter: blur(5px); transition: all .18s; font-size: 9.5px; line-height: 1.35;
+      box-shadow: inset 0 0 14px rgba(34,211,238,.08);
+    }
+    .core-arc:hover { border-color: var(--emerald); background: rgba(8,24,52,.92); transform: translateY(-1px); box-shadow: 0 0 16px rgba(16,185,129,.22); }
+    .arc-tl { grid-column: 1; grid-row: 1; align-self: start; border-left: 3px solid var(--emerald); }
+    .arc-tr { grid-column: 3; grid-row: 1; align-self: start; border-right: 3px solid var(--cyan); text-align: right; }
+    .arc-bl { grid-column: 1; grid-row: 2; align-self: end; border-left: 3px solid var(--cyan); }
+    .arc-br { grid-column: 3; grid-row: 2; align-self: end; border-right: 3px solid var(--amber); text-align: right; }
+    .arc-title { font-size: 9px; font-weight: 800; letter-spacing: .06em; color: var(--cyan); margin-bottom: 2px; display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+    .arc-big { font-size: 13px; font-weight: 800; color: #f8fafc; }
 
     /* VOICE & CHAT */
     .voice-sel { background: rgba(2,6,23,.9); color: #a5f3fc; border: 1px solid var(--border); border-radius: 5px; padding: 2px 5px; font-size: 9.5px; max-width: 125px; }
@@ -297,8 +315,8 @@
         <div class="wing-hdr">
           <span>Zones &amp; 229+ Cats <span id="runCount" class="badge badge-em">0 live</span></span>
           <select id="stateLockModeSelect" class="voice-sel" onchange="setStateLockMode(this.value)">
-            <option value="one_state_per_pc">1 PC = 1 State</option>
-            <option value="single_state">Strict 1 State</option>
+            <option value="single_state">All Share State (AP First)</option>
+            <option value="one_state_per_pc">1 PC = 1 State (AP/TS/KA)</option>
           </select>
         </div>
         <div class="wing-body">
@@ -340,7 +358,29 @@
           <button class="mk85-mode-btn" onclick="HoloStage?.toggleProjector()" style="color:#fcd34d;">PROJECTOR</button>
         </div>
 
-        <canvas id="plasmaCanvas"></canvas>
+        <canvas id="plasmaCanvas" style="cursor:pointer;" title="Click Neural Core for live spoken J.A.R.V.I.S. briefing" onclick="jarvisSpeakReactorBrief()"></canvas>
+        <div id="coreArcsOverlay" class="core-arcs-overlay">
+          <div id="arcLeadsStorage" class="core-arc arc-tl" onclick="openDrawer('leads')">
+            <div class="arc-title"><span>LEADS &amp; E:\ VAULT</span><button type="button" class="btn" style="padding:1px 5px; font-size:8.5px;" onclick="event.stopPropagation(); archiveNow()">Sync E:\</button></div>
+            <div id="arcLeadsVal" class="arc-big">0 Leads</div>
+            <div id="arcLeadsSub" style="color:#a5f3fc;">Loading storage tier...</div>
+          </div>
+          <div id="arcZoneCat" class="core-arc arc-tr" onclick="openDrawer('orchestration')">
+            <div class="arc-title"><button type="button" class="btn" style="padding:1px 5px; font-size:8.5px;" onclick="event.stopPropagation(); openDrawer('umbrellas')">229+ Cats</button><span>ACTIVE ZONE &amp; CAT</span></div>
+            <div id="arcZoneVal" class="arc-big" style="font-size:11.5px; color:#6ee7b7;">Waiting...</div>
+            <div id="arcZoneSub" style="color:#cbd5e1;">Tier 1 -> 4 queue</div>
+          </div>
+          <div id="arcMeshPcs" class="core-arc arc-bl" onclick="HoloStage?.setMode('CLUSTER')">
+            <div class="arc-title"><span>CONNECTED PCs MESH</span><button type="button" class="btn" style="padding:1px 5px; font-size:8.5px;" onclick="event.stopPropagation(); scanLanPeersNow()">Scan Wi-Fi</button></div>
+            <div id="arcMeshVal" class="arc-big" style="color:#67e8f9;">1 PC Online</div>
+            <div id="arcMeshSub" style="color:#cbd5e1;">Click to view 3D Cluster Grid</div>
+          </div>
+          <div id="arcAiTrain" class="core-arc arc-br" onclick="openDrawer('own_model')">
+            <div class="arc-title"><button type="button" class="btn" style="padding:1px 5px; font-size:8.5px; border-color:var(--amber); color:#fcd34d;" onclick="event.stopPropagation(); openDrawer('own_model')">Train Gold</button><span>NEURAL TRAINING</span></div>
+            <div id="arcAiVal" class="arc-big" style="color:#fcd34d;">--% Acc</div>
+            <div id="arcAiSub" style="color:#cbd5e1;">56k+ Vault · QLoRA Pipeline</div>
+          </div>
+        </div>
         <canvas id="stage3dCanvas" style="position:absolute; inset:0; width:100%; height:100%; display:none;"></canvas>
         <div id="holoNodeLabels" style="position:absolute; inset:0; pointer-events:none; z-index:5; display:none;"></div>
 
@@ -542,6 +582,39 @@
     if (lbStats) {
       lbStats.textContent = `${Number(d.summary?.total_leads || 0).toLocaleString()} Leads · 📞 ${cdBanner.with_phone || 0} · ✉ ${cdBanner.with_email || 0}`;
     }
+    window.plasmaCore?.updateLiveState?.(d);
+
+    // Update 4 Clickable Telemetry Arcs cleanly around the Neural Core
+    const totLeadsNum = Number(d.summary?.total_leads || 0);
+    const lpmTotal = (d.nodes || []).reduce((acc, n) => acc + Number(n.leads_per_min || 0), 0);
+    const stg = d.storage || {};
+    const arcLVal = document.getElementById('arcLeadsVal');
+    const arcLSub = document.getElementById('arcLeadsSub');
+    if (arcLVal) arcLVal.textContent = `${totLeadsNum.toLocaleString()} Leads (${Math.round(lpmTotal)}/m)`;
+    if (arcLSub) arcLSub.textContent = `📞 ${cdBanner.with_phone || 0} · ✉ ${cdBanner.with_email || 0} · ${stg.cold_archive_dir ? 'E:\\ 2TB Vault' : 'NVMe WAL'}`;
+
+    const arcZVal = document.getElementById('arcZoneVal');
+    const arcZSub = document.getElementById('arcZoneSub');
+    const activeJob0 = run[0];
+    if (arcZVal) arcZVal.textContent = activeJob0 ? `${activeJob0.zone} · ${(activeJob0.category || '').slice(0, 20)}` : `${jobs.completed || 0}/${jobs.total || 0} Jobs`;
+    if (arcZSub) arcZSub.textContent = activeJob0 ? `${activeJob0.state} · Done ${jobs.completed || 0}/${jobs.total || 0}` : `${jobs.pending || 0} zones waiting`;
+
+    const nodesArr = d.nodes || [];
+    const onCount = nodesArr.filter((n) => n.online || n.status === 'online').length;
+    const arcMVal = document.getElementById('arcMeshVal');
+    const arcMSub = document.getElementById('arcMeshSub');
+    if (arcMVal) arcMVal.textContent = `${onCount} PC${onCount === 1 ? '' : 's'} Connected`;
+    if (arcMSub) {
+      const summaryPc = nodesArr.slice(0, 2).map((n) => `PC#${n.node_id}:${n.current_label ? n.current_label.split('·')[1]?.trim() || 'Active' : 'Idle'}`).join(' | ');
+      arcMSub.textContent = summaryPc || 'All Share AP First';
+    }
+
+    const tmArr = d.training_metrics || [];
+    const accNow = tmArr.length ? Number(tmArr[tmArr.length - 1].val_acc || 0).toFixed(1) : '--';
+    const arcAVal = document.getElementById('arcAiVal');
+    const arcASub = document.getElementById('arcAiSub');
+    if (arcAVal) arcAVal.textContent = `Vector ${accNow}% · ${d.selected_brain || '7B'}`;
+    if (arcASub) arcASub.textContent = `${Number(d.vector_trainer?.vectors_count || 0).toLocaleString()} Vecs · Gold + RTX 3050`;
     const rcEl = document.getElementById('runCount');
     if (rcEl) rcEl.textContent = `${run.length} live`;
     const rjEl = document.getElementById('runningJobsBox');
@@ -936,6 +1009,7 @@
           <button class="btn" onclick="post('/api/leads/enrich-emails?max_sites=25&workers=4').then(r=>r.json()).then(d=>{ const t=document.getElementById('ownModelToast'); t.style.display='block'; t.textContent='Work-Safe Enricher scanned '+d.scanned+' sites: +'+d.emails_unlocked+' emails, +'+d.socials_unlocked+' socials.'; setTimeout(()=>openDrawer('own_model'), 600); })">0B. Enrich Emails (Work-Safe)</button>
           <button class="btn btn-primary" onclick="post('/api/ai/build-gold-dataset',{min_quality:45,max_per_category:300}).then(r=>r.json()).then(d=>{ const t=document.getElementById('ownModelToast'); t.style.display='block'; t.textContent='Built Gold 40/40/20 Corpus: '+(d.splits?.train||0)+' train / '+(d.splits?.val||0)+' val / '+(d.splits?.test||0)+' test.'; setTimeout(()=>openDrawer('own_model'), 600); })">1. Build Gold 40/40/20 Dataset</button>
           <button class="btn" onclick="post('/api/ai/train-own-model',{base_model:'${esc(env.recommended_base_model||'huihui_ai/Qwen2.5-3B-Instruct-abliterated')}',quant_type:'${esc(env.recommended_quantization||'Q4_K_M')}',dry_run:true}).then(r=>r.json()).then(d=>{ const t=document.getElementById('ownModelToast'); t.style.display='block'; t.textContent=(d.ok?'Plan Verified: ':'Blocked: ')+(d.base_model||'')+' -> '+d.quant_type+' ('+(d.gold_train_rows||0)+' rows).'; })">2. Verify Abliterated QLoRA Plan</button>
+          <button class="btn" style="border-color:var(--emerald); color:#6ee7b7;" onclick="post('/api/ai/train-remote',{base_model:'huihui_ai/Qwen2.5-3B-Instruct-abliterated',quant_type:'Q4_K_M',epochs:2,dry_run:false}).then(r=>r.json()).then(d=>{ const t=document.getElementById('ownModelToast'); t.style.display='block'; t.textContent=d.ok?('Started Remote QLoRA on PC #'+(d.target_node_id||1)+' ('+(d.gguf_path||d.status||'training')+')'):('Status: '+(d.error||'Connect RTX 3050 PC #2 over Wi-Fi first')); })">3. Train Scraper LLM on All Leads (RTX 3050)</button>
         </div>
       `;
       const dc = document.getElementById('goldDonutCanvas');
@@ -974,6 +1048,18 @@
   async function startSelectedStateSweep() { const st = document.getElementById('stateCampaignSelect')?.value || 'Andhra Pradesh'; await post('/api/campaign/start-state', { country: 'IN', state_name: st, include_all_google_categories: true, max_zones: 20, max_categories: 0 }); refreshAll(); }
   async function setStateLockMode(mode) { await post('/api/campaign/state-lock-mode', { mode }); refreshAll(); }
   async function clearRamNow() { window.plasmaCore?.pulse(0.8); await post('/api/cluster/clear-ram'); refreshAll(); }
+  function jarvisSpeakReactorBrief() {
+    const d = window._lastClusterData || {};
+    const j0 = (d.running_jobs || [])[0];
+    const onC = (d.nodes || []).filter((n) => n.online || n.status === 'online').length;
+    const totL = Number(d.summary?.total_leads || 0).toLocaleString();
+    const tm = d.training_metrics || [];
+    const acc = tm.length ? Number(tm[tm.length - 1].val_acc || 0).toFixed(1) : '--';
+    const msg = j0
+      ? `${onC} computer online harvesting ${j0.zone} in ${j0.state} for ${j0.category}. Total ${totL} verified leads stored in NVMe and E drive Vault. Neural vector accuracy is ${acc} percent.`
+      : `${onC} computer ready with ${totL} total leads saved and neural accuracy at ${acc} percent.`;
+    window.jarvisUI?.narrateProactive(msg);
+  }
   async function scanLanPeersNow() {
     window.plasmaCore?.pulse(1.0);
     const d = await (await post('/api/p2p/connect-peer', { scan_lan: true })).json();

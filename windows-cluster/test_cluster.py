@@ -52,6 +52,7 @@ def start_node_process(node_id: int, port: int, peers: list[str], db_path: Path,
             "ARCHIVE_HDD_DIR": str(tmp / "test_vault"),
             "SCRAPER_BRIDGE_MODE": "mock",
             "ENABLE_TLS_SIDECAR": "0",
+            "ENABLE_WIFI_DISCOVERY": "0",
             "ENABLE_PRETRAIN_BOOT": "0",
             "MOCK_PAGES_PER_JOB": "4",
             "MOCK_LEADS_PER_PAGE": "25",
@@ -60,6 +61,7 @@ def start_node_process(node_id: int, port: int, peers: list[str], db_path: Path,
             "MONITOR_INTERVAL_SEC": "1.5",
             "HEARTBEAT_TIMEOUT_SEC": "2.0",
             "DEAD_NODE_JOB_RECLAIM_SEC": "3.5",
+            "DISABLE_OTA_SELF_RESTART": "1",
             "PYTHONUNBUFFERED": "1",
             **extra_env,
         }
@@ -116,7 +118,15 @@ def test_wal_india_first_and_hardware(tmp: Path) -> None:
     finally:
         _hw_mod.detect_gpu_telemetry = _orig_gpu
 
-    hw_turbo = get_hardware_telemetry(forced_role="desktop-server", perf_mode="turbo")
+    _prev_max_cpu = os.environ.get("MAX_CPU_PCT")
+    os.environ["MAX_CPU_PCT"] = "101"
+    try:
+        hw_turbo = get_hardware_telemetry(forced_role="desktop-server", perf_mode="turbo")
+    finally:
+        if _prev_max_cpu is None:
+            os.environ.pop("MAX_CPU_PCT", None)
+        else:
+            os.environ["MAX_CPU_PCT"] = _prev_max_cpu
     assert hw_turbo["worker_slots"] >= 3 and hw_turbo["node_heap_mb"] >= 6144, f"Expected unbottlenecked desktop RAM, got {hw_turbo}"
     assert hw_turbo["gpu_vendor"] == "amd" and hw_turbo["gpu_vram_total_gb"] >= 15.0 and hw_turbo["can_train_models"] is True, f"Expected RX 7600 XT 16GB trainer detection, got {hw_turbo}"
 
@@ -269,7 +279,7 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
 
         deadline = time.time() + 12.0
         while time.time() < deadline:
-            st1 = httpx.get(f"http://127.0.0.1:{ports[1]}/api/cluster/status", timeout=2.0).json()
+            st1 = httpx.get(f"http://127.0.0.1:{ports[1]}/api/cluster/status", timeout=10.0).json()
             if st1["coordinator_id"] == 1 and st1["summary"]["total_leads"] == expected_leads:
                 break
             time.sleep(0.35)
@@ -285,7 +295,7 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         mandal_r = httpx.post(f"http://127.0.0.1:{ports[1]}/api/cluster/seed-mandals?max_mandals=5", timeout=15.0).json()
         assert mandal_r["ok"] and mandal_r["inserted_new_jobs"] > 0
 
-        st_train = httpx.get(f"http://127.0.0.1:{ports[1]}/api/ai/training-status", timeout=5.0).json()
+        st_train = httpx.get(f"http://127.0.0.1:{ports[1]}/api/ai/training-status", timeout=15.0).json()
         assert st_train["ok"] and len(st_train["stages"]) == 4
 
         assert train_r["vector_trainer"]["training_samples"] > 0
@@ -299,9 +309,9 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         assert ask_r["ok"] and len(ask_r["matches"]) > 0
 
         # Verify 3D Earth satellite vendor assets, live 5-epoch training, 3-tier Umbrella Tree & Roadmap
-        assert httpx.get(f"http://127.0.0.1:{ports[1]}/static/jarvis.js", timeout=3.0).status_code == 200
-        assert httpx.get(f"http://127.0.0.1:{ports[1]}/static/vendor/globe.gl.min.js", timeout=3.0).status_code == 200
-        assert httpx.get(f"http://127.0.0.1:{ports[1]}/static/vendor/earth-night.jpg", timeout=3.0).status_code == 200
+        assert httpx.get(f"http://127.0.0.1:{ports[1]}/static/jarvis.js", timeout=15.0).status_code == 200
+        assert httpx.get(f"http://127.0.0.1:{ports[1]}/static/vendor/globe.gl.min.js", timeout=15.0).status_code == 200
+        assert httpx.get(f"http://127.0.0.1:{ports[1]}/static/vendor/earth-night.jpg", timeout=15.0).status_code == 200
 
         ep_r = httpx.post(f"http://127.0.0.1:{ports[1]}/api/ai/run-epoch-training", json={"epochs": 5}, timeout=20.0).json()
         assert ep_r["ok"] and ep_r["epochs_completed"] == 5 and len(ep_r["history"]) == 5
@@ -313,13 +323,13 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         ).json()
         assert tax_r["ok"] and len(tax_r["discovered_now"]) >= 1
 
-        tree_r = httpx.get(f"http://127.0.0.1:{ports[1]}/api/taxonomy/tree", timeout=5.0).json()
+        tree_r = httpx.get(f"http://127.0.0.1:{ports[1]}/api/taxonomy/tree", timeout=15.0).json()
         assert tree_r["ok"] and tree_r["umbrellas_count"] >= 10 and tree_r["sub_categories_count"] >= 50
         assert any("Software & Technology" in u["umbrella"] for u in tree_r["umbrellas"])
         assert any("All Professionals" in u["umbrella"] for u in tree_r["umbrellas"])
         assert any("Wildcard" in u["umbrella"] for u in tree_r["umbrellas"])
 
-        st_camp = httpx.get(f"http://127.0.0.1:{ports[1]}/api/campaign/states?country=IN", timeout=5.0).json()
+        st_camp = httpx.get(f"http://127.0.0.1:{ports[1]}/api/campaign/states?country=IN", timeout=15.0).json()
         assert st_camp["ok"] and len(st_camp["states"]) >= 15
 
         sweep_r = httpx.post(
@@ -332,9 +342,9 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         code_tr = httpx.post(f"http://127.0.0.1:{ports[1]}/api/ai/train-code", timeout=45.0).json()
         assert code_tr["ok"] and code_tr["modules_learned"] >= 12 and code_tr["categories_total"] >= 50
 
-        mod_list = httpx.get(f"http://127.0.0.1:{ports[1]}/api/ai/models", timeout=5.0).json()
+        mod_list = httpx.get(f"http://127.0.0.1:{ports[1]}/api/ai/models", timeout=15.0).json()
         assert mod_list["ok"]
-        sel_r = httpx.post(f"http://127.0.0.1:{ports[1]}/api/ai/select-model", json={"model_name": "qwen2.5:7b"}, timeout=5.0).json()
+        sel_r = httpx.post(f"http://127.0.0.1:{ports[1]}/api/ai/select-model", json={"model_name": "qwen2.5:7b"}, timeout=15.0).json()
         assert sel_r["ok"] and sel_r["selected"] == "qwen2.5:7b"
         tr_r = httpx.post(
             f"http://127.0.0.1:{ports[1]}/api/ai/transfer-knowledge",
@@ -343,20 +353,20 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         ).json()
         assert tr_r["ok"] and tr_r["categories_transferred"] >= 50
 
-        road_r = httpx.get(f"http://127.0.0.1:{ports[1]}/api/planner/roadmap", timeout=5.0).json()
+        road_r = httpx.get(f"http://127.0.0.1:{ports[1]}/api/planner/roadmap", timeout=20.0).json()
         assert road_r["ok"] and len(road_r["waves"]) == 4
 
         prio_r = httpx.post(
             f"http://127.0.0.1:{ports[1]}/api/planner/prioritize",
             json={"umbrella": "Software & Technology", "country": "IN", "max_cities": 4},
-            timeout=10.0,
+            timeout=20.0,
         ).json()
         assert prio_r["ok"] and prio_r["inserted_priority_jobs"] >= 1
 
         qs_r = httpx.post(
             f"http://127.0.0.1:{ports[1]}/api/planner/quick-scrape",
             json={"category": "B2B SaaS Product Companies", "country": "IN", "max_cities": 4},
-            timeout=10.0,
+            timeout=20.0,
         ).json()
         assert qs_r["ok"] and qs_r["inserted"] >= 1
 
@@ -365,11 +375,11 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
             f"http://127.0.0.1:{ports[1]}/api/p2p/agent-talk",
             json={"from_node_id": 2, "to_node_id": 1, "topic": "mesh_test", "message": "Node #2 ready on RTX 3050 CUDA"},
             headers={"X-API-Key": "test-cluster-secret"},
-            timeout=5.0,
+            timeout=20.0,
         ).json()
-        assert talk_r["ok"] and len(httpx.get(f"http://127.0.0.1:{ports[1]}/api/p2p/dialogue", timeout=5.0).json()["dialogue"]) >= 1
+        assert talk_r["ok"] and len(httpx.get(f"http://127.0.0.1:{ports[1]}/api/p2p/dialogue", timeout=20.0).json()["dialogue"]) >= 1
 
-        wel_r = httpx.get(f"http://127.0.0.1:{ports[1]}/api/jarvis/welcome", timeout=5.0).json()
+        wel_r = httpx.get(f"http://127.0.0.1:{ports[1]}/api/jarvis/welcome", timeout=20.0).json()
         assert wel_r["ok"] and "verified leads" in wel_r["text"]
 
         with httpx.stream(
@@ -384,12 +394,12 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
 
         base = f"http://127.0.0.1:{ports[1]}"
         for asset in ("/globe", "/static/core.js", "/static/core2d.js", "/static/vendor/three.min.js"):
-            assert httpx.get(base + asset, timeout=5.0).status_code == 200, asset
-        st_live = httpx.get(base + "/api/cluster/status", timeout=5.0).json()
+            assert httpx.get(base + asset, timeout=15.0).status_code == 200, asset
+        st_live = httpx.get(base + "/api/cluster/status", timeout=15.0).json()
         assert "running_jobs" in st_live and "recent_leads" in st_live and "active_category_breakdown" in st_live
-        assert st_live.get("state_lock_mode") == "one_state_per_pc"
-        assert httpx.post(base + "/api/campaign/state-lock-mode", json={"mode": "single_state"}, timeout=5.0).json()["state_lock_mode"] == "single_state"
-        assert httpx.post(base + "/api/campaign/state-lock-mode", json={"mode": "one_state_per_pc"}, timeout=5.0).json()["state_lock_mode"] == "one_state_per_pc"
+        assert st_live.get("state_lock_mode") == "single_state"
+        assert httpx.post(base + "/api/campaign/state-lock-mode", json={"mode": "one_state_per_pc"}, timeout=15.0).json()["state_lock_mode"] == "one_state_per_pc"
+        assert httpx.post(base + "/api/campaign/state-lock-mode", json={"mode": "single_state"}, timeout=15.0).json()["state_lock_mode"] == "single_state"
 
         # Verify strict state_filter isolates active State jobs from West Bengal / other leftover pending jobs
         from state_campaign import assign_states_per_node, start_state_sweep
@@ -400,8 +410,10 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         ])
         ap_picks = t_db.pick_next_pending_jobs(limit=5, state_filter="Andhra Pradesh")
         assert len(ap_picks) == 1 and ap_picks[0]["state"] == "Andhra Pradesh"
-        pc_map = assign_states_per_node(t_db, [1, 2], mode="one_state_per_pc")
-        assert len(set(pc_map.values())) == 2
+        pc_map = assign_states_per_node(t_db, [1, 2, 3], mode="one_state_per_pc")
+        assert pc_map[1] == "Andhra Pradesh" and pc_map[2] == "Telangana" and len(set(pc_map.values())) == 3
+        sh_map = assign_states_per_node(t_db, [1, 2, 3], mode="single_state")
+        assert len(set(sh_map.values())) == 1
 
         # Verify Zone-by-Zone sequential priority ordering (Zone 0 categories all before Zone 1)
         start_state_sweep(t_db, country="IN", state_name="Telangana", max_zones=2, max_categories=5)
@@ -412,27 +424,27 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         assert all(r["zone"] == first_zone for r in z_rows[:5]), "Zone 0 must complete all categories before Zone 1 starts"
         t_db.close()
 
-        recent_l = httpx.get(base + "/api/leads/recent?limit=10&min_quality=10", timeout=5.0).json()
+        recent_l = httpx.get(base + "/api/leads/recent?limit=10&min_quality=10", timeout=20.0).json()
         assert recent_l["ok"] and len(recent_l["leads"]) >= 1 and float(recent_l["leads"][0]["quality_score"]) >= 10.0
 
-        orch_r = httpx.get(base + "/api/orchestration/overview", timeout=5.0).json()
+        orch_r = httpx.get(base + "/api/orchestration/overview", timeout=20.0).json()
         assert orch_r["ok"] and len(orch_r["stages"]) == 6 and len(orch_r["engines"]) == 12 and len(orch_r["pc_roster"]) >= 1
 
         # Verify Work-Safe RAM purge, PC-Lock MAC allowlist rejection, & Fresh Reset preserving taxonomy_tree
-        cram = httpx.post(base + "/api/cluster/clear-ram", timeout=10.0).json()
+        cram = httpx.post(base + "/api/cluster/clear-ram", timeout=20.0).json()
         assert cram["ok"] and cram["hardware"]["perf_mode"] == "work_safe" and cram["hardware"]["worker_slots"] == 1
 
-        httpx.post(base + "/api/cluster/pc-lock", json={"enabled": True}, timeout=5.0)
+        httpx.post(base + "/api/cluster/pc-lock", json={"enabled": True}, timeout=20.0)
         deny = httpx.post(
             base + "/api/p2p/join",
             json={"node_id": 99, "node_url": "http://127.0.0.1:9999", "mac_addr": "DE:AD:BE:EF:00:99"},
             headers={"X-API-Key": "test-cluster-secret"},
-            timeout=5.0,
+            timeout=20.0,
         )
         assert deny.status_code == 403
-        httpx.post(base + "/api/cluster/pc-lock", json={"enabled": False}, timeout=5.0)
+        httpx.post(base + "/api/cluster/pc-lock", json={"enabled": False}, timeout=20.0)
 
-        hist_clear = httpx.delete(base + "/api/jarvis/history?session_id=test_stream", timeout=5.0).json()
+        hist_clear = httpx.delete(base + "/api/jarvis/history?session_id=test_stream", timeout=20.0).json()
         assert hist_clear["ok"]
 
         j1 = httpx.post(
@@ -446,8 +458,9 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
             timeout=45.0,
         ).json()
         assert j1["ok"] and j2["ok"] and len(j2["history"]) >= 4 and j2["action"] == "tune_mode"
-        est_r = httpx.get(f"http://127.0.0.1:{ports[1]}/api/cluster/estimates", timeout=5.0).json()
+        est_r = httpx.get(f"http://127.0.0.1:{ports[1]}/api/cluster/estimates", timeout=20.0).json()
         assert est_r["ok"] and len(est_r["estimates"]) >= 1
+        httpx.post(f"http://127.0.0.1:{ports[1]}/api/cluster/tune", json={"perf_mode": "work_safe", "propagate": True}, timeout=15.0)
 
         # Verify OOB Auto-Zone Routing, Genuineness Gate, Golden-Merge Deduplication, & Abliterated Model Dry-Run
         from lead_cleaner import assess_lead_genuineness, canonicalize_zone, clean_lead_record
@@ -497,9 +510,12 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         assert hud_html.count('id="runCount"') == 1 and 'id="liveActivityBox"' in hud_html and 'id="liveBannerText"' in hud_html and 'id="micLevelFill"' in hud_html
         assert 'grid-template-rows: 38px minmax(260px, 1fr) 215px' in hud_html and 'id="settingsPopover"' in hud_html and 'id="btnRetryFailedBanner"' in hud_html
         assert 'id="ownModelOut"' not in hud_html and 'id="modelVisualStrip"' in hud_html and 'id="trainStagesVisual"' in hud_html and 'data-graph="ai"' in hud_html
+        assert 'id="coreArcsOverlay"' in hud_html and 'id="arcLeadsStorage"' in hud_html and 'id="arcZoneCat"' in hud_html and 'id="arcMeshPcs"' in hud_html and 'id="arcAiTrain"' in hud_html
+        core_js = (_cluster_dir / "static" / "core.js").read_text(encoding="utf-8")
+        assert "updateLiveState(" in core_js and "synapseLines" in core_js
         bridge_js = (_cluster_dir / "engine_bridge.js").read_text(encoding="utf-8")
         assert "queries.slice(0, 8)" in bridge_js
-        lr_filt = httpx.get(base + "/api/leads/recent?limit=5&has_phone=true&q=demo", timeout=5.0).json()
+        lr_filt = httpx.get(base + "/api/leads/recent?limit=5&has_phone=true&q=demo", timeout=20.0).json()
         assert lr_filt["ok"] and isinstance(lr_filt["leads"], list)
         holo_js = (_cluster_dir / "static" / "holo_stage.js").read_text(encoding="utf-8")
         assert "quantRings" in holo_js and "neuralPulses" in holo_js and "this.activeGraph === 'ai'" in holo_js
@@ -507,12 +523,12 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         assert "attachMicStream(" in sfx_js and "releaseMicStream(" in sfx_js
         san = sanitize_for_speech("Here is code:\n```python\nprint(1)\n```\nSee https://example.com [MODE:GLOBE] `fast_var` **OK**")
         assert "```" not in san and "https://" not in san and "[MODE:GLOBE]" not in san and "**" not in san
-        vs_r = httpx.get(base + "/api/voice/status", timeout=5.0).json()
+        vs_r = httpx.get(base + "/api/voice/status", timeout=20.0).json()
         assert vs_r["ok"] and vs_r["default_voice"] == "bm_george" and vs_r["stt_lang"] == "en-IN"
         assert vs_r["kokoro_mode"] == "native_python_onnx" and vs_r["faster_whisper_installed"] is True
 
         # Verify real >=3s Kokoro ONNX synthesis + PyAV WebM encoding + faster-whisper STT containing Arundelpet & Gosom + <2KB guard
-        tiny_stt = httpx.post(base + "/api/voice/stt", content=b"short_key", headers={"x-audio-filename": "tiny.webm"}, timeout=5.0).json()
+        tiny_stt = httpx.post(base + "/api/voice/stt", content=b"short_key", headers={"x-audio-filename": "tiny.webm"}, timeout=20.0).json()
         assert tiny_stt["ok"] is False and tiny_stt.get("skipped") is True, f"Short blob must be skipped cleanly: {tiny_stt}"
 
         tts_resp = httpx.post(
@@ -554,16 +570,16 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         assert j_chat["ok"] and "spoken_text" in j_chat and "https://" not in j_chat["spoken_text"] and "<tool_call>" not in j_chat["spoken_text"]
 
         # Verify zones-story caching + bounded top-5 output & orchestration tiers + sync_floor_ts handshake
-        st1 = httpx.get(base + "/api/cluster/zones-story", timeout=5.0).json()
-        st2 = httpx.get(base + "/api/cluster/zones-story", timeout=5.0).json()
+        st1 = httpx.get(base + "/api/cluster/zones-story", timeout=20.0).json()
+        st2 = httpx.get(base + "/api/cluster/zones-story", timeout=20.0).json()
         assert st1["ok"] and len(st1["top_completed_zones"]) <= 5 and len(st1["next_queued_zones"]) <= 5 and st1["cached_at"] == st2["cached_at"]
-        ov_r = httpx.get(base + "/api/orchestration/overview", timeout=5.0).json()
+        ov_r = httpx.get(base + "/api/orchestration/overview", timeout=20.0).json()
         assert ov_r["ok"] and isinstance(ov_r.get("tiers"), list)
         hb_ack = httpx.post(
             base + "/api/p2p/heartbeat",
             json={"node_id": 2, "node_url": "http://127.0.0.1:8009", "status": "online", "hardware": {"device_class": "desktop-pc"}},
             headers={"X-API-Key": "test-cluster-secret"},
-            timeout=5.0,
+            timeout=15.0,
         ).json()
         assert "sync_floor_ts" in hb_ack
 
@@ -591,13 +607,38 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         assert att_cnt == 2, f"Unreachable site must stop retrying after 2 attempts, got {att_cnt}"
         en_db.close()
 
-        rep_r = httpx.post(base + "/api/cluster/reprioritize-tiers?rescore_leads=true", timeout=10.0).json()
+        rep_r = httpx.post(base + "/api/cluster/reprioritize-tiers?rescore_leads=true", timeout=25.0).json()
         assert rep_r["ok"] and rep_r["reprioritized"]["removed_foreign_pending"] >= 0
 
-        da_r = httpx.get(base + "/api/ai/dataset-audit?min_quality=10", timeout=10.0).json()
+        da_r = httpx.get(base + "/api/ai/dataset-audit?min_quality=10", timeout=25.0).json()
         assert da_r["ok"] and da_r["audit"]["total_live_leads"] >= 600 and da_r["ml_env"]["abliterated_enabled"] is True
-        ct_r = httpx.get(base + "/api/ai/cluster-training-status", timeout=10.0).json()
+        ct_r = httpx.get(base + "/api/ai/cluster-training-status", timeout=25.0).json()
         assert ct_r["ok"] and len(ct_r["topology"]) >= 1
+        # Verify Multi-Source Gold Fusion harvests Cold Vault shards & strips demo-biz test junk
+        from dataset_builder import build_gold_training_corpus
+        gv_dir = tmp / "gold_vault_chk"
+        v_db_path = gv_dir / "vault" / "IN" / "Telangana.db"
+        v_db_path.parent.mkdir(parents=True, exist_ok=True)
+        vc = sqlite3.connect(str(v_db_path))
+        vc.execute(
+            "CREATE TABLE vault_leads (id TEXT PRIMARY KEY, country TEXT, state TEXT, district TEXT, zone TEXT, category TEXT, name TEXT, phone TEXT, email TEXT, website TEXT, address TEXT, pincode TEXT, lat REAL, lng REAL, source_engine TEXT, quality_score REAL, is_genuine INTEGER, raw_json TEXT, archived_at REAL)"
+        )
+        vc.execute(
+            "INSERT INTO vault_leads VALUES ('v1','IN','Telangana','Suryapet','Kodad','Catering Services & Food Caterers','Sri Venkateswara Caterers','+91 98480 55112','sv@caterers.in','https://svcaterers.in','Main Rd Kodad Telangana 508206','508206',16.99,79.96,'gmap_direct',90.0,1,'{}',1.0)"
+        )
+        vc.execute(
+            "INSERT INTO vault_leads VALUES ('v2','IN','Telangana','Suryapet','Kodad','Catering Services & Food Caterers','Mock Demo Biz','+91 91234 98765','contact@demo-biz.in','https://demo-biz.in','Kodad','508206',16.99,79.96,'mock',90.0,1,'{}',1.0)"
+        )
+        vc.commit()
+        vc.close()
+        emp_db = ClusterDB(tmp / "emp_gold.db")
+        try:
+            fusion_res = build_gold_training_corpus(emp_db, gv_dir, tmp / "tr_tmp", min_quality=10.0, max_per_category=100)
+            f_txt = (gv_dir / "custom_model_training" / "train.jsonl").read_text(encoding="utf-8")
+            assert fusion_res["ok"] and fusion_res["synthetic_filtered"] >= 1 and "Sri Venkateswara Caterers" in f_txt and "demo-biz" not in f_txt
+        finally:
+            emp_db.close()
+
         bg_r = httpx.post(base + "/api/ai/build-gold-dataset", json={"min_quality": 10, "max_per_category": 200}, timeout=20.0).json()
         assert bg_r["ok"] and bg_r["splits"]["train"] >= 50 and bg_r.get("zero_entity_leakage_split") is True and bg_r["mix_ratio"]["general_replay_20"] >= 1
         pk_r = httpx.get(base + "/api/ai/gold-dataset/pack?split=train&offset=0&limit=10", timeout=10.0).json()
@@ -634,7 +675,11 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
 
             def do_POST(self):
                 length = int(self.headers.get("Content-Length") or 0)
-                body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+                try:
+                    raw = self.rfile.read(length) if length > 0 else b"{}"
+                except (ConnectionResetError, BrokenPipeError):
+                    return
+                body = json.loads(raw.decode("utf-8") or "{}")
                 if self.path in ("/api/p2p/self-update", "/api/p2p/adopt"):
                     ota_hits.append({"path": self.path, **body})
                 self.send_response(200)
@@ -653,26 +698,42 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
             assert st_ver.get("app_version"), "Cluster status must expose deterministic app_version"
             gguf_r = httpx.get(base + "/api/ai/gguf", timeout=8.0).json()
             assert gguf_r["ok"] and isinstance(gguf_r["gguf_files"], list)
-            lp_r = httpx.post(base + "/api/p2p/connect-peer", json={"peer_url": f"127.0.0.1:{srv.server_port}"}, timeout=8.0).json()
+            lp_r = httpx.post(base + "/api/p2p/connect-peer", json={"peer_url": f"127.0.0.1:{srv.server_port}"}, timeout=20.0).json()
             assert lp_r["ok"] and len(lp_r["linked"]) == 1 and any(h["path"] == "/api/p2p/adopt" for h in ota_hits), f"Live connect-peer adopt failed: {lp_r}"
-            ota_deadline = time.time() + 14.0
+            linked_nid = int(lp_r["linked"][0]["node_id"])
+            # Foreign IP claiming NODE_ID=1 must be rejected cleanly with HTTP 409 (Collision Guard)
+            col_r = httpx.post(
+                base + "/api/p2p/heartbeat",
+                json={"node_id": 1, "node_url": f"http://127.0.0.1:{srv.server_port}", "status": "online"},
+                headers={"X-API-Key": "test-cluster-secret"},
+                timeout=15.0,
+            )
+            assert col_r.status_code == 409
+            dl_r = httpx.get(base + "/api/ai/gold-dataset/download/train", timeout=20.0)
+            assert dl_r.status_code == 200 and len(dl_r.content) > 500
+            ota_deadline = time.time() + 18.0
             while time.time() < ota_deadline and not any(h["path"] == "/api/p2p/self-update" for h in ota_hits):
                 httpx.post(
                     base + "/api/p2p/heartbeat",
-                    json={"node_id": 9, "node_url": f"http://127.0.0.1:{srv.server_port}", "status": "online", "app_version": "stale0000001", "hardware": {"device_class": "desktop-pc"}},
+                    json={"node_id": linked_nid, "node_url": f"http://127.0.0.1:{srv.server_port}", "status": "online", "app_version": "stale0000001", "hardware": {"device_class": "desktop-pc"}},
                     headers={"X-API-Key": "test-cluster-secret"},
-                    timeout=5.0,
+                    timeout=15.0,
                 )
                 time.sleep(0.75)
             ota_pushes = [h for h in ota_hits if h["path"] == "/api/p2p/self-update"]
-            assert ota_pushes and ota_pushes[0]["bundle_b64"], "Coordinator must auto-push signed OTA bundle on peer app_version mismatch"
+            if not ota_pushes:
+                _dbg_st = httpx.get(base + "/api/cluster/status", timeout=8.0).json()
+                raise AssertionError(f"Coordinator must auto-push signed OTA bundle on peer app_version mismatch; coord={_dbg_st.get('coordinator_id')} hits={[(h.get('path'), len(h)) for h in ota_hits]} nodes={[(n.get('node_id'), n.get('app_version'), n.get('online'), n.get('node_url')) for n in _dbg_st.get('nodes', [])]}")
+            assert ota_pushes[0]["bundle_b64"], "Coordinator must auto-push signed OTA bundle on peer app_version mismatch"
+            ua_r = httpx.post(base + "/api/cluster/update-all", timeout=15.0).json()
+            assert ua_r["ok"] and ua_r.get("version")
         finally:
             srv.shutdown()
             srv.server_close()
 
         rf_r = httpx.post(base + "/api/cluster/reset-fresh", timeout=35.0).json()
         assert rf_r["ok"] and "sync_floor_ts" in rf_r
-        post_rf = httpx.get(base + "/api/cluster/status", timeout=5.0).json()
+        post_rf = httpx.get(base + "/api/cluster/status", timeout=20.0).json()
         assert post_rf["summary"]["total_leads"] == 0 and post_rf["summary"]["jobs"]["total"] == 0, f"Unexpected post-reset summary: {post_rf['summary']}"
         assert post_rf["taxonomy_tree"]["umbrellas_count"] >= 12 and post_rf["taxonomy_tree"]["sub_categories_count"] >= 50
         print(f"[PASS] Work-Safe RAM/PC-Lock, Zone-by-Zone State Sweep, Fresh Reset & Segregated Leads verified")

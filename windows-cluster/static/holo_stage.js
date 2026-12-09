@@ -303,11 +303,13 @@
     setMode(mode) {
       this.mode = ['CORE', 'GLOBE', 'CLUSTER', 'HOLOLAB'].includes(mode) ? mode : 'CORE';
       const pCanvas = document.getElementById('plasmaCanvas');
+      const caOverlay = document.getElementById('coreArcsOverlay');
       const sCanvas = document.getElementById('stage3dCanvas');
       const lblBox = document.getElementById('holoNodeLabels');
       const gSvg = document.querySelector('.gear-ring-svg');
       const isCore = this.mode === 'CORE';
       if (pCanvas) pCanvas.style.display = isCore ? 'block' : 'none';
+      if (caOverlay) caOverlay.style.display = isCore ? 'grid' : 'none';
       if (gSvg) gSvg.style.opacity = isCore ? '0.72' : '0.2';
       if (sCanvas) sCanvas.style.display = isCore ? 'none' : 'block';
       if (lblBox) lblBox.style.display = this.mode === 'CLUSTER' ? 'block' : 'none';

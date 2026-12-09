@@ -24,6 +24,7 @@ from google_categories import (
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ATLAS_DIR = REPO_ROOT / "server" / "data" / "atlas"
+_ATLAS_CACHE: Dict[str, List[Dict[str, Any]]] = {}
 
 INDIA_STATE_PRIORITY_ORDER = [
     "Andhra Pradesh",
@@ -135,12 +136,15 @@ def _load_zones_for_state(db: ClusterDB, country: str, state_name: str, max_zone
     except Exception:
         pass
 
-    # 2) Direct Atlas zones matching state_name
+    # 2) Direct Atlas zones matching state_name (cached once per country)
     atlas_file = ATLAS_DIR / f"{cc.lower()}.json.gz"
     if atlas_file.exists() and len(out) < max_zones:
         try:
-            with gzip.open(atlas_file, "rt", encoding="utf-8") as fh:
-                items = json.load(fh)
+            items = _ATLAS_CACHE.get(cc)
+            if items is None:
+                with gzip.open(atlas_file, "rt", encoding="utf-8") as fh:
+                    items = json.load(fh)
+                _ATLAS_CACHE[cc] = items
             for item in items:
                 st = str(item.get("stateName") or item.get("state") or item.get("region") or "").strip()
                 if state_name.lower() not in st.lower():
@@ -461,6 +465,6 @@ def check_and_advance_state_campaign(db: ClusterDB, country: str = "IN") -> Dict
         db.update_state_campaign_progress(cc, active["state_name"], status="completed", completeness_pct=100.0)
         nxt = next((c for c in campaigns if c["status"] == "pending" and c["state_name"] != active["state_name"]), None)
         if nxt:
-            res = start_state_sweep(db, country=cc, state_name=nxt["state_name"], include_all_google_categories=True, max_zones=16, max_categories=10)
+            res = start_state_sweep(db, country=cc, state_name=nxt["state_name"], include_all_google_categories=True, max_zones=16, max_categories=0)
             return {"advanced": True, "completed_state": active["state_name"], "next_state": nxt["state_name"], **res}
     return {"advanced": False, "active_state": active["state_name"]}

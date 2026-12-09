@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -305,18 +306,95 @@ def _row_to_tasks(lead: Dict[str, Any], is_genuine: bool = True, reject_reasons:
     ]
 
 
+def _is_synthetic_test_lead(raw: Dict[str, Any]) -> bool:
+    name = str(raw.get("name") or "").strip().lower()
+    email = str(raw.get("email") or "").strip().lower()
+    web = str(raw.get("website") or "").strip().lower()
+    phone = str(raw.get("phone") or "").strip()
+    if "demo-biz" in email or "demo-biz" in web or "test@example.com" in email:
+        return True
+    if name.startswith("mock ") or "mock_" in name or phone.endswith("9876543210"):
+        return True
+    return False
+
+
+def _collect_combined_leads(db: ClusterDB, cold_dir: Path, max_rows: int = 120000) -> tuple[List[Dict[str, Any]], int]:
+    """Harvests real leads from Hot SQLite WAL + Cold Vault (*.db) + Training Lake (leads_master.jsonl)."""
+    out: List[Dict[str, Any]] = []
+    seen_keys = set()
+    synthetic_filtered = 0
+
+    def _push(row: Dict[str, Any]) -> None:
+        nonlocal synthetic_filtered
+        if len(out) >= max_rows:
+            return
+        if _is_synthetic_test_lead(row):
+            synthetic_filtered += 1
+            return
+        nm = str(row.get("name") or "").strip().lower()
+        ph = "".join(ch for ch in str(row.get("phone") or "") if ch.isdigit())[-10:]
+        zn = str(row.get("zone") or "").strip().lower()
+        cc = str(row.get("country") or "IN").upper()
+        key = f"{cc}::{ph}" if len(ph) >= 7 else f"{cc}::{nm}::{zn}"
+        if not nm or key in seen_keys:
+            return
+        seen_keys.add(key)
+        out.append(row)
+
+    # 1) Live Hot DB
+    for raw in db.get_recent_structured_leads(limit=100000, min_quality=0.0):
+        _push(raw)
+
+    # 2) Cold Vault SQLite Shards (e.g. 56,617+ historical verified leads on E:\ScraperArchiveVault\vault\IN\*.db)
+    vault_dir = cold_dir / "vault"
+    if vault_dir.exists():
+        for dbp in sorted(vault_dir.rglob("*.db")):
+            if len(out) >= max_rows:
+                break
+            try:
+                conn = sqlite3.connect(str(dbp))
+                conn.row_factory = sqlite3.Row
+                rows = conn.execute(
+                    "SELECT country, state, district, zone, category, name, phone, email, website, address, pincode, lat, lng, source_engine, quality_score, raw_json FROM vault_leads LIMIT 50000"
+                ).fetchall()
+                conn.close()
+                for r in rows:
+                    _push(dict(r))
+            except Exception:
+                pass
+
+    # 3) Training Lake JSONL (leads_master.jsonl — strictly non-synthetic real rows)
+    lake_file = cold_dir / "training_lake" / "leads_master.jsonl"
+    if lake_file.exists() and len(out) < max_rows:
+        try:
+            with open(lake_file, encoding="utf-8", errors="ignore") as fh:
+                for ln in fh:
+                    if len(out) >= max_rows:
+                        break
+                    if not ln.strip():
+                        continue
+                    try:
+                        _push(json.loads(ln))
+                    except Exception:
+                        continue
+        except Exception:
+            pass
+
+    return out, synthetic_filtered
+
+
 def build_gold_training_corpus(
     db: ClusterDB,
     cold_dir: Path,
     train_dir: Path,
     min_quality: float = 45.0,
-    max_per_category: int = 300,
+    max_per_category: int = 800,
 ) -> Dict[str, Any]:
     """
     Executes the 6 Training Constitution Rules + Contrastive Genuineness & Exact-Zone Verification
-    to emit stratified `train.jsonl` (85%), `val.jsonl` (10%), and `test.jsonl` (5%).
+    fusing Live Hot DB + Cold Vault DBs + Training Lake into stratified 85/10/5 train/val/test JSONL.
     """
-    raw_rows = db.get_recent_structured_leads(limit=100000, min_quality=0.0)
+    raw_rows, synthetic_filtered = _collect_combined_leads(db, cold_dir, max_rows=120000)
     by_cat: Dict[str, List[Dict[str, Any]]] = {}
     quarantine_samples: List[Dict[str, Any]] = []
     rejected = 0
@@ -498,6 +576,7 @@ def build_gold_training_corpus(
         "ok": True,
         "gold_dir": str(gold_dir),
         "qualified_leads_used": len(kept_leads),
+        "synthetic_filtered": synthetic_filtered,
         "negative_quarantine_examples": neg_cap,
         "rejected_low_quality": rejected,
         "categories_balanced": len(by_cat),

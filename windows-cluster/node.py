@@ -323,17 +323,55 @@ class ClusterRuntime:
         self._last_narrated_at = now
         self.emit_stream_event({"type": "jarvis_speak", "text": str(text), "kind": kind})
 
+    async def _adopt_colliding_peer(self, assigned_id: int, peer_url: str) -> None:
+        try:
+            async with httpx.AsyncClient(timeout=4.0) as client:
+                await client.post(
+                    f"{peer_url}/api/p2p/adopt",
+                    json={"assigned_node_id": assigned_id, "coordinator_url": NODE_URL, "peer_url": peer_url, "peers": []},
+                    headers={"X-API-Key": API_KEY},
+                )
+        except Exception:
+            pass
+
     async def _on_wifi_peer_discovered(self, peer: Dict[str, Any]) -> None:
         nid = int(peer.get("node_id") or 0)
         url = str(peer.get("node_url") or "").rstrip("/")
         if nid <= 0 or not url or url == NODE_URL:
             return
-        already = any(p.get("node_url") == url for p in self.db.list_peers())
+        mac = str(peer.get("mac_addr") or "").upper()
+        existing_peers = self.db.list_peers()
+        match = next(
+            (p for p in existing_peers if int(p.get("node_id") or 0) != NODE_ID and (p.get("node_url") == url or (mac and p.get("mac_addr") == mac))),
+            None,
+        )
+        # Never allow a foreign LAN PC claiming NODE_ID=1 (or our own NODE_ID) to overwrite us!
+        if nid == NODE_ID:
+            assigned_id = int(match["node_id"]) if match else max(self.db.next_available_node_id(), max(self.election.peers.keys(), default=1) + 1)
+            self.election.register_peer_url(url)
+            self.db.upsert_peer(
+                assigned_id,
+                url,
+                mac,
+                str(peer.get("device_class") or "desktop-pc"),
+                str(peer.get("gpu_name") or ""),
+                str(peer.get("gpu_vendor") or "cpu"),
+                list(peer.get("capabilities") or []),
+            )
+            self.election.record_heartbeat({"node_id": assigned_id, "node_url": url, "status": "online", "hardware": peer})
+            self.emit_stream_event(
+                {"type": "log", "text": f"[ID COLLISION GUARD] Reassigned PC ({url} · {peer.get('gpu_name')}) from ID #{nid} -> PC #{assigned_id}"}
+            )
+            if NODE_ID == 1:
+                asyncio.create_task(self._adopt_colliding_peer(assigned_id, url))
+            return
+
+        already = any(p.get("node_url") == url for p in existing_peers)
         self.election.register_peer_url(url)
         self.db.upsert_peer(
             nid,
             url,
-            str(peer.get("mac_addr") or ""),
+            mac,
             str(peer.get("device_class") or "desktop-pc"),
             str(peer.get("gpu_name") or ""),
             str(peer.get("gpu_vendor") or "cpu"),
@@ -466,7 +504,7 @@ async def coordinator_loop(rt: ClusterRuntime) -> None:
                 # Automatic Wi-Fi OTA Version Sync FIRST (before assigning new jobs, 90s cooldown per peer)
                 if rt.app_version and os.getenv("DISABLE_AUTO_WIFI_OTA", "0") != "1":
                     now_ota = time.time()
-                    mismatched = [
+                    raw_mismatched = [
                         p
                         for p in rt.election.get_online_nodes()
                         if int(p.get("node_id") or 0) != NODE_ID
@@ -475,12 +513,19 @@ async def coordinator_loop(rt: ClusterRuntime) -> None:
                         and str(p.get("node_url") or "").strip()
                         and (now_ota - rt._ota_pushed_at.get(str(p.get("node_url") or "").strip().rstrip("/"), 0.0)) >= 90.0
                     ]
+                    seen_ota_urls = set()
+                    mismatched = []
+                    for p in raw_mismatched:
+                        u_norm = str(p.get("node_url") or "").strip().rstrip("/")
+                        if u_norm not in seen_ota_urls:
+                            seen_ota_urls.add(u_norm)
+                            mismatched.append(p)
                     if mismatched:
                         blob, ver, sig = await asyncio.to_thread(build_signed_bundle, BASE_DIR, API_KEY)
                         b64 = base64.b64encode(blob).decode("ascii")
                         should_restart = os.getenv("DISABLE_OTA_SELF_RESTART", "0") != "1"
-                        async with httpx.AsyncClient(timeout=12.0) as client:
-                            for p in mismatched:
+                        async with httpx.AsyncClient(timeout=25.0) as client:
+                            async def _push_one_ota(p: Dict[str, Any]) -> None:
                                 p_url = str(p.get("node_url") or "").strip().rstrip("/")
                                 p_ver = str(p.get("app_version") or "").strip()
                                 rt._ota_pushed_at[p_url] = now_ota
@@ -497,7 +542,9 @@ async def coordinator_loop(rt: ClusterRuntime) -> None:
                                 except Exception:
                                     pass
 
-                adv = check_and_advance_state_campaign(rt.db, "IN")
+                            await asyncio.gather(*[_push_one_ota(p) for p in mismatched], return_exceptions=True)
+
+                adv = await asyncio.to_thread(check_and_advance_state_campaign, rt.db, "IN")
                 if adv.get("advanced"):
                     rt.narrate_proactively(
                         f"{adv['completed_state']} state sweep finished! Shifting all computers to {adv['next_state']} now.",
@@ -512,47 +559,57 @@ async def coordinator_loop(rt: ClusterRuntime) -> None:
                         await rt.sync.push_delta_to_peers(rt.election.get_online_peer_urls(), unlocked, [])
 
                 if not rt.db.is_cluster_paused() and not rt.worker_stop_event.is_set():
+                    lock_mode = rt.db.get_meta("state_lock_mode", "single_state")
+                    active_camps = [c for c in rt.db.get_state_campaigns("IN") if c["status"] == "active"]
+                    online_ids = [int(n["node_id"]) for n in rt.election.get_online_nodes()] or [NODE_ID]
+                    node_state_map = assign_states_per_node(rt.db, online_ids, mode=lock_mode)
+                    if active_camps:
+                        for st_target in set(node_state_map.values()):
+                            if st_target and not rt.worker_stop_event.is_set():
+                                await asyncio.to_thread(ensure_state_next_batch, rt.db, st_target, "IN", 2)
+
+                    dispatched: List[tuple[int, str, Dict[str, Any]]] = []
                     async with rt.coordinator_lock:
                         if not rt.db.is_cluster_paused() and not rt.worker_stop_event.is_set():
                             running_after = rt.db.get_running_jobs()
                             open_slots = rt.election.get_idle_healthy_nodes(running_after)
-                            if open_slots:
-                                lock_mode = rt.db.get_meta("state_lock_mode", "one_state_per_pc")
-                                active_camps = [c for c in rt.db.get_state_campaigns("IN") if c["status"] == "active"]
-                                node_state_map = assign_states_per_node(
-                                    rt.db,
-                                    [int(n["node_id"]) for n in open_slots],
-                                    mode=lock_mode,
-                                )
-                                if active_camps:
-                                    for st_target in set(node_state_map.values()):
-                                        if st_target:
-                                            await asyncio.to_thread(ensure_state_next_batch, rt.db, st_target, "IN", 2)
-                                for node_info in open_slots:
-                                    target_nid = int(node_info["node_id"])
-                                    st_filter = node_state_map.get(target_nid, "") if lock_mode != "free" else ""
-                                    picks = rt.db.pick_next_pending_jobs(limit=1, state_filter=st_filter)
-                                    if not picks and st_filter and not active_camps:
-                                        picks = rt.db.pick_next_pending_jobs(limit=1, state_filter="")
-                                    if not picks:
-                                        continue
-                                    job = picks[0]
-                                    assigned = rt.db.assign_job_to_node(job["id"], target_nid)
-                                    if not assigned:
-                                        continue
-                                    if target_nid != NODE_ID:
-                                        target_url = str(node_info.get("node_url") or "").rstrip("/")
-                                        if target_url:
-                                            try:
-                                                async with httpx.AsyncClient(timeout=4.0) as client:
-                                                    await client.post(
-                                                        f"{target_url}/api/p2p/assign",
-                                                        json={"coordinator_id": NODE_ID, "job": assigned},
-                                                        headers={"X-API-Key": API_KEY},
-                                                    )
-                                            except Exception:
-                                                pass
-                                    await rt.sync.push_delta_to_peers(rt.election.get_online_peer_urls(), [assigned], [])
+                            for node_info in open_slots:
+                                target_nid = int(node_info["node_id"])
+                                st_filter = node_state_map.get(target_nid, "") if lock_mode != "free" else ""
+                                picks = rt.db.pick_next_pending_jobs(limit=1, state_filter=st_filter)
+                                if not picks and st_filter and not active_camps:
+                                    picks = rt.db.pick_next_pending_jobs(limit=1, state_filter="")
+                                if not picks:
+                                    continue
+                                job = picks[0]
+                                assigned = rt.db.assign_job_to_node(job["id"], target_nid)
+                                if not assigned:
+                                    continue
+                                target_url = str(node_info.get("node_url") or "").rstrip("/")
+                                dispatched.append((target_nid, target_url, assigned))
+
+                    if dispatched and not rt.worker_stop_event.is_set():
+                        async def _notify_worker(t_nid: int, t_url: str, job_row: Dict[str, Any]) -> None:
+                            if t_nid != NODE_ID and t_url:
+                                try:
+                                    async with httpx.AsyncClient(timeout=3.5) as client:
+                                        await client.post(
+                                            f"{t_url}/api/p2p/assign",
+                                            json={"coordinator_id": NODE_ID, "job": job_row},
+                                            headers={"X-API-Key": API_KEY},
+                                        )
+                                except Exception:
+                                    pass
+
+                        await asyncio.gather(
+                            *[_notify_worker(tnid, turl, row) for tnid, turl, row in dispatched],
+                            return_exceptions=True,
+                        )
+                        await rt.sync.push_delta_to_peers(
+                            rt.election.get_online_peer_urls(),
+                            [row for _, _, row in dispatched],
+                            [],
+                        )
         except Exception:
             pass
 
@@ -802,7 +859,7 @@ async def _post_boot_sync_and_seed(rt: ClusterRuntime) -> None:
                 init_india_state_campaigns(rt.db)
             rt.db.reprioritize_pending_jobs_by_tier()
             if os.getenv("AUTO_SEED_ON_BOOT", "0") == "1" and NODE_ID == 1 and rt.db.get_summary()["jobs"]["total"] == 0:
-                seed_cluster_jobs(rt.db, countries=["IN", "US", "GB", "AU", "AE"], max_zones_per_country=25, max_categories=5)
+                start_state_sweep(rt.db, country="IN", state_name="Andhra Pradesh", include_all_google_categories=True, max_zones=20, max_categories=0)
 
         await asyncio.to_thread(_db_boot_prep)
         await _register_with_seed_peers(rt)
@@ -1074,12 +1131,12 @@ async def cluster_status() -> Dict[str, Any]:
         "training_metrics": rt.db.get_training_metrics(limit=25),
         "p2p_dialogue": rt.db.get_p2p_dialogue(limit=25),
         "state_campaigns": rt.db.get_state_campaigns("IN"),
-        "state_lock_mode": rt.db.get_meta("state_lock_mode", "one_state_per_pc"),
+        "state_lock_mode": rt.db.get_meta("state_lock_mode", "single_state"),
         "pc_lock_enabled": rt.db.get_meta("pc_lock_enabled", "0") == "1",
         "node_state_map": assign_states_per_node(
             rt.db,
             [int(n["node_id"]) for n in rt.election.get_all_nodes_snapshot(rt.db.list_peers()) if n.get("status") == "online"] or [NODE_ID],
-            mode=rt.db.get_meta("state_lock_mode", "one_state_per_pc"),
+            mode=rt.db.get_meta("state_lock_mode", "single_state"),
         ),
         "recent_leads": rt.db.get_recent_structured_leads(limit=12),
         "active_category_breakdown": get_state_category_breakdown(
@@ -1197,6 +1254,22 @@ async def wake_peer(target_node_id: int) -> Dict[str, Any]:
     return {"ok": sent, "node_id": target_node_id, "mac_addr": target["mac_addr"]}
 
 
+def _schedule_clean_restart(delay_sec: float = 0.9) -> None:
+    """Detaches a delayed uvicorn restart before terminating current PID (zero orphan crash on OTA/adopt)."""
+    async def _restart_task() -> None:
+        await asyncio.sleep(delay_sec)
+        try:
+            if os.name == "nt":
+                cmd = f'timeout /t 2 /nobreak >nul && "{sys.executable}" -m uvicorn node:app --host {HOST} --port {PORT}'
+                flags = getattr(subprocess, "DETACHED_PROCESS", 0x00000008) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+                subprocess.Popen(["cmd", "/c", cmd], cwd=str(BASE_DIR), creationflags=flags)
+        except Exception:
+            pass
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    asyncio.create_task(_restart_task())
+
+
 @app.post("/api/p2p/adopt")
 async def adopt_peer_node(body: AdoptPeerBody, x_api_key: Optional[str] = Header(default=None)) -> Dict[str, Any]:
     """Reconfigures an isolated PC onto its assigned cluster NODE_ID and joins the coordinator cleanly."""
@@ -1238,21 +1311,22 @@ async def adopt_peer_node(body: AdoptPeerBody, x_api_key: Optional[str] = Header
     rt.election.register_peer_url(coord_url)
     for u in peer_set:
         rt.election.register_peer_url(u)
+    if new_nid != NODE_ID:
+        # Clear any accidental isolated bootstrap seed (e.g., 5-cat Delhi) before pulling Coordinator's active AP sweep
+        with rt.db._lock:
+            rt.db._conn.execute("DELETE FROM scrape_jobs WHERE status IN ('pending', 'failed')")
+            rt.db._conn.commit()
+    await rt.peer_comms.broadcast_agent_note(
+        list(peer_set),
+        1,
+        "mesh_join",
+        f"PC #{new_nid} ({rt.hw.get('gpu_name') or rt.hw.get('device_class')}) adopted by Main PC Commander — ready to share active state zones!",
+        emit_cb=rt.emit_stream_event,
+    )
     rt.emit_stream_event({"type": "log", "text": f"[ADOPT] Adopted into cluster at {coord_url} as PC #{new_nid} — rebooting node cleanly..."})
 
     if new_nid != NODE_ID and os.getenv("DISABLE_ADOPT_SELF_RESTART", "0") != "1":
-        async def _relaunch_adopted() -> None:
-            await asyncio.sleep(0.9)
-            try:
-                if os.name == "nt":
-                    cmd = f'timeout /t 2 /nobreak >nul && "{sys.executable}" -m uvicorn node:app --host {HOST} --port {PORT}'
-                    flags = getattr(subprocess, "DETACHED_PROCESS", 0x00000008) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
-                    subprocess.Popen(["cmd", "/c", cmd], cwd=str(BASE_DIR), creationflags=flags)
-            except Exception:
-                pass
-            os.kill(os.getpid(), signal.SIGTERM)
-
-        asyncio.create_task(_relaunch_adopted())
+        _schedule_clean_restart(0.9)
     return {"ok": True, "assigned_node_id": new_nid, "coordinator_url": coord_url, "self_url": self_url, "restarting": new_nid != NODE_ID}
 
 
@@ -1359,6 +1433,9 @@ async def connect_peer_live(body: ConnectPeerBody) -> Dict[str, Any]:
 async def receive_heartbeat(body: HeartbeatBody, x_api_key: Optional[str] = Header(default=None)) -> Dict[str, Any]:
     verify_api_key(x_api_key)
     rt = require_rt()
+    req_url = str(body.node_url or "").strip().rstrip("/")
+    if int(body.node_id) == NODE_ID and req_url and req_url != NODE_URL:
+        raise HTTPException(status_code=409, detail=f"Node ID #{NODE_ID} collision from {req_url}; use /api/p2p/join.")
     rt.election.record_heartbeat(body.model_dump())
     hw = body.hardware or {}
     rt.db.upsert_peer(
@@ -1781,18 +1858,17 @@ async def recent_leads_route(
     has_email: bool = Query(default=False),
 ) -> Dict[str, Any]:
     rt = require_rt()
-    return {
-        "ok": True,
-        "leads": rt.db.get_recent_structured_leads(
-            limit=limit,
-            country=country,
-            category=category,
-            min_quality=min_quality,
-            q=q,
-            has_phone=has_phone,
-            has_email=has_email,
-        ),
-    }
+    leads = await asyncio.to_thread(
+        rt.db.get_recent_structured_leads,
+        limit=limit,
+        country=country,
+        category=category,
+        min_quality=min_quality,
+        q=q,
+        has_phone=has_phone,
+        has_email=has_email,
+    )
+    return {"ok": True, "leads": leads}
 
 
 async def _run_jarvis_action(rt: ClusterRuntime, intent: Dict[str, Any]) -> Dict[str, Any]:
@@ -1896,12 +1972,42 @@ CANONICAL_12_ENGINES = [
 @app.get("/api/orchestration/overview")
 async def orchestration_overview_route() -> Dict[str, Any]:
     rt = require_rt()
-    summary = rt.db.get_summary()
-    tree = rt.db.get_structured_taxonomy_tree()
+
+    def _collect_overview_sync() -> Dict[str, Any]:
+        summary = rt.db.get_summary()
+        tree = rt.db.get_structured_taxonomy_tree()
+        running = rt.db.get_running_jobs()
+        matrix_rows = rt.db.get_engine_matrix()
+        nodes = rt.election.get_all_nodes_snapshot(rt.db.list_peers())
+        lock_mode = rt.db.get_meta("state_lock_mode", "single_state")
+        node_state_map = assign_states_per_node(
+            rt.db,
+            [int(n["node_id"]) for n in nodes] or [NODE_ID],
+            mode=lock_mode,
+        )
+        story = rt.db.get_natural_zone_story(ttl_sec=15.0)
+        return {
+            "summary": summary,
+            "tree": tree,
+            "running": running,
+            "matrix_rows": matrix_rows,
+            "nodes": nodes,
+            "lock_mode": lock_mode,
+            "node_state_map": node_state_map,
+            "story": story,
+        }
+
+    snap = await asyncio.to_thread(_collect_overview_sync)
+    summary = snap["summary"]
     jobs = summary.get("jobs") or {}
-    clean = summary.get("clean_data") or {}
-    running = rt.db.get_running_jobs()
-    matrix_rows = rt.db.get_engine_matrix()
+    clean = summary.get("clean_leads") or {}
+    tree = snap["tree"]
+    running = snap["running"]
+    matrix_rows = snap["matrix_rows"]
+    nodes = snap["nodes"]
+    lock_mode = snap["lock_mode"]
+    node_state_map = snap["node_state_map"]
+    story = snap["story"]
 
     by_engine: Dict[str, Dict[str, Any]] = {}
     for row in matrix_rows:
@@ -1922,13 +2028,6 @@ async def orchestration_overview_route() -> Dict[str, Any]:
         st = by_engine.get(eng_name, {"engine": eng_name, "status": "standby", "leads_total": 0, "runs": 0, "failures": 0, "cooldown_left_sec": 0.0, "avg_ms": 0.0})
         engines_full.append({**st, "enhancement_role": role})
 
-    nodes = rt.election.get_all_nodes_snapshot(rt.db.list_peers())
-    lock_mode = rt.db.get_meta("state_lock_mode", "single_state")
-    node_state_map = assign_states_per_node(
-        rt.db,
-        [int(n["node_id"]) for n in nodes] or [NODE_ID],
-        mode=lock_mode,
-    )
     pc_roster = [
         {
             "node_id": n.get("node_id"),
@@ -1952,7 +2051,6 @@ async def orchestration_overview_route() -> Dict[str, Any]:
         {"stage": 5, "name": "Website Contact, Email & Phone Enrich", "status": "active", "metric": f"{clean.get('with_phone', 0):,} phones · {clean.get('with_email', 0):,} emails"},
         {"stage": 6, "name": "Golden Merger Dedup + WAL + HDD Vault", "status": "active", "metric": f"{summary.get('total_leads', 0):,} clean unique leads"},
     ]
-    story = rt.db.get_natural_zone_story(ttl_sec=15.0)
     return {
         "ok": True,
         "state_lock_mode": lock_mode,
@@ -1966,7 +2064,7 @@ async def orchestration_overview_route() -> Dict[str, Any]:
 @app.get("/api/cluster/zones-story")
 async def cluster_zones_story_route() -> Dict[str, Any]:
     rt = require_rt()
-    return rt.db.get_natural_zone_story(ttl_sec=15.0)
+    return await asyncio.to_thread(rt.db.get_natural_zone_story, ttl_sec=15.0)
 
 
 @app.post("/api/campaign/start-state")
@@ -2208,6 +2306,85 @@ async def ai_gold_dataset_pack(split: str = Query(default="train"), offset: int 
     return {"ok": True, "split": clean_split, "total": len(lines), "offset": offset, "count": len(chunk), "rows": chunk}
 
 
+@app.get("/api/ai/gold-dataset/download/{split}")
+async def ai_gold_dataset_download(split: str) -> FileResponse:
+    rt = require_rt()
+    clean_split = split if split in ("train", "val", "test") else "train"
+    target = rt.storage.cold_dir / "custom_model_training" / f"{clean_split}.jsonl"
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail=f"{clean_split}.jsonl not built yet")
+    return FileResponse(path=str(target), filename=f"{clean_split}.jsonl", media_type="application/x-ndjson")
+
+
+@app.post("/api/ai/pull-gold-and-train")
+async def ai_pull_gold_and_train(body: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    rt = require_rt()
+    cfg = body or {}
+    coord_url = str(cfg.get("coordinator_url") or "").strip().rstrip("/")
+    gold_dir = rt.storage.cold_dir / "custom_model_training"
+    gold_dir.mkdir(parents=True, exist_ok=True)
+    if coord_url and coord_url != NODE_URL:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            for sp in ("train", "val", "test"):
+                r = await client.get(f"{coord_url}/api/ai/gold-dataset/download/{sp}")
+                if r.status_code == 200 and r.content:
+                    (gold_dir / f"{sp}.jsonl").write_bytes(r.content)
+    res = await asyncio.to_thread(
+        launch_custom_model_training,
+        rt.storage.cold_dir,
+        str(cfg.get("base_model") or "huihui_ai/Qwen2.5-3B-Instruct-abliterated"),
+        str(cfg.get("quant_type") or "Q4_K_M"),
+        int(cfg.get("epochs") or 2),
+        int(cfg.get("max_steps") or 0),
+        bool(cfg.get("dry_run", False)),
+    )
+    rt.emit_stream_event({"type": "log", "text": f"[REMOTE QLORA] Node #{NODE_ID} triggered Gold training ({res.get('ok')})"})
+    return res
+
+
+@app.post("/api/ai/train-remote")
+async def ai_train_remote(body: Optional[TrainOwnModelBody] = None) -> Dict[str, Any]:
+    rt = require_rt()
+    b = body or TrainOwnModelBody()
+    gold_dir = rt.storage.cold_dir / "custom_model_training"
+    if not (gold_dir / "train.jsonl").exists():
+        await asyncio.to_thread(build_gold_training_corpus, rt.db, rt.storage.cold_dir, Path(TRAIN_DIR), 45.0, 300)
+    nodes = rt.election.get_online_nodes()
+    cuda_peer = next(
+        (
+            n
+            for n in nodes
+            if int(n.get("node_id") or 0) != NODE_ID
+            and ((n.get("hardware") or {}).get("can_cuda_train") or ((n.get("hardware") or {}).get("gpu_vendor") == "nvidia" and float((n.get("hardware") or {}).get("gpu_vram_total_gb") or 0) >= 5.5))
+        ),
+        None,
+    )
+    if cuda_peer and cuda_peer.get("node_url"):
+        t_url = str(cuda_peer["node_url"]).rstrip("/")
+        async with httpx.AsyncClient(timeout=180.0) as client:
+            r = await client.post(
+                f"{t_url}/api/ai/pull-gold-and-train",
+                json={
+                    "coordinator_url": NODE_URL,
+                    "base_model": b.base_model,
+                    "quant_type": b.quant_type,
+                    "epochs": b.epochs,
+                    "max_steps": b.max_steps,
+                    "dry_run": b.dry_run,
+                },
+            )
+            data = r.json() if r.status_code == 200 else {"ok": False, "error": f"Worker HTTP {r.status_code}"}
+        await rt.peer_comms.broadcast_agent_note(
+            [t_url],
+            int(cuda_peer["node_id"]),
+            "qlora_train",
+            f"Commander dispatched Gold 40/40/20 training to PC #{cuda_peer['node_id']} ({cuda_peer.get('hardware', {}).get('gpu_name')}).",
+            emit_cb=rt.emit_stream_event,
+        )
+        return {"ok": bool(data.get("ok")), "target_node_id": cuda_peer["node_id"], "target_url": t_url, **data}
+    return await ai_train_own_model_route(b)
+
+
 @app.post("/api/ai/train-own-model")
 async def ai_train_own_model_route(body: Optional[TrainOwnModelBody] = None) -> Dict[str, Any]:
     rt = require_rt()
@@ -2342,7 +2519,8 @@ async def archive_now() -> Dict[str, Any]:
 @app.get("/api/cluster/estimates")
 async def cluster_estimates(country: str = Query(default="")) -> Dict[str, Any]:
     rt = require_rt()
-    return {"ok": True, "estimates": estimate_district_completeness(rt.db, country=country)}
+    est = await asyncio.to_thread(estimate_district_completeness, rt.db, country=country)
+    return {"ok": True, "estimates": est}
 
 
 @app.get("/api/cluster/bundle.tar.gz")
@@ -2395,11 +2573,8 @@ async def receive_self_update(body: OtaUpdateBody, x_api_key: Optional[str] = He
     rt.app_version = str(res.get("version") or rt.app_version)
     rt.db.wal_checkpoint("FULL")
     rt.emit_stream_event({"type": "log", "text": f"[OTA UPDATE] Applied bundle v{res['version']} ({res['updated_files']} files)"})
-    if body.restart:
-        async def _exit_soon() -> None:
-            await asyncio.sleep(0.8)
-            os.kill(os.getpid(), signal.SIGTERM)
-        asyncio.create_task(_exit_soon())
+    if body.restart and os.getenv("DISABLE_OTA_SELF_RESTART", "0") != "1":
+        _schedule_clean_restart(0.8)
     return res
 
 
@@ -2409,6 +2584,7 @@ async def trigger_ota_update_all() -> Dict[str, Any]:
     blob, ver, sig = build_signed_bundle(BASE_DIR, API_KEY)
     b64 = base64.b64encode(blob).decode("ascii")
     peers = rt.election.get_online_peer_urls()
+    should_restart = os.getenv("DISABLE_OTA_SELF_RESTART", "0") != "1"
     results = []
     if peers:
         async with httpx.AsyncClient(timeout=10.0) as client:
@@ -2416,7 +2592,7 @@ async def trigger_ota_update_all() -> Dict[str, Any]:
                 *[
                     client.post(
                         f"{u}/api/p2p/self-update",
-                        json={"bundle_b64": b64, "signature": sig, "restart": False},
+                        json={"bundle_b64": b64, "signature": sig, "restart": should_restart},
                         headers={"X-API-Key": API_KEY},
                     )
                     for u in peers

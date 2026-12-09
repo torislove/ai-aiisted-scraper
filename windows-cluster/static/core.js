@@ -159,15 +159,27 @@
     _buildNodes() {
       const T = this.THREE;
       this.nodes = [];
-      const spots = [[-4.3, 2.2, 0], [4.3, 2.2, 0], [-4.3, -2.2, 0], [4.3, -2.2, 0]];
+      this.synapseLines = [];
+      const spots = [
+        [-3.6, 1.9, 0.2], [3.6, 1.9, 0.2],
+        [-3.6, -1.7, 0.2], [3.6, -1.7, 0.2],
+        [0, 2.5, -0.8], [0, -2.3, -0.8],
+      ];
       spots.forEach((p, i) => {
         const m = new T.Mesh(
-          new T.SphereGeometry(0.13, 16, 16),
-          new T.MeshBasicMaterial({ color: i % 2 ? 0xf5c842 : 0x22d3ee, transparent: true, opacity: 0.9, blending: T.AdditiveBlending })
+          new T.IcosahedronGeometry(0.14, 1),
+          new T.MeshBasicMaterial({ color: i % 2 ? 0xf5c842 : 0x22d3ee, transparent: true, opacity: 0.92, blending: T.AdditiveBlending })
         );
         m.position.set(...p);
         this.group.add(m);
         this.nodes.push(m);
+        const geo = new T.BufferGeometry().setFromPoints([new T.Vector3(0, 0, 0), new T.Vector3(...p)]);
+        const ln = new T.Line(
+          geo,
+          new T.LineBasicMaterial({ color: i % 2 ? 0x10b981 : 0x22d3ee, transparent: true, opacity: 0.24, blending: T.AdditiveBlending })
+        );
+        this.group.add(ln);
+        this.synapseLines.push(ln);
       });
     }
 
@@ -254,6 +266,30 @@
       this.boost = Math.min(1.3, this.boost + a);
     }
 
+    updateLiveState(d) {
+      const jobs = d?.summary?.jobs || {};
+      const running = d?.running_jobs || [];
+      const paused = Boolean(d?.summary?.cluster_paused);
+      const metrics = d?.training_metrics || [];
+      const latestAcc = metrics.length ? Number(metrics[metrics.length - 1].val_acc || 0).toFixed(1) : null;
+      const totalLeads = Number(d?.summary?.total_leads || 0).toLocaleString();
+      const onlineCnt = (d?.nodes || []).filter((n) => n.online || n.status === 'online').length;
+      if (paused) {
+        this.liveLabel = `CLUSTER PAUSED · ${totalLeads} LEADS SAVED`;
+        this.target = Math.max(0.15, MODE_ENERGY[this.mode] || 0.2);
+      } else if (running.length > 0) {
+        const r0 = running[0];
+        this.liveLabel = `SCRAPING LIVE · ${r0.zone || r0.state} · ${(r0.category || '').slice(0, 26)} · ${onlineCnt} PC`;
+        if (this.mode === 'idle') this.target = 0.72;
+      } else if (jobs.pending > 0) {
+        this.liveLabel = `ORCHESTRATING · ${totalLeads} LEADS · ACC ${latestAcc || '--'}%`;
+        if (this.mode === 'idle') this.target = 0.48;
+      } else {
+        this.liveLabel = `NEURAL CORE READY · ${totalLeads} LEADS`;
+      }
+      this.liveTraining = Boolean(metrics.length);
+    }
+
     _loop() {
       this.t += 0.016;
       this.energy += (this.target - this.energy) * 0.06;
@@ -300,6 +336,10 @@
       });
       this.nodes.forEach((n, i) => {
         n.scale.setScalar(1 + Math.sin(this.t * 4 + i) * 0.25 + e * 0.35);
+        n.rotation.y = this.t * (1 + i * 0.15);
+      });
+      (this.synapseLines || []).forEach((ln, i) => {
+        ln.material.opacity = 0.14 + Math.max(0, Math.sin(this.t * 3.5 + i * 1.1)) * (0.28 + e * 0.3);
       });
 
       // camera parallax + drag orbit
@@ -307,8 +347,8 @@
       this.group.rotation.x += (this.drag.rx + this.mouse.y * 0.18 - this.group.rotation.x) * 0.05;
       this.group.position.y = Math.sin(this.t * 0.9) * 0.06;
 
-      const names = { idle: 'J.A.R.V.I.S. · STANDBY', listening: 'LISTENING', thinking: 'THINKING', speaking: 'SPEAKING' };
-      this.label.textContent = names[this.mode] || 'J.A.R.V.I.S.';
+      const names = { idle: this.liveLabel || 'J.A.R.V.I.S. · NEURAL CORE', listening: 'LISTENING', thinking: 'THINKING', speaking: 'SPEAKING' };
+      this.label.textContent = (this.mode === 'idle' && this.liveLabel) ? this.liveLabel : (names[this.mode] || 'J.A.R.V.I.S.');
 
       this.renderer.render(this.scene, this.camera);
       requestAnimationFrame(this._loop);
