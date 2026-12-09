@@ -54,6 +54,7 @@ def start_node_process(node_id: int, port: int, peers: list[str], db_path: Path,
             "ENABLE_TLS_SIDECAR": "0",
             "ENABLE_WIFI_DISCOVERY": "0",
             "ENABLE_PRETRAIN_BOOT": "0",
+            "AUTO_SEED_ON_BOOT": "0",
             "MOCK_PAGES_PER_JOB": "4",
             "MOCK_LEADS_PER_PAGE": "25",
             "MOCK_PAGE_DELAY_SEC": "0.45",
@@ -674,6 +675,16 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         assert mv_r["corpus_mix"]["leads_pct"] == 40 and mv_r["corpus_mix"]["code_curriculum_pct"] == 40 and mv_r["corpus_mix"]["general_replay_pct"] == 20
         diag_r = httpx.get(base + "/api/p2p/diagnose-lan", timeout=10.0).json()
         assert diag_r["ok"] and diag_r["network"]["lan_ip"] and diag_r["network"]["broadcast_ip"]
+        from jarvis_brain import JarvisBrain
+        _w_db = ClusterDB(tmp / "worker_relay_chk.db")
+        try:
+            _w_jb = JarvisBrain(_w_db, None, None, node_id=2)
+            import asyncio as _aio
+            _relayed = _aio.run(_w_jb._try_coordinator_relay("Hello", "rchk", [{"node_id": 1, "is_coordinator": True, "node_url": base}]))
+            # _human_fallback replies work when Ollama is down; verify HTTP relay path returns clean dict or None without crash
+            assert _relayed is None or (_relayed.get("ok") and _relayed.get("reply"))
+        finally:
+            _w_db.close()
         mf_txt = Path(dry_r["modelfile"]).read_text(encoding="utf-8")
         assert 'TEMPLATE """' in mf_txt and "<tool_call>" in mf_txt and "<|im_start|>" in mf_txt
 
@@ -725,6 +736,14 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
                 timeout=15.0,
             )
             assert col_r.status_code == 409
+            # Main Coordinator PC #1 must reject peer attempts to demote/adopt it (HTTP 403)
+            demote_r = httpx.post(
+                base + "/api/p2p/adopt",
+                json={"assigned_node_id": 2, "coordinator_url": f"http://127.0.0.1:{srv.server_port}", "peer_url": base, "peers": []},
+                headers={"X-API-Key": "test-cluster-secret"},
+                timeout=15.0,
+            )
+            assert demote_r.status_code == 403
             dl_r = httpx.get(base + "/api/ai/gold-dataset/download/train", timeout=20.0)
             assert dl_r.status_code == 200 and len(dl_r.content) > 500
             ota_deadline = time.time() + 18.0

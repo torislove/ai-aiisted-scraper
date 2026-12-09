@@ -253,9 +253,9 @@ def get_hardware_telemetry(
         can_vector_host = True
         capabilities = ["gosom", "gmap_direct", "directories", "osm_poi", "serp", "contact_enrich", "llm_vulkan", "qwen7b_jarvis", "directml_trainer", "vector_db_host"]
     elif gpu_vendor == "nvidia" and gpu_vram >= 5.5:
-        # e.g. i7-7700 + RTX 3050 6 GB -> CUDA QLoRA + Fast Inference
+        # e.g. i7-7700 + RTX 3050 6 GB -> CUDA QLoRA + Fast 3B Inference
         llm_model = os.getenv("OLLAMA_MONITOR_MODEL", "qwen2.5:1.5b")
-        jarvis_model = os.getenv("OLLAMA_JARVIS_MODEL", "qwen2.5:1.5b")
+        jarvis_model = os.getenv("OLLAMA_JARVIS_MODEL", "qwen2.5:3b")
         llm_backend = "cuda"
         can_cuda_train = True
         can_train_models = True

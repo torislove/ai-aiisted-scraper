@@ -286,7 +286,7 @@ if ($Mode -eq "MainPC") {
             }
         }
         if (-not $sawUrl) { $updated = @("NODE_ID=1", "NODE_URL=http://${LanIp}:$Port") + $updated }
-        Set-Content -Path $envPath -Value $updated -Encoding UTF8
+        [System.IO.File]::WriteAllText($envPath, ($updated -join "`n") + "`n", (New-Object System.Text.UTF8Encoding $false))
     } else {
         Invoke-Py -PyInfo $PyInfo -ScriptArgs @((Join-Path $TargetClusterDir "bootstrap_node.py"), "--node-id", "1", "--port", "$Port", "--api-key", $ApiKey, "--pull-models")
     }

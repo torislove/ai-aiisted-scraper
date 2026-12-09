@@ -1008,11 +1008,15 @@ async def globe_page() -> HTMLResponse:
     return HTMLResponse((BASE_DIR / "static" / "globe_page.html").read_text(encoding="utf-8"))
 
 
+_NO_STORE = {"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"}
+
+
 @app.get("/static/core.js")
 async def serve_core_js() -> PlainTextResponse:
     return PlainTextResponse(
         content=(BASE_DIR / "static" / "core.js").read_text(encoding="utf-8"),
         media_type="application/javascript",
+        headers=_NO_STORE,
     )
 
 
@@ -1021,6 +1025,7 @@ async def serve_core2d_js() -> PlainTextResponse:
     return PlainTextResponse(
         content=(BASE_DIR / "static" / "core2d.js").read_text(encoding="utf-8"),
         media_type="application/javascript",
+        headers=_NO_STORE,
     )
 
 
@@ -1029,6 +1034,7 @@ async def serve_globe_js() -> PlainTextResponse:
     return PlainTextResponse(
         content=(BASE_DIR / "static" / "globe.js").read_text(encoding="utf-8"),
         media_type="application/javascript",
+        headers=_NO_STORE,
     )
 
 
@@ -1053,6 +1059,7 @@ async def serve_jarvis_js() -> PlainTextResponse:
     return PlainTextResponse(
         content=(BASE_DIR / "static" / "jarvis.js").read_text(encoding="utf-8"),
         media_type="application/javascript",
+        headers=_NO_STORE,
     )
 
 
@@ -1061,6 +1068,7 @@ async def serve_sfx_js() -> PlainTextResponse:
     return PlainTextResponse(
         content=(BASE_DIR / "static" / "sfx.js").read_text(encoding="utf-8"),
         media_type="application/javascript",
+        headers=_NO_STORE,
     )
 
 
@@ -1069,6 +1077,7 @@ async def serve_holo_stage_js() -> PlainTextResponse:
     return PlainTextResponse(
         content=(BASE_DIR / "static" / "holo_stage.js").read_text(encoding="utf-8"),
         media_type="application/javascript",
+        headers=_NO_STORE,
     )
 
 
@@ -1303,14 +1312,17 @@ async def wake_peer(target_node_id: int) -> Dict[str, Any]:
 
 
 def _schedule_clean_restart(delay_sec: float = 0.9) -> None:
-    """Detaches a delayed uvicorn restart before terminating current PID (zero orphan crash on OTA/adopt)."""
+    """Detaches a delayed uvicorn restart before terminating current PID (zero timeout.exe console hang on Windows)."""
     async def _restart_task() -> None:
         await asyncio.sleep(delay_sec)
         try:
             if os.name == "nt":
-                cmd = f'timeout /t 2 /nobreak >nul && "{sys.executable}" -m uvicorn node:app --host {HOST} --port {PORT}'
+                relaunch_code = (
+                    "import subprocess, time; time.sleep(2.2); "
+                    f"subprocess.Popen([{sys.executable!r}, '-m', 'uvicorn', 'node:app', '--host', {HOST!r}, '--port', '{PORT}'], cwd={str(BASE_DIR)!r})"
+                )
                 flags = getattr(subprocess, "DETACHED_PROCESS", 0x00000008) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
-                subprocess.Popen(["cmd", "/c", cmd], cwd=str(BASE_DIR), creationflags=flags)
+                subprocess.Popen([sys.executable, "-c", relaunch_code], cwd=str(BASE_DIR), creationflags=flags)
         except Exception:
             pass
         os.kill(os.getpid(), signal.SIGTERM)
@@ -1323,6 +1335,8 @@ async def adopt_peer_node(body: AdoptPeerBody, x_api_key: Optional[str] = Header
     """Reconfigures an isolated PC onto its assigned cluster NODE_ID and joins the coordinator cleanly."""
     verify_api_key(x_api_key)
     rt = require_rt()
+    if NODE_ID == 1:
+        raise HTTPException(status_code=403, detail="Main Coordinator PC #1 cannot be adopted/demoted by another peer.")
     new_nid = max(2, int(body.assigned_node_id))
     coord_url = str(body.coordinator_url or "").strip().rstrip("/")
     self_url = str(body.peer_url or NODE_URL or "").strip().rstrip("/")
@@ -1333,7 +1347,7 @@ async def adopt_peer_node(body: AdoptPeerBody, x_api_key: Optional[str] = Header
     peer_set = {u.strip().rstrip("/") for u in ([coord_url] + list(body.peers or [])) if u and u.strip() and u.strip().rstrip("/") != self_url}
 
     env_path = BASE_DIR / ".env"
-    existing_lines = env_path.read_text(encoding="utf-8", errors="ignore").splitlines() if env_path.exists() else []
+    existing_lines = env_path.read_text(encoding="utf-8-sig", errors="ignore").splitlines() if env_path.exists() else []
     overrides = {
         "NODE_ID": str(new_nid),
         "NODE_URL": self_url,
@@ -1483,34 +1497,37 @@ async def diagnose_lan_connectivity() -> Dict[str, Any]:
     rt = require_rt()
     net = await asyncio.to_thread(detect_lan_network_info)
     peers = [p for p in rt.db.list_peers() if int(p.get("node_id") or 0) != NODE_ID]
-    checks: List[Dict[str, Any]] = []
-    async with httpx.AsyncClient(timeout=2.0) as client:
-        for p in peers:
-            p_url = str(p.get("node_url") or "").strip().rstrip("/")
-            if not p_url:
-                continue
-            t0 = time.perf_counter()
-            try:
-                r = await client.get(f"{p_url}/api/health")
-                ms = round((time.perf_counter() - t0) * 1000.0, 1)
-                hd = r.json() if r.status_code == 200 else {}
-                checks.append({
-                    "node_id": p.get("node_id"),
-                    "url": p_url,
-                    "reachable": r.status_code == 200,
-                    "latency_ms": ms,
-                    "peer_node_id": hd.get("node_id"),
-                    "peer_app_version": hd.get("app_version"),
-                    "hint": "Connected cleanly over Wi-Fi!" if r.status_code == 200 else f"HTTP {r.status_code}",
-                })
-            except Exception as exc:
-                checks.append({
-                    "node_id": p.get("node_id"),
-                    "url": p_url,
-                    "reachable": False,
-                    "error": type(exc).__name__,
-                    "hint": "Port 8000 unreachable: verify PC is awake, J.A.R.V.I.S. server is running, Firewall allows python.exe/port 8000 (Private Wi-Fi), and Router AP Isolation is OFF.",
-                })
+
+    async def _probe_peer(client: httpx.AsyncClient, p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        p_url = str(p.get("node_url") or "").strip().rstrip("/")
+        if not p_url:
+            return None
+        t0 = time.perf_counter()
+        try:
+            r = await client.get(f"{p_url}/api/health")
+            ms = round((time.perf_counter() - t0) * 1000.0, 1)
+            hd = r.json() if r.status_code == 200 else {}
+            return {
+                "node_id": p.get("node_id"),
+                "url": p_url,
+                "reachable": r.status_code == 200,
+                "latency_ms": ms,
+                "peer_node_id": hd.get("node_id"),
+                "peer_app_version": hd.get("app_version"),
+                "hint": "Connected cleanly over Wi-Fi!" if r.status_code == 200 else f"HTTP {r.status_code}",
+            }
+        except Exception as exc:
+            return {
+                "node_id": p.get("node_id"),
+                "url": p_url,
+                "reachable": False,
+                "error": type(exc).__name__,
+                "hint": "Port 8000 unreachable: verify PC is awake, J.A.R.V.I.S. server is running, Firewall allows python.exe/port 8000 (Private Wi-Fi), and Router AP Isolation is OFF.",
+            }
+
+    async with httpx.AsyncClient(timeout=1.5) as client:
+        res_list = await asyncio.gather(*[_probe_peer(client, p) for p in peers], return_exceptions=True)
+    checks = [r for r in res_list if isinstance(r, dict)]
     return {
         "ok": True,
         "self_node_id": NODE_ID,
@@ -2534,7 +2551,7 @@ async def voice_stt_route(request: Request) -> Dict[str, Any]:
 
 
 @app.post("/api/jarvis/chat")
-async def jarvis_chat(body: JarvisChatBody) -> Dict[str, Any]:
+async def jarvis_chat(body: JarvisChatBody, x_jarvis_relay: Optional[str] = Header(default=None)) -> Dict[str, Any]:
     rt = require_rt()
     nodes = rt.election.get_all_nodes_snapshot(rt.db.list_peers())
     return await rt.jarvis.chat(
@@ -2543,11 +2560,12 @@ async def jarvis_chat(body: JarvisChatBody) -> Dict[str, Any]:
         nodes,
         rt.hw,
         action_runner=lambda intent: _run_jarvis_action(rt, intent),
+        allow_relay=not bool(x_jarvis_relay),
     )
 
 
 @app.post("/api/jarvis/chat-stream")
-async def jarvis_chat_stream(body: JarvisChatBody) -> StreamingResponse:
+async def jarvis_chat_stream(body: JarvisChatBody, x_jarvis_relay: Optional[str] = Header(default=None)) -> StreamingResponse:
     rt = require_rt()
     nodes = rt.election.get_all_nodes_snapshot(rt.db.list_peers())
 
@@ -2558,6 +2576,7 @@ async def jarvis_chat_stream(body: JarvisChatBody) -> StreamingResponse:
             nodes,
             rt.hw,
             action_runner=lambda intent: _run_jarvis_action(rt, intent),
+            allow_relay=not bool(x_jarvis_relay),
         ):
             yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
 

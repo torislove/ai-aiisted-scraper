@@ -346,6 +346,71 @@ class JarvisBrain:
             return res, {"mode": "GLOBE"}
         return {"ok": False, "error": f"Unknown tool: {name}"}, hud_action
 
+    async def _discover_local_models(self, hw: Dict[str, Any]) -> List[str]:
+        """Resolves installed local Ollama tags first so Worker PCs never fail calling a Coordinator-only model name."""
+        preferred = self._choose_models(hw)
+        try:
+            async with httpx.AsyncClient(timeout=1.2) as client:
+                r = await client.get(f"{OLLAMA_URL}/api/tags")
+                if r.status_code == 200:
+                    installed = [
+                        str(m.get("name") or "")
+                        for m in ((r.json() or {}).get("models") or [])
+                        if m.get("name") and "embed" not in str(m.get("name") or "").lower()
+                    ]
+                    if not installed:
+                        return []
+                    inst_low = {n.lower(): n for n in installed}
+                    ordered: List[str] = []
+                    for cand in [*preferred, "jarvis-master-brain:latest", "jarvis-scraper-brain:latest", "qwen2.5:7b", "qwen2.5:3b", "qwen2.5:1.5b", "qwen2.5:0.5b"]:
+                        exact = inst_low.get(cand.lower()) or next((n for n in installed if n.lower().startswith(cand.lower() + ":")), None)
+                        if exact and exact not in ordered:
+                            ordered.append(exact)
+                    for n in installed:
+                        if n not in ordered:
+                            ordered.append(n)
+                    return ordered[:2]
+        except Exception:
+            pass
+        return preferred
+
+    async def _try_coordinator_relay(
+        self,
+        clean_msg: str,
+        session_id: str,
+        nodes_snapshot: List[Dict[str, Any]],
+    ) -> Optional[Dict[str, Any]]:
+        """When a Worker PC / Laptop has no local Ollama brain ready, delegates cleanly to Coordinator PC #1 over Wi-Fi."""
+        if self.node_id == 1:
+            return None
+        targets: List[tuple[int, str]] = []
+        for n in nodes_snapshot or []:
+            nid = int(n.get("node_id") or 0)
+            url = str(n.get("node_url") or "").strip().rstrip("/")
+            if nid != self.node_id and url.startswith("http") and (n.get("is_coordinator") or nid == 1):
+                targets.append((nid, url))
+        if not targets:
+            for p in self.db.list_peers():
+                nid = int(p.get("node_id") or 0)
+                url = str(p.get("node_url") or "").strip().rstrip("/")
+                if nid == 1 and url.startswith("http"):
+                    targets.append((nid, url))
+        for coord_nid, coord_url in targets[:2]:
+            try:
+                async with httpx.AsyncClient(timeout=25.0) as client:
+                    r = await client.post(
+                        f"{coord_url}/api/jarvis/chat",
+                        json={"message": clean_msg, "session_id": f"{session_id}_pc{self.node_id}"},
+                        headers={"X-Jarvis-Relay": "1"},
+                    )
+                    if r.status_code == 200:
+                        d = r.json() or {}
+                        if d.get("ok") and d.get("reply") and "jarvis_fast_human_core" not in str(d.get("model") or ""):
+                            return {"coord_id": coord_nid, **d}
+            except Exception:
+                continue
+        return None
+
     async def stream_chat(
         self,
         message: str,
@@ -353,6 +418,7 @@ class JarvisBrain:
         nodes_snapshot: List[Dict[str, Any]],
         hw: Dict[str, Any],
         action_runner: Optional[Callable[[Dict[str, Any]], Awaitable[Dict[str, Any]]]] = None,
+        allow_relay: bool = True,
     ) -> AsyncIterator[Dict[str, Any]]:
         clean_msg = str(message or "").strip()
         if not clean_msg:
@@ -410,7 +476,8 @@ class JarvisBrain:
                 {"role": "user", "content": clean_msg},
             ]
             ollama_timeout = httpx.Timeout(40.0, connect=2.5, read=30.0)
-            for model in self._choose_models(hw)[:2]:
+            candidate_models = await self._discover_local_models(hw)
+            for model in candidate_models:
                 try:
                     async with httpx.AsyncClient(timeout=ollama_timeout) as client:
                         if not use_tools:
@@ -517,6 +584,15 @@ class JarvisBrain:
                 except Exception:
                     continue
 
+        if not full_reply and allow_relay and self.node_id != 1:
+            relayed = await self._try_coordinator_relay(clean_msg, session_id, nodes_snapshot)
+            if relayed and relayed.get("reply"):
+                full_reply = str(relayed["reply"]).strip()
+                used_model = f"mesh-relay:pc{relayed.get('coord_id', 1)} ({relayed.get('model', 'coordinator')})"
+                if relayed.get("hud_action"):
+                    hud_action = relayed["hud_action"]
+                yield {"type": "token", "text": full_reply}
+
         if not full_reply:
             full_reply = self._human_fallback(bundle, intent, action_result)
             yield {"type": "token", "text": full_reply}
@@ -532,10 +608,11 @@ class JarvisBrain:
         nodes_snapshot: List[Dict[str, Any]],
         hw: Dict[str, Any],
         action_runner: Optional[Callable[[Dict[str, Any]], Awaitable[Dict[str, Any]]]] = None,
+        allow_relay: bool = True,
     ) -> Dict[str, Any]:
         done_pkt: Dict[str, Any] = {}
         tokens: List[str] = []
-        async for ev in self.stream_chat(message, session_id, nodes_snapshot, hw, action_runner):
+        async for ev in self.stream_chat(message, session_id, nodes_snapshot, hw, action_runner, allow_relay=allow_relay):
             if ev.get("type") == "token":
                 tokens.append(ev.get("text", ""))
             elif ev.get("type") == "done":

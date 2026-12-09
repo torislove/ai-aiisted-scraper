@@ -261,6 +261,9 @@
           const mime = this._pickMimeType();
 
           if (capCtx && typeof capCtx.createScriptProcessor === 'function') {
+            if (capCtx.state === 'suspended') {
+              try { await capCtx.resume(); } catch (_) {}
+            }
             srcNode = capCtx.createMediaStreamSource(stream);
             procNode = capCtx.createScriptProcessor(4096, 1, 1);
             procNode.onaudioprocess = (ev) => {
@@ -333,7 +336,16 @@
                 this.appendBubble('assistant', stt.error || 'I could not catch clear English words in that audio clip. Please try again.');
               }
             } catch (err) {
-              this.appendBubble('assistant', `Voice transcription error: ${err?.message || 'network failure'}`);
+              const nowErrTs = performance.now();
+              if (!this._lastNetErrAt || (nowErrTs - this._lastNetErrAt) > 10000) {
+                this._lastNetErrAt = nowErrTs;
+                this.appendBubble('assistant', `Server reconnecting (${err?.message || 'network failure'}). Hold on a second while :8000 comes back online.`);
+              }
+              this.setReactorState('idle', 'RECONNECTING...');
+              if (this.wakeWordMode && !this.isSpeaking) {
+                setTimeout(() => { if (this.wakeWordMode && !this.listening) this.toggleMic(); }, 3500);
+              }
+              return;
             }
             this.setReactorState('idle');
             if (this.wakeWordMode && !this.isSpeaking) {
