@@ -13,9 +13,10 @@ process.env.LOCAL_TURBO_RAM = '1';
 process.env.ENFORCE_LOCAL_QUOTA = '0';
 
 function readJobInput() {
-  const b64Arg = process.argv.find((a) => a.startsWith('--job-b64='));
+  const prefix = '--job-b64=';
+  const b64Arg = process.argv.find((a) => a.startsWith(prefix));
   if (b64Arg) {
-    return JSON.parse(Buffer.from(b64Arg.slice(8), 'base64').toString('utf8'));
+    return JSON.parse(Buffer.from(b64Arg.slice(prefix.length), 'base64').toString('utf8'));
   }
   const raw = fs.readFileSync(0, 'utf8');
   return JSON.parse(raw || '{}');
@@ -28,6 +29,10 @@ function emit(obj) {
 async function main() {
   const input = readJobInput();
   const job = input.job || {};
+  if (input.dryRun) {
+    emit({ type: 'done', dryRun: true, zone: job.zone || '' });
+    return;
+  }
   const ckpt = input.checkpoint || {};
   const concurrency = Math.max(2, Math.min(16, Number(input.concurrency || 10)));
   const heapMb = Math.max(2048, Number(input.heapMb || 8192));

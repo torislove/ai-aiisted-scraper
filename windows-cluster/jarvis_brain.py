@@ -150,7 +150,7 @@ class JarvisBrain:
                             "model": model,
                             "stream": False,
                             "keep_alive": "3m",
-                            "options": {"num_ctx": 4096, "temperature": 0.25, "num_predict": 260},
+                            "options": {"num_ctx": 4096, "temperature": 0.25, "num_predict": 420},
                             "messages": messages,
                         },
                     )

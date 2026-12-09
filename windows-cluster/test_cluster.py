@@ -11,6 +11,7 @@ Comprehensive Verification Suite for Unlimited Multi-PC/Mobile Dual-LLM P2P Clus
 
 from __future__ import annotations
 
+import base64
 import os
 import shutil
 import sqlite3
@@ -140,6 +141,14 @@ def test_wal_india_first_and_hardware(tmp: Path) -> None:
         raise AssertionError("Tampered OTA bundle must fail HMAC check")
     except ValueError:
         pass
+
+    # Verify engine_bridge.js decodes --job-b64= accurately (regression guard against slice offset bugs)
+    b64_probe = base64.b64encode(b'{"job":{"zone":"Test"},"dryRun":true}').decode("ascii")
+    eb_out = subprocess.run(
+        ["node", str(CLUSTER_DIR / "engine_bridge.js"), f"--job-b64={b64_probe}"],
+        capture_output=True, text=True, check=True,
+    )
+    assert '"dryRun":true' in eb_out.stdout and '"zone":"Test"' in eb_out.stdout
     print(f"[PASS] SQLite WAL, 4 Skills, Cleaner/Psychology, Signed OTA, Wi-Fi HMAC MAC ({mac}), & Full System-RAM verified")
 
 
