@@ -247,7 +247,7 @@
 
       <section class="wing-card">
         <div class="wing-hdr">
-          <span>All Categories &amp; State Sweeper</span>
+          <span>All Categories &amp; State Sweeper <span id="runCount" class="badge badge-em">0 live</span></span>
           <select id="stateLockModeSelect" class="voice-sel" onchange="setStateLockMode(this.value)" title="Choose 1 Dedicated State per PC or 1 State across all PCs">
             <option value="one_state_per_pc">1 PC = 1 State</option>
             <option value="single_state">Strict 1 State Lock</option>
@@ -261,8 +261,8 @@
           <div id="stateQueueBox" style="display:flex; gap:3px; flex-wrap:wrap; margin-bottom:4px;"></div>
           <div id="catProgressSummary" style="font-size:10px; color:#6ee7b7; margin-bottom:4px;"></div>
           <div class="zone-mini-grid" id="zoneMiniGrid"></div>
-          <div id="zoneInspectorBox" style="font-size:9.5px; color:#94a3b8; margin-bottom:4px;">Click any live zone above to inspect jobs &amp; leads.</div>
-          <div id="runningJobsBox"><span style="color:var(--muted);">Locked <span id="runCount">0 live</span></span></div>
+          <div id="zoneInspectorBox" style="font-size:9.5px; color:#a5f3fc; margin-bottom:4px;">Loading live zone story...</div>
+          <div id="runningJobsBox"><span style="color:var(--muted);">Waiting for active zone...</span></div>
         </div>
       </section>
     </div>
@@ -323,12 +323,15 @@
 
       <section class="mesh-bottom-card">
         <div class="wing-hdr">
-          <span>Connected PCs · Mesh Talk · Live Flowing Leads</span>
+          <span>Connected PCs &middot; Live Engine &amp; AI Stream &middot; Flowing Leads</span>
           <span id="nodesOnlineBadge" class="badge badge-em">1 Online</span>
         </div>
-        <div class="wing-body" style="display:grid; grid-template-columns: .9fr 1.05fr 1.15fr; gap:8px;">
-          <div id="fleetCards"></div>
-          <div id="p2pTalkBox" style="border-left:1px solid rgba(34,211,238,.2); padding-left:8px;"></div>
+        <div class="wing-body" style="display:grid; grid-template-columns: .82fr 1.25fr .95fr; gap:8px;">
+          <div>
+            <div id="fleetCards"></div>
+            <div id="p2pTalkBox" style="margin-top:4px; border-top:1px solid rgba(34,211,238,.15); padding-top:4px;"></div>
+          </div>
+          <div id="liveActivityBox" style="border-left:1px solid rgba(34,211,238,.2); padding-left:8px; font-family:Consolas,monospace; font-size:9.5px; color:#a5f3fc; overflow-y:auto; max-height:112px;">Waiting for live stream events...</div>
           <div id="flowingLeadsBox" style="border-left:1px solid rgba(16,185,129,.25); padding-left:8px;"></div>
         </div>
       </section>
@@ -450,8 +453,17 @@
     `).join('') || '<span style="color:var(--muted);">Engines ready</span>';
 
     const run = d.running_jobs || [];
-    document.getElementById('runCount').textContent = `${run.length} live`;
-    document.getElementById('runningJobsBox').innerHTML = run.map((j) => `<div class="run-row"><b>${esc(j.state)}</b> › ${esc(j.zone)}<br/><span style="color:#fcd34d;">${esc(j.category)}</span> · PC #${esc(j.assigned_node_id)} (${esc(j.leads_found || 0)})</div>`).join('') || '<span style="color:var(--muted);">No zone running right now.</span>';
+    const rcEl = document.getElementById('runCount');
+    if (rcEl) rcEl.textContent = `${run.length} live`;
+    const rjEl = document.getElementById('runningJobsBox');
+    if (rjEl) {
+      rjEl.innerHTML = run.map((j) => {
+        let ck = {};
+        try { ck = JSON.parse(j.checkpoint_json || '{}'); } catch (_) {}
+        const stepHint = ck.engine ? ` · ${esc(ck.engine)} p${esc(ck.page || 1)}` : (ck.stage ? ` · ${esc(ck.stage)}` : '');
+        return `<div class="run-row"><b>${esc(j.state)}</b> › ${esc(j.zone)}<br/><span style="color:#fcd34d;">${esc(j.category)}</span> · PC #${esc(j.assigned_node_id)} (${esc(j.leads_found || 0)} leads${stepHint})</div>`;
+      }).join('') || '<span style="color:var(--muted);">No zone running right now.</span>';
+    }
 
     const states = d.state_campaigns || [];
     document.getElementById('stateQueueBox').innerHTML = states.slice(0, 5).map((s) => `<span class="badge ${s.status==='active'?'badge-em':s.status==='completed'?'badge-am':'badge-cy'}">${esc(s.state_name)} ${esc(s.completeness_pct||0)}%</span>`).join('');
@@ -487,7 +499,15 @@
       const lockedSt = nMap[String(n.node_id)] || nMap[n.node_id] || '';
       return `<div style="margin-bottom:5px; font-size:10px;"><b>PC #${esc(n.node_id)}</b> (${esc(hw.device_class)}) ${lockedSt ? `<span class="badge badge-em">${esc(lockedSt)}</span>` : ''} · ${esc(hw.gpu_name || 'CPU')} · RAM ${esc(hw.ram_avail_gb)}/${esc(hw.ram_total_gb)}GB · Slots ${esc(n.worker_slots || hw.worker_slots || 1)}</div>`;
     }).join('');
-    document.getElementById('p2pTalkBox').innerHTML = [...(d.p2p_dialogue || [])].reverse().slice(0, 4).map((m) => `<div style="font-size:10px; margin-bottom:3px;"><b style="color:var(--cyan);">#${esc(m.from_node_id)}→Mesh:</b> ${esc(m.message)}</div>`).join('');
+    document.getElementById('p2pTalkBox').innerHTML = [...(d.p2p_dialogue || [])].reverse().slice(0, 3).map((m) => `<div style="font-size:9.5px; margin-bottom:2px;"><b style="color:var(--cyan);">#${esc(m.from_node_id)}→Mesh:</b> ${esc(m.message)}</div>`).join('');
+    const logBox = document.getElementById('liveActivityBox');
+    if (logBox && Array.isArray(d.terminal_logs) && d.terminal_logs.length) {
+      window._liveLogLines = d.terminal_logs.slice(-14);
+      logBox.innerHTML = [...window._liveLogLines].reverse().map((lg) => {
+        const tm = lg.ts ? new Date(lg.ts * 1000).toLocaleTimeString('en-IN', { hour12: false }) : '';
+        return `<div style="margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><span style="color:#64748b;">[${esc(tm)}]</span> ${esc(lg.text || '')}</div>`;
+      }).join('');
+    }
     window._lastClusterData = d;
     window.HoloStage?.updateTelemetry(d);
     const zGrid = document.getElementById('zoneMiniGrid');
@@ -496,16 +516,16 @@
       (d.recent_leads || []).forEach((l) => { const zn = l.zone || 'Guntur'; zMap[zn] = (zMap[zn] || 0) + 1; });
       const entries = Object.entries(zMap).slice(0, 8);
       zGrid.innerHTML = entries.map(([zn, cnt]) => `<button type="button" class="zone-mini-cell" onclick="window._zoneInspectUntil=Date.now()+12000; document.getElementById('zoneInspectorBox').innerHTML='<b style=color:var(--cyan)>${esc(zn)}</b>: <b>${cnt}</b> recent live leads'; SoundEngine?.playLeadPing();">${esc(zn.slice(0,9))} <b>${cnt}</b></button>`).join('') || '';
-      const nowMs = Date.now();
-      if (nowMs - (window._lastStoryFetch || 0) > 15000 && nowMs > (window._zoneInspectUntil || 0)) {
-        window._lastStoryFetch = nowMs;
-        fetch('/api/cluster/zones-story').then((r) => r.ok ? r.json() : null).then((st) => {
-          const box = document.getElementById('zoneInspectorBox');
-          if (box && st && st.story_text && Date.now() > (window._zoneInspectUntil || 0)) {
-            box.textContent = st.story_text;
-          }
-        }).catch(() => {});
-      }
+    }
+    const nowMs = Date.now();
+    if (nowMs - (window._lastStoryFetch || 0) > 12000 && nowMs > (window._zoneInspectUntil || 0)) {
+      window._lastStoryFetch = nowMs;
+      fetch('/api/cluster/zones-story').then((r) => r.ok ? r.json() : null).then((st) => {
+        const box = document.getElementById('zoneInspectorBox');
+        if (box && st && st.story_text && Date.now() > (window._zoneInspectUntil || 0)) {
+          box.textContent = st.story_text;
+        }
+      }).catch(() => {});
     }
     document.getElementById('flowingLeadsBox').innerHTML = (d.recent_leads || []).slice(0, 5).map((l) => `
       <div style="font-size:10px; margin-bottom:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
@@ -757,6 +777,15 @@
             window.plasmaCore?.pulse(0.7);
             liveMetrics = [...liveMetrics.filter((x) => x.epoch !== m.epoch), m].sort((a, b) => a.epoch - b.epoch);
             drawChart(liveMetrics);
+          } else if (m.type === 'log' && m.text) {
+            window._liveLogLines = [...(window._liveLogLines || []), m].slice(-14);
+            const lb = document.getElementById('liveActivityBox');
+            if (lb) {
+              lb.innerHTML = [...window._liveLogLines].reverse().map((lg) => {
+                const tm = lg.ts ? new Date(lg.ts * 1000).toLocaleTimeString('en-IN', { hour12: false }) : '';
+                return `<div style="margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><span style="color:#64748b;">[${esc(tm)}]</span> ${esc(lg.text || '')}</div>`;
+              }).join('');
+            }
           } else if (m.type === 'p2p_msg') { window.plasmaCore?.pulse(0.35); refreshAll(); }
           else if (m.type === 'jarvis_speak' && m.text) window.jarvisUI?.narrateProactive(m.text);
         } catch (_) {}

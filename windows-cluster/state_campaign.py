@@ -205,7 +205,7 @@ def _collect_all_tree_sweep_queries(
         for su in u.get("sub_umbrellas") or []:
             for it in su.get("items") or []:
                 cat = str(it.get("sub_category") or "").strip()
-                if not cat or cat.lower() in seen or is_foreign_specialist_noise(cat, country):
+                if not cat or cat.isdigit() or cat.lower() in seen or is_foreign_specialist_noise(cat, country):
                     continue
                 seen.add(cat.lower())
                 syns = it.get("synonyms") or [cat]
