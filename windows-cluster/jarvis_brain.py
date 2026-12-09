@@ -285,6 +285,16 @@ class JarvisBrain:
             )
         return f"Cluster steady at {leads:,} leads across {len(nodes_snapshot)} computer(s). Ready whenever you want to launch the next wave."
 
+    def _needs_cluster_tools(self, clean_msg: str) -> bool:
+        low = str(clean_msg or "").lower()
+        tool_cues = (
+            "lead", "leads", "count", "how many", "zone", "zones", "guntur", "brodipet", "arundelpet",
+            "vijayawada", "undi", "tenali", "kodad", "status", "progress", "cluster", "engine", "engines",
+            "scrape", "sweep", "enrich", "email", "switch to", "open globe", "open core", "hololab", "theme",
+            "cyan", "gold", "emerald", "p2p", "node", "pc #", "report", "tiers", "tier", "jobs", "mandal",
+        )
+        return any(cue in low for cue in tool_cues)
+
     def _choose_models(self, hw: Dict[str, Any]) -> List[str]:
         candidates = []
         try:
@@ -298,9 +308,9 @@ class JarvisBrain:
             m = str(hw.get(key) or "").strip()
             if m and m != "none" and m not in candidates:
                 candidates.append(m)
-        if "qwen2.5:1.5b" not in candidates:
-            candidates.append("qwen2.5:1.5b")
-        return candidates
+        if "qwen2.5:7b" not in candidates and float(hw.get("gpu_vram_total_gb") or 0) >= 8.0:
+            candidates.append("qwen2.5:7b")
+        return candidates[:2] or ["qwen2.5:1.5b"]
 
     async def _run_native_tool(
         self,
@@ -369,48 +379,42 @@ class JarvisBrain:
 
         if not hw.get("thermal_throttled") and hw.get("device_class") != "mobile-android":
             clean_hist = [
-                m for m in bundle["history"][:-1][-6:]
-                if not (m["role"] == "assistant" and any(t in m["content"].lower() for t in TEMPLATE_MARKERS))
+                m for m in bundle["history"][:-1][-8:]
+                if not (
+                    m["role"] == "assistant"
+                    and (
+                        any(t in m["content"].lower() for t in TEMPLATE_MARKERS)
+                        or "errno 1094995529" in m["content"].lower()
+                        or "invalid data found when processing input" in m["content"].lower()
+                    )
+                )
             ]
+            use_tools = self._needs_cluster_tools(clean_msg)
+            compact_ctx = {
+                "time_ist": bundle["ctx_payload"]["exact_local_time_ist"],
+                "active_state": bundle["ctx_payload"]["active_indian_state"],
+                "total_leads": bundle["ctx_payload"]["total_leads"],
+                "jobs": bundle["ctx_payload"]["jobs"],
+                "connected_computers": bundle["ctx_payload"]["connected_computers"],
+                "running_jobs": bundle["ctx_payload"]["running_jobs_right_now"][:4],
+                "live_zone_story": bundle["ctx_payload"]["live_zone_story"][:360],
+                "latest_training_epoch": bundle["ctx_payload"]["latest_training_epoch"],
+                "action_done": action_result,
+            }
+            if use_tools:
+                compact_ctx["top_cities"] = bundle["ctx_payload"]["top_cities"]
+                compact_ctx["engine_health"] = bundle["ctx_payload"]["engine_health_scoreboard"][:8]
             messages: List[Dict[str, Any]] = [
-                {"role": "system", "content": SYSTEM_PERSONA + "\n\nLIVE FACTS (ground-truth telemetry):\n" + json.dumps(bundle["ctx_payload"], ensure_ascii=False)},
-                *[{"role": m["role"], "content": m["content"][:400]} for m in clean_hist],
+                {"role": "system", "content": SYSTEM_PERSONA + "\n\nLIVE FACTS (ground-truth telemetry):\n" + json.dumps(compact_ctx, ensure_ascii=False)},
+                *[{"role": m["role"], "content": m["content"][:600]} for m in clean_hist],
                 {"role": "user", "content": clean_msg},
             ]
+            ollama_timeout = httpx.Timeout(40.0, connect=2.5, read=30.0)
             for model in self._choose_models(hw)[:2]:
                 try:
-                    # Step 1: Non-streaming tool probe if cluster/DB query may need native tool_calls (temperature=0.65)
-                    async with httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=2.0)) as client:
-                        r1 = await client.post(
-                            f"{OLLAMA_URL}/api/chat",
-                            json={
-                                "model": model,
-                                "stream": False,
-                                "keep_alive": "30m",
-                                "tools": JARVIS_OLLAMA_TOOLS,
-                                "options": {"num_ctx": 4096, "temperature": 0.65, "num_predict": 640},
-                                "messages": messages,
-                            },
-                        )
-                        if r1.status_code != 200:
-                            continue
-                        d1 = r1.json() or {}
-                        msg1 = d1.get("message") or {}
-                        tcalls = msg1.get("tool_calls") or []
-                        if tcalls:
-                            messages.append(msg1)
-                            for tc in tcalls[:3]:
-                                fn = (tc.get("function") or {}).get("name") or ""
-                                fargs = (tc.get("function") or {}).get("arguments") or {}
-                                if isinstance(fargs, str):
-                                    try:
-                                        fargs = json.loads(fargs)
-                                    except Exception:
-                                        fargs = {}
-                                tres, h_act = await self._run_native_tool(fn, fargs, nodes_snapshot, action_runner)
-                                if h_act:
-                                    hud_action = {**(hud_action or {}), **h_act}
-                                messages.append({"role": "tool", "content": json.dumps(tres, ensure_ascii=False)})
+                    async with httpx.AsyncClient(timeout=ollama_timeout) as client:
+                        if not use_tools:
+                            # Fast human-like streaming conversation directly on warm GPU num_ctx=2048
                             async with client.stream(
                                 "POST",
                                 f"{OLLAMA_URL}/api/chat",
@@ -418,12 +422,14 @@ class JarvisBrain:
                                     "model": model,
                                     "stream": True,
                                     "keep_alive": "30m",
-                                    "options": {"num_ctx": 4096, "temperature": 0.65, "num_predict": 640},
+                                    "options": {"num_ctx": 2048, "temperature": 0.72, "num_predict": 640},
                                     "messages": messages,
                                 },
-                            ) as r2:
+                            ) as r_chat:
+                                if r_chat.status_code != 200:
+                                    continue
                                 chunks: List[str] = []
-                                async for raw_line in r2.aiter_lines():
+                                async for raw_line in r_chat.aiter_lines():
                                     if not raw_line.strip():
                                         continue
                                     try:
@@ -438,19 +444,76 @@ class JarvisBrain:
                                         continue
                                 full_reply = "".join(chunks).strip()
                         else:
-                            raw_c = str(msg1.get("content") or "").strip()
-                            # Guard: never emit raw <tool_call> XML blocks to UI or TTS even if model falls back to text tool formatting
-                            if "<tool_call>" in raw_c:
-                                import re as _re
-                                raw_c = _re.sub(r"<tool_call>[\s\S]*?</tool_call>", "", raw_c).strip()
-                            full_reply = raw_c
-                            if full_reply:
-                                yield {"type": "token", "text": full_reply}
+                            # Native tool-call pass for live DB / HUD / scrape actions (matching warm num_ctx=2048)
+                            r1 = await client.post(
+                                f"{OLLAMA_URL}/api/chat",
+                                json={
+                                    "model": model,
+                                    "stream": False,
+                                    "keep_alive": "30m",
+                                    "tools": JARVIS_OLLAMA_TOOLS,
+                                    "options": {"num_ctx": 2048, "temperature": 0.65, "num_predict": 512},
+                                    "messages": messages,
+                                },
+                            )
+                            if r1.status_code != 200:
+                                continue
+                            d1 = r1.json() or {}
+                            msg1 = d1.get("message") or {}
+                            tcalls = msg1.get("tool_calls") or []
+                            if tcalls:
+                                messages.append(msg1)
+                                for tc in tcalls[:3]:
+                                    fn = (tc.get("function") or {}).get("name") or ""
+                                    fargs = (tc.get("function") or {}).get("arguments") or {}
+                                    if isinstance(fargs, str):
+                                        try:
+                                            fargs = json.loads(fargs)
+                                        except Exception:
+                                            fargs = {}
+                                    tres, h_act = await self._run_native_tool(fn, fargs, nodes_snapshot, action_runner)
+                                    if h_act:
+                                        hud_action = {**(hud_action or {}), **h_act}
+                                    messages.append({"role": "tool", "content": json.dumps(tres, ensure_ascii=False)})
+                                async with client.stream(
+                                    "POST",
+                                    f"{OLLAMA_URL}/api/chat",
+                                    json={
+                                        "model": model,
+                                        "stream": True,
+                                        "keep_alive": "30m",
+                                        "options": {"num_ctx": 2048, "temperature": 0.68, "num_predict": 640},
+                                        "messages": messages,
+                                    },
+                                ) as r2:
+                                    chunks = []
+                                    async for raw_line in r2.aiter_lines():
+                                        if not raw_line.strip():
+                                            continue
+                                        try:
+                                            pkt = json.loads(raw_line)
+                                            tok = (pkt.get("message") or {}).get("content") or ""
+                                            if tok:
+                                                chunks.append(tok)
+                                                yield {"type": "token", "text": tok}
+                                            if pkt.get("done"):
+                                                break
+                                        except Exception:
+                                            continue
+                                    full_reply = "".join(chunks).strip()
+                            else:
+                                raw_c = str(msg1.get("content") or "").strip()
+                                if "<tool_call>" in raw_c:
+                                    import re as _re
+                                    raw_c = _re.sub(r"<tool_call>[\s\S]*?</tool_call>", "", raw_c).strip()
+                                full_reply = raw_c
+                                if full_reply:
+                                    yield {"type": "token", "text": full_reply}
                     if full_reply:
                         used_model = f"ollama:{model}"
                         break
                 except httpx.TimeoutException:
-                    break
+                    continue
                 except Exception:
                     continue
 

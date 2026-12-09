@@ -1064,7 +1064,16 @@
     window.plasmaCore?.pulse(1.0);
     const d = await (await post('/api/p2p/connect-peer', { scan_lan: true })).json();
     const n = (d.linked || []).length;
-    window.jarvisUI?.appendMsg('J.A.R.V.I.S.', n ? `Discovered and linked ${n} computer(s) over Wi-Fi/LAN! Syncing data & jobs now.` : `Scanned Wi-Fi subnet (${d.scanned_targets || 0} reachable PCs). If PC #2 didn't reply, run Allow_Cluster_Firewall.bat as Administrator on both PCs.`);
+    if (n) {
+      window.jarvisUI?.appendMsg('J.A.R.V.I.S.', `Discovered and linked ${n} computer(s) over Wi-Fi/LAN! Syncing data & jobs now.`);
+    } else {
+      let diagNote = '';
+      try {
+        const dg = await (await fetch('/api/p2p/diagnose-lan')).json();
+        diagNote = ` (Physical IP: ${dg.network?.lan_ip || '?'}, Broadcast: ${dg.network?.broadcast_ip || '?'}. If PC #2 is offline, ensure it is running ScraperCyberCommand_Setup.exe on the same Wi-Fi with AP Isolation OFF.)`;
+      } catch (_) {}
+      window.jarvisUI?.appendMsg('J.A.R.V.I.S.', `Scanned Wi-Fi subnet (${d.scanned_targets || 0} reachable PCs).${diagNote}`);
+    }
     refreshAll();
   }
   async function connectPeerByIpNow() {

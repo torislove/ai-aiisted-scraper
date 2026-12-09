@@ -148,6 +148,11 @@ def test_wal_india_first_and_hardware(tmp: Path) -> None:
         assert (skills_dir / sk / "SKILL.md").exists(), f"Missing Skill {sk}"
 
     # Verify cleaner + buyer psychology synonyms + signed OTA bundle tamper protection
+    from discovery import detect_lan_network_info
+    from lead_cleaner import canonicalize_zone
+    net_diag = detect_lan_network_info()
+    assert net_diag["lan_ip"] and net_diag["broadcast_ip"] and not net_diag["lan_ip"].startswith("172.29.")
+    assert canonicalize_zone("Mandal", address="Undi, Andhra Pradesh", district="Undi") == "Undi"
     cleaned = clean_lead_record({"name": "  Apollo Dental   ", "phone": "09848012345", "website": "https://justdial.com/foo"}, "IN")
     assert cleaned["phone"] == "+91 98480 12345" and cleaned["website"] == ""
     assert any("Nursing Homes" in s for s in get_country_psychology_synonyms("IN", "hospitals"))
@@ -566,6 +571,14 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         _tr_low = stt_resp["text"].lower()
         assert "arundelpet" in _tr_low and "gosom" in _tr_low, f"Missing domain words in STT transcript: {stt_resp['text']}"
 
+        bad_webm = httpx.post(
+            base + "/api/voice/stt",
+            content=b"\x00\x01\x02\x03" * 700,
+            headers={"x-audio-filename": "broken.webm"},
+            timeout=15.0,
+        ).json()
+        assert bad_webm["ok"] is False and bad_webm.get("skipped") is True and "1094995529" not in str(bad_webm.get("error", ""))
+
         j_chat = httpx.post(base + "/api/jarvis/chat", json={"message": "Give me a quick cluster update", "session_id": "v_check"}, timeout=35.0).json()
         assert j_chat["ok"] and "spoken_text" in j_chat and "https://" not in j_chat["spoken_text"] and "<tool_call>" not in j_chat["spoken_text"]
 
@@ -657,7 +670,10 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         assert dry_r["ok"] and dry_r["dry_run"] and dry_r["abliterated"] and Path(dry_r["modelfile"]).exists()
         mv_r = httpx.get(base + "/api/ai/models-visual", timeout=20.0).json()
         assert mv_r["ok"] and len(mv_r["models_inventory"]) >= 3 and len(mv_r["quantization_pipeline"]) == 6
+        assert isinstance(mv_r.get("gold_corpus"), dict) and "train" in mv_r["gold_corpus"]
         assert mv_r["corpus_mix"]["leads_pct"] == 40 and mv_r["corpus_mix"]["code_curriculum_pct"] == 40 and mv_r["corpus_mix"]["general_replay_pct"] == 20
+        diag_r = httpx.get(base + "/api/p2p/diagnose-lan", timeout=10.0).json()
+        assert diag_r["ok"] and diag_r["network"]["lan_ip"] and diag_r["network"]["broadcast_ip"]
         mf_txt = Path(dry_r["modelfile"]).read_text(encoding="utf-8")
         assert 'TEMPLATE """' in mf_txt and "<tool_call>" in mf_txt and "<|im_start|>" in mf_txt
 

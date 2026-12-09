@@ -194,12 +194,28 @@
       this.recognition = rec;
     }
 
-    _pickMimeType() {
-      const cands = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', ''];
-      for (const m of cands) {
-        if (!m || (window.MediaRecorder && MediaRecorder.isTypeSupported(m))) return m;
+    _encodeWav16kMono(pcmChunks, srcRate) {
+      let totalLen = 0;
+      for (const c of pcmChunks) totalLen += c.length;
+      if (!totalLen) return new Blob([], { type: 'audio/wav' });
+      const merged = new Float32Array(totalLen);
+      let off = 0;
+      for (const c of pcmChunks) { merged.set(c, off); off += c.length; }
+      const ratio = Math.max(1, (srcRate || 48000) / 16000);
+      const outLen = Math.max(1, Math.floor(merged.length / ratio));
+      const buf = new ArrayBuffer(44 + outLen * 2);
+      const v = new DataView(buf);
+      const wStr = (p, s) => { for (let i = 0; i < s.length; i++) v.setUint8(p + i, s.charCodeAt(i)); };
+      wStr(0, 'RIFF'); v.setUint32(4, 36 + outLen * 2, true); wStr(8, 'WAVEfmt ');
+      v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+      v.setUint32(24, 16000, true); v.setUint32(28, 32000, true);
+      v.setUint16(32, 2, true); v.setUint16(34, 16, true); wStr(36, 'data'); v.setUint32(40, outLen * 2, true);
+      for (let i = 0; i < outLen; i++) {
+        const idx = Math.min(merged.length - 1, Math.floor(i * ratio));
+        const s = Math.max(-1, Math.min(1, merged[idx]));
+        v.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
       }
-      return '';
+      return new Blob([buf], { type: 'audio/wav' });
     }
 
     _updateMicMeter(pct) {
@@ -215,10 +231,10 @@
       }
       window.SoundEngine?.playMicOn();
 
-      // Primary path: single shared MediaStream -> AnalyserNode VAD -> local faster-whisper STT
+      // Primary path: Clean 16 kHz Mono PCM WAV capture (zero WebM/Opus InvalidDataError!) -> local faster-whisper STT
       if (this.voiceStatus?.faster_whisper_installed && navigator.mediaDevices?.getUserMedia) {
-        if (this.listening && this.mediaRecorder && this.mediaRecorder.state === 'recording') {
-          this.mediaRecorder.stop();
+        if (this.listening && typeof this._stopMicCapture === 'function') {
+          this._stopMicCapture(true);
           return;
         }
         let stream = null;
@@ -234,10 +250,30 @@
 
         try {
           window.SoundEngine?.attachMicStream(stream);
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          const capCtx = AudioCtx ? new AudioCtx() : null;
+          const pcmChunks = [];
+          let srcNode = null;
+          let procNode = null;
+          let rec = null;
+          let stopped = false;
           this.mediaChunks = [];
           const mime = this._pickMimeType();
-          const rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
-          this.mediaRecorder = rec;
+
+          if (capCtx && typeof capCtx.createScriptProcessor === 'function') {
+            srcNode = capCtx.createMediaStreamSource(stream);
+            procNode = capCtx.createScriptProcessor(4096, 1, 1);
+            procNode.onaudioprocess = (ev) => {
+              if (!stopped) pcmChunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+            };
+            srcNode.connect(procNode);
+            procNode.connect(capCtx.destination);
+          } else {
+            rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+            this.mediaRecorder = rec;
+            rec.ondataavailable = (ev) => { if (ev.data?.size) this.mediaChunks.push(ev.data); };
+          }
+
           this.listening = true;
           this.setReactorState('listening', 'LISTENING (AUTO-STOPS ON SILENCE)...');
           const micBtn = this._el('jarvisMicBtn');
@@ -246,35 +282,39 @@
           const startedAt = performance.now();
           let lastVoiceAt = startedAt;
           let heardVoice = false;
-          const vadTimer = setInterval(() => {
-            if (!this.listening || rec.state !== 'recording') { clearInterval(vadTimer); return; }
-            const rms = window.SoundEngine?.getMicRms() || 0;
-            this._updateMicMeter(rms);
-            const now = performance.now();
-            if (rms > 0.055) {
-              heardVoice = true;
-              lastVoiceAt = now;
-            }
-            if (heardVoice && (now - lastVoiceAt) > 1450 && (now - startedAt) > 1600) {
-              rec.stop();
-            } else if ((now - startedAt) > 15000) {
-              rec.stop();
-            }
-          }, 120);
+          let maxRms = 0;
 
-          rec.ondataavailable = (ev) => { if (ev.data?.size) this.mediaChunks.push(ev.data); };
-          rec.onstop = async () => {
+          const finalizeCapture = async (manualStop) => {
+            if (stopped) return;
+            stopped = true;
             clearInterval(vadTimer);
+            this._stopMicCapture = null;
             this.listening = false;
             this._updateMicMeter(0);
             if (micBtn) { micBtn.classList.remove('active-mic'); micBtn.textContent = 'Mic'; }
+            try { procNode?.disconnect(); } catch (_) {}
+            try { srcNode?.disconnect(); } catch (_) {}
+            const srcRate = capCtx?.sampleRate || 48000;
+            try { if (capCtx && capCtx.state !== 'closed') await capCtx.close(); } catch (_) {}
             window.SoundEngine?.releaseMicStream();
             stream.getTracks().forEach((t) => t.stop());
 
-            const blob = new Blob(this.mediaChunks, { type: mime || 'audio/webm' });
+            const blob = procNode
+              ? this._encodeWav16kMono(pcmChunks, srcRate)
+              : new Blob(this.mediaChunks, { type: mime || 'audio/webm' });
+            const fileName = procNode ? 'mic.wav' : 'mic.webm';
+
+            // Ignore dead-air timeouts silently in Hands-Free mode (zero spam bubbles!)
+            if ((!heardVoice && !manualStop) || (maxRms < 0.015 && !manualStop)) {
+              this.setReactorState('idle');
+              if (this.wakeWordMode && !this.isSpeaking) {
+                setTimeout(() => { if (this.wakeWordMode && !this.listening) this.toggleMic(); }, 500);
+              }
+              return;
+            }
             if (blob.size < 2048) {
               this.setReactorState('idle', 'CLIP TOO SHORT — HOLD & SPEAK');
-              this.appendBubble('assistant', 'Mic clip was under 2 KB (too short). Click Mic, speak clearly, then click Stop Mic or pause briefly.');
+              if (manualStop) this.appendBubble('assistant', 'Mic clip was too short. Click Mic, speak clearly, then pause or click Stop Mic.');
               return;
             }
 
@@ -282,14 +322,16 @@
             try {
               const stt = await (await fetch('/api/voice/stt', {
                 method: 'POST',
-                headers: { 'Content-Type': blob.type || 'audio/webm', 'X-Audio-Filename': 'mic.webm' },
+                headers: { 'Content-Type': blob.type || 'audio/wav', 'X-Audio-Filename': fileName },
                 body: blob,
               })).json();
               if (stt.ok && stt.text && stt.text.trim()) {
                 this.send(stt.text.trim());
                 return;
               }
-              this.appendBubble('assistant', stt.error || 'I could not catch clear English words in that audio clip. Please check your Windows default microphone and try again.');
+              if (!stt.skipped) {
+                this.appendBubble('assistant', stt.error || 'I could not catch clear English words in that audio clip. Please try again.');
+              }
             } catch (err) {
               this.appendBubble('assistant', `Voice transcription error: ${err?.message || 'network failure'}`);
             }
@@ -299,7 +341,33 @@
             }
           };
 
-          rec.start(250);
+          const vadTimer = setInterval(() => {
+            if (!this.listening || stopped) { clearInterval(vadTimer); return; }
+            const rms = window.SoundEngine?.getMicRms() || 0;
+            if (rms > maxRms) maxRms = rms;
+            this._updateMicMeter(rms);
+            const now = performance.now();
+            if (rms > 0.045) {
+              heardVoice = true;
+              lastVoiceAt = now;
+            }
+            if (heardVoice && (now - lastVoiceAt) > 1400 && (now - startedAt) > 1500) {
+              this._stopMicCapture?.(false);
+            } else if ((now - startedAt) > 15000) {
+              this._stopMicCapture?.(false);
+            }
+          }, 120);
+
+          this._stopMicCapture = (manualStop) => {
+            if (rec && rec.state === 'recording') {
+              rec.onstop = () => finalizeCapture(!!manualStop);
+              rec.stop();
+            } else {
+              finalizeCapture(!!manualStop);
+            }
+          };
+
+          if (rec) rec.start();
           return;
         } catch (err) {
           stream?.getTracks().forEach((t) => t.stop());
@@ -332,8 +400,8 @@
       if (this.voiceStatus?.faster_whisper_installed && navigator.mediaDevices?.getUserMedia) {
         if (this.wakeWordMode && !this.listening) {
           this.toggleMic();
-        } else if (!this.wakeWordMode && this.listening && this.mediaRecorder?.state === 'recording') {
-          this.mediaRecorder.stop();
+        } else if (!this.wakeWordMode && this.listening && typeof this._stopMicCapture === 'function') {
+          this._stopMicCapture(false);
         }
         return;
       }

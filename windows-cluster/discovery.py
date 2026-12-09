@@ -11,47 +11,101 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import socket
 import time
-from typing import Any, Callable, Coroutine, Dict, Optional
+from typing import Any, Callable, Coroutine, Dict, List, Optional
 
 import psutil
 
 
 BEACON_PORT = int(os.getenv("DISCOVERY_UDP_PORT", "49152"))
+_VIRTUAL_IFACE_TOKENS = ("vethernet", "wsl", "hyper-v", "docker", "vmware", "virtualbox", "vbox", "loopback", "isatap", "teredo", "tailscale")
 
 
-def detect_lan_ip_and_mac(target_host: str = "8.8.8.8") -> tuple[str, str]:
-    """Finds the active outbound LAN/Wi-Fi IPv4 and its exact physical NIC MAC address."""
-    lan_ip = "127.0.0.1"
+def _is_virtual_iface(name: str) -> bool:
+    low = str(name or "").lower()
+    return any(tok in low for tok in _VIRTUAL_IFACE_TOKENS)
+
+
+def detect_lan_network_info(target_host: str = "8.8.8.8") -> Dict[str, Any]:
+    """Detects primary physical LAN/Wi-Fi IPv4, MAC, and directed subnet broadcast IP (ignoring WSL/Hyper-V)."""
+    lan_ip = ""
+    broadcast_ip = "255.255.255.255"
+    mac_addr = ""
+    iface_name = ""
+    ignored_virtual: List[str] = []
+
     try:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        sock.connect((target_host, 80))
-        lan_ip = sock.getsockname()[0]
-        sock.close()
+        addrs = psutil.net_if_addrs()
+        stats = psutil.net_if_stats()
+        candidates: List[tuple[int, str, str, str, str]] = []
+        for iface, entries in addrs.items():
+            st = stats.get(iface)
+            if st is not None and not st.isup:
+                continue
+            is_virt = _is_virtual_iface(iface)
+            ip4 = ""
+            netmask = "255.255.255.0"
+            mac = ""
+            for e in entries:
+                addr = str(getattr(e, "address", "") or "")
+                fam_name = str(getattr(e.family, "name", "") or e.family)
+                if "AF_INET" in fam_name and "6" not in fam_name and addr and not addr.startswith("127.") and not addr.startswith("169.254."):
+                    ip4 = addr
+                    if getattr(e, "netmask", None):
+                        netmask = str(e.netmask)
+                elif ("LINK" in fam_name or "PACKET" in fam_name or "-" in addr or ":" in addr) and len(addr) == 17:
+                    cand = addr.replace("-", ":").upper()
+                    if cand != "00:00:00:00:00:00":
+                        mac = cand
+            if not ip4:
+                continue
+            if is_virt:
+                ignored_virtual.append(f"{iface}:{ip4}")
+                continue
+            # Prefer physical Wi-Fi/Ethernet 192.168.x / 10.x over virtual or uncommon ranges
+            score = 0
+            if "wi-fi" in iface.lower() or "wifi" in iface.lower() or "wlan" in iface.lower():
+                score += 50
+            elif "ethernet" in iface.lower():
+                score += 40
+            if ip4.startswith("192.168."):
+                score += 30
+            elif ip4.startswith("10."):
+                score += 20
+            bcast = "255.255.255.255"
+            try:
+                bcast = str(ipaddress.IPv4Network(f"{ip4}/{netmask}", strict=False).broadcast_address)
+            except Exception:
+                pass
+            candidates.append((score, iface, ip4, bcast, mac))
+
+        if candidates:
+            candidates.sort(key=lambda x: x[0], reverse=True)
+            _, iface_name, lan_ip, broadcast_ip, mac_addr = candidates[0]
     except Exception:
         pass
 
-    mac_addr = ""
-    try:
-        addrs = psutil.net_if_addrs()
-        for iface, entries in addrs.items():
-            has_ip = any(getattr(e, "address", "") == lan_ip for e in entries)
-            if has_ip:
-                for e in entries:
-                    fam_name = str(getattr(e.family, "name", "") or e.family)
-                    if "LINK" in fam_name or "PACKET" in fam_name or "-" in str(e.address) or ":" in str(e.address):
-                        cand = str(e.address).replace("-", ":").upper()
-                        if len(cand) == 17 and cand != "00:00:00:00:00:00":
-                            mac_addr = cand
-                            break
-            if mac_addr:
-                break
-        if not mac_addr:
-            for iface, entries in addrs.items():
-                if "loopback" in iface.lower():
+    if not lan_ip:
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.connect((target_host, 80))
+            lan_ip = sock.getsockname()[0]
+            sock.close()
+        except Exception:
+            lan_ip = "127.0.0.1"
+        if lan_ip != "127.0.0.1":
+            parts = lan_ip.split(".")
+            if len(parts) == 4:
+                broadcast_ip = f"{parts[0]}.{parts[1]}.{parts[2]}.255"
+
+    if not mac_addr:
+        try:
+            for iface, entries in psutil.net_if_addrs().items():
+                if _is_virtual_iface(iface):
                     continue
                 for e in entries:
                     cand = str(getattr(e, "address", "")).replace("-", ":").upper()
@@ -60,15 +114,28 @@ def detect_lan_ip_and_mac(target_host: str = "8.8.8.8") -> tuple[str, str]:
                         break
                 if mac_addr:
                     break
-    except Exception:
-        pass
+        except Exception:
+            pass
 
     if not mac_addr:
         import uuid
 
         num = uuid.getnode()
         mac_addr = ":".join(f"{(num >> ele) & 0xFF:02X}" for ele in range(40, -1, -8))
-    return lan_ip, mac_addr
+
+    return {
+        "lan_ip": lan_ip or "127.0.0.1",
+        "mac_addr": mac_addr,
+        "broadcast_ip": broadcast_ip or "255.255.255.255",
+        "iface": iface_name,
+        "ignored_virtual": ignored_virtual,
+    }
+
+
+def detect_lan_ip_and_mac(target_host: str = "8.8.8.8") -> tuple[str, str]:
+    """Finds the active physical LAN/Wi-Fi IPv4 and its exact physical NIC MAC address."""
+    info = detect_lan_network_info(target_host)
+    return str(info["lan_ip"]), str(info["mac_addr"])
 
 
 def sign_beacon(payload_bytes: bytes, api_key: str) -> str:
@@ -87,7 +154,12 @@ class WifiAutoDiscovery:
         self.node_url = str(node_url).rstrip("/")
         self.api_key = str(api_key or "dev-cluster-key")
         self.on_peer_discovered = on_peer_discovered
-        self.lan_ip, self.mac_addr = detect_lan_ip_and_mac()
+        net_info = detect_lan_network_info()
+        self.lan_ip = str(net_info["lan_ip"])
+        self.mac_addr = str(net_info["mac_addr"])
+        self.broadcast_ip = str(net_info["broadcast_ip"])
+        self.iface = str(net_info["iface"])
+        self.ignored_virtual = list(net_info["ignored_virtual"])
         self.discovered_count = 0
 
     def build_beacon(self, hw: Dict[str, Any]) -> bytes:
@@ -129,10 +201,17 @@ class WifiAutoDiscovery:
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         try:
+            if self.lan_ip and self.lan_ip != "127.0.0.1":
+                try:
+                    sock.bind((self.lan_ip, 0))
+                except Exception:
+                    pass
             while not stop_event.is_set():
                 try:
                     pkt = self.build_beacon(get_hw_fn())
-                    sock.sendto(pkt, ("255.255.255.255", BEACON_PORT))
+                    targets = [self.broadcast_ip, "255.255.255.255"]
+                    for target_bcast in dict.fromkeys(t for t in targets if t):
+                        sock.sendto(pkt, (target_bcast, BEACON_PORT))
                 except Exception:
                     pass
                 try:

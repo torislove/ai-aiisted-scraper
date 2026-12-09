@@ -244,7 +244,16 @@ async def transcribe_stt_audio(audio_bytes: bytes, filename: str = "mic.webm") -
             txt = await __import__("asyncio").to_thread(_transcribe_local_sync, audio_bytes, suf)
             return {"ok": True, "engine": f"faster_whisper_{WHISPER_MODEL_SIZE}", "text": txt}
     except Exception as exc:
-        return {"ok": False, "fallback": "browser_en_in", "error": str(exc)}
+        err_str = str(exc or "")
+        low_err = err_str.lower()
+        if "invalid data" in low_err or "1094995529" in low_err or "ebml" in low_err or "moov" in low_err:
+            return {
+                "ok": False,
+                "skipped": True,
+                "fallback": "browser_en_in",
+                "error": "Mic clip could not be parsed (fragmented WebM stream); switching to clean WAV capture.",
+            }
+        return {"ok": False, "fallback": "browser_en_in", "error": f"Voice transcription note: {err_str[:120]}"}
 
     return {
         "ok": False,

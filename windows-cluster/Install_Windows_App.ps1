@@ -214,23 +214,24 @@ foreach ($pkgSub in @("server", "local-engine")) {
 }
 Write-Host "[3/6] Node scraper packages ready." -ForegroundColor Green
 
-# Smart Coordinator Auto-Detection for Mode = Auto
+# Smart Coordinator Auto-Detection for Mode = Auto (ALWAYS scans Wi-Fi/LAN first so isolated old NODE_ID=1 PCs convert to Workers cleanly)
 if ($Mode -eq "Auto") {
-    $ExistingEnv = Join-Path $TargetClusterDir ".env"
-    if (Test-Path $ExistingEnv) {
-        $mId = Select-String -Path $ExistingEnv -Pattern "^NODE_ID=(\d+)" | Select-Object -First 1
-        $Mode = if ($null -ne $mId -and [int]$mId.Matches[0].Groups[1].Value -eq 1) { "MainPC" } else { "WorkerPC" }
-    } else {
-        Write-Host "[4A/6] Scanning Wi-Fi & LAN subnet for existing Main Coordinator PC..." -ForegroundColor Cyan
-        $FoundHub = ""
-        try {
-            $FoundHub = (Invoke-Py -PyInfo $PyInfo -ScriptArgs @("-c", "from bootstrap_node import sniff_wifi_coordinator, scan_lan_for_coordinator; from discovery import detect_lan_ip_and_mac; ip,_=detect_lan_ip_and_mac(); h=sniff_wifi_coordinator(2.5) or scan_lan_for_coordinator(ip, $Port, 2.0); print(h)") | Out-String).Trim()
-        } catch {}
+    Write-Host "[4A/6] Scanning Wi-Fi & LAN subnet ($LanIp) for existing Main Coordinator PC..." -ForegroundColor Cyan
+    $FoundHub = ""
+    try {
+        $FoundHub = (Invoke-Py -PyInfo $PyInfo -ScriptArgs @("-c", "from bootstrap_node import sniff_wifi_coordinator, scan_lan_for_coordinator; from discovery import detect_lan_ip_and_mac; ip,_=detect_lan_ip_and_mac(); h=sniff_wifi_coordinator(2.5) or scan_lan_for_coordinator(ip, $Port, 2.2); print(h)") | Out-String).Trim()
+    } catch {}
 
-        if ($FoundHub) {
-            Write-Host "  [AUTO-DETECTED] Active Cluster Coordinator found at: $FoundHub" -ForegroundColor Green
-            $CoordinatorUrl = $FoundHub
-            $Mode = "WorkerPC"
+    $SelfUrlLan = "http://${LanIp}:$Port"
+    if ($FoundHub -and ($FoundHub.TrimEnd("/") -ne $SelfUrlLan.TrimEnd("/")) -and ($FoundHub -notmatch "^http://(127\.0\.0\.1|localhost):")) {
+        Write-Host "  [AUTO-DETECTED] Active Main Coordinator found at: $FoundHub -> joining as WorkerPC!" -ForegroundColor Green
+        $CoordinatorUrl = $FoundHub
+        $Mode = "WorkerPC"
+    } else {
+        $ExistingEnv = Join-Path $TargetClusterDir ".env"
+        if (Test-Path $ExistingEnv) {
+            $mId = Select-String -Path $ExistingEnv -Pattern "^NODE_ID=(\d+)" | Select-Object -First 1
+            $Mode = if ($null -ne $mId -and [int]$mId.Matches[0].Groups[1].Value -eq 1) { "MainPC" } else { "WorkerPC" }
         } else {
             Write-Host ""
             Write-Host "No existing cluster detected on Wi-Fi/LAN right now." -ForegroundColor Yellow
@@ -333,14 +334,37 @@ Set-ItemProperty -Path $RegPath -Name "NoRepair" -Value 1 -Type DWord
 
 $IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if ($IsAdmin) {
+    # Ensure physical Wi-Fi/Ethernet adapter profile is Private (never blocks LAN peer discovery)
+    Get-NetConnectionProfile -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceAlias -notmatch "vEthernet|WSL|Hyper-V|Loopback" -and $_.NetworkCategory -eq "Public" } | ForEach-Object {
+        Set-NetConnectionProfile -InterfaceIndex $_.InterfaceIndex -NetworkCategory Private -ErrorAction SilentlyContinue
+    }
+    # Clear any old per-app Windows Defender Block rules on python.exe/pythonw.exe that override port rules
+    Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue | Where-Object { $_.Program -match "pythonw?\.exe$" } | ForEach-Object {
+        $fRule = $_ | Get-NetFirewallRule -ErrorAction SilentlyContinue
+        if ($null -ne $fRule -and $fRule.Action -eq "Block" -and $fRule.Direction -eq "Inbound") {
+            Remove-NetFirewallRule -Name $fRule.Name -ErrorAction SilentlyContinue
+        }
+    }
+    if ($PyInfo[0] -and (Test-Path $PyInfo[0])) {
+        $PyRuleName = "ScraperCluster_Python_Allow"
+        if ($null -eq (Get-NetFirewallRule -DisplayName $PyRuleName -ErrorAction SilentlyContinue)) {
+            New-NetFirewallRule -DisplayName $PyRuleName -Direction Inbound -Program $PyInfo[0] -Profile Any -Action Allow | Out-Null
+        }
+    }
     foreach ($rule in @(
         @{ Name = "ScraperCluster_UI_$Port"; Proto = "TCP"; Port = $Port },
         @{ Name = "ScraperCluster_TLS_5003"; Proto = "TCP"; Port = 5003 },
         @{ Name = "ScraperCluster_WiFi_49152"; Proto = "UDP"; Port = 49152 }
     )) {
-        if (-not (Get-NetFirewallRule -DisplayName $rule.Name -ErrorAction SilentlyContinue)) {
+        $existingFw = Get-NetFirewallRule -DisplayName $rule.Name -ErrorAction SilentlyContinue
+        if ($null -eq $existingFw) {
             New-NetFirewallRule -DisplayName $rule.Name -Direction Inbound -Protocol $rule.Proto -LocalPort $rule.Port -Profile Any -Action Allow | Out-Null
+        } else {
+            Set-NetFirewallRule -DisplayName $rule.Name -Enabled True -Profile Any -Action Allow -ErrorAction SilentlyContinue | Out-Null
         }
+    }
+    if ($null -eq (Get-NetFirewallRule -DisplayName "ScraperCluster_ICMPv4" -ErrorAction SilentlyContinue)) {
+        New-NetFirewallRule -DisplayName "ScraperCluster_ICMPv4" -Direction Inbound -Protocol ICMPv4 -IcmpType 8 -Profile Any -Action Allow | Out-Null
     }
     if ($RegisterBootTask) {
         $BatPath = Join-Path $TargetClusterDir "start_node.bat"

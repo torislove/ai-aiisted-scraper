@@ -30,7 +30,7 @@ from pydantic import BaseModel
 from db import ClusterDB, now_epoch
 from code_trainer import run_full_code_and_repo_training
 from dataset_builder import audit_training_dataset, build_gold_training_corpus
-from discovery import WifiAutoDiscovery
+from discovery import WifiAutoDiscovery, detect_lan_network_info
 from election import ClusterElectionState, send_wake_on_lan
 from email_enricher import run_work_safe_email_enrichment
 from estimator import estimate_district_completeness
@@ -498,9 +498,44 @@ async def coordinator_loop(rt: ClusterRuntime) -> None:
         await asyncio.wait_for(rt.boot_sync_done.wait(), timeout=20.0)
     except asyncio.TimeoutError:
         pass
+    last_reconnect_probe = 0.0
     while not rt.shutting_down.is_set():
         try:
             if rt.election.am_i_coordinator():
+                # Auto-reconnect & adopt offline known peers every 30s when Wi-Fi discovery is enabled
+                now_probe = time.time()
+                if ENABLE_WIFI_DISCOVERY and (now_probe - last_reconnect_probe) >= 30.0:
+                    last_reconnect_probe = now_probe
+                    online_urls = {str(p.get("node_url") or "").rstrip("/") for p in rt.election.get_online_nodes()}
+                    offline_cands = [
+                        p
+                        for p in rt.db.list_peers()
+                        if int(p.get("node_id") or 0) != NODE_ID
+                        and str(p.get("node_url") or "").startswith("http")
+                        and str(p.get("node_url") or "").rstrip("/") not in online_urls
+                    ][:4]
+                    if offline_cands:
+                        async with httpx.AsyncClient(timeout=1.6) as pclient:
+                            for cand in offline_cands:
+                                p_url = str(cand["node_url"]).rstrip("/")
+                                assigned_nid = int(cand["node_id"])
+                                try:
+                                    hr = await pclient.get(f"{p_url}/api/health")
+                                    if hr.status_code == 200 and hr.json().get("ok"):
+                                        hd = hr.json()
+                                        peer_nid = int(hd.get("node_id") or 1)
+                                        if peer_nid == NODE_ID and NODE_ID == 1:
+                                            asyncio.create_task(rt._adopt_colliding_peer(assigned_nid, p_url))
+                                        else:
+                                            rt.election.record_heartbeat({
+                                                "node_id": peer_nid if peer_nid != NODE_ID else assigned_nid,
+                                                "node_url": p_url,
+                                                "status": "online",
+                                                "app_version": str(hd.get("app_version") or ""),
+                                                "hardware": hd.get("hardware") or {},
+                                            })
+                                except Exception:
+                                    pass
                 # Automatic Wi-Fi OTA Version Sync FIRST (before assigning new jobs, 90s cooldown per peer)
                 if rt.app_version and os.getenv("DISABLE_AUTO_WIFI_OTA", "0") != "1":
                     now_ota = time.time()
@@ -785,7 +820,20 @@ async def llm_monitor_and_vector_loop(rt: ClusterRuntime) -> None:
                 if not rt.hw.get("thermal_throttled"):
                     idx_res = await rt.vector_trainer.index_pending_leads_and_train(limit=120)
                     newly_idx = int((idx_res or {}).get("newly_indexed") or 0)
-                    if newly_idx >= 25 or (cycles % 4 == 0 and not rt.db.get_training_metrics(limit=1)):
+                    vstats = rt.db.get_vector_stats()
+                    vec_cnt = int(vstats.get("vector_indexed") or 0)
+                    last_ep = rt.db.get_training_metrics(limit=1)
+                    acc_note = f" (val accuracy {float(last_ep[0].get('val_acc') or 0):.1f}%)" if last_ep else ""
+                    rt.db.set_training_stage(
+                        "live_autolearn",
+                        4,
+                        "4. Live Auto-Training on Leads & Online Data",
+                        "active",
+                        100.0,
+                        vec_cnt,
+                        f"Active: {vec_cnt:,} lead vectors indexed{acc_note} & online category discovery ready.",
+                    )
+                    if newly_idx >= 25 or (cycles % 4 == 0 and not last_ep):
                         await run_live_multi_epoch_training(
                             rt.db,
                             Path(TRAIN_DIR),
@@ -1429,6 +1477,50 @@ async def connect_peer_live(body: ConnectPeerBody) -> Dict[str, Any]:
     return {"ok": True, "scanned_targets": len(targets), "linked": linked, "errors": errors}
 
 
+@app.get("/api/p2p/diagnose-lan")
+async def diagnose_lan_connectivity() -> Dict[str, Any]:
+    """Diagnoses physical Wi-Fi NIC, UDP discovery beacons, virtual-NIC isolation, and peer TCP reachability."""
+    rt = require_rt()
+    net = await asyncio.to_thread(detect_lan_network_info)
+    peers = [p for p in rt.db.list_peers() if int(p.get("node_id") or 0) != NODE_ID]
+    checks: List[Dict[str, Any]] = []
+    async with httpx.AsyncClient(timeout=2.0) as client:
+        for p in peers:
+            p_url = str(p.get("node_url") or "").strip().rstrip("/")
+            if not p_url:
+                continue
+            t0 = time.perf_counter()
+            try:
+                r = await client.get(f"{p_url}/api/health")
+                ms = round((time.perf_counter() - t0) * 1000.0, 1)
+                hd = r.json() if r.status_code == 200 else {}
+                checks.append({
+                    "node_id": p.get("node_id"),
+                    "url": p_url,
+                    "reachable": r.status_code == 200,
+                    "latency_ms": ms,
+                    "peer_node_id": hd.get("node_id"),
+                    "peer_app_version": hd.get("app_version"),
+                    "hint": "Connected cleanly over Wi-Fi!" if r.status_code == 200 else f"HTTP {r.status_code}",
+                })
+            except Exception as exc:
+                checks.append({
+                    "node_id": p.get("node_id"),
+                    "url": p_url,
+                    "reachable": False,
+                    "error": type(exc).__name__,
+                    "hint": "Port 8000 unreachable: verify PC is awake, J.A.R.V.I.S. server is running, Firewall allows python.exe/port 8000 (Private Wi-Fi), and Router AP Isolation is OFF.",
+                })
+    return {
+        "ok": True,
+        "self_node_id": NODE_ID,
+        "self_node_url": NODE_URL,
+        "network": net,
+        "udp_discovered_count": rt.discovery.discovered_count,
+        "peer_checks": checks,
+    }
+
+
 @app.post("/api/p2p/heartbeat")
 async def receive_heartbeat(body: HeartbeatBody, x_api_key: Optional[str] = Header(default=None)) -> Dict[str, Any]:
     verify_api_key(x_api_key)
@@ -2000,7 +2092,7 @@ async def orchestration_overview_route() -> Dict[str, Any]:
     snap = await asyncio.to_thread(_collect_overview_sync)
     summary = snap["summary"]
     jobs = summary.get("jobs") or {}
-    clean = summary.get("clean_leads") or {}
+    clean = summary.get("clean_data") or summary.get("clean_leads") or {}
     tree = snap["tree"]
     running = snap["running"]
     matrix_rows = snap["matrix_rows"]
@@ -2275,16 +2367,23 @@ async def ai_models_visual() -> Dict[str, Any]:
         {"stage": 6, "label": "Ollama Promotion", "bit": "Hermes XML", "status": "done" if any("scraper" in m["name"].lower() for m in inventory) else ("ready" if modelfiles else "pending"), "pct": 100 if any("scraper" in m["name"].lower() for m in inventory) else 0},
     ]
 
+    _gs_raw = audit.get("gold_splits") or {}
+    _gs_norm = {
+        "train": int(_gs_raw.get("train.jsonl", _gs_raw.get("train", 0)) or 0),
+        "val": int(_gs_raw.get("val.jsonl", _gs_raw.get("val", 0)) or 0),
+        "test": int(_gs_raw.get("test.jsonl", _gs_raw.get("test", 0)) or 0),
+    }
     return {
         "ok": True,
         "selected_model": selected,
         "models_inventory": inventory,
         "quantization_pipeline": quant_pipeline,
+        "gold_corpus": _gs_norm,
         "corpus_mix": {
             "leads_pct": 40,
             "code_curriculum_pct": 40,
             "general_replay_pct": 20,
-            "splits": audit.get("gold_splits") or {"train": 0, "val": 0, "test": 0},
+            "splits": _gs_norm,
             "audit": audit,
         },
         "ml_env": env_info,
