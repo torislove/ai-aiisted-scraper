@@ -16,6 +16,66 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from estimator import get_country_psychology_synonyms
+import httpx
+
+
+OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+
+
+async def _get_ai_assisted_synonyms(job: Dict[str, Any], db: Any = None, interactive_ts: float = 0.0) -> List[str]:
+    """
+    Combines country buyer psychology synonyms with cached local Ollama vernacular trade synonyms
+    for `(country, state, category)` without blocking interactive voice chat.
+    """
+    cc = str(job.get("country") or "IN").upper()
+    st = str(job.get("state") or "").strip()
+    cat = str(job.get("category") or "").strip()
+    base = list(get_country_psychology_synonyms(cc, cat))
+    if not db or not cat or os.getenv("SCRAPER_BRIDGE_MODE", "real").lower() == "mock":
+        return base
+
+    cache_key = f"ai_syn::{cc}::{cat}"
+    try:
+        cached = db.get_meta(cache_key, "")
+        if cached:
+            parsed = json.loads(cached)
+            if isinstance(parsed, list) and parsed:
+                return list(dict.fromkeys([*base, *[str(x).strip() for x in parsed if str(x).strip()]]))[:14]
+    except Exception:
+        pass
+
+    import time as _t
+    if (_t.time() - float(interactive_ts or 0.0)) < 20.0:
+        return base
+
+    try:
+        model = str(db.get_meta("selected_jarvis_model", "") or "qwen2.5:7b")
+        prompt = (
+            f"List 5 short Google Maps / Justdial commercial search terms Indian buyers use for '{cat}' in {st or 'India'}. "
+            'Return pure JSON object: {"terms": ["term1", "term2", "term3", "term4", "term5"]}'
+        )
+        async with httpx.AsyncClient(timeout=2.8) as client:
+            r = await client.post(
+                f"{OLLAMA_URL}/api/chat",
+                json={
+                    "model": model,
+                    "stream": False,
+                    "format": "json",
+                    "keep_alive": "30m",
+                    "options": {"temperature": 0.25, "num_predict": 120},
+                    "messages": [{"role": "user", "content": prompt}],
+                },
+            )
+            if r.status_code == 200:
+                raw = ((r.json() or {}).get("message") or {}).get("content") or "{}"
+                terms = (json.loads(raw) or {}).get("terms") or []
+                clean_terms = [str(t).strip()[:55] for t in terms if isinstance(t, str) and len(str(t).strip()) >= 3][:6]
+                if clean_terms:
+                    db.set_meta(cache_key, json.dumps(clean_terms, ensure_ascii=False))
+                    return list(dict.fromkeys([*base, *clean_terms]))[:14]
+    except Exception:
+        pass
+    return base
 
 
 BRIDGE_JS_PATH = Path(__file__).resolve().parent / "engine_bridge.js"
@@ -96,6 +156,8 @@ async def run_scraper_engine(
     hw_profile: Optional[Dict[str, Any]] = None,
     engine_status_fn: Optional[EngineStatusFn] = None,
     disabled_engines: Optional[List[str]] = None,
+    db: Any = None,
+    interactive_ts: float = 0.0,
 ) -> Dict[str, Any]:
     hw = hw_profile or {}
     batch_size = int(hw.get("batch_flush_size") or os.getenv("CHECKPOINT_BATCH_SIZE", "25"))
@@ -112,6 +174,7 @@ async def run_scraper_engine(
             disabled_engines=disabled_engines,
         )
 
+    syns = await _get_ai_assisted_synonyms(job, db=db, interactive_ts=interactive_ts)
     payload = {
         "job": job,
         "checkpoint": checkpoint or {},
@@ -119,7 +182,7 @@ async def run_scraper_engine(
         "heapMb": int(hw.get("node_heap_mb") or 8192),
         "deviceClass": hw.get("device_class") or "desktop-pc",
         "disabledEngines": disabled_engines or [],
-        "psychologySynonyms": get_country_psychology_synonyms(job.get("country", "IN"), job.get("category", "")),
+        "psychologySynonyms": syns,
         "minExpected": 35,
     }
     b64_payload = base64.b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")

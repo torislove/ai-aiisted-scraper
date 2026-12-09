@@ -577,6 +577,8 @@ async def _execute_single_job(rt: ClusterRuntime, job: Dict[str, Any]) -> None:
             hw_profile=rt.hw,
             engine_status_fn=engine_status_fn,
             disabled_engines=disabled_engines,
+            db=rt.db,
+            interactive_ts=getattr(rt.jarvis, "last_interactive_ts", 0.0),
         )
     except Exception as exc:
         rt.db.flush_batch_and_checkpoint(
@@ -1502,7 +1504,7 @@ async def cluster_reset_fresh(propagate: bool = Query(default=True)) -> Dict[str
                         return_exceptions=True,
                     )
 
-        wiped = rt.db.reset_fresh_workspace()
+        wiped = await asyncio.to_thread(rt.db.reset_fresh_workspace)
         keep = get_selected_brain_model(rt.db, rt.hw)
         ollama_res = (await enforce_single_ollama_model(keep)) if propagate else {"unloaded": []}
         rt.perf_mode = "work_safe"
@@ -1526,15 +1528,26 @@ async def cluster_pc_lock(body: PcLockBody) -> Dict[str, Any]:
 
 @app.get("/api/leads/recent")
 async def recent_leads_route(
-    limit: int = Query(default=30, le=200),
+    limit: int = Query(default=60, le=250),
     country: str = Query(default=""),
     category: str = Query(default=""),
     min_quality: float = Query(default=0.0),
+    q: str = Query(default=""),
+    has_phone: bool = Query(default=False),
+    has_email: bool = Query(default=False),
 ) -> Dict[str, Any]:
     rt = require_rt()
     return {
         "ok": True,
-        "leads": rt.db.get_recent_structured_leads(limit=limit, country=country, category=category, min_quality=min_quality),
+        "leads": rt.db.get_recent_structured_leads(
+            limit=limit,
+            country=country,
+            category=category,
+            min_quality=min_quality,
+            q=q,
+            has_phone=has_phone,
+            has_email=has_email,
+        ),
     }
 
 

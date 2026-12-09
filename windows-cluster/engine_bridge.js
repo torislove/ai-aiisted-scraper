@@ -76,7 +76,7 @@ async function main() {
     subcategories = [];
   }
   const psychSynonyms = Array.isArray(input.psychologySynonyms) ? input.psychologySynonyms : [];
-  const queries = Array.from(new Set([category, ...psychSynonyms, ...subcategories].filter(Boolean))).slice(0, 10);
+  const queries = Array.from(new Set([category, ...subcategories, ...psychSynonyms].filter(Boolean))).slice(0, 14);
   const minExpected = Math.max(25, Number(input.minExpected || 35));
   const specificity = classifyQuery(category || 'businesses', country);
 
@@ -168,7 +168,7 @@ async function main() {
     runEngineParallel('gosom', async (counter) => {
       if (isMobile || !isGosomAvailable()) return { status: 'skipped', error: isMobile ? 'mobile_skip' : 'gosom_bin_missing' };
       const rows = await runGosomZoneBatch({
-        queries: queries.slice(0, 4),
+        queries: queries.slice(0, 8),
         zone: zObj,
         baseCity,
         countryCode: country,
@@ -180,7 +180,7 @@ async function main() {
     }),
     runEngineParallel('gmap_direct', async (counter) => {
       await scrapeDirectGoogleMapsBatch({
-        queries: queries.slice(0, 4),
+        queries: queries.slice(0, 8),
         zone: zObj,
         baseCity,
         countryCode: country,
@@ -272,7 +272,7 @@ async function main() {
       await Promise.allSettled(
         quads.map((qz) =>
           scrapeDirectGoogleMapsBatch({
-            queries: queries.slice(0, 3),
+            queries: queries.slice(0, 5),
             zone: qz,
             baseCity,
             countryCode: country,

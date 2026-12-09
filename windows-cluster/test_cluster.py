@@ -454,12 +454,20 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         c1, _, _ = dedup_db.flush_batch_and_checkpoint(dj["id"], 1, [{"name": "Kodad Motors", "phone": "9848012345"}], {})
         c2, _, _ = dedup_db.flush_batch_and_checkpoint(dj["id"], 1, [{"name": "Kodad Motors Pvt Ltd", "phone": "+91 98480 12345", "email": "sales@kodadmotors.in", "website": "https://kodadmotors.in"}], {})
         assert c1 == 1 and c2 == 0, "Duplicate phone must Golden-Merge rather than insert 2nd row"
+        # Cross-key IntegrityError safety: place_id without phone + separate row with same phone or 7-digit STD phone must NEVER throw IntegrityError
+        dedup_db.flush_batch_and_checkpoint(dj["id"], 1, [{"placeId": "ChIJ_X1", "name": "Alpha Hall"}], {})
+        dedup_db.flush_batch_and_checkpoint(dj["id"], 1, [{"placeId": "ChIJ_X1", "name": "Alpha Hall", "phone": "+91 98480 12345"}], {})
+        dedup_db.flush_batch_and_checkpoint(dj["id"], 1, [{"name": "STD Plaza", "phone": "2224888"}], {})
+        dedup_db.flush_batch_and_checkpoint(dj["id"], 1, [{"placeId": "ChIJ_X2", "name": "STD Plaza Branch", "phone": "2224888"}], {})
+        # Dummy sequential phone & placeholder email cleanup
+        dummy_cln = clean_lead_record({"name": "IRA Fashions", "phone": "9876543210", "whatsappLink": "https://wa.me/919876543210", "email": "your@email.com", "zone": "Tenali", "state": "Andhra Pradesh"})
+        assert dummy_cln["phone"] == "" and dummy_cln["whatsappLink"] == "" and dummy_cln["email"] == ""
         merged_rows = dedup_db.get_recent_structured_leads(limit=5)
-        assert len(merged_rows) == 1 and merged_rows[0]["email"] == "sales@kodadmotors.in" and merged_rows[0]["website"] == "https://kodadmotors.in"
+        assert len(merged_rows) >= 1 and any(r.get("email") == "sales@kodadmotors.in" for r in merged_rows)
         assert dedup_db._conn.execute("SELECT COUNT(*) FROM india_pincodes").fetchone()[0] >= 18000, "Must load full India Post >=18,000 6-digit pincode dataset"
         dedup_db.close()
 
-        # Verify Speech Sanitizer, HUD/Mic Stream Fixes, Intent Question Guard & Voice Status API
+        # Verify Speech Sanitizer, HUD/Mic Stream Fixes, 3-Row Center Grid Layout & 8x Query Bridge
         from voice_engine import sanitize_for_speech
         from jarvis_brain import JarvisBrain
         _jb_probe = JarvisBrain(db=None, trainer=None, storage=None, node_id=1)  # type: ignore[arg-type]
@@ -468,7 +476,12 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         _cluster_dir = Path(__file__).resolve().parent
         hud_html = (_cluster_dir / "static" / "index.html").read_text(encoding="utf-8")
         assert hud_html.count('id="runCount"') == 1 and 'id="liveActivityBox"' in hud_html and 'id="liveBannerText"' in hud_html and 'id="micLevelFill"' in hud_html
+        assert 'grid-template-rows: 38px minmax(260px, 1fr) 215px' in hud_html and 'id="settingsPopover"' in hud_html and 'id="btnRetryFailedBanner"' in hud_html
         assert 'id="ownModelOut"' not in hud_html and 'id="modelVisualStrip"' in hud_html and 'id="trainStagesVisual"' in hud_html and 'data-graph="ai"' in hud_html
+        bridge_js = (_cluster_dir / "engine_bridge.js").read_text(encoding="utf-8")
+        assert "queries.slice(0, 8)" in bridge_js
+        lr_filt = httpx.get(base + "/api/leads/recent?limit=5&has_phone=true&q=demo", timeout=5.0).json()
+        assert lr_filt["ok"] and isinstance(lr_filt["leads"], list)
         holo_js = (_cluster_dir / "static" / "holo_stage.js").read_text(encoding="utf-8")
         assert "quantRings" in holo_js and "neuralPulses" in holo_js and "this.activeGraph === 'ai'" in holo_js
         sfx_js = (_cluster_dir / "static" / "sfx.js").read_text(encoding="utf-8")

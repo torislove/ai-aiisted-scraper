@@ -63,12 +63,18 @@ def normalize_business_key(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", s)[:80]
 
 
+FAKE_PHONE_SEQS = {
+    "9876543210", "0123456789", "1234567890", "123456789", "919876543210",
+    "9999999999", "8888888888", "7777777777", "6666666666", "5555555555", "0000000000",
+}
+
+
 def repair_phone(phone: str, country: str = "IN") -> tuple[str, str]:
     raw = str(phone or "").strip()
     if not raw:
         return "", ""
     digits = re.sub(r"\D+", "", raw)
-    if len(digits) < 7 or len(set(digits)) <= 2:
+    if len(digits) < 7 or len(set(digits)) <= 2 or digits in FAKE_PHONE_SEQS or digits[-10:] in FAKE_PHONE_SEQS:
         return "", ""
 
     cc = str(country or "IN").upper()
@@ -105,7 +111,13 @@ def clean_website(url: str) -> str:
 
 def clean_email(email: str) -> str:
     s = str(email or "").strip().lower()
-    if not s or "@" not in s or any(b in s for b in ("example.com", "sentry.", "wixpress.", "noreply@", ".png", ".jpg", ".webp")):
+    if not s or "@" not in s or any(
+        b in s for b in (
+            "example.com", "domain.com", "youremail.com", "your@email.com",
+            "name@domain", "user@example", "test@test", "sentry.",
+            "wixpress.", "noreply@", ".png", ".jpg", ".webp",
+        )
+    ):
         return ""
     return s[:160]
 
@@ -387,6 +399,10 @@ def clean_lead_record(
     category = str(raw.get("category") or default_category or "").strip()
 
     whatsapp_link = str(raw.get("whatsappLink") or "").strip()
+    if whatsapp_link:
+        wa_digits = re.sub(r"\D+", "", whatsapp_link)
+        if not wa_digits or wa_digits in FAKE_PHONE_SEQS or wa_digits[-10:] in FAKE_PHONE_SEQS:
+            whatsapp_link = ""
     if not whatsapp_link and cc == "IN" and len(phone_norm) == 10 and phone_norm[0] in "6789":
         whatsapp_link = f"https://wa.me/91{phone_norm}"
 

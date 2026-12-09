@@ -925,7 +925,7 @@ class ClusterDB:
             ).fetchone()
             if row:
                 return row
-        if phone_norm and len(phone_norm) >= 8:
+        if phone_norm:
             row = self._conn.execute(
                 "SELECT * FROM leads WHERE country = ? AND phone_normalized = ? LIMIT 1",
                 (country, phone_norm),
@@ -954,23 +954,32 @@ class ClusterDB:
         ) = row_tuple
         existing = self._find_existing_lead_locked(lead_id, country, place_id, phone_norm, name, zone)
         if not existing:
-            self._conn.execute(
-                """
-                INSERT INTO leads (
-                    id, job_id, country, state, zone, category, place_id, name,
-                    phone, phone_normalized, email, website, address, source_engine,
-                    node_id, quality_score, raw_json, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                row_tuple,
-            )
-            return True, {
-                "id": lead_id, "job_id": job_id, "country": country, "state": state, "zone": zone,
-                "category": category, "place_id": place_id, "name": name, "phone": phone,
-                "phone_normalized": phone_norm, "email": email, "website": website, "address": address,
-                "source_engine": source_engine, "node_id": node_id, "quality_score": qscore,
-                "raw_json": raw_json_str, "updated_at": ts,
-            }
+            try:
+                self._conn.execute(
+                    """
+                    INSERT INTO leads (
+                        id, job_id, country, state, zone, category, place_id, name,
+                        phone, phone_normalized, email, website, address, source_engine,
+                        node_id, quality_score, raw_json, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    row_tuple,
+                )
+                return True, {
+                    "id": lead_id, "job_id": job_id, "country": country, "state": state, "zone": zone,
+                    "category": category, "place_id": place_id, "name": name, "phone": phone,
+                    "phone_normalized": phone_norm, "email": email, "website": website, "address": address,
+                    "source_engine": source_engine, "node_id": node_id, "quality_score": qscore,
+                    "raw_json": raw_json_str, "updated_at": ts,
+                }
+            except sqlite3.IntegrityError:
+                existing = (
+                    (self._conn.execute("SELECT * FROM leads WHERE country = ? AND phone_normalized = ? LIMIT 1", (country, phone_norm)).fetchone() if phone_norm else None)
+                    or (self._conn.execute("SELECT * FROM leads WHERE country = ? AND place_id = ? LIMIT 1", (country, place_id)).fetchone() if place_id else None)
+                    or self._find_existing_lead_locked(lead_id, country, place_id, phone_norm, name, zone)
+                )
+                if not existing:
+                    return False, None
 
         try:
             old_rj = json.loads(existing["raw_json"] or "{}")
@@ -998,29 +1007,60 @@ class ClusterDB:
 
         best_phone = existing["phone"] or phone
         best_pnorm = existing["phone_normalized"] or phone_norm
+        if best_pnorm and best_pnorm != existing["phone_normalized"]:
+            owner = self._conn.execute(
+                "SELECT id FROM leads WHERE country = ? AND phone_normalized = ? AND id != ? LIMIT 1",
+                (country, best_pnorm, existing["id"]),
+            ).fetchone()
+            if owner:
+                best_pnorm = existing["phone_normalized"] or ""
+
         best_email = existing["email"] or email
         best_web = existing["website"] or website
         best_addr = address if len(address or "") > len(existing["address"] or "") else existing["address"]
         best_pid = existing["place_id"] or place_id
+        if best_pid and best_pid != existing["place_id"]:
+            owner_p = self._conn.execute(
+                "SELECT id FROM leads WHERE country = ? AND place_id = ? AND id != ? LIMIT 1",
+                (country, best_pid, existing["id"]),
+            ).fetchone()
+            if owner_p:
+                best_pid = existing["place_id"] or ""
+
         best_state = state if new_rj.get("routed_to_true_zone") else (existing["state"] or state)
         best_zone = zone if new_rj.get("routed_to_true_zone") else (existing["zone"] or zone)
         best_q = round(max(float(existing["quality_score"] or 0.0), float(qscore or 0.0)), 1)
         merged_rj["quality_score"] = best_q
 
-        self._conn.execute(
-            """
-            UPDATE leads
-            SET state = ?, zone = ?, place_id = ?, phone = ?, phone_normalized = ?,
-                email = ?, website = ?, address = ?, quality_score = ?, raw_json = ?, updated_at = ?
-            WHERE id = ?
-            """,
-            (
-                best_state, best_zone, best_pid, best_phone[:64], best_pnorm,
-                best_email[:180], best_web[:300], best_addr, best_q,
-                json.dumps(merged_rj, ensure_ascii=False), max(float(existing["updated_at"] or 0.0), float(ts)),
-                existing["id"],
-            ),
-        )
+        try:
+            self._conn.execute(
+                """
+                UPDATE leads
+                SET state = ?, zone = ?, place_id = ?, phone = ?, phone_normalized = ?,
+                    email = ?, website = ?, address = ?, quality_score = ?, raw_json = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    best_state, best_zone, best_pid, best_phone[:64], best_pnorm,
+                    best_email[:180], best_web[:300], best_addr, best_q,
+                    json.dumps(merged_rj, ensure_ascii=False), max(float(existing["updated_at"] or 0.0), float(ts)),
+                    existing["id"],
+                ),
+            )
+        except sqlite3.IntegrityError:
+            self._conn.execute(
+                """
+                UPDATE leads
+                SET state = ?, zone = ?, phone = ?, email = ?, website = ?, address = ?,
+                    quality_score = ?, raw_json = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    best_state, best_zone, best_phone[:64], best_email[:180], best_web[:300], best_addr,
+                    best_q, json.dumps(merged_rj, ensure_ascii=False), max(float(existing["updated_at"] or 0.0), float(ts)),
+                    existing["id"],
+                ),
+            )
         return False, None
 
     def flush_batch_and_checkpoint(
@@ -1488,7 +1528,7 @@ class ClusterDB:
             self._story_cache_ts = 0.0
             self._conn.commit()
             try:
-                self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                self._conn.execute("PRAGMA wal_checkpoint(PASSIVE);")
             except Exception:
                 pass
         return {"deleted_jobs": int(del_jobs), "deleted_leads": int(del_leads)}
@@ -1499,6 +1539,9 @@ class ClusterDB:
         country: str = "",
         category: str = "",
         min_quality: float = 0.0,
+        q: str = "",
+        has_phone: bool = False,
+        has_email: bool = False,
     ) -> List[Dict[str, Any]]:
         clauses = []
         params: List[Any] = []
@@ -1508,6 +1551,14 @@ class ClusterDB:
         if category:
             clauses.append("LOWER(category) LIKE LOWER(?)")
             params.append(f"%{category}%")
+        if q:
+            like = f"%{q.strip()}%"
+            clauses.append("(LOWER(name) LIKE LOWER(?) OR LOWER(zone) LIKE LOWER(?) OR LOWER(category) LIKE LOWER(?) OR LOWER(address) LIKE LOWER(?))")
+            params.extend([like, like, like, like])
+        if has_phone:
+            clauses.append("TRIM(COALESCE(phone, '')) != ''")
+        if has_email:
+            clauses.append("TRIM(COALESCE(email, '')) != ''")
         if float(min_quality or 0.0) > 0:
             clauses.append("(quality_score >= ? OR (phone != '' AND email != ''))")
             params.append(float(min_quality))
