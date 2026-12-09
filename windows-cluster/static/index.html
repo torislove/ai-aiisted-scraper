@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Scraper · 4-PC All-Master P2P Cluster</title>
+  <style>
+    :root {
+      --bg: #0b111e;
+      --card: #121b2e;
+      --border: #1e2d4a;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #ef4444;
+      --sky: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, "Segoe UI", system-ui, sans-serif;
+      padding: 20px;
+    }
+    .wrap { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+    .topbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px 20px;
+    }
+    .title { font-size: 19px; font-weight: 900; letter-spacing: -0.02em; display: flex; align-items: center; gap: 10px; }
+    .pill {
+      font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 999px;
+      background: rgba(16,185,129,0.14); color: var(--emerald); border: 1px solid rgba(16,185,129,0.3);
+    }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; }
+    button {
+      border: 1px solid var(--border); border-radius: 10px; padding: 8px 14px; cursor: pointer;
+      font-weight: 700; font-size: 12.5px; color: var(--text); background: #18233a;
+    }
+    button:hover { border-color: var(--sky); }
+    button.primary { background: var(--emerald); color: #052e16; border-color: transparent; }
+    button.warn { background: #78350f; color: #fef3c7; border-color: #b45309; }
+    .grid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 14px; }
+    .node-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px;
+      display: flex; flex-direction: column; gap: 10px; position: relative;
+    }
+    .node-card.coord { border-color: var(--emerald); box-shadow: 0 0 0 1px rgba(16,185,129,0.25); }
+    .node-card.offline { opacity: 0.6; border-color: #334155; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .badge { font-size: 10.5px; font-weight: 800; padding: 3px 8px; border-radius: 999px; text-transform: uppercase; }
+    .badge.online { background: rgba(16,185,129,0.16); color: var(--emerald); }
+    .badge.offline { background: rgba(239,68,68,0.16); color: var(--rose); }
+    .badge.draining_ups { background: rgba(245,158,11,0.2); color: var(--amber); }
+    .badge.paused { background: rgba(148,163,184,0.2); color: var(--muted); }
+    .stat-row { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; }
+    .stat-row strong { color: var(--text); }
+    .panel {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px;
+    }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+    .kpi { background: #0e1628; border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+    .kpi-label { font-size: 11px; color: var(--muted); font-weight: 700; text-transform: uppercase; }
+    .kpi-val { font-size: 22px; font-weight: 900; margin-top: 4px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+    th { font-size: 11px; text-transform: uppercase; color: var(--muted); font-weight: 800; }
+    .bar { height: 7px; border-radius: 999px; background: #1e293b; overflow: hidden; }
+    .bar > div { height: 100%; background: var(--emerald); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <div>
+        <div class="title">
+          <span>Scraper · 4-PC All-Master P2P Cluster</span>
+          <span id="coordPill" class="pill">Coordinator: PC #1</span>
+        </div>
+        <div id="subMeta" style="font-size:12px; color:var(--muted); margin-top:4px;">
+          SQLite WAL + synchronous=FULL · 25-record power-cut resume · LAN/Tailscale gossip
+        </div>
+      </div>
+      <div class="controls">
+        <button class="primary" onclick="postAction('/api/cluster/resume')">Resume Cluster</button>
+        <button class="warn" onclick="postAction('/api/cluster/pause')">Pause Cluster</button>
+        <button onclick="postAction('/api/cluster/retry-failed')">Retry Failed</button>
+        <button onclick="seedSample()">Seed 5-Country Wave</button>
+        <button onclick="window.location='/api/leads/export.csv'">Export CSV</button>
+      </div>
+    </header>
+
+    <section class="kpis">
+      <div class="kpi"><div class="kpi-label">Total Deduplicated Leads</div><div id="kpiLeads" class="kpi-val">0</div></div>
+      <div class="kpi"><div class="kpi-label">Jobs Completed</div><div id="kpiDone" class="kpi-val">0</div></div>
+      <div class="kpi"><div class="kpi-label">Jobs Running</div><div id="kpiRunning" class="kpi-val">0</div></div>
+      <div class="kpi"><div class="kpi-label">Jobs Pending</div><div id="kpiPending" class="kpi-val">0</div></div>
+      <div class="kpi"><div class="kpi-label">Failed</div><div id="kpiFailed" class="kpi-val">0</div></div>
+    </section>
+
+    <section id="nodesGrid" class="grid4"></section>
+
+    <section class="panel">
+      <div class="row" style="margin-bottom:10px;">
+        <h3 style="margin:0; font-size:15px;">Country Progress</h3>
+        <span style="font-size:12px; color:var(--muted);">Auto-replicated across all 4 PCs</span>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Country</th><th>Completed / Total Zones×Categories</th><th>Progress</th><th>Running</th><th>Failed</th><th>Leads</th></tr>
+        </thead>
+        <tbody id="countryBody"></tbody>
+      </table>
+    </section>
+
+    <section class="panel">
+      <h3 style="margin:0 0 10px; font-size:15px;">Taxonomy Progress (Country → State → Category)</h3>
+      <table>
+        <thead>
+          <tr><th>Country</th><th>State</th><th>Category</th><th>Zones Done</th><th>Leads</th></tr>
+        </thead>
+        <tbody id="taxBody"></tbody>
+      </table>
+    </section>
+  </div>
+
+  <script>
+    async function postAction(url) {
+      await fetch(url, { method: 'POST' });
+      refresh();
+    }
+
+    async function seedSample() {
+      await fetch('/api/cluster/seed', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ countries: ['IN', 'US', 'GB', 'AU', 'AE'], max_zones_per_country: 30, max_categories: 8 })
+      });
+      refresh();
+    }
+
+    function fmtUptime(s) {
+      if (!s && s !== 0) return '-';
+      const m = Math.floor(s / 60);
+      const h = Math.floor(m / 60);
+      return h > 0 ? `${h}h ${m % 60}m` : `${m}m ${Math.floor(s % 60)}s`;
+    }
+
+    async function refresh() {
+      try {
+        const res = await fetch('/api/cluster/status');
+        const d = await res.json();
+        if (!d.ok) return;
+
+        const sum = d.summary || {};
+        const jobs = sum.jobs || {};
+        document.getElementById('kpiLeads').textContent = (sum.total_leads || 0).toLocaleString();
+        document.getElementById('kpiDone').textContent = (jobs.completed || 0).toLocaleString();
+        document.getElementById('kpiRunning').textContent = (jobs.running || 0).toLocaleString();
+        document.getElementById('kpiPending').textContent = (jobs.pending || 0).toLocaleString();
+        document.getElementById('kpiFailed').textContent = (jobs.failed || 0).toLocaleString();
+        document.getElementById('coordPill').textContent =
+          `Coordinator: Node #${d.coordinator_id} · Cluster ${sum.cluster_paused ? 'PAUSED' : 'ACTIVE'}`;
+
+        const nodesEl = document.getElementById('nodesGrid');
+        nodesEl.innerHTML = (d.nodes || []).map((n) => {
+          const hw = n.hardware || {};
+          const pwr = hw.has_battery_sensor
+            ? (hw.power_plugged ? `AC + Battery ${hw.battery_pct}%` : `ON UPS/BATTERY ${hw.battery_pct}%`)
+            : 'Desktop AC';
+          const ckpt = n.checkpoint ? JSON.stringify(n.checkpoint) : '{}';
+          return `
+            <div class="node-card ${n.is_coordinator ? 'coord' : ''} ${n.online ? '' : 'offline'}">
+              <div class="row">
+                <strong>Node #${n.node_id} · ${hw.machine_role || 'windows'}</strong>
+                <span class="badge ${n.status || 'offline'}">${n.is_coordinator ? 'COORDINATOR · ' : ''}${n.status}</span>
+              </div>
+              <div class="stat-row"><span>Host / CPU</span><strong>${hw.hostname || '-'} (${hw.cpu_pct ?? 0}%)</strong></div>
+              <div class="stat-row"><span>RAM Free / Total</span><strong>${hw.ram_avail_gb ?? '-'} / ${hw.ram_total_gb ?? '-'} GB</strong></div>
+              <div class="stat-row"><span>Power / UPS</span><strong>${pwr}</strong></div>
+              <div class="stat-row"><span>Current Job</span><strong style="max-width:170px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${n.current_label || 'Idle'}</strong></div>
+              <div class="stat-row"><span>Checkpoint</span><strong style="font-family:monospace; font-size:11px;">${ckpt.slice(0, 40)}</strong></div>
+              <div class="stat-row"><span>Speed / Heartbeat</span><strong>${n.leads_per_min || 0}/min · ${n.heartbeat_age_sec ?? '-'}s · ${fmtUptime(n.uptime_sec)}</strong></div>
+            </div>
+          `;
+        }).join('');
+
+        const countryBody = document.getElementById('countryBody');
+        countryBody.innerHTML = (sum.countries || []).map((c) => {
+          const pct = c.total_jobs ? Math.round((c.completed_jobs / c.total_jobs) * 100) : 0;
+          return `<tr>
+            <td><strong>${c.country}</strong></td>
+            <td>${c.completed_jobs} / ${c.total_jobs}</td>
+            <td style="width:180px;"><div class="bar"><div style="width:${pct}%"></div></div></td>
+            <td>${c.running_jobs}</td>
+            <td>${c.failed_jobs}</td>
+            <td><strong>${c.job_leads || 0}</strong></td>
+          </tr>`;
+        }).join('') || '<tr><td colspan="6" style="color:var(--muted);">No jobs seeded yet — click "Seed 5-Country Wave" or run seed_jobs.py</td></tr>';
+
+        const taxBody = document.getElementById('taxBody');
+        taxBody.innerHTML = (sum.taxonomy_progress || []).map((t) => `
+          <tr>
+            <td>${t.country}</td>
+            <td>${t.state}</td>
+            <td>${t.category}</td>
+            <td>${t.zones_done} / ${t.zones_total}</td>
+            <td><strong>${t.leads || 0}</strong></td>
+          </tr>
+        `).join('') || '<tr><td colspan="5" style="color:var(--muted);">Waiting for seeded taxonomy jobs...</td></tr>';
+      } catch (e) {}
+    }
+
+    refresh();
+    setInterval(refresh, 2500);
+  </script>
+</body>
+</html>
