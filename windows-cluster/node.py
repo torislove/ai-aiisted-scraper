@@ -1,7 +1,8 @@
 """
 windows-cluster/node.py
-All-Master Peer-to-Peer Windows Cluster Node (FastAPI + SQLite WAL + Hardware Probe +
-Deterministic Lowest-NODE_ID Coordinator Election + 25-Record Checkpoint Resume).
+All-Master Unlimited-Node Peer-to-Peer Cluster (Desktops + Laptops + Mobiles).
+Integrates SQLite WAL, Multi-GPU Hardware & Thermal Guard, TLS Sidecar Supervisor (:5003),
+12-Engine Bridge, Small Monitor LLM, Vector DB RAG + CUDA Trainer, Wake-on-LAN, and Live UI.
 """
 
 from __future__ import annotations
@@ -17,15 +18,18 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 from dotenv import load_dotenv
-from fastapi import FastAPI, Header, HTTPException, Query, Request
+from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel
 
 from db import ClusterDB, now_epoch
-from election import ClusterElectionState
+from election import ClusterElectionState, send_wake_on_lan
 from hardware import get_hardware_telemetry
+from llm_monitor import LocalMonitorLLM
+from llm_trainer import LocalVectorTrainer
 from scraper_hook import run_scraper_engine
 from seed_jobs import seed_cluster_jobs
+from sidecar_supervisor import TlsSidecarSupervisor
 from sync import PeerSyncManager
 
 
@@ -41,9 +45,14 @@ API_KEY = os.getenv("API_KEY", "dev-cluster-key").strip()
 MACHINE_ROLE = os.getenv("MACHINE_ROLE", "auto")
 UPS_MIN_BATTERY_PCT = int(os.getenv("UPS_MIN_BATTERY_PCT", "25"))
 GOSSIP_INTERVAL_SEC = float(os.getenv("GOSSIP_INTERVAL_SEC", "5.0"))
+MONITOR_INTERVAL_SEC = float(os.getenv("MONITOR_INTERVAL_SEC", "30.0"))
+TLS_SIDECAR_PORT = int(os.getenv("TLS_SIDECAR_PORT", "5003"))
+ENABLE_TLS_SIDECAR = os.getenv("ENABLE_TLS_SIDECAR", "1") == "1"
 LIVE_SERVER_URL = os.getenv("LIVE_SERVER_URL", "")
 MASTER_KEY = os.getenv("MASTER_KEY", "")
 DB_PATH = os.getenv("DB_PATH") or str(BASE_DIR / "data" / f"cluster_node_{NODE_ID}.db")
+VECTOR_DIR = os.getenv("VECTOR_DIR") or str(BASE_DIR / "vector_store" / f"node_{NODE_ID}")
+TRAIN_DIR = os.getenv("TRAIN_DIR") or str(BASE_DIR / "training_data")
 
 
 class HeartbeatBody(BaseModel):
@@ -57,6 +66,16 @@ class HeartbeatBody(BaseModel):
     total_leads: int = 0
     uptime_sec: float = 0.0
     hardware: Dict[str, Any] = {}
+
+
+class JoinBody(BaseModel):
+    node_id: Optional[int] = None
+    node_url: str
+    mac_addr: str = ""
+    device_class: str = "desktop-pc"
+    gpu_name: str = ""
+    gpu_vendor: str = "cpu"
+    capabilities: List[str] = []
 
 
 class AssignBody(BaseModel):
@@ -77,10 +96,17 @@ class SeedRequestBody(BaseModel):
     scope: str = "all"
 
 
+class AiAskBody(BaseModel):
+    question: str
+
+
 class ClusterRuntime:
     def __init__(self) -> None:
         self.db = ClusterDB(DB_PATH)
         self.election = ClusterElectionState(NODE_ID, NODE_URL, PEERS)
+        for p in self.db.list_peers():
+            if p.get("node_url"):
+                self.election.register_peer_url(p["node_url"])
         self.sync = PeerSyncManager(
             self.db,
             NODE_ID,
@@ -88,13 +114,18 @@ class ClusterRuntime:
             live_server_url=LIVE_SERVER_URL,
             master_key=MASTER_KEY,
         )
+        self.hw: Dict[str, Any] = get_hardware_telemetry(MACHINE_ROLE, UPS_MIN_BATTERY_PCT)
+        is_mobile = self.hw.get("device_class") == "mobile-android"
+        self.sidecar = TlsSidecarSupervisor(port=TLS_SIDECAR_PORT, enabled=bool(ENABLE_TLS_SIDECAR and not is_mobile))
+        self.monitor_llm = LocalMonitorLLM(self.db, NODE_ID)
+        self.vector_trainer = LocalVectorTrainer(self.db, VECTOR_DIR, TRAIN_DIR)
+
         self.shutting_down = asyncio.Event()
         self.worker_stop_event = asyncio.Event()
         self.worker_lock = asyncio.Lock()
         self.current_job: Optional[Dict[str, Any]] = None
         self.current_checkpoint: Dict[str, Any] = {}
         self.leads_timestamps: List[float] = []
-        self.hw: Dict[str, Any] = get_hardware_telemetry(MACHINE_ROLE, UPS_MIN_BATTERY_PCT)
         self.bg_tasks: List[asyncio.Task] = []
 
     def current_leads_per_min(self) -> float:
@@ -120,6 +151,7 @@ class ClusterRuntime:
             "checkpoint": self.current_checkpoint,
             "leads_per_min": self.current_leads_per_min(),
             "uptime_sec": round(time.time() - self.election.started_at, 1),
+            "sidecar_healthy": self.sidecar.healthy,
             "hardware": self.hw,
         }
 
@@ -132,11 +164,47 @@ def verify_api_key(x_api_key: Optional[str]) -> None:
         raise HTTPException(status_code=401, detail="Invalid X-API-Key")
 
 
+async def _register_with_seed_peers(rt: ClusterRuntime) -> None:
+    peer_urls = rt.election.get_online_peer_urls()
+    if not peer_urls:
+        return
+    join_payload = {
+        "node_id": NODE_ID,
+        "node_url": NODE_URL,
+        "mac_addr": rt.hw.get("mac_addr", ""),
+        "device_class": rt.hw.get("device_class", "desktop-pc"),
+        "gpu_name": rt.hw.get("gpu_name", ""),
+        "gpu_vendor": rt.hw.get("gpu_vendor", "cpu"),
+        "capabilities": rt.hw.get("capabilities", []),
+    }
+    async with httpx.AsyncClient(timeout=3.0) as client:
+        results = await asyncio.gather(
+            *[client.post(f"{u}/api/p2p/join", json=join_payload, headers={"X-API-Key": API_KEY}) for u in peer_urls],
+            return_exceptions=True,
+        )
+        for res in results:
+            if isinstance(res, httpx.Response) and res.status_code == 200:
+                try:
+                    for p in res.json().get("peers") or []:
+                        if p.get("node_url") and int(p.get("node_id") or 0) != NODE_ID:
+                            rt.election.register_peer_url(p["node_url"])
+                except Exception:
+                    pass
+
+
 async def gossip_loop(rt: ClusterRuntime) -> None:
     while not rt.shutting_down.is_set():
         rt.hw = get_hardware_telemetry(MACHINE_ROLE, UPS_MIN_BATTERY_PCT)
+        rt.db.upsert_peer(
+            NODE_ID,
+            NODE_URL,
+            rt.hw.get("mac_addr", ""),
+            rt.hw.get("device_class", "desktop-pc"),
+            rt.hw.get("gpu_name", ""),
+            rt.hw.get("gpu_vendor", "cpu"),
+            rt.hw.get("capabilities", []),
+        )
         if rt.hw.get("should_emergency_drain") and rt.current_job:
-            # Emergency UPS power-cut reflex: halt new batches & flush checkpoint immediately
             rt.worker_stop_event.set()
             rt.db.wal_checkpoint("FULL")
 
@@ -146,14 +214,7 @@ async def gossip_loop(rt: ClusterRuntime) -> None:
         if peer_urls:
             async with httpx.AsyncClient(timeout=3.0) as client:
                 await asyncio.gather(
-                    *[
-                        client.post(
-                            f"{url}/api/p2p/heartbeat",
-                            json=hb,
-                            headers={"X-API-Key": API_KEY},
-                        )
-                        for url in peer_urls
-                    ],
+                    *[client.post(f"{u}/api/p2p/heartbeat", json=hb, headers={"X-API-Key": API_KEY}) for u in peer_urls],
                     return_exceptions=True,
                 )
         try:
@@ -183,19 +244,18 @@ async def coordinator_loop(rt: ClusterRuntime) -> None:
                             assigned = rt.db.assign_job_to_node(job["id"], target_nid)
                             if not assigned:
                                 continue
-                            if target_nid == NODE_ID:
-                                continue  # worker_loop picks up local assignment directly
-                            target_url = str(node_info.get("node_url") or "").rstrip("/")
-                            if target_url:
-                                try:
-                                    async with httpx.AsyncClient(timeout=4.0) as client:
-                                        await client.post(
-                                            f"{target_url}/api/p2p/assign",
-                                            json={"coordinator_id": NODE_ID, "job": assigned},
-                                            headers={"X-API-Key": API_KEY},
-                                        )
-                                except Exception:
-                                    pass
+                            if target_nid != NODE_ID:
+                                target_url = str(node_info.get("node_url") or "").rstrip("/")
+                                if target_url:
+                                    try:
+                                        async with httpx.AsyncClient(timeout=4.0) as client:
+                                            await client.post(
+                                                f"{target_url}/api/p2p/assign",
+                                                json={"coordinator_id": NODE_ID, "job": assigned},
+                                                headers={"X-API-Key": API_KEY},
+                                            )
+                                    except Exception:
+                                        pass
                             await rt.sync.push_delta_to_peers(rt.election.get_online_peer_urls(), [assigned], [])
         except Exception:
             pass
@@ -244,31 +304,41 @@ async def worker_loop(rt: ClusterRuntime) -> None:
                     peers = rt.election.get_online_peer_urls()
                     if updated_job or inserted_rows:
                         asyncio.create_task(
-                            rt.sync.push_delta_to_peers(
-                                peers,
-                                [updated_job] if updated_job else [],
-                                inserted_rows,
-                            )
+                            rt.sync.push_delta_to_peers(peers, [updated_job] if updated_job else [], inserted_rows)
                         )
                     if inserted_rows:
                         asyncio.create_task(rt.sync.forward_leads_to_cloud_uplink(inserted_rows, job))
 
+                async def engine_status_fn(ev: Dict[str, Any]) -> None:
+                    eng = str(ev.get("engine") or "")
+                    cc = str(ev.get("country") or job["country"])
+                    st = str(ev.get("status") or "ok")
+                    cd = 120.0 if st == "rate_limited" else 0.0
+                    rt.db.record_engine_status(
+                        NODE_ID,
+                        cc,
+                        eng,
+                        st,
+                        leads_added=int(ev.get("leads") or 0),
+                        latency_ms=float(ev.get("ms") or 0.0),
+                        error_msg=str(ev.get("error") or ""),
+                        cooldown_sec=cd,
+                    )
+
                 try:
+                    disabled_engines = rt.db.get_active_cooldown_engines(NODE_ID, job["country"])
                     await run_scraper_engine(
                         job,
                         ckpt,
                         save_checkpoint_fn,
                         stop_event=rt.worker_stop_event,
                         hw_profile=rt.hw,
+                        engine_status_fn=engine_status_fn,
+                        disabled_engines=disabled_engines,
                     )
                 except Exception as exc:
                     rt.db.flush_batch_and_checkpoint(
-                        job["id"],
-                        NODE_ID,
-                        [],
-                        rt.current_checkpoint,
-                        mark_status="failed",
-                        last_error=str(exc),
+                        job["id"], NODE_ID, [], rt.current_checkpoint, mark_status="failed", last_error=str(exc)
                     )
                 finally:
                     rt.current_job = None
@@ -277,12 +347,33 @@ async def worker_loop(rt: ClusterRuntime) -> None:
             await asyncio.sleep(2.0)
 
 
+async def llm_monitor_and_vector_loop(rt: ClusterRuntime) -> None:
+    """Runs small-LLM Monitor Supervisor + incremental cool Vector DB indexer."""
+    await asyncio.sleep(2.0)
+    while not rt.shutting_down.is_set():
+        try:
+            if rt.election.am_i_coordinator():
+                nodes = rt.election.get_all_nodes_snapshot(rt.db.list_peers())
+                summary = rt.db.get_summary()
+                await rt.monitor_llm.evaluate_cluster(nodes, summary, rt.hw)
+
+            if rt.hw.get("can_vector_host") or NODE_ID == 1:
+                if not rt.hw.get("thermal_throttled"):
+                    await rt.vector_trainer.index_pending_leads_and_train(limit=100)
+        except Exception:
+            pass
+
+        try:
+            await asyncio.wait_for(rt.shutting_down.wait(), timeout=MONITOR_INTERVAL_SEC)
+        except asyncio.TimeoutError:
+            pass
+
+
 async def periodic_maintenance_loop(rt: ClusterRuntime) -> None:
     ticks = 0
     while not rt.shutting_down.is_set():
         ticks += 1
         try:
-            # Every 30s catch up any missed peer deltas; every 5m truncate WAL safely
             if ticks % 6 == 0:
                 await rt.sync.pull_catchup_from_peers(rt.election.get_online_peer_urls())
             if ticks % 60 == 0:
@@ -300,16 +391,23 @@ async def lifespan(app: FastAPI):
     global runtime
     rt = ClusterRuntime()
     runtime = rt
+    rt.db.upsert_peer(
+        NODE_ID,
+        NODE_URL,
+        rt.hw.get("mac_addr", ""),
+        rt.hw.get("device_class", "desktop-pc"),
+        rt.hw.get("gpu_name", ""),
+        rt.hw.get("gpu_vendor", "cpu"),
+        rt.hw.get("capabilities", []),
+    )
     rt.election.update_self(rt.build_self_status())
 
-    # Optional starter seed on clean Node 1 if requested by env
     if os.getenv("AUTO_SEED_ON_BOOT", "0") == "1" and NODE_ID == 1 and rt.db.get_summary()["jobs"]["total"] == 0:
         seed_cluster_jobs(rt.db, countries=["IN", "US", "GB", "AU", "AE"], max_zones_per_country=25, max_categories=5)
 
-    # Power-cut recovery: pull missed deltas from online peers before accepting new work
+    await _register_with_seed_peers(rt)
     await rt.sync.pull_catchup_from_peers(rt.election.get_online_peer_urls())
 
-    # Install graceful UPS shutdown signals (SIGTERM, SIGINT, Windows CTRL_BREAK_EVENT)
     def handle_graceful_exit(*_args) -> None:
         rt.shutting_down.set()
         rt.worker_stop_event.set()
@@ -326,20 +424,25 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(gossip_loop(rt)),
         asyncio.create_task(coordinator_loop(rt)),
         asyncio.create_task(worker_loop(rt)),
+        asyncio.create_task(llm_monitor_and_vector_loop(rt)),
         asyncio.create_task(periodic_maintenance_loop(rt)),
     ]
+    if rt.sidecar.enabled and os.getenv("SCRAPER_BRIDGE_MODE", "real") != "mock":
+        rt.bg_tasks.append(asyncio.create_task(rt.sidecar.supervise_loop(rt.shutting_down)))
+
     try:
         yield
     finally:
         rt.shutting_down.set()
         rt.worker_stop_event.set()
+        rt.sidecar.stop()
         for task in rt.bg_tasks:
             task.cancel()
         await asyncio.gather(*rt.bg_tasks, return_exceptions=True)
         rt.db.close()
 
 
-app = FastAPI(title="Scraper 4-PC All-Master P2P Cluster", lifespan=lifespan)
+app = FastAPI(title="Scraper Multi-PC + Mobile Dual-LLM P2P Cluster", lifespan=lifespan)
 
 
 def require_rt() -> ClusterRuntime:
@@ -350,8 +453,7 @@ def require_rt() -> ClusterRuntime:
 
 @app.get("/", response_class=HTMLResponse)
 async def dashboard_home() -> HTMLResponse:
-    html_path = BASE_DIR / "static" / "index.html"
-    return HTMLResponse(html_path.read_text(encoding="utf-8"))
+    return HTMLResponse((BASE_DIR / "static" / "index.html").read_text(encoding="utf-8"))
 
 
 @app.get("/api/health")
@@ -361,6 +463,7 @@ async def health_check() -> Dict[str, Any]:
         "ok": True,
         "node_id": NODE_ID,
         "coordinator_id": rt.election.get_active_coordinator_id(),
+        "sidecar_healthy": rt.sidecar.healthy,
         "hardware": rt.hw,
     }
 
@@ -373,10 +476,63 @@ async def cluster_status() -> Dict[str, Any]:
         "ok": True,
         "self_node_id": NODE_ID,
         "coordinator_id": rt.election.get_active_coordinator_id(),
-        "nodes": rt.election.get_all_nodes_snapshot(),
+        "nodes": rt.election.get_all_nodes_snapshot(rt.db.list_peers()),
         "summary": rt.db.get_summary(),
+        "engine_matrix": rt.db.get_engine_matrix(),
+        "llm_monitor": rt.monitor_llm.last_status,
+        "llm_events": rt.db.get_recent_llm_events(limit=8),
+        "vector_trainer": rt.vector_trainer.get_stats(),
         "sync": rt.sync.stats,
     }
+
+
+@app.post("/api/p2p/join")
+async def join_cluster(body: JoinBody, x_api_key: Optional[str] = Header(default=None)) -> Dict[str, Any]:
+    verify_api_key(x_api_key)
+    rt = require_rt()
+    assigned_id = int(body.node_id) if body.node_id and int(body.node_id) > 0 else rt.db.next_available_node_id()
+    rt.election.register_peer_url(body.node_url)
+    rt.db.upsert_peer(
+        assigned_id,
+        body.node_url,
+        body.mac_addr,
+        body.device_class,
+        body.gpu_name,
+        body.gpu_vendor,
+        body.capabilities,
+    )
+    rt.election.record_heartbeat(
+        {
+            "node_id": assigned_id,
+            "node_url": body.node_url,
+            "status": "online",
+            "hardware": {
+                "mac_addr": body.mac_addr,
+                "device_class": body.device_class,
+                "machine_role": body.device_class,
+                "gpu_name": body.gpu_name,
+                "gpu_vendor": body.gpu_vendor,
+                "capabilities": body.capabilities,
+            },
+        }
+    )
+    return {
+        "ok": True,
+        "assigned_node_id": assigned_id,
+        "coordinator_id": rt.election.get_active_coordinator_id(),
+        "peers": rt.db.list_peers(),
+    }
+
+
+@app.post("/api/p2p/wake/{target_node_id}")
+async def wake_peer(target_node_id: int) -> Dict[str, Any]:
+    rt = require_rt()
+    peers = {int(p["node_id"]): p for p in rt.db.list_peers()}
+    target = peers.get(int(target_node_id))
+    if not target or not target.get("mac_addr"):
+        raise HTTPException(status_code=404, detail="Target peer MAC address not registered yet.")
+    sent = send_wake_on_lan(target["mac_addr"])
+    return {"ok": sent, "node_id": target_node_id, "mac_addr": target["mac_addr"]}
 
 
 @app.post("/api/p2p/heartbeat")
@@ -384,6 +540,16 @@ async def receive_heartbeat(body: HeartbeatBody, x_api_key: Optional[str] = Head
     verify_api_key(x_api_key)
     rt = require_rt()
     rt.election.record_heartbeat(body.model_dump())
+    hw = body.hardware or {}
+    rt.db.upsert_peer(
+        body.node_id,
+        body.node_url,
+        str(hw.get("mac_addr") or ""),
+        str(hw.get("device_class") or hw.get("machine_role") or "desktop-pc"),
+        str(hw.get("gpu_name") or ""),
+        str(hw.get("gpu_vendor") or "cpu"),
+        list(hw.get("capabilities") or []),
+    )
     return {"ok": True, "ack_from": NODE_ID, "coordinator_id": rt.election.get_active_coordinator_id()}
 
 
@@ -391,10 +557,6 @@ async def receive_heartbeat(body: HeartbeatBody, x_api_key: Optional[str] = Head
 async def receive_assignment(body: AssignBody, x_api_key: Optional[str] = Header(default=None)) -> Dict[str, Any]:
     verify_api_key(x_api_key)
     rt = require_rt()
-    expected = rt.election.get_active_coordinator_id()
-    if body.coordinator_id > expected and expected != NODE_ID:
-        # Still record heartbeat priority accurately
-        pass
     saved = rt.db.force_accept_assignment(body.job, NODE_ID)
     return {"ok": True, "node_id": NODE_ID, "job_id": saved.get("id")}
 
@@ -470,6 +632,22 @@ async def trigger_seed(body: SeedRequestBody) -> Dict[str, Any]:
     deltas = rt.db.get_deltas_since(now_epoch() - 60.0, limit=1000)
     asyncio.create_task(rt.sync.push_delta_to_peers(rt.election.get_online_peer_urls(), deltas["jobs"], []))
     return res
+
+
+@app.post("/api/ai/ask")
+async def ai_ask_vectors(body: AiAskBody) -> Dict[str, Any]:
+    rt = require_rt()
+    return await rt.vector_trainer.ask_rag(body.question, model=rt.hw.get("llm_model") or "qwen2.5:1.5b")
+
+
+@app.post("/api/ai/train-now")
+async def ai_train_now() -> Dict[str, Any]:
+    rt = require_rt()
+    idx_res = await rt.vector_trainer.index_pending_leads_and_train(limit=500)
+    mon_res = await rt.monitor_llm.evaluate_cluster(
+        rt.election.get_all_nodes_snapshot(rt.db.list_peers()), rt.db.get_summary(), rt.hw
+    )
+    return {"ok": True, "vector_trainer": idx_res, "monitor": mon_res}
 
 
 @app.get("/api/leads/export.csv")

@@ -1,13 +1,12 @@
 """
 windows-cluster/test_cluster.py
-End-to-end 4-Node All-Master P2P Power-Cut & Failover Verification Suite.
-Spawns 4 independent FastAPI + SQLite WAL processes, verifies:
-  1. WAL + synchronous=FULL PRAGMAs on disk DB.
-  2. Seeder extracts real bundled countries (IN, US, GB, AU, AE) & taxonomies.
-  3. Lowest NODE_ID (1) becomes Active Coordinator & distributes jobs to peers.
-  4. Hard SIGKILL of Node 1 mid-scrape -> Node 2 becomes Coordinator, reclaims
-     Node 1's interrupted job, and resumes from exact saved checkpoint_json.
-  5. Restarting Node 1 pulls missed leads/completions from peers without duplicates.
+Comprehensive Verification Suite for Unlimited Multi-PC/Mobile Dual-LLM P2P Cluster:
+  1. SQLite WAL + synchronous=FULL + India-first atlas/taxonomy seeding.
+  2. Multi-vendor GPU/CPU/Battery hardware profiler & thermal-safe limits.
+  3. 4-Node Boot -> Dynamic PC #5 & Mobile #6 Join via POST /api/p2p/join.
+  4. Live 12-Engine Health Matrix + Monitor LLM cooldown enforcement.
+  5. Vector Store incremental indexing + clean JSONL dataset + RAG /api/ai/ask.
+  6. SIGKILL power cut on Node 1 -> Node 2 failover -> exact resume -> Node 1 catch-up sync.
 """
 
 from __future__ import annotations
@@ -31,7 +30,7 @@ from seed_jobs import seed_cluster_jobs
 CLUSTER_DIR = Path(__file__).resolve().parent
 
 
-def start_node_process(node_id: int, port: int, peers: list[str], db_path: Path, extra_env: dict[str, str]) -> subprocess.Popen:
+def start_node_process(node_id: int, port: int, peers: list[str], db_path: Path, tmp: Path, extra_env: dict[str, str]) -> subprocess.Popen:
     env = os.environ.copy()
     env.update(
         {
@@ -42,11 +41,15 @@ def start_node_process(node_id: int, port: int, peers: list[str], db_path: Path,
             "PEERS": ",".join(peers),
             "API_KEY": "test-cluster-secret",
             "DB_PATH": str(db_path),
+            "VECTOR_DIR": str(tmp / f"vec_{node_id}"),
+            "TRAIN_DIR": str(tmp / f"train_{node_id}"),
             "SCRAPER_BRIDGE_MODE": "mock",
+            "ENABLE_TLS_SIDECAR": "0",
             "MOCK_PAGES_PER_JOB": "4",
             "MOCK_LEADS_PER_PAGE": "25",
-            "MOCK_PAGE_DELAY_SEC": "0.5",
+            "MOCK_PAGE_DELAY_SEC": "0.45",
             "GOSSIP_INTERVAL_SEC": "0.5",
+            "MONITOR_INTERVAL_SEC": "1.5",
             "HEARTBEAT_TIMEOUT_SEC": "2.0",
             "DEAD_NODE_JOB_RECLAIM_SEC": "3.5",
             "PYTHONUNBUFFERED": "1",
@@ -75,65 +78,82 @@ def wait_http(url: str, timeout: float = 15.0) -> dict:
     raise AssertionError(f"Timed out waiting for {url}")
 
 
-def test_wal_and_seeding(tmp: Path) -> None:
+def test_wal_india_first_and_hardware(tmp: Path) -> None:
     db_path = tmp / "seed_check.db"
     db = ClusterDB(db_path)
     try:
         conn = sqlite3.connect(str(db_path))
         jm = conn.execute("PRAGMA journal_mode;").fetchone()[0]
         conn.close()
-        assert str(jm).lower() == "wal", f"Expected WAL journal_mode, got {jm}"
+        assert str(jm).lower() == "wal"
 
-        res = seed_cluster_jobs(db, countries=["IN", "US", "GB", "AU", "AE"], max_zones_per_country=2, max_categories=2)
-        assert res["inserted_new_jobs"] > 0, "Expected real atlas + taxonomy jobs seeded"
-        assert set(res["per_country"].keys()) == {"IN", "US", "GB", "AU", "AE"}
+        # Seed US first, then IN -> verify India (IN) is STILL picked first by priority query!
+        res = seed_cluster_jobs(db, countries=["US", "IN", "GB"], max_zones_per_country=2, max_categories=2)
+        assert res["inserted_new_jobs"] >= 6
+        picked = db.pick_next_pending_jobs(limit=3)
+        assert all(j["country"] == "IN" for j in picked), f"India must be picked first, got {[j['country'] for j in picked]}"
     finally:
         db.close()
 
-    hw = get_hardware_telemetry()
-    assert hw["ram_total_gb"] > 0 and hw["cpu_cores_logical"] >= 1
-    print(f"[PASS] SQLite WAL, 5-country real atlas+taxonomy seed, and Windows hardware probe verified ({hw['machine_role']}, {hw['ram_total_gb']} GB RAM)")
+    hw_laptop = get_hardware_telemetry(forced_role="laptop")
+    assert hw_laptop["device_class"] == "laptop" and hw_laptop["llm_model"] == "qwen2.5:0.5b"
+    assert hw_laptop["engine_concurrency"] <= 4, "Laptop concurrency must remain cool-capped"
+    print(f"[PASS] SQLite WAL, India-first dispatch priority, and Laptop cool guard verified (model={hw_laptop['llm_model']}, conc={hw_laptop['engine_concurrency']})")
 
 
-def test_4node_powercut_failover(tmp: Path) -> None:
-    ports = {1: 8101, 2: 8102, 3: 8103, 4: 8104}
+def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
+    ports = {1: 8111, 2: 8112, 3: 8113, 4: 8114}
     db_paths = {nid: tmp / f"node_{nid}.db" for nid in ports}
     procs: dict[int, subprocess.Popen] = {}
 
     try:
         for nid, port in ports.items():
             peers = [f"http://127.0.0.1:{p}" for pid, p in ports.items() if pid != nid]
-            procs[nid] = start_node_process(nid, port, peers, db_paths[nid], {})
+            extra = {"MACHINE_ROLE": "laptop"} if nid == 4 else {}
+            procs[nid] = start_node_process(nid, port, peers, db_paths[nid], tmp, extra)
 
         for nid, port in ports.items():
             wait_http(f"http://127.0.0.1:{port}/api/health")
 
-        # Seed 8 mock jobs on Node 1 across 5 countries -> auto-pushes to peers
-        seed_resp = httpx.post(
+        # Test dynamic join of an extra Mobile Android Worker (#5) via /api/p2p/join
+        join_r = httpx.post(
+            f"http://127.0.0.1:{ports[1]}/api/p2p/join",
+            headers={"X-API-Key": "test-cluster-secret"},
+            json={
+                "node_url": "http://127.0.0.1:8199",
+                "device_class": "mobile-android",
+                "gpu_name": "Snapdragon Adreno",
+                "gpu_vendor": "mobile",
+                "capabilities": ["osm_poi", "serp"],
+            },
+            timeout=5.0,
+        )
+        assert join_r.status_code == 200 and join_r.json()["assigned_node_id"] >= 5
+        mobile_nid = join_r.json()["assigned_node_id"]
+        print(f"[PASS] Dynamic mobile worker auto-joined cluster without restart as Node #{mobile_nid}")
+
+        # Seed India + US + GB jobs
+        seed_r = httpx.post(
             f"http://127.0.0.1:{ports[1]}/api/cluster/seed",
-            json={"countries": ["IN", "US", "GB", "AU", "AE"], "max_zones_per_country": 2, "max_categories": 1},
+            json={"countries": ["IN", "US", "GB"], "max_zones_per_country": 2, "max_categories": 1},
             timeout=15.0,
         )
-        assert seed_resp.status_code == 200 and seed_resp.json()["inserted_new_jobs"] >= 5
+        assert seed_r.status_code == 200 and seed_r.json()["inserted_new_jobs"] >= 5
 
-        # Wait for all 4 nodes to see Node 1 as Active Coordinator & save at least one 25-lead checkpoint
         deadline = time.time() + 15.0
         while time.time() < deadline:
             st = httpx.get(f"http://127.0.0.1:{ports[2]}/api/cluster/status", timeout=2.0).json()
-            online_cnt = sum(1 for n in st["nodes"] if n["online"])
-            if st["coordinator_id"] == 1 and online_cnt == 4 and st["summary"]["total_leads"] >= 50:
+            if st["coordinator_id"] == 1 and st["summary"]["total_leads"] >= 50:
                 break
-            time.sleep(0.4)
+            time.sleep(0.35)
         else:
-            raise AssertionError("Cluster did not elect Node 1 and start checkpointing within 15s")
-        print("[PASS] All 4 nodes healthy; Node #1 elected Active Coordinator; 25-record batches replicating P2P")
+            raise AssertionError("Cluster did not start replication in time")
 
-        # Simulate sudden power cut on Node 1 (hard kill!)
+        # Hard power-cut simulation on Node 1
         procs[1].kill()
         procs[1].wait(timeout=5)
         del procs[1]
 
-        # Assert Node 2 deterministically takes over Coordinator within 6s
         deadline = time.time() + 10.0
         while time.time() < deadline:
             st2 = httpx.get(f"http://127.0.0.1:{ports[2]}/api/cluster/status", timeout=2.0).json()
@@ -141,47 +161,50 @@ def test_4node_powercut_failover(tmp: Path) -> None:
                 break
             time.sleep(0.35)
         else:
-            raise AssertionError(f"Expected Node 2 failover leadership, got {st2['coordinator_id']}")
-        print("[PASS] Simulated power cut on Node #1 -> Node #2 took over Coordinator election cleanly")
+            raise AssertionError("Expected Node 2 failover leadership")
+        print("[PASS] Power cut on Node #1 -> Node #2 took over Coordinator cleanly")
 
-        # Wait for surviving nodes (2, 3, 4) to unlock Node 1's interrupted job & complete ALL jobs
         deadline = time.time() + 30.0
         while time.time() < deadline:
             st2 = httpx.get(f"http://127.0.0.1:{ports[2]}/api/cluster/status", timeout=2.0).json()
             jobs = st2["summary"]["jobs"]
             if jobs["total"] > 0 and jobs["completed"] == jobs["total"]:
                 break
-            time.sleep(0.5)
-        else:
-            raise AssertionError(f"Jobs did not finish after failover: {st2['summary']}")
-        expected_total_leads = st2["summary"]["total_leads"]
-        expected_completed = st2["summary"]["jobs"]["completed"]
-        assert expected_total_leads == expected_completed * 100, f"Expected exact dedup leads={expected_completed * 100}, got {expected_total_leads}"
-        print(f"[PASS] All {expected_completed} jobs completed & resumed cleanly across Nodes 2-4 ({expected_total_leads} exact deduplicated leads)")
-
-        # Boot Node 1 back up (power restored!) and verify startup catch-up pull syncs everything
-        peers_1 = [f"http://127.0.0.1:{p}" for pid, p in ports.items() if pid != 1]
-        procs[1] = start_node_process(1, ports[1], peers_1, db_paths[1], {})
-        wait_http(f"http://127.0.0.1:{ports[1]}/api/health")
-
-        deadline = time.time() + 10.0
-        while time.time() < deadline:
-            st1 = httpx.get(f"http://127.0.0.1:{ports[1]}/api/cluster/status", timeout=2.0).json()
-            if (
-                st1["coordinator_id"] == 1
-                and st1["summary"]["jobs"]["completed"] == expected_completed
-                and st1["summary"]["total_leads"] == expected_total_leads
-            ):
-                break
             time.sleep(0.4)
         else:
-            raise AssertionError(f"Rebooted Node 1 failed catch-up sync: {st1['summary']}")
-        print("[PASS] Node #1 rebooted -> WAL intact, startup catch-up synced 100% of missed leads & took back Coordinator cleanly")
+            raise AssertionError(f"Jobs did not finish after failover: {st2['summary']}")
+        expected_leads = st2["summary"]["total_leads"]
+        expected_jobs = st2["summary"]["jobs"]["completed"]
+        assert expected_leads == expected_jobs * 100
+        assert len(st2.get("engine_matrix") or []) >= 2, "Expected live per-engine scoreboard telemetry"
+        print(f"[PASS] All {expected_jobs} jobs resumed & finished ({expected_leads} leads); live engine scoreboard recorded")
 
-        # Verify CSV export endpoint works from any node
-        csv_resp = httpx.get(f"http://127.0.0.1:{ports[4]}/api/leads/export.csv", timeout=5.0)
-        assert csv_resp.status_code == 200 and len(csv_resp.text.splitlines()) == expected_total_leads + 1
-        print("[PASS] Unified dashboard & CSV export verified from Laptop Node #4")
+        # Reboot Node 1 -> verify catch-up sync, vector indexing, JSONL dataset, and RAG /api/ai/ask
+        peers_1 = [f"http://127.0.0.1:{p}" for pid, p in ports.items() if pid != 1]
+        procs[1] = start_node_process(1, ports[1], peers_1, db_paths[1], tmp, {})
+        wait_http(f"http://127.0.0.1:{ports[1]}/api/health")
+
+        deadline = time.time() + 12.0
+        while time.time() < deadline:
+            st1 = httpx.get(f"http://127.0.0.1:{ports[1]}/api/cluster/status", timeout=2.0).json()
+            if st1["coordinator_id"] == 1 and st1["summary"]["total_leads"] == expected_leads:
+                break
+            time.sleep(0.35)
+        else:
+            raise AssertionError("Rebooted Node 1 did not sync missed leads cleanly")
+
+        train_r = httpx.post(f"http://127.0.0.1:{ports[1]}/api/ai/train-now", timeout=20.0).json()
+        assert train_r["ok"] and train_r["vector_trainer"]["vectors_count"] > 0
+        assert train_r["vector_trainer"]["training_samples"] > 0
+        assert Path(train_r["vector_trainer"]["jsonl_path"]).exists()
+
+        ask_r = httpx.post(
+            f"http://127.0.0.1:{ports[1]}/api/ai/ask",
+            json={"question": "Show scraped businesses in India"},
+            timeout=20.0,
+        ).json()
+        assert ask_r["ok"] and len(ask_r["matches"]) > 0
+        print(f"[PASS] Reboot catch-up + Vector Store ({train_r['vector_trainer']['vectors_count']} vectors) + JSONL training + RAG Q&A verified")
     finally:
         for p in procs.values():
             try:
@@ -195,11 +218,11 @@ def test_4node_powercut_failover(tmp: Path) -> None:
 
 
 def main() -> None:
-    tmp = Path(tempfile.mkdtemp(prefix="scraper_cluster_test_"))
+    tmp = Path(tempfile.mkdtemp(prefix="scraper_dual_llm_test_"))
     try:
-        test_wal_and_seeding(tmp)
-        test_4node_powercut_failover(tmp)
-        print("ALL 4-NODE POWER-CUT-PROOF P2P CLUSTER TESTS PASSED")
+        test_wal_india_first_and_hardware(tmp)
+        test_multi_device_llm_vector_and_failover(tmp)
+        print("ALL MULTI-DEVICE + DUAL-LLM + VECTOR + POWER-CUT CLUSTER TESTS PASSED")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

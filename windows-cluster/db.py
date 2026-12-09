@@ -132,8 +132,52 @@ class ClusterDB:
                     value TEXT NOT NULL,
                     updated_at REAL NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS cluster_peers (
+                    node_id INTEGER PRIMARY KEY,
+                    node_url TEXT NOT NULL,
+                    mac_addr TEXT NOT NULL DEFAULT '',
+                    device_class TEXT NOT NULL DEFAULT 'desktop-pc',
+                    gpu_name TEXT NOT NULL DEFAULT '',
+                    gpu_vendor TEXT NOT NULL DEFAULT 'cpu',
+                    capabilities_json TEXT NOT NULL DEFAULT '[]',
+                    last_seen_ts REAL NOT NULL,
+                    active INTEGER NOT NULL DEFAULT 1
+                );
+
+                CREATE TABLE IF NOT EXISTS engine_health (
+                    node_id INTEGER NOT NULL,
+                    country TEXT NOT NULL,
+                    engine TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'idle',
+                    runs INTEGER NOT NULL DEFAULT 0,
+                    leads_total INTEGER NOT NULL DEFAULT 0,
+                    failures INTEGER NOT NULL DEFAULT 0,
+                    cooldown_until REAL NOT NULL DEFAULT 0.0,
+                    last_error TEXT NOT NULL DEFAULT '',
+                    avg_ms REAL NOT NULL DEFAULT 0.0,
+                    updated_at REAL NOT NULL,
+                    PRIMARY KEY (node_id, country, engine)
+                );
+
+                CREATE TABLE IF NOT EXISTS llm_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    node_id INTEGER NOT NULL DEFAULT 0,
+                    kind TEXT NOT NULL,
+                    summary TEXT NOT NULL,
+                    directives_json TEXT NOT NULL DEFAULT '{}',
+                    created_at REAL NOT NULL
+                );
                 """
             )
+            for col_sql in (
+                "ALTER TABLE leads ADD COLUMN vector_indexed INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE leads ADD COLUMN quality_score REAL NOT NULL DEFAULT 0.0",
+            ):
+                try:
+                    self._conn.execute(col_sql)
+                except sqlite3.OperationalError:
+                    pass
             self._conn.commit()
 
     def wal_checkpoint(self, mode: str = "PASSIVE") -> None:
@@ -353,7 +397,11 @@ class ClusterDB:
                 """
                 SELECT * FROM scrape_jobs
                 WHERE status = 'pending'
-                ORDER BY priority ASC, attempts ASC, updated_at ASC
+                ORDER BY
+                    CASE WHEN country = 'IN' THEN 0 ELSE 1 END ASC,
+                    priority ASC,
+                    attempts ASC,
+                    updated_at ASC
                 LIMIT ?
                 """,
                 (limit,),
@@ -704,3 +752,207 @@ class ClusterDB:
             for r in rows:
                 writer.writerow(tuple(r))
         return buf.getvalue()
+
+    def upsert_peer(
+        self,
+        node_id: int,
+        node_url: str,
+        mac_addr: str = "",
+        device_class: str = "desktop-pc",
+        gpu_name: str = "",
+        gpu_vendor: str = "cpu",
+        capabilities: Optional[List[str]] = None,
+    ) -> None:
+        ts = now_epoch()
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO cluster_peers (
+                    node_id, node_url, mac_addr, device_class, gpu_name, gpu_vendor, capabilities_json, last_seen_ts, active
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+                ON CONFLICT(node_id) DO UPDATE SET
+                    node_url = excluded.node_url,
+                    mac_addr = CASE WHEN excluded.mac_addr != '' THEN excluded.mac_addr ELSE cluster_peers.mac_addr END,
+                    device_class = excluded.device_class,
+                    gpu_name = excluded.gpu_name,
+                    gpu_vendor = excluded.gpu_vendor,
+                    capabilities_json = excluded.capabilities_json,
+                    last_seen_ts = excluded.last_seen_ts,
+                    active = 1
+                """,
+                (
+                    int(node_id),
+                    str(node_url).rstrip("/"),
+                    str(mac_addr or ""),
+                    str(device_class or "desktop-pc"),
+                    str(gpu_name or ""),
+                    str(gpu_vendor or "cpu"),
+                    json.dumps(capabilities or []),
+                    ts,
+                ),
+            )
+            self._conn.commit()
+
+    def list_peers(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM cluster_peers WHERE active = 1 ORDER BY node_id ASC"
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def next_available_node_id(self) -> int:
+        with self._lock:
+            row = self._conn.execute("SELECT COALESCE(MAX(node_id), 0) AS m FROM cluster_peers").fetchone()
+            return max(1, int(row["m"] or 0) + 1)
+
+    def record_engine_status(
+        self,
+        node_id: int,
+        country: str,
+        engine: str,
+        status: str,
+        leads_added: int = 0,
+        latency_ms: float = 0.0,
+        error_msg: str = "",
+        cooldown_sec: float = 0.0,
+    ) -> None:
+        ts = now_epoch()
+        cc = str(country or "IN").upper()
+        eng = str(engine or "unknown").strip()
+        is_fail = 1 if status in ("failed", "rate_limited") else 0
+        cd_until = (ts + float(cooldown_sec)) if cooldown_sec > 0 else 0.0
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO engine_health (
+                    node_id, country, engine, status, runs, leads_total, failures, cooldown_until, last_error, avg_ms, updated_at
+                ) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(node_id, country, engine) DO UPDATE SET
+                    status = excluded.status,
+                    runs = engine_health.runs + 1,
+                    leads_total = engine_health.leads_total + excluded.leads_total,
+                    failures = engine_health.failures + ?,
+                    cooldown_until = CASE WHEN ? > 0 THEN ? ELSE engine_health.cooldown_until END,
+                    last_error = CASE WHEN excluded.last_error != '' THEN excluded.last_error ELSE engine_health.last_error END,
+                    avg_ms = CASE WHEN engine_health.runs > 0 THEN ((engine_health.avg_ms * engine_health.runs) + excluded.avg_ms) / (engine_health.runs + 1) ELSE excluded.avg_ms END,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    int(node_id),
+                    cc,
+                    eng,
+                    status,
+                    int(leads_added),
+                    is_fail,
+                    cd_until,
+                    str(error_msg or "")[:240],
+                    float(latency_ms or 0.0),
+                    ts,
+                    is_fail,
+                    cooldown_sec,
+                    cd_until,
+                ),
+            )
+            self._conn.commit()
+
+    def set_engine_cooldown(self, node_id: int, country: str, engine: str, cooldown_sec: float, reason: str = "") -> None:
+        ts = now_epoch()
+        cd_until = ts + max(0.0, float(cooldown_sec))
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO engine_health (node_id, country, engine, status, runs, leads_total, failures, cooldown_until, last_error, avg_ms, updated_at)
+                VALUES (?, ?, ?, 'cooldown', 0, 0, 0, ?, ?, 0.0, ?)
+                ON CONFLICT(node_id, country, engine) DO UPDATE SET
+                    status = CASE WHEN ? > 0 THEN 'cooldown' ELSE 'idle' END,
+                    cooldown_until = ?,
+                    last_error = COALESCE(NULLIF(?, ''), engine_health.last_error),
+                    updated_at = ?
+                """,
+                (int(node_id), str(country).upper(), engine, cd_until, reason[:240], ts, cooldown_sec, cd_until, reason[:240], ts),
+            )
+            self._conn.commit()
+
+    def get_active_cooldown_engines(self, node_id: int, country: str) -> List[str]:
+        ts = now_epoch()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT engine FROM engine_health WHERE node_id = ? AND country = ? AND cooldown_until > ?",
+                (int(node_id), str(country).upper(), ts),
+            ).fetchall()
+            return [r["engine"] for r in rows]
+
+    def get_engine_matrix(self) -> List[Dict[str, Any]]:
+        ts = now_epoch()
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT node_id, country, engine, status, runs, leads_total, failures,
+                       ROUND(MAX(0, cooldown_until - ?), 1) AS cooldown_left_sec,
+                       last_error, ROUND(avg_ms, 0) AS avg_ms, updated_at
+                FROM engine_health
+                ORDER BY
+                    CASE WHEN country = 'IN' THEN 0 ELSE 1 END ASC,
+                    country ASC, engine ASC, node_id ASC
+                """,
+                (ts,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def record_llm_event(self, node_id: int, kind: str, summary: str, directives: Optional[Dict[str, Any]] = None) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO llm_events (node_id, kind, summary, directives_json, created_at) VALUES (?, ?, ?, ?, ?)",
+                (int(node_id), str(kind), str(summary)[:500], json.dumps(directives or {}), now_epoch()),
+            )
+            self._conn.execute(
+                "DELETE FROM llm_events WHERE id NOT IN (SELECT id FROM llm_events ORDER BY id DESC LIMIT 40)"
+            )
+            self._conn.commit()
+
+    def get_recent_llm_events(self, limit: int = 12) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM llm_events ORDER BY id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def fetch_unindexed_leads(self, limit: int = 200) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM leads WHERE vector_indexed = 0 ORDER BY updated_at ASC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def mark_leads_indexed(self, updates: List[Tuple[str, float]]) -> None:
+        if not updates:
+            return
+        with self._lock:
+            self._conn.executemany(
+                "UPDATE leads SET vector_indexed = 1, quality_score = ? WHERE id = ?",
+                [(float(score), lid) for lid, score in updates],
+            )
+            self._conn.commit()
+
+    def get_vector_stats(self) -> Dict[str, int]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) AS total, SUM(CASE WHEN vector_indexed = 1 THEN 1 ELSE 0 END) AS indexed FROM leads"
+            ).fetchone()
+            return {"total_leads": int(row["total"] or 0), "vector_indexed": int(row["indexed"] or 0)}
+
+    def fetch_leads_for_training(self, limit: int = 500) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT id, country, state, zone, category, name, phone, email, website, address, source_engine, quality_score
+                FROM leads
+                WHERE name != '' AND category != ''
+                ORDER BY quality_score DESC, updated_at DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]

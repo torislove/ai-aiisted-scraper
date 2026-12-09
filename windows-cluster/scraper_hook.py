@@ -2,8 +2,8 @@
 windows-cluster/scraper_hook.py
 Pluggable scraper execution hook implementing:
   run_scraper_engine(job, checkpoint, save_checkpoint_fn)
-Flushes leads & checkpoint_json atomically to SQLite WAL every 25 records
-(or more frequently under UPS/battery power-cut conditions).
+Flushes leads & checkpoint_json atomically every 25 records, forwards live
+12-engine telemetry into SQLite engine_health, and honors LLM cooldowns.
 """
 
 from __future__ import annotations
@@ -12,7 +12,6 @@ import asyncio
 import base64
 import json
 import os
-import subprocess
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
@@ -20,23 +19,29 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 BRIDGE_JS_PATH = Path(__file__).resolve().parent / "engine_bridge.js"
 
 SaveCheckpointFn = Callable[[List[Dict[str, Any]], Dict[str, Any], Optional[str]], Awaitable[None]]
+EngineStatusFn = Callable[[Dict[str, Any]], Awaitable[None]]
 
 
 async def _run_mock_engine(
     job: Dict[str, Any],
     checkpoint: Dict[str, Any],
     save_checkpoint_fn: SaveCheckpointFn,
+    engine_status_fn: Optional[EngineStatusFn] = None,
     stop_event: Optional[asyncio.Event] = None,
     batch_size: int = 25,
+    disabled_engines: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
-    """Deterministic multi-page mock mode for 4-node failover & resume verification tests."""
+    """Deterministic multi-page mock mode for failover & 12-engine telemetry verification."""
     start_page = int(checkpoint.get("page") or 0)
     total_pages = int(os.getenv("MOCK_PAGES_PER_JOB", "4"))
     per_page = int(os.getenv("MOCK_LEADS_PER_PAGE", "25"))
     delay_sec = float(os.getenv("MOCK_PAGE_DELAY_SEC", "0.35"))
+    mock_engines = ["gosom", "gmap_direct", "justdial_sulekha_osm", "serp_social"]
+    disabled = {e.lower() for e in (disabled_engines or [])}
 
     buffer: List[Dict[str, Any]] = []
     current_ckpt = dict(checkpoint or {})
+    job_seed = int(str(job.get("id") or "1")[:6], 16) % 90000
 
     for page in range(start_page, total_pages):
         if stop_event and stop_event.is_set():
@@ -45,8 +50,11 @@ async def _run_mock_engine(
                 buffer.clear()
             return {"status": "interrupted", "checkpoint": current_ckpt}
 
+        eng = mock_engines[page % len(mock_engines)]
+        if engine_status_fn and eng not in disabled:
+            await engine_status_fn({"engine": eng, "country": job["country"], "status": "ok", "leads": per_page, "ms": int(delay_sec * 1000)})
+
         await asyncio.sleep(delay_sec)
-        job_seed = int(str(job.get("id") or "1")[:6], 16) % 90000
         for i in range(per_page):
             idx = page * per_page + i + 1
             uniq_num = 100000000 + job_seed * 1000 + idx
@@ -55,11 +63,13 @@ async def _run_mock_engine(
                     "placeId": f"mock_{job['id']}_p{page}_i{i}",
                     "name": f"{job['category']} #{idx} ({job['zone']})",
                     "phone": f"+919{uniq_num:09d}",
+                    "email": f"contact{idx}@demo-biz.in" if idx % 2 == 0 else "",
+                    "website": f"https://demo-biz-{job_seed}.in" if idx % 2 == 0 else "",
                     "country": job["country"],
                     "state": job["state"],
                     "zone": job["zone"],
                     "category": job["category"],
-                    "source_engine": "mock_engine",
+                    "source_engine": eng,
                 }
             )
             if len(buffer) >= batch_size:
@@ -82,22 +92,30 @@ async def run_scraper_engine(
     save_checkpoint_fn: SaveCheckpointFn,
     stop_event: Optional[asyncio.Event] = None,
     hw_profile: Optional[Dict[str, Any]] = None,
+    engine_status_fn: Optional[EngineStatusFn] = None,
+    disabled_engines: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
-    """
-    Executes the existing scraper engines against `job`, resuming from `checkpoint`,
-    calling `save_checkpoint_fn(leads_batch, checkpoint_dict, mark_status)` every 25 records.
-    """
     hw = hw_profile or {}
     batch_size = int(hw.get("batch_flush_size") or os.getenv("CHECKPOINT_BATCH_SIZE", "25"))
     mode = str(os.getenv("SCRAPER_BRIDGE_MODE", "real")).strip().lower()
 
     if mode == "mock":
-        return await _run_mock_engine(job, checkpoint, save_checkpoint_fn, stop_event=stop_event, batch_size=batch_size)
+        return await _run_mock_engine(
+            job,
+            checkpoint,
+            save_checkpoint_fn,
+            engine_status_fn=engine_status_fn,
+            stop_event=stop_event,
+            batch_size=batch_size,
+            disabled_engines=disabled_engines,
+        )
 
     payload = {
         "job": job,
         "checkpoint": checkpoint or {},
         "concurrency": int(hw.get("engine_concurrency") or 6),
+        "deviceClass": hw.get("device_class") or "desktop-pc",
+        "disabledEngines": disabled_engines or [],
     }
     b64_payload = base64.b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
     heap_mb = int(hw.get("node_heap_mb") or 4096)
@@ -155,6 +173,8 @@ async def run_scraper_engine(
                 if len(buffer) >= batch_size:
                     current_ckpt = {**current_ckpt, "last_flush_count": len(buffer)}
                     await flush_now(None)
+            elif etype == "engine_status" and engine_status_fn:
+                await engine_status_fn(ev)
             elif etype == "checkpoint" and isinstance(ev.get("checkpoint"), dict):
                 current_ckpt = ev["checkpoint"]
                 await flush_now(None)

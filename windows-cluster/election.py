@@ -1,12 +1,14 @@
 """
 windows-cluster/election.py
-Deterministic Peer-to-Peer Coordinator Election & 60s Dead-Job Reclaim Engine.
-Rule: Among all online peers (last heartbeat <= 15s), the lowest NODE_ID is Active Coordinator.
+Dynamic Unlimited-Node Peer-to-Peer Coordinator Election & Capability-Aware Scheduler.
+Supports unlimited PCs, Laptops, and Android/Mobile workers joining via POST /api/p2p/join.
 """
 
 from __future__ import annotations
 
 import os
+import socket
+import struct
 import threading
 import time
 from typing import Any, Dict, List, Optional
@@ -16,16 +18,36 @@ HEARTBEAT_TIMEOUT_SEC = float(os.getenv("HEARTBEAT_TIMEOUT_SEC", "15.0"))
 DEAD_NODE_JOB_RECLAIM_SEC = float(os.getenv("DEAD_NODE_JOB_RECLAIM_SEC", "60.0"))
 
 
+def send_wake_on_lan(mac_address: str, broadcast_ip: str = "255.255.255.255", port: int = 9) -> bool:
+    clean = "".join(ch for ch in str(mac_address or "") if ch in "0123456789abcdefABCDEF")
+    if len(clean) != 12:
+        return False
+    payload = b"\xff" * 6 + bytes.fromhex(clean) * 16
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            sock.sendto(payload, (broadcast_ip, port))
+        return True
+    except Exception:
+        return False
+
+
 class ClusterElectionState:
-    """In-memory peer state table + deterministic lowest-NODE_ID coordinator election."""
+    """In-memory peer state table + dynamic peer registry + deterministic coordinator election."""
 
     def __init__(self, self_node_id: int, self_url: str, configured_peers: List[str]):
         self.self_node_id = int(self_node_id)
         self.self_url = str(self_url).rstrip("/")
-        self.configured_peers = [p.strip().rstrip("/") for p in configured_peers if p.strip()]
+        self.configured_peers: set[str] = {p.strip().rstrip("/") for p in configured_peers if p.strip()}
         self._lock = threading.RLock()
         self.peers: Dict[int, Dict[str, Any]] = {}
         self.started_at = time.time()
+
+    def register_peer_url(self, peer_url: str) -> None:
+        clean = str(peer_url or "").strip().rstrip("/")
+        if clean and clean != self.self_url:
+            with self._lock:
+                self.configured_peers.add(clean)
 
     def update_self(self, payload: Dict[str, Any]) -> None:
         with self._lock:
@@ -40,11 +62,14 @@ class ClusterElectionState:
         nid = int(hb.get("node_id") or 0)
         if nid <= 0:
             return
+        url = str(hb.get("node_url") or "").strip().rstrip("/")
         with self._lock:
+            if url and url != self.self_url:
+                self.configured_peers.add(url)
             self.peers[nid] = {
                 **hb,
                 "node_id": nid,
-                "node_url": str(hb.get("node_url") or "").rstrip("/"),
+                "node_url": url or self.peers.get(nid, {}).get("node_url", ""),
                 "last_seen_ts": time.time(),
             }
 
@@ -58,32 +83,50 @@ class ClusterElectionState:
                     out.append({**info, "online": True, "heartbeat_age_sec": round(age, 1)})
             return out
 
-    def get_all_nodes_snapshot(self, now: Optional[float] = None) -> List[Dict[str, Any]]:
+    def get_all_nodes_snapshot(self, db_peers: Optional[List[Dict[str, Any]]] = None, now: Optional[float] = None) -> List[Dict[str, Any]]:
         t = now if now is not None else time.time()
         coord_id = self.get_active_coordinator_id(t)
         with self._lock:
+            known_ids = set(self.peers.keys()) | {self.self_node_id}
+            db_map: Dict[int, Dict[str, Any]] = {}
+            for p in db_peers or []:
+                nid = int(p.get("node_id") or 0)
+                if nid > 0:
+                    known_ids.add(nid)
+                    db_map[nid] = p
+
             snapshot: List[Dict[str, Any]] = []
-            for nid in sorted(set(self.peers.keys()) | {self.self_node_id}):
+            for nid in sorted(known_ids):
                 info = self.peers.get(nid)
                 if not info:
+                    dbp = db_map.get(nid, {})
                     snapshot.append(
                         {
                             "node_id": nid,
-                            "node_url": self.self_url if nid == self.self_node_id else "",
-                            "status": "offline",
+                            "node_url": dbp.get("node_url") or (self.self_url if nid == self.self_node_id else ""),
+                            "status": "sleeping" if dbp.get("device_class") == "laptop" else "offline",
                             "online": False,
                             "is_coordinator": nid == coord_id,
                             "heartbeat_age_sec": None,
+                            "hardware": {
+                                "device_class": dbp.get("device_class", "unknown"),
+                                "machine_role": dbp.get("device_class", "unknown"),
+                                "gpu_name": dbp.get("gpu_name", ""),
+                                "gpu_vendor": dbp.get("gpu_vendor", "cpu"),
+                                "mac_addr": dbp.get("mac_addr", ""),
+                            },
                         }
                     )
                     continue
                 age = t - float(info.get("last_seen_ts") or 0.0)
                 online = age <= HEARTBEAT_TIMEOUT_SEC and info.get("status") != "offline"
+                hw = info.get("hardware") or {}
+                off_status = "sleeping" if hw.get("device_class") == "laptop" else "offline"
                 snapshot.append(
                     {
                         **info,
                         "online": online,
-                        "status": info.get("status") if online else "offline",
+                        "status": info.get("status") if online else off_status,
                         "is_coordinator": online and nid == coord_id,
                         "heartbeat_age_sec": round(age, 1),
                     }
@@ -92,6 +135,15 @@ class ClusterElectionState:
 
     def get_active_coordinator_id(self, now: Optional[float] = None) -> int:
         online = self.get_online_nodes(now)
+        # Prefer healthy desktop nodes over mobile-android / draining nodes as coordinator
+        desktop_healthy = [
+            int(n["node_id"])
+            for n in online
+            if n.get("status") != "draining_ups"
+            and (n.get("hardware") or {}).get("device_class") != "mobile-android"
+        ]
+        if desktop_healthy:
+            return min(desktop_healthy)
         healthy_ids = [int(n["node_id"]) for n in online if n.get("status") != "draining_ups"]
         if healthy_ids:
             return min(healthy_ids)
@@ -113,12 +165,11 @@ class ClusterElectionState:
                 nid = int(nid)
                 peer = self.peers.get(nid)
                 if not peer:
-                    # Unknown node or never seen for >60s since job was last touched
                     if (t - float(job.get("updated_at") or 0.0)) > DEAD_NODE_JOB_RECLAIM_SEC:
                         dead.add(nid)
                     continue
                 age = t - float(peer.get("last_seen_ts") or 0.0)
-                if age > DEAD_NODE_JOB_RECLAIM_SEC or peer.get("status") == "draining_ups":
+                if age > DEAD_NODE_JOB_RECLAIM_SEC or peer.get("status") in ("draining_ups", "offline", "sleeping"):
                     dead.add(nid)
         return sorted(dead)
 
@@ -134,7 +185,8 @@ class ClusterElectionState:
         ]
 
     def get_online_peer_urls(self, now: Optional[float] = None) -> List[str]:
-        urls = set(self.configured_peers)
+        with self._lock:
+            urls = set(self.configured_peers)
         for n in self.get_online_nodes(now):
             u = str(n.get("node_url") or "").rstrip("/")
             if u and u != self.self_url and int(n["node_id"]) != self.self_node_id:

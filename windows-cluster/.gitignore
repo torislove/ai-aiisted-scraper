@@ -1,6 +1,9 @@
 .env
 data/
+vector_store/
+training_data/
 __pycache__/
 *.db
 *.db-wal
 *.db-shm
+
