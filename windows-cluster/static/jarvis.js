@@ -10,7 +10,7 @@
   class JarvisClient {
     constructor() {
       this.voiceEnabled = true;
-      this.autoNarrate = true;
+      this.autoNarrate = false;
       this.audioUnlocked = false;
       this.liveTalkMode = false;
       this.listening = false;

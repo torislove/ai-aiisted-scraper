@@ -139,8 +139,12 @@ class JarvisBrain:
             "state_sweep_queue": [f"State={c['state_name']} ({c['status']}, {c['completeness_pct']}%, {c['live_leads']} leads)" for c in campaigns[:4]],
             "engine_health_scoreboard": [
                 f"{e['country']}:{e['engine']}={e['leads_total']} leads (status={e['status']}, errs={e['failures']})"
-                for e in self.db.get_engine_matrix()[:8]
+                for e in self.db.get_engine_matrix()[:10]
             ],
+            "orchestration_pipeline": (
+                "6 Stages: 1) Umbrella->SubCategory+BuyerSynonyms -> 2) Strict State-Lock Dispatch (1-PC-1-State) -> "
+                "3) All 12 Engines Parallel -> 4) 4-Quad Micro-Grid Zoom (>=45 hits) -> 5) Website Email/MX Enrich -> 6) Golden Dedup + SQLite WAL"
+            ),
             "geo_coverage": f"{geo_sum['total_places_covered']:,} places and Indian villages mapped across {geo_sum['total_hubs']:,} hubs",
             "top_cities": [f"{d.get('district')}: {d.get('actual_leads')} leads ({d.get('completeness_pct')}%)" for d in dist_estimates[:4]],
             "storage_vault": f"SSD + {storage_st.get('cold_archive_dir')}",

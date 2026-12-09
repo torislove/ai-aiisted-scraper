@@ -305,6 +305,7 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         tree_r = httpx.get(f"http://127.0.0.1:{ports[1]}/api/taxonomy/tree", timeout=5.0).json()
         assert tree_r["ok"] and tree_r["umbrellas_count"] >= 10 and tree_r["sub_categories_count"] >= 50
         assert any("Software & Technology" in u["umbrella"] for u in tree_r["umbrellas"])
+        assert any("All Professionals" in u["umbrella"] for u in tree_r["umbrellas"])
         assert any("Wildcard" in u["umbrella"] for u in tree_r["umbrellas"])
 
         st_camp = httpx.get(f"http://127.0.0.1:{ports[1]}/api/campaign/states?country=IN", timeout=5.0).json()
@@ -375,8 +376,28 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
             assert httpx.get(base + asset, timeout=5.0).status_code == 200, asset
         st_live = httpx.get(base + "/api/cluster/status", timeout=5.0).json()
         assert "running_jobs" in st_live and "recent_leads" in st_live and "active_category_breakdown" in st_live
-        recent_l = httpx.get(base + "/api/leads/recent?limit=10", timeout=5.0).json()
-        assert recent_l["ok"] and len(recent_l["leads"]) >= 1
+        assert st_live.get("state_lock_mode") == "single_state"
+        assert httpx.post(base + "/api/campaign/state-lock-mode", json={"mode": "one_state_per_pc"}, timeout=5.0).json()["state_lock_mode"] == "one_state_per_pc"
+        assert httpx.post(base + "/api/campaign/state-lock-mode", json={"mode": "single_state"}, timeout=5.0).json()["state_lock_mode"] == "single_state"
+
+        # Verify strict state_filter isolates active State jobs from West Bengal / other leftover pending jobs
+        from state_campaign import assign_states_per_node
+        t_db = ClusterDB(tmp / "state_lock_check.db")
+        t_db.seed_jobs_bulk([
+            {"country": "IN", "state": "West Bengal", "district": "Kolkata", "zone": "Kolkata", "category": "Shops", "priority": 1},
+            {"country": "IN", "state": "Andhra Pradesh", "district": "Guntur", "zone": "Guntur", "category": "Shops", "priority": 5},
+        ])
+        ap_picks = t_db.pick_next_pending_jobs(limit=5, state_filter="Andhra Pradesh")
+        assert len(ap_picks) == 1 and ap_picks[0]["state"] == "Andhra Pradesh"
+        pc_map = assign_states_per_node(t_db, [1, 2], mode="one_state_per_pc")
+        assert len(set(pc_map.values())) == 2
+        t_db.close()
+
+        recent_l = httpx.get(base + "/api/leads/recent?limit=10&min_quality=10", timeout=5.0).json()
+        assert recent_l["ok"] and len(recent_l["leads"]) >= 1 and float(recent_l["leads"][0]["quality_score"]) >= 10.0
+
+        orch_r = httpx.get(base + "/api/orchestration/overview", timeout=5.0).json()
+        assert orch_r["ok"] and len(orch_r["stages"]) == 6 and len(orch_r["engines"]) == 12 and len(orch_r["pc_roster"]) >= 1
         hist_clear = httpx.delete(base + "/api/jarvis/history?session_id=test_stream", timeout=5.0).json()
         assert hist_clear["ok"]
 

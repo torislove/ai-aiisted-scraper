@@ -161,6 +161,7 @@
     <div class="spine-left">
       <span style="font-weight:800; letter-spacing:.08em; color:var(--cyan); font-size:12px;">J.A.R.V.I.S. CYBER COMMAND</span>
       <button class="btn btn-voice" id="voiceUnlockBtn" onclick="jarvisUI?.unlockAudio(true)">ENABLE VOICE</button>
+      <button class="btn" onclick="openDrawer('orchestration')">Orchestration &amp; Engines</button>
       <button class="btn" onclick="openDrawer('umbrellas')">All Umbrellas</button>
       <button class="btn" onclick="openDrawer('leads')">Live Leads Data</button>
       <a class="btn" href="/globe">Full 3D Globe</a>
@@ -198,15 +199,21 @@
       </section>
 
       <section class="wing-card">
-        <div class="wing-hdr"><span>All Categories &amp; State Sweeper</span><span class="badge badge-em" id="runCount">0 live</span></div>
+        <div class="wing-hdr">
+          <span>All Categories &amp; State Sweeper</span>
+          <select id="stateLockModeSelect" class="voice-sel" onchange="setStateLockMode(this.value)" title="Choose 1 State across all PCs or 1 Dedicated State per PC">
+            <option value="single_state">Strict 1 State Lock</option>
+            <option value="one_state_per_pc">1 PC = 1 State</option>
+          </select>
+        </div>
         <div class="wing-body">
           <div style="display:flex; gap:4px; margin-bottom:4px;">
             <select id="stateCampaignSelect" class="voice-sel" style="flex:1;"></select>
-            <button class="btn btn-primary" onclick="startSelectedStateSweep()">Sweep All 217+ Cats</button>
+            <button class="btn btn-primary" onclick="startSelectedStateSweep()">Sweep All 229+ Cats</button>
           </div>
           <div id="stateQueueBox" style="display:flex; gap:3px; flex-wrap:wrap; margin-bottom:4px;"></div>
           <div id="catProgressSummary" style="font-size:10px; color:#6ee7b7; margin-bottom:4px;"></div>
-          <div id="runningJobsBox"></div>
+          <div id="runningJobsBox"><span style="color:var(--muted);">Locked <span id="runCount">0 live</span></span></div>
         </div>
       </section>
     </div>
@@ -278,7 +285,7 @@
         <div class="wing-hdr">
           <span>J.A.R.V.I.S. Voice Core</span>
           <div style="display:flex; gap:3px;">
-            <button class="btn btn-live-on" id="jarvisAutoBtn" onclick="jarvisUI?.toggleAutoNarrate()">Auto: ON</button>
+            <button class="btn" id="jarvisAutoBtn" onclick="jarvisUI?.toggleAutoNarrate()">Auto: OFF</button>
             <button class="btn" id="jarvisMicBtn" onclick="jarvisUI?.toggleMic()">Mic</button>
             <button class="btn" id="jarvisVoiceBtn" onclick="jarvisUI?.toggleVoiceOut()">Voice: ON</button>
             <button class="btn" onclick="jarvisUI?.clearChat()">Fresh</button>
@@ -307,7 +314,8 @@
 <div id="hudDrawer" style="display:none; position:fixed; inset:28px; z-index:60; background:rgba(4,12,28,.96); border:1px solid var(--cyan); border-radius:14px; box-shadow:0 0 40px rgba(34,211,238,.28); flex-direction:column; overflow:hidden; backdrop-filter:blur(12px);">
   <div class="wing-hdr" style="padding:10px 14px; font-size:12px;">
     <div style="display:flex; gap:8px; align-items:center;">
-      <button class="btn active" id="tabUmbBtn" onclick="openDrawer('umbrellas')">All Umbrellas &amp; Sub-Categories</button>
+      <button class="btn active" id="tabOrchBtn" onclick="openDrawer('orchestration')">6-Stage Orchestration &amp; 12 Engines</button>
+      <button class="btn" id="tabUmbBtn" onclick="openDrawer('umbrellas')">All Umbrellas &amp; Sub-Categories</button>
       <button class="btn" id="tabLeadsBtn" onclick="openDrawer('leads')">Structured Leads Table</button>
       <button class="btn btn-primary" onclick="generateAllCategoriesNow()">+ Generate All Categories Online</button>
       <a class="btn" href="/api/leads/export.csv" target="_blank">Export CSV</a>
@@ -325,7 +333,12 @@
 <script src="/static/jarvis.js"></script>
 <script>
   let leftGlobe = null, rightGlobe = null, liveMetrics = [];
-  function esc(s) { return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  const _decTa = document.createElement('textarea');
+  function esc(s) {
+    _decTa.innerHTML = String(s ?? '');
+    const decoded = _decTa.value;
+    return decoded.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
 
   function drawChart(metrics) {
     const c = document.getElementById('trainChart'); if (!c) return;
@@ -369,7 +382,12 @@
     if (stSel && !stSel.options.length) states.forEach((s) => { const o = document.createElement('option'); o.value = s.state_name; o.textContent = s.state_name; if (s.status === 'active') o.selected = true; stSel.appendChild(o); });
 
     const cb = d.active_category_breakdown || {};
-    document.getElementById('catProgressSummary').textContent = cb.state ? `${cb.state}: ${cb.categories_total || 0} categories queued · ${(cb.categories_completed || []).length} done` : '';
+    const cd = d.summary?.clean_data || {};
+    document.getElementById('catProgressSummary').textContent = cb.state
+      ? `${cb.state}: ${cb.categories_total || 0} cats · ${(cb.categories_completed || []).length} done · Clean 📞${cd.with_phone || 0} ✉${cd.with_email || 0}`
+      : '';
+    const lockSel = document.getElementById('stateLockModeSelect');
+    if (lockSel && d.state_lock_mode) lockSel.value = d.state_lock_mode;
 
     liveMetrics = d.training_metrics || [];
     const last = liveMetrics[liveMetrics.length - 1];
@@ -379,10 +397,12 @@
     document.getElementById('onlineLearningsBox').innerHTML = (d.online_learnings || []).slice(0, 2).map((l) => `<div style="font-size:10px; padding:3px 5px; background:rgba(2,6,23,.7); border-left:2px solid var(--amber); margin-bottom:3px;"><b>${esc(l.topic)}</b>: ${esc(l.summary)}</div>`).join('');
 
     const nodes = d.nodes || [];
+    const nMap = d.node_state_map || {};
     document.getElementById('nodesOnlineBadge').textContent = `${nodes.filter((n) => n.status==='online').length} Online`;
     document.getElementById('fleetCards').innerHTML = nodes.map((n) => {
       const hw = n.hardware || {};
-      return `<div style="margin-bottom:5px; font-size:10px;"><b>PC #${esc(n.node_id)}</b> (${esc(hw.device_class)}) · ${esc(hw.gpu_name || 'CPU')} · RAM ${esc(hw.ram_avail_gb)}/${esc(hw.ram_total_gb)}GB · Slots ${esc(n.worker_slots || hw.worker_slots || 1)}</div>`;
+      const lockedSt = nMap[String(n.node_id)] || nMap[n.node_id] || '';
+      return `<div style="margin-bottom:5px; font-size:10px;"><b>PC #${esc(n.node_id)}</b> (${esc(hw.device_class)}) ${lockedSt ? `<span class="badge badge-em">${esc(lockedSt)}</span>` : ''} · ${esc(hw.gpu_name || 'CPU')} · RAM ${esc(hw.ram_avail_gb)}/${esc(hw.ram_total_gb)}GB · Slots ${esc(n.worker_slots || hw.worker_slots || 1)}</div>`;
     }).join('');
     document.getElementById('p2pTalkBox').innerHTML = [...(d.p2p_dialogue || [])].reverse().slice(0, 4).map((m) => `<div style="font-size:10px; margin-bottom:3px;"><b style="color:var(--cyan);">#${esc(m.from_node_id)}→Mesh:</b> ${esc(m.message)}</div>`).join('');
     window._lastClusterData = d;
@@ -397,10 +417,54 @@
     const modal = document.getElementById('hudDrawer');
     const body = document.getElementById('drawerBody');
     modal.style.display = 'flex';
+    document.getElementById('tabOrchBtn').classList.toggle('active', mode === 'orchestration');
     document.getElementById('tabUmbBtn').classList.toggle('active', mode === 'umbrellas');
     document.getElementById('tabLeadsBtn').classList.toggle('active', mode === 'leads');
 
-    if (mode === 'umbrellas') {
+    if (mode === 'orchestration') {
+      const ov = await (await fetch('/api/orchestration/overview')).json();
+      body.innerHTML = `
+        <div style="font-weight:800; color:var(--cyan); margin-bottom:6px;">6-STAGE SCRAPING &amp; ENHANCEMENT ORCHESTRATION (${esc(ov.state_lock_mode)})</div>
+        <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; margin-bottom:12px;">
+          ${(ov.stages || []).map((s) => `
+            <div style="border:1px solid rgba(16,185,129,.35); background:rgba(9,20,42,.85); border-radius:8px; padding:8px 10px;">
+              <div style="font-size:10px; color:#6ee7b7; font-weight:800;">STAGE ${esc(s.stage)} · ${esc(s.status).toUpperCase()}</div>
+              <div style="font-weight:700; color:#e2e8f0; margin:2px 0;">${esc(s.name)}</div>
+              <div style="font-size:10.5px; color:var(--cyan);">${esc(s.metric)}</div>
+            </div>
+          `).join('')}
+        </div>
+        <div style="font-weight:800; color:var(--emerald); margin-bottom:5px;">CONNECTED COMPUTERS &amp; STATE ASSIGNMENT ROSTER</div>
+        <table style="width:100%; border-collapse:collapse; font-size:11px; margin-bottom:12px;">
+          <thead><tr style="text-align:left; border-bottom:1px solid var(--emerald); color:var(--emerald);">
+            <th style="padding:4px;">Node</th><th>Device</th><th>Assigned State</th><th>GPU / RAM</th><th>Slots</th><th>Active Work</th>
+          </tr></thead>
+          <tbody>${(ov.pc_roster || []).map((p) => `<tr style="border-bottom:1px solid rgba(148,163,184,.14);">
+            <td style="padding:4px; font-weight:700;">PC #${esc(p.node_id)} (${esc(p.status)})</td>
+            <td>${esc(p.device_class)}</td>
+            <td><span class="badge badge-em">${esc(p.assigned_state)}</span></td>
+            <td>${esc(p.gpu_name)} · ${esc(p.ram_total_gb)}GB</td>
+            <td>${esc(p.worker_slots)}</td>
+            <td>${esc(p.current_job)}</td>
+          </tr>`).join('')}</tbody>
+        </table>
+        <div style="font-weight:800; color:#fcd34d; margin-bottom:5px;">ALL 12 SCRAPER ENGINES · HEALTH &amp; ENHANCEMENTS</div>
+        <table style="width:100%; border-collapse:collapse; font-size:11px;">
+          <thead><tr style="text-align:left; border-bottom:1px solid var(--amber); color:#fcd34d;">
+            <th style="padding:4px;">Engine</th><th>Status</th><th>Leads</th><th>Runs</th><th>Failures</th><th>Avg ms</th><th>Enhancement Role</th>
+          </tr></thead>
+          <tbody>${(ov.engines || []).map((e) => `<tr style="border-bottom:1px solid rgba(148,163,184,.14);">
+            <td style="padding:4px; font-weight:700; color:var(--cyan);">${esc(e.engine)}</td>
+            <td><span class="badge ${e.status==='ok'?'badge-em':e.failures>0?'badge-am':'badge-cy'}">${esc(e.status)}</span></td>
+            <td style="font-weight:700; color:#6ee7b7;">${esc(e.leads_total)}</td>
+            <td>${esc(e.runs)}</td>
+            <td>${esc(e.failures)}</td>
+            <td>${Math.round(e.avg_ms || 0)}</td>
+            <td style="color:var(--muted);">${esc(e.enhancement_role)}</td>
+          </tr>`).join('')}</tbody>
+        </table>
+      `;
+    } else if (mode === 'umbrellas') {
       const t = (window._lastClusterData && window._lastClusterData.taxonomy_tree) || await (await fetch('/api/taxonomy/tree')).json();
       body.innerHTML = `<div style="margin-bottom:8px; color:#6ee7b7;"><b>${t.umbrellas_count||0}</b> Umbrellas · <b>${t.sub_umbrellas_count||0}</b> Sub-Umbrellas · <b>${t.sub_categories_count||0}</b> Categories</div>` +
         (t.umbrellas || []).map((u) => `
@@ -415,11 +479,18 @@
           </div>
         `).join('');
     } else {
-      const res = await (await fetch('/api/leads/recent?limit=50')).json();
+      const minQ = window._verifiedOnlyLeads ? 45 : 0;
+      const res = await (await fetch(`/api/leads/recent?limit=60&min_quality=${minQ}`)).json();
       const rows = res.leads || [];
-      body.innerHTML = `<table style="width:100%; border-collapse:collapse; font-size:11px;">
+      body.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <span style="color:#6ee7b7;">Showing <b>${rows.length}</b> structured leads</span>
+        <label style="cursor:pointer; font-size:11px; color:var(--cyan);">
+          <input type="checkbox" ${window._verifiedOnlyLeads ? 'checked' : ''} onchange="window._verifiedOnlyLeads=this.checked; openDrawer('leads');" /> Verified Working Contacts Only (Quality &ge; 45)
+        </label>
+      </div>
+      <table style="width:100%; border-collapse:collapse; font-size:11px;">
         <thead><tr style="text-align:left; border-bottom:1px solid var(--cyan); color:var(--cyan);">
-          <th style="padding:5px;">Business Name</th><th>Category</th><th>Phone</th><th>Email</th><th>Website</th><th>Zone / State</th><th>Engine</th>
+          <th style="padding:5px;">Business Name</th><th>Category</th><th>Phone</th><th>Email</th><th>Website</th><th>Zone / State</th><th>Quality</th><th>Engine</th>
         </tr></thead>
         <tbody>${rows.map((r) => `<tr style="border-bottom:1px solid rgba(148,163,184,.14);">
           <td style="padding:5px; font-weight:700; color:#e2e8f0;">${esc(r.name)}</td>
@@ -428,6 +499,7 @@
           <td>${esc(r.email || '-')}</td>
           <td>${esc(r.website || '-')}</td>
           <td>${esc(r.zone)}, ${esc(r.state)}</td>
+          <td><span class="badge ${Number(r.quality_score||0)>=70?'badge-em':Number(r.quality_score||0)>=45?'badge-cy':'badge-am'}">${Math.round(Number(r.quality_score||0))}%</span></td>
           <td><span class="badge badge-cy">${esc(r.source_engine)}</span></td>
         </tr>`).join('')}</tbody></table>`;
     }
@@ -452,6 +524,7 @@
   async function runInternetResearch() { await post('/api/taxonomy/discover', { country: 'IN', max_zones: 15 }); refreshAll(); }
   async function archiveNow() { await post('/api/storage/archive-now'); refreshAll(); }
   async function startSelectedStateSweep() { const st = document.getElementById('stateCampaignSelect')?.value || 'Andhra Pradesh'; await post('/api/campaign/start-state', { country: 'IN', state_name: st, include_all_google_categories: true, max_zones: 20, max_categories: 0 }); refreshAll(); }
+  async function setStateLockMode(mode) { await post('/api/campaign/state-lock-mode', { mode }); refreshAll(); }
   async function loadLocalModels() {
     try {
       const d = await (await fetch('/api/ai/models')).json(); const sel = document.getElementById('brainModelSelect'); if (!sel || !d.ok) return;

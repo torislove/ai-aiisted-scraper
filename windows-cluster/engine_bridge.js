@@ -207,12 +207,13 @@ async function main() {
       });
     }),
     runEngineParallel(regName, async (counter) => {
+      const rawCat = String(queries[0] || category).replace(/\s*\([^)]*\)\s*$/, '').trim();
       await scrapeSovereignRegistries({
-        category: queries[0] || category,
+        category: rawCat,
         city: baseCity,
         countryCode: country,
-        maxResults: 30,
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(25000)]),
+        maxResults: 40,
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(35000)]),
         onLead: (r) => emitLead(r, regName, counter)
       });
     }),
@@ -241,12 +242,13 @@ async function main() {
   if (country === 'IN') {
     waveATasks.push(
       runEngineParallel('indiamart', async (counter) => {
+        const cleanB2b = String(queries[0] || category).replace(/\s*\([^)]*\)\s*$/, '').trim();
         await scrapeIndiaMartDirectory({
-          category: queries[0] || category,
-          subcategories: queries,
+          category: cleanB2b,
+          subcategories: queries.map((q) => String(q).replace(/\s*\([^)]*\)\s*$/, '').trim()),
           city: baseCity,
           district: job.district || '',
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]),
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(38000)]),
           onLead: (r) => emitLead(r, 'indiamart', counter)
         });
       })

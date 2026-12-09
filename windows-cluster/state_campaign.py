@@ -281,6 +281,7 @@ def start_state_sweep(
                 }
             )
     inserted = db.seed_jobs_bulk(batch)
+    deferred = db.defer_other_states_pending(state_name, cc)
     return {
         "ok": True,
         "country": cc,
@@ -288,9 +289,43 @@ def start_state_sweep(
         "zones_targeted": len(zones),
         "categories_per_zone": len(queries),
         "inserted_jobs": inserted,
+        "deferred_other_state_jobs": deferred,
         "campaigns": db.get_state_campaigns(cc),
         "category_breakdown": get_state_category_breakdown(db, cc, state_name),
     }
+
+
+def assign_states_per_node(
+    db: ClusterDB,
+    online_node_ids: List[int],
+    mode: str = "single_state",
+    country: str = "IN",
+) -> Dict[int, str]:
+    """
+    Deterministic State-Lock Router:
+      - 'single_state': ALL PCs lock strictly onto the single active State (zero cross-state mixing).
+      - 'one_state_per_pc': Each PC gets its own dedicated State (PC #1 -> State #1, PC #2 -> State #2, ...).
+    """
+    campaigns = db.get_state_campaigns(country)
+    if not campaigns:
+        campaigns = init_india_state_campaigns(db)
+    active = next((c["state_name"] for c in campaigns if c["status"] == "active"), None)
+    if not active:
+        active = campaigns[0]["state_name"] if campaigns else "Andhra Pradesh"
+
+    ordered_states = [active] + [
+        c["state_name"]
+        for c in campaigns
+        if c["status"] != "completed" and c["state_name"].lower() != active.lower()
+    ]
+    clean_mode = str(mode or "single_state").strip().lower()
+    mapping: Dict[int, str] = {}
+    for idx, nid in enumerate(sorted(set(int(x) for x in online_node_ids))):
+        if clean_mode == "one_state_per_pc" and idx < len(ordered_states):
+            mapping[nid] = ordered_states[idx]
+        else:
+            mapping[nid] = active
+    return mapping
 
 
 def check_and_advance_state_campaign(db: ClusterDB, country: str = "IN") -> Dict[str, Any]:

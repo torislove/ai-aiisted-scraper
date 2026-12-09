@@ -65,6 +65,32 @@ def clean_email(email: str) -> str:
     return s[:160]
 
 
+def compute_lead_quality(
+    name: str,
+    phone: str,
+    email: str,
+    website: str,
+    address: str,
+    lat: Any = 0.0,
+    lng: Any = 0.0,
+) -> float:
+    score = 10.0 if name else 0.0
+    if phone:
+        score += 35.0
+    if email:
+        score += 25.0
+    if website:
+        score += 15.0
+    if address:
+        score += 10.0
+    try:
+        if float(lat or 0.0) != 0.0 and float(lng or 0.0) != 0.0:
+            score += 5.0
+    except Exception:
+        pass
+    return round(min(100.0, score), 1)
+
+
 def clean_lead_record(raw: Dict[str, Any], default_country: str = "IN", default_state: str = "", default_zone: str = "", default_category: str = "") -> Dict[str, Any]:
     cc = str(raw.get("country") or default_country or "IN").upper().strip()
     name = re.sub(r"\s+", " ", str(raw.get("name") or "")).strip(" -|,")
@@ -76,6 +102,7 @@ def clean_lead_record(raw: Dict[str, Any], default_country: str = "IN", default_
     state = str(raw.get("state") or default_state or "").strip()
     zone = str(raw.get("zone") or default_zone or "").strip()
     category = str(raw.get("category") or default_category or "").strip()
+    qscore = compute_lead_quality(name, formatted_phone, email, website, address, raw.get("lat"), raw.get("lng"))
     return {
         **raw,
         "country": cc,
@@ -88,4 +115,5 @@ def clean_lead_record(raw: Dict[str, Any], default_country: str = "IN", default_
         "email": email,
         "website": website,
         "address": address[:360],
+        "quality_score": qscore,
     }

@@ -65,13 +65,63 @@ def inspect_codebase_playbooks() -> List[Dict[str, str]]:
                 except Exception:
                     pass
 
+    # Deeply inspect Main Orchestrator, Clean-Data Mergers, Dispatch Planner, & 3D Core UI
+    core_files = [
+        (REPO_ROOT / "server" / "src" / "orchestrator.js", "server/orchestrator.js"),
+        (REPO_ROOT / "server" / "src" / "coldStore.js", "server/coldStore.js"),
+        (REPO_ROOT / "server" / "src" / "geo.js", "server/geo.js"),
+        (REPO_ROOT / "server" / "src" / "taxonomy.js", "server/taxonomy.js"),
+        (REPO_ROOT / "server" / "src" / "services" / "dispatchPlanner.js", "services/dispatchPlanner.js"),
+        (REPO_ROOT / "server" / "src" / "services" / "goldenMerger.js", "services/goldenMerger.js"),
+        (REPO_ROOT / "server" / "src" / "services" / "leadEnricher.js", "services/leadEnricher.js"),
+        (REPO_ROOT / "server" / "src" / "services" / "engineMatrix.js", "services/engineMatrix.js"),
+        (REPO_ROOT / "server" / "src" / "services" / "engineHealth.js", "services/engineHealth.js"),
+        (REPO_ROOT / "server" / "src" / "services" / "emailBackfill.js", "services/emailBackfill.js"),
+        (REPO_ROOT / "server" / "src" / "services" / "queryNormalizer.js", "services/queryNormalizer.js"),
+        (CLUSTER_DIR / "static" / "core.js", "ui/core.js"),
+    ]
+    for path_obj, mod_name in core_files:
+        if not path_obj.exists():
+            continue
+        try:
+            txt = path_obj.read_text(encoding="utf-8", errors="ignore")[:700].replace("\n", " ")
+            facts.append(
+                {
+                    "module": mod_name,
+                    "instruction": f"How does {mod_name} work inside the orchestrator and clean-data architecture?",
+                    "output": f"{mod_name}: {txt[:340]}",
+                }
+            )
+        except Exception:
+            pass
+
     facts.extend(
         [
+            {
+                "module": "taxonomy:umbrella_subcategory_flow",
+                "instruction": "How do umbrellas, subcategories, and buyer synonyms drive normal scraping?",
+                "output": (
+                    "Each Umbrella (such as Software & Technology, Healthcare, Retail, Manufacturing) branches into Sub-Umbrellas "
+                    "and specific Sub-Categories (229+ categories total), plus Wildcard All-Business sweeps. queryNormalizer and estimator "
+                    "expand every sub-category into local country buyer synonyms (e.g. India 'Nursing Home', '1 Gram Gold', 'SaaS') so no business is missed."
+                ),
+            },
+            {
+                "module": "orchestrator:6_stage_pipeline",
+                "instruction": "How does the 6-stage orchestrator scraping pipeline execute and enhance leads?",
+                "output": (
+                    "Stage 1 normalizes category + native synonyms. Stage 2 locks each PC strictly onto 1 State ('single_state' or 'one_state_per_pc') "
+                    "and selects District/Mandal coordinates. Stage 3 runs up to 12 engines concurrently (gmap_direct, gosom, justdial, indiamart, practo, "
+                    "serp_social, osm, yellowpages, nppes, intl_dirs, contact_enrich, micro_grid_zoom). Stage 4 triggers 4-quadrant NW/NE/SW/SE micro-grid zoom "
+                    "whenever dense zones exceed 45 hits. Stage 5 visits websites for email/MX verification & normalizes phones. Stage 6 runs goldenMerger dedup "
+                    "and flushes 25-lead checkpoints to SQLite WAL + SSD Vector + E:\\ Vault."
+                ),
+            },
             {
                 "module": "dispatch:zone_to_zone",
                 "instruction": "How does multi-computer job dispatching and missing-lead prevention work?",
                 "output": (
-                    "Coordinator picks pending jobs ordered by India-first priority, assigns up to worker_slots per PC/laptop/mobile "
+                    "Coordinator enforces Strict State-Locking (either all PCs on 1 State or 1 PC = 1 Dedicated State), assigns up to worker_slots per PC/laptop/mobile "
                     "based on live RAM and GPU thermal safety, flushes checkpoints every 25 leads to SQLite WAL, triggers 4-quadrant "
                     "micro-grid zoom whenever dense zones exceed 45 results, and rotates healthy engines if any engine cools down."
                 ),

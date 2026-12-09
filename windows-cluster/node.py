@@ -44,6 +44,7 @@ from model_manager import (
 from peer_comms import PeerMeshComms
 from planner import get_scrape_roadmap, prioritize_umbrella_wave
 from state_campaign import (
+    assign_states_per_node,
     check_and_advance_state_campaign,
     get_state_category_breakdown,
     init_india_state_campaigns,
@@ -179,6 +180,10 @@ class SelectModelBody(BaseModel):
 class TransferKnowledgeBody(BaseModel):
     base_model: Optional[str] = None
     target_alias: str = "jarvis-master-brain"
+
+
+class StateLockModeBody(BaseModel):
+    mode: str = "single_state"
 
 
 class OtaUpdateBody(BaseModel):
@@ -410,9 +415,22 @@ async def coordinator_loop(rt: ClusterRuntime) -> None:
                     running_after = rt.db.get_running_jobs()
                     open_slots = rt.election.get_idle_healthy_nodes(running_after)
                     if open_slots:
-                        pending = rt.db.pick_next_pending_jobs(limit=len(open_slots))
-                        for node_info, job in zip(open_slots, pending):
+                        lock_mode = rt.db.get_meta("state_lock_mode", "single_state")
+                        active_camps = [c for c in rt.db.get_state_campaigns("IN") if c["status"] == "active"]
+                        node_state_map = assign_states_per_node(
+                            rt.db,
+                            [int(n["node_id"]) for n in open_slots],
+                            mode=lock_mode,
+                        )
+                        for node_info in open_slots:
                             target_nid = int(node_info["node_id"])
+                            st_filter = node_state_map.get(target_nid, "") if lock_mode != "free" else ""
+                            picks = rt.db.pick_next_pending_jobs(limit=1, state_filter=st_filter)
+                            if not picks and st_filter and not active_camps:
+                                picks = rt.db.pick_next_pending_jobs(limit=1, state_filter="")
+                            if not picks:
+                                continue
+                            job = picks[0]
                             assigned = rt.db.assign_job_to_node(job["id"], target_nid)
                             if not assigned:
                                 continue
@@ -586,25 +604,19 @@ async def llm_monitor_and_vector_loop(rt: ClusterRuntime) -> None:
             await rt.peer_comms.run_autonomous_peer_turn(
                 nodes, summary, rt.hw, peer_urls, emit_cb=rt.emit_stream_event
             )
-            if cycles % 2 == 0 and rt.election.am_i_coordinator():
-                rt.narrate_proactively(rt.jarvis.build_live_progress_update(nodes), kind="live_update")
 
             if rt.hw.get("can_vector_host") or NODE_ID == 1:
                 if not rt.hw.get("thermal_throttled"):
                     idx_res = await rt.vector_trainer.index_pending_leads_and_train(limit=120)
                     newly_idx = int((idx_res or {}).get("newly_indexed") or 0)
                     if newly_idx >= 25 or (cycles % 4 == 0 and not rt.db.get_training_metrics(limit=1)):
-                        ep = await run_live_multi_epoch_training(
+                        await run_live_multi_epoch_training(
                             rt.db,
                             Path(TRAIN_DIR),
                             epochs=5,
                             on_epoch_cb=lambda t: rt.emit_stream_event({"type": "training_tick", **t}),
                             hw=rt.hw,
                         )
-                        if ep.get("ok"):
-                            rt.narrate_proactively(
-                                f"I just refreshed our neural classifier across {ep['samples_trained']} samples at {ep['final_val_acc']}% accuracy."
-                            )
         except Exception:
             pass
 
@@ -885,6 +897,12 @@ async def cluster_status() -> Dict[str, Any]:
         "training_metrics": rt.db.get_training_metrics(limit=25),
         "p2p_dialogue": rt.db.get_p2p_dialogue(limit=25),
         "state_campaigns": rt.db.get_state_campaigns("IN"),
+        "state_lock_mode": rt.db.get_meta("state_lock_mode", "single_state"),
+        "node_state_map": assign_states_per_node(
+            rt.db,
+            [int(n["node_id"]) for n in rt.election.get_all_nodes_snapshot(rt.db.list_peers()) if n.get("status") == "online"] or [NODE_ID],
+            mode=rt.db.get_meta("state_lock_mode", "single_state"),
+        ),
         "recent_leads": rt.db.get_recent_structured_leads(limit=12),
         "active_category_breakdown": get_state_category_breakdown(
             rt.db,
@@ -1288,9 +1306,13 @@ async def recent_leads_route(
     limit: int = Query(default=30, le=200),
     country: str = Query(default=""),
     category: str = Query(default=""),
+    min_quality: float = Query(default=0.0),
 ) -> Dict[str, Any]:
     rt = require_rt()
-    return {"ok": True, "leads": rt.db.get_recent_structured_leads(limit=limit, country=country, category=category)}
+    return {
+        "ok": True,
+        "leads": rt.db.get_recent_structured_leads(limit=limit, country=country, category=category, min_quality=min_quality),
+    }
 
 
 async def _run_jarvis_action(rt: ClusterRuntime, intent: Dict[str, Any]) -> Dict[str, Any]:
@@ -1364,6 +1386,93 @@ async def campaign_states_route(country: str = Query(default="IN")) -> Dict[str,
     if not rt.db.get_state_campaigns(country):
         init_india_state_campaigns(rt.db)
     return {"ok": True, "country": country.upper(), "states": rt.db.get_state_campaigns(country)}
+
+
+@app.post("/api/campaign/state-lock-mode")
+async def campaign_state_lock_mode_route(body: StateLockModeBody) -> Dict[str, Any]:
+    rt = require_rt()
+    mode = body.mode if body.mode in ("single_state", "one_state_per_pc", "free") else "single_state"
+    rt.db.set_meta("state_lock_mode", mode)
+    rt.emit_stream_event({"type": "log", "text": f"[STATE LOCK] Mode set to '{mode}'"})
+    return {"ok": True, "state_lock_mode": mode}
+
+
+CANONICAL_12_ENGINES = [
+    ("gmap_direct", "Direct Maps RPC extraction with local TLS :5003 impersonation"),
+    ("gosom", "High-throughput Go Google Maps coordinate scanner"),
+    ("justdial_sulekha_osm", "India JustDial + Sulekha + OpenStreetMap commercial POIs"),
+    ("indiamart", "India B2B wholesalers, manufacturers & industrial suppliers"),
+    ("practo_registry", "Verified Indian doctors, clinics & hospitals registry"),
+    ("micro_grid_zoom", "4-Quadrant NW/NE/SW/SE zoom eliminating map 45-hit caps"),
+    ("serp_social", "Bing/Yahoo/DDG + Instagram/Facebook/LinkedIn public business phones"),
+    ("contact_enrich", "Concurrent official website crawl for verified emails & MX"),
+    ("yellowpages_osm", "US/CA YellowPages + OSM commercial directories"),
+    ("nppes_registry", "US Federal NPI medical practitioner & clinic registry"),
+    ("intl_dirs_osm", "UK/AU/UAE/DE/FR/SG trade directories & OSM POIs"),
+    ("intl_registry", "International licensed practitioner & medical registries"),
+]
+
+
+@app.get("/api/orchestration/overview")
+async def orchestration_overview_route() -> Dict[str, Any]:
+    rt = require_rt()
+    summary = rt.db.get_summary()
+    tree = rt.db.get_structured_taxonomy_tree()
+    jobs = summary.get("jobs") or {}
+    clean = summary.get("clean_data") or {}
+    running = rt.db.get_running_jobs()
+    matrix_rows = rt.db.get_engine_matrix()
+
+    by_engine: Dict[str, Dict[str, Any]] = {}
+    for row in matrix_rows:
+        eng = str(row.get("engine") or "")
+        cur = by_engine.setdefault(
+            eng,
+            {"engine": eng, "status": row.get("status", "ok"), "leads_total": 0, "runs": 0, "failures": 0, "cooldown_left_sec": 0.0, "avg_ms": 0.0},
+        )
+        cur["leads_total"] += int(row.get("leads_total") or 0)
+        cur["runs"] += int(row.get("runs") or 0)
+        cur["failures"] += int(row.get("failures") or 0)
+        cur["cooldown_left_sec"] = max(cur["cooldown_left_sec"], float(row.get("cooldown_left_sec") or 0.0))
+        if float(row.get("avg_ms") or 0.0) > 0:
+            cur["avg_ms"] = float(row.get("avg_ms") or 0.0)
+
+    engines_full = []
+    for eng_name, role in CANONICAL_12_ENGINES:
+        st = by_engine.get(eng_name, {"engine": eng_name, "status": "standby", "leads_total": 0, "runs": 0, "failures": 0, "cooldown_left_sec": 0.0, "avg_ms": 0.0})
+        engines_full.append({**st, "enhancement_role": role})
+
+    nodes = rt.election.get_all_nodes_snapshot(rt.db.list_peers())
+    lock_mode = rt.db.get_meta("state_lock_mode", "single_state")
+    node_state_map = assign_states_per_node(
+        rt.db,
+        [int(n["node_id"]) for n in nodes] or [NODE_ID],
+        mode=lock_mode,
+    )
+    pc_roster = [
+        {
+            "node_id": n.get("node_id"),
+            "status": n.get("status"),
+            "device_class": (n.get("hardware") or {}).get("device_class"),
+            "gpu_name": (n.get("hardware") or {}).get("gpu_name") or "CPU",
+            "ram_total_gb": (n.get("hardware") or {}).get("ram_total_gb"),
+            "worker_slots": n.get("worker_slots") or (n.get("hardware") or {}).get("worker_slots", 1),
+            "assigned_state": node_state_map.get(int(n["node_id"]), "Andhra Pradesh"),
+            "current_job": n.get("current_job") or "Standing by",
+            "capabilities": (n.get("hardware") or {}).get("capabilities") or [],
+        }
+        for n in nodes
+    ]
+
+    stages = [
+        {"stage": 1, "name": "Category & Buyer Synonym Expansion", "status": "active", "metric": f"{tree.get('umbrellas_count', 0)} Umbrellas / {tree.get('sub_categories_count', 0)} Categories"},
+        {"stage": 2, "name": f"State-Locked Zone Queue ({lock_mode})", "status": "active", "metric": f"{jobs.get('pending', 0)} queued · {len(running)} running"},
+        {"stage": 3, "name": "12-Engine Parallel Execution", "status": "active" if running else "ready", "metric": f"{sum(1 for e in engines_full if e['leads_total'] > 0)}/12 engines harvesting"},
+        {"stage": 4, "name": "4-Quadrant Micro-Grid Zoom Enhancement", "status": "active", "metric": f"{by_engine.get('micro_grid_zoom', {}).get('leads_total', 0)} micro-grid leads"},
+        {"stage": 5, "name": "Website Contact, Email & Phone Enrich", "status": "active", "metric": f"{clean.get('with_phone', 0):,} phones · {clean.get('with_email', 0):,} emails"},
+        {"stage": 6, "name": "Golden Merger Dedup + WAL + HDD Vault", "status": "active", "metric": f"{summary.get('total_leads', 0):,} clean unique leads"},
+    ]
+    return {"ok": True, "state_lock_mode": lock_mode, "stages": stages, "pc_roster": pc_roster, "engines": engines_full}
 
 
 @app.post("/api/campaign/start-state")

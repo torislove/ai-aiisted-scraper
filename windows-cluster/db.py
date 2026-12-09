@@ -703,22 +703,50 @@ class ClusterDB:
     def unlock_jobs_for_node(self, node_id: int) -> List[Dict[str, Any]]:
         return self.unlock_stale_jobs([node_id])
 
-    def pick_next_pending_jobs(self, limit: int = 4) -> List[Dict[str, Any]]:
+    def pick_next_pending_jobs(self, limit: int = 4, state_filter: str = "") -> List[Dict[str, Any]]:
+        clean_state = str(state_filter or "").strip()
         with self._lock:
-            rows = self._conn.execute(
-                """
-                SELECT * FROM scrape_jobs
-                WHERE status = 'pending'
-                ORDER BY
-                    CASE WHEN country = 'IN' THEN 0 ELSE 1 END ASC,
-                    priority ASC,
-                    attempts ASC,
-                    updated_at ASC
-                LIMIT ?
-                """,
-                (limit,),
-            ).fetchall()
+            if clean_state:
+                rows = self._conn.execute(
+                    """
+                    SELECT * FROM scrape_jobs
+                    WHERE status = 'pending' AND LOWER(state) = LOWER(?)
+                    ORDER BY priority ASC, attempts ASC, updated_at ASC
+                    LIMIT ?
+                    """,
+                    (clean_state, limit),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    """
+                    SELECT * FROM scrape_jobs
+                    WHERE status = 'pending'
+                    ORDER BY
+                        CASE WHEN country = 'IN' THEN 0 ELSE 1 END ASC,
+                        priority ASC,
+                        attempts ASC,
+                        updated_at ASC
+                    LIMIT ?
+                    """,
+                    (limit,),
+                ).fetchall()
             return [dict(r) for r in rows]
+
+    def defer_other_states_pending(self, active_state: str, country: str = "IN") -> int:
+        clean_state = str(active_state or "").strip()
+        if not clean_state:
+            return 0
+        with self._lock:
+            cur = self._conn.execute(
+                """
+                UPDATE scrape_jobs
+                SET priority = 900
+                WHERE status = 'pending' AND country = ? AND LOWER(state) != LOWER(?) AND priority < 900
+                """,
+                (country.upper(), clean_state),
+            )
+            self._conn.commit()
+            return int(cur.rowcount or 0)
 
 
 
@@ -1051,6 +1079,15 @@ class ClusterDB:
                 LIMIT 60
                 """
             ).fetchall()
+            clean_row = self._conn.execute(
+                """
+                SELECT
+                    SUM(CASE WHEN phone != '' THEN 1 ELSE 0 END) AS with_phone,
+                    SUM(CASE WHEN email != '' THEN 1 ELSE 0 END) AS with_email,
+                    SUM(CASE WHEN website != '' THEN 1 ELSE 0 END) AS with_website
+                FROM leads
+                """
+            ).fetchone()
             return {
                 "cluster_paused": self.is_cluster_paused(),
                 "jobs": {
@@ -1061,6 +1098,11 @@ class ClusterDB:
                     "failed": status_counts.get("failed", 0),
                 },
                 "total_leads": total_leads,
+                "clean_data": {
+                    "with_phone": int((clean_row["with_phone"] if clean_row else 0) or 0),
+                    "with_email": int((clean_row["with_email"] if clean_row else 0) or 0),
+                    "with_website": int((clean_row["with_website"] if clean_row else 0) or 0),
+                },
                 "countries": [dict(r) for r in by_country],
                 "taxonomy_progress": [dict(r) for r in taxonomy_tree],
                 "recent_jobs": [dict(r) for r in recent_jobs],
@@ -1084,7 +1126,13 @@ class ClusterDB:
                 writer.writerow(tuple(r))
         return buf.getvalue()
 
-    def get_recent_structured_leads(self, limit: int = 30, country: str = "", category: str = "") -> List[Dict[str, Any]]:
+    def get_recent_structured_leads(
+        self,
+        limit: int = 30,
+        country: str = "",
+        category: str = "",
+        min_quality: float = 0.0,
+    ) -> List[Dict[str, Any]]:
         clauses = []
         params: List[Any] = []
         if country:
@@ -1093,13 +1141,20 @@ class ClusterDB:
         if category:
             clauses.append("LOWER(category) LIKE LOWER(?)")
             params.append(f"%{category}%")
+        if float(min_quality or 0.0) > 0:
+            clauses.append("(quality_score >= ? OR (phone != '' AND email != ''))")
+            params.append(float(min_quality))
         where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
         params.append(int(limit))
         with self._lock:
             rows = self._conn.execute(
                 f"""
                 SELECT name, country, state, zone, category, phone, email, website,
-                       address, place_id, source_engine, quality_score, node_id, updated_at
+                       address, place_id, source_engine,
+                       CASE WHEN quality_score > 0 THEN quality_score
+                            ELSE (CASE WHEN phone != '' THEN 45 ELSE 10 END + CASE WHEN email != '' THEN 25 ELSE 0 END + CASE WHEN website != '' THEN 15 ELSE 0 END + CASE WHEN address != '' THEN 10 ELSE 0 END)
+                       END AS quality_score,
+                       node_id, updated_at
                 FROM leads {where_sql}
                 ORDER BY updated_at DESC LIMIT ?
                 """,

@@ -104,6 +104,26 @@ GOOGLE_CATEGORY_MASTER_PACK: Dict[str, Dict[str, List[Dict[str, Any]]]] = {
             {"sub_category": "Gyms, Yoga & CrossFit Studios", "synonyms": ["Fitness Center", "Martial Arts Academy", "Sports Club"]},
         ],
     },
+    "All Professionals & Licensed Specialists": {
+        "Medical & Healthcare Practitioners": [
+            {"sub_category": "Doctors & Multi-Speciality Physicians", "synonyms": ["General Physician", "MBBS MD Doctor", "Family Clinic"]},
+            {"sub_category": "Surgeons, Orthopedics & Dermatologists", "synonyms": ["Orthopedic Surgeon", "Skin Specialist", "Pediatrician"]},
+            {"sub_category": "Dentists, Eye Specialists & Physiotherapists", "synonyms": ["Dental Clinic", "Ophthalmologist", "Physiotherapy Center"]},
+        ],
+        "Legal, Finance & Corporate Advisors": [
+            {"sub_category": "Chartered Accountants & Tax Consultants", "synonyms": ["CA Firm", "GST Auditor", "Company Secretary"]},
+            {"sub_category": "Advocates, Corporate & Property Lawyers", "synonyms": ["High Court Advocate", "RERA Lawyer", "Trademark Attorney"]},
+            {"sub_category": "Insurance, Wealth & Loan Advisors", "synonyms": ["Certified Financial Planner", "Mutual Fund Advisor", "Corporate Insurance"]},
+        ],
+        "Engineering, Architecture & Real Estate": [
+            {"sub_category": "Licensed Architects & Interior Designers", "synonyms": ["Architecture Studio", "Structural Engineer", "Turnkey Interiors"]},
+            {"sub_category": "Civil Engineers, Builders & Land Surveyors", "synonyms": ["MEP Consultants", "Construction Project Engineers", "Property Brokers"]},
+        ],
+        "Skilled Technicians & Field Professionals": [
+            {"sub_category": "Licensed Electricians & Plumbing Contractors", "synonyms": ["Industrial Electrician", "Commercial Plumber", "Motor Winding"]},
+            {"sub_category": "HVAC, AC Engineers & Solar Installers", "synonyms": ["Chiller Maintenance", "Rooftop Solar Engineer", "CCTV Technician"]},
+        ],
+    },
 }
 
 
