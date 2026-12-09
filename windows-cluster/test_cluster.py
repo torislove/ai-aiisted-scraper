@@ -458,6 +458,15 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         assert len(merged_rows) == 1 and merged_rows[0]["email"] == "sales@kodadmotors.in" and merged_rows[0]["website"] == "https://kodadmotors.in"
         dedup_db.close()
 
+        # Verify Speech Sanitizer, Offline 6-Digit PIN Lookup, Voice Status API, & 40/40/20 Anti-Zombie Corpus
+        from voice_engine import sanitize_for_speech
+        san = sanitize_for_speech("Here is code:\n```python\nprint(1)\n```\nSee https://example.com [MODE:GLOBE] `fast_var` **OK**")
+        assert "```" not in san and "https://" not in san and "[MODE:GLOBE]" not in san and "**" not in san
+        vs_r = httpx.get(base + "/api/voice/status", timeout=5.0).json()
+        assert vs_r["ok"] and vs_r["default_voice"] == "bm_george" and vs_r["stt_lang"] == "en-IN"
+        j_chat = httpx.post(base + "/api/jarvis/chat", json={"message": "Give me a quick cluster update", "session_id": "v_check"}, timeout=35.0).json()
+        assert j_chat["ok"] and "spoken_text" in j_chat and "https://" not in j_chat["spoken_text"]
+
         rep_r = httpx.post(base + "/api/cluster/reprioritize-tiers?rescore_leads=true", timeout=10.0).json()
         assert rep_r["ok"] and rep_r["reprioritized"]["removed_foreign_pending"] >= 0
 
@@ -466,7 +475,7 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         ct_r = httpx.get(base + "/api/ai/cluster-training-status", timeout=10.0).json()
         assert ct_r["ok"] and len(ct_r["topology"]) >= 1
         bg_r = httpx.post(base + "/api/ai/build-gold-dataset", json={"min_quality": 10, "max_per_category": 200}, timeout=20.0).json()
-        assert bg_r["ok"] and bg_r["splits"]["train"] >= 50
+        assert bg_r["ok"] and bg_r["splits"]["train"] >= 50 and bg_r.get("zero_entity_leakage_split") is True and bg_r["mix_ratio"]["general_replay_20"] >= 1
         pk_r = httpx.get(base + "/api/ai/gold-dataset/pack?split=train&offset=0&limit=10", timeout=10.0).json()
         assert pk_r["ok"] and pk_r["count"] >= 1
         gold_dir = Path(bg_r["gold_dir"])

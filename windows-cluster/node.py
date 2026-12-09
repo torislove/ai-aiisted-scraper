@@ -64,6 +64,7 @@ from sync import PeerSyncManager
 from taxonomy_explorer import discover_and_seed_new_taxonomies, sync_structured_taxonomy_tree
 from train_own_llm import check_ml_environment, get_cluster_training_topology, launch_custom_model_training
 from trainer_gpu import run_live_multi_epoch_training, train_fast_local_category_model
+from voice_engine import check_voice_stack_status, synthesize_tts_audio, transcribe_stt_audio
 from updater import build_signed_bundle, verify_and_apply_bundle
 
 
@@ -204,11 +205,16 @@ class BuildGoldBody(BaseModel):
 
 
 class TrainOwnModelBody(BaseModel):
-    base_model: str = "Qwen/Qwen2.5-3B-Instruct"
+    base_model: str = "huihui_ai/Qwen2.5-3B-Instruct-abliterated"
     quant_type: str = "Q4_K_M"
     epochs: int = 2
     max_steps: int = 0
     dry_run: bool = False
+
+
+class VoiceTtsBody(BaseModel):
+    text: str
+    voice: str = "bm_george"
 
 
 class OtaUpdateBody(BaseModel):
@@ -1772,6 +1778,37 @@ async def ai_train_own_model_route(body: Optional[TrainOwnModelBody] = None) -> 
     if res.get("ok") and not b.dry_run:
         rt.emit_stream_event({"type": "log", "text": f"[OWN AI MODEL] Finished QLoRA/GGUF step ({b.base_model} {b.quant_type})"})
     return res
+
+
+@app.get("/api/voice/status")
+async def voice_status_route() -> Dict[str, Any]:
+    return {"ok": True, **(await check_voice_stack_status())}
+
+
+@app.post("/api/voice/tts")
+async def voice_tts_route(body: VoiceTtsBody) -> Response:
+    res = await synthesize_tts_audio(body.text, voice=body.voice)
+    if res.get("ok") and res.get("audio_bytes"):
+        return Response(
+            content=res["audio_bytes"],
+            media_type=res.get("media_type", "audio/mpeg"),
+            headers={"X-Voice-Engine": str(res.get("engine", "kokoro"))},
+        )
+    return JSONResponse(res)
+
+
+@app.post("/api/voice/stt")
+async def voice_stt_route(request: Request) -> Dict[str, Any]:
+    raw_blob = await request.body()
+    fname = request.headers.get("x-audio-filename", "mic.webm")
+    if request.headers.get("content-type", "").startswith("application/json"):
+        try:
+            payload = json.loads(raw_blob.decode("utf-8"))
+            raw_blob = base64.b64decode(payload.get("audio_b64", ""))
+            fname = payload.get("filename") or fname
+        except Exception:
+            raw_blob = b""
+    return await transcribe_stt_audio(raw_blob, filename=fname)
 
 
 @app.post("/api/jarvis/chat")

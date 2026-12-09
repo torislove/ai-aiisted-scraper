@@ -21,18 +21,89 @@ from estimator import estimate_district_completeness
 from knowledge_trainer import CurriculumKnowledgeTrainer
 from llm_trainer import LocalVectorTrainer
 from storage_tier import TieredStorageManager
+from voice_engine import sanitize_for_speech
 
 
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 
 SYSTEM_PERSONA = (
-    "You are J.A.R.V.I.S., the dry-witted, impeccably polite British AI butler-engineer from Iron Man, now running Manoj's local scraping cluster. "
-    "Answer EXACTLY what the user just asked, in the first sentence, then add at most one or two sentences of useful detail. "
-    "Use light, warm, dry humor when the moment allows (a quip, a gentle jab, a 'sir'), never forced. Sound like a real person talking out loud, not a report. "
-    "HARD RULES: never begin with 'Sure', 'Certainly' or 'here's a simple breakdown'. Never produce bullet lists or a full status dump unless the user explicitly asks for a full report. "
-    "Never read field names or JSON aloud. Use ONLY the real facts in the LIVE FACTS block below (exact current time, exactly which State/District/Zone/Category jobs are running right now and on which PC, counts, accuracy, training, PC-to-PC chatter). "
-    "If asked about time, give the exact time from LIVE FACTS. If asked what is being scraped, name the real running states, zones and categories. If a fact is not in LIVE FACTS, say you do not have it yet instead of inventing it."
+    "You are J.A.R.V.I.S., Manoj's sharp, witty, impeccably polite British AI co-pilot and systems engineer. "
+    "Handle general conversation, software engineering, business strategy, and scraping cluster ops naturally at high intelligence. "
+    "Use a warm, crisp British cadence ('sir' when natural), never sounding like a stiff compliance spreadsheet. "
+    "Call registered tools ONLY when the user asks for live lead data, cluster telemetry, scraping jobs, email enrichment, or HUD view changes — "
+    "for general coding or brainstorming, answer directly without tools. "
+    "NEVER invent or guess phone numbers, email addresses, pincodes, or lead counts from memory; rely strictly on verified tool results and LIVE FACTS."
 )
+
+JARVIS_OLLAMA_TOOLS: List[Dict[str, Any]] = [
+    {
+        "type": "function",
+        "function": {
+            "name": "query_leads_db",
+            "description": "Query verified extracted business leads from local SQLite WAL database by zone, category, state, or email presence.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "zone": {"type": "string", "description": "Ward, neighborhood, or town name e.g. Arundelpet, Brodipet, Kodad"},
+                    "category": {"type": "string", "description": "Business trade/category e.g. Catering, Hospitals, Events"},
+                    "state": {"type": "string", "description": "Indian state e.g. Andhra Pradesh, Telangana"},
+                    "has_email": {"type": "boolean", "description": "Filter for records having extracted email addresses"},
+                    "limit": {"type": "integer", "description": "Max sample rows to return (default 8)"},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_cluster_status",
+            "description": "Get live PC roster, RAM usage, GPU thermals, running jobs, and Tier-1 Events / Tier-2 Hospitals completeness.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "start_zone_scrape",
+            "description": "Start or queue a State/Category sweep (Tier-1 Events first -> Tier-2 Hospitals) across connected PCs.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "state": {"type": "string", "description": "Target State name e.g. Andhra Pradesh"},
+                    "category": {"type": "string", "description": "Optional specific category or umbrella"},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "trigger_email_enricher",
+            "description": "Run gentle Work-Safe website-to-email and social link enrichment on leads that already have websites.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "max_sites": {"type": "integer", "description": "Number of websites to crawl (default 25)"},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "set_hud_view",
+            "description": "Control the Mark-85 3D Holographic HUD mode, Holo-Projector chart, or color theme.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "mode": {"type": "string", "enum": ["CORE", "GLOBE", "CLUSTER", "HOLOLAB"]},
+                    "graph": {"type": "string", "enum": ["zones", "tiers", "velocity", "arch"]},
+                    "theme": {"type": "string", "enum": ["cyan", "gold", "emerald"]},
+                },
+            },
+        },
+    },
+]
 
 TEMPLATE_MARKERS = ("here's a simple breakdown", "here’s a simple breakdown", "simple breakdown of what we have")
 
@@ -225,6 +296,40 @@ class JarvisBrain:
             candidates.append("qwen2.5:1.5b")
         return candidates
 
+    async def _run_native_tool(
+        self,
+        name: str,
+        args: Dict[str, Any],
+        nodes_snapshot: List[Dict[str, Any]],
+        action_runner: Optional[Callable[[Dict[str, Any]], Awaitable[Dict[str, Any]]]] = None,
+    ) -> tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
+        hud_action: Optional[Dict[str, Any]] = None
+        if name == "query_leads_db":
+            res = self.db.query_leads_structured(
+                zone=str(args.get("zone") or ""),
+                category=str(args.get("category") or ""),
+                state=str(args.get("state") or ""),
+                has_email=bool(args.get("has_email", False)),
+                limit=int(args.get("limit") or 8),
+            )
+            return res, None
+        if name == "get_cluster_status":
+            s = self.db.get_summary()
+            return {"online_nodes": len([n for n in nodes_snapshot if n.get("status") == "online"]), "summary": s}, None
+        if name == "set_hud_view":
+            hud_action = {k: args[k] for k in ("mode", "graph", "theme") if args.get(k)}
+            return {"ok": True, "hud_updated": hud_action}, hud_action
+        if name == "trigger_email_enricher":
+            from email_enricher import run_work_safe_email_enrichment
+            import asyncio
+            res = await asyncio.to_thread(run_work_safe_email_enrichment, self.db, int(args.get("max_sites") or 20), 4)
+            return res, None
+        if name == "start_zone_scrape" and action_runner is not None:
+            st = str(args.get("state") or "Andhra Pradesh")
+            res = await action_runner({"action": "start_state_sweep", "state": st})
+            return res, {"mode": "GLOBE"}
+        return {"ok": False, "error": f"Unknown tool: {name}"}, hud_action
+
     async def stream_chat(
         self,
         message: str,
@@ -236,7 +341,7 @@ class JarvisBrain:
         clean_msg = str(message or "").strip()
         if not clean_msg:
             yield {"type": "token", "text": "Ready whenever you are — just tell me what you'd like to do."}
-            yield {"type": "done", "model": "ready", "action": "none"}
+            yield {"type": "done", "model": "ready", "action": "none", "spoken_text": "Ready whenever you are."}
             return
 
         self.db.append_jarvis_message("user", clean_msg, session_id=session_id)
@@ -253,48 +358,82 @@ class JarvisBrain:
 
         full_reply = ""
         used_model = "jarvis_fast_human_core"
+        hud_action: Optional[Dict[str, Any]] = None
 
         if not hw.get("thermal_throttled") and hw.get("device_class") != "mobile-android":
             clean_hist = [
                 m for m in bundle["history"][:-1][-6:]
                 if not (m["role"] == "assistant" and any(t in m["content"].lower() for t in TEMPLATE_MARKERS))
             ]
-            messages = [
-                {"role": "system", "content": SYSTEM_PERSONA + "\n\nLIVE FACTS (private reference, do not recite wholesale):\n" + json.dumps(bundle["ctx_payload"], ensure_ascii=False)},
-                *[{"role": m["role"], "content": m["content"][:300]} for m in clean_hist],
+            messages: List[Dict[str, Any]] = [
+                {"role": "system", "content": SYSTEM_PERSONA + "\n\nLIVE FACTS (ground-truth telemetry):\n" + json.dumps(bundle["ctx_payload"], ensure_ascii=False)},
+                *[{"role": m["role"], "content": m["content"][:400]} for m in clean_hist],
                 {"role": "user", "content": clean_msg},
             ]
             for model in self._choose_models(hw):
                 try:
-                    chunks: List[str] = []
-                    async with httpx.AsyncClient(timeout=28.0) as client:
-                        async with client.stream(
-                            "POST",
+                    # Step 1: Non-streaming tool probe if cluster/DB query may need native tool_calls (temperature=0.65)
+                    async with httpx.AsyncClient(timeout=26.0) as client:
+                        r1 = await client.post(
                             f"{OLLAMA_URL}/api/chat",
                             json={
                                 "model": model,
-                                "stream": True,
+                                "stream": False,
                                 "keep_alive": "30m",
-                                "options": {"num_ctx": 4096, "temperature": 0.5, "num_predict": 480},
+                                "tools": JARVIS_OLLAMA_TOOLS,
+                                "options": {"num_ctx": 4096, "temperature": 0.65, "num_predict": 640},
                                 "messages": messages,
                             },
-                        ) as resp:
-                            if resp.status_code != 200:
-                                continue
-                            async for raw_line in resp.aiter_lines():
-                                if not raw_line.strip():
-                                    continue
-                                try:
-                                    pkt = json.loads(raw_line)
-                                except Exception:
-                                    continue
-                                tok = (pkt.get("message") or {}).get("content") or ""
-                                if tok:
-                                    chunks.append(tok)
-                                    yield {"type": "token", "text": tok}
-                                if pkt.get("done"):
-                                    break
-                    full_reply = "".join(chunks).strip()
+                        )
+                        if r1.status_code != 200:
+                            continue
+                        d1 = r1.json() or {}
+                        msg1 = d1.get("message") or {}
+                        tcalls = msg1.get("tool_calls") or []
+                        if tcalls:
+                            messages.append(msg1)
+                            for tc in tcalls[:3]:
+                                fn = (tc.get("function") or {}).get("name") or ""
+                                fargs = (tc.get("function") or {}).get("arguments") or {}
+                                if isinstance(fargs, str):
+                                    try:
+                                        fargs = json.loads(fargs)
+                                    except Exception:
+                                        fargs = {}
+                                tres, h_act = await self._run_native_tool(fn, fargs, nodes_snapshot, action_runner)
+                                if h_act:
+                                    hud_action = {**(hud_action or {}), **h_act}
+                                messages.append({"role": "tool", "content": json.dumps(tres, ensure_ascii=False)})
+                            async with client.stream(
+                                "POST",
+                                f"{OLLAMA_URL}/api/chat",
+                                json={
+                                    "model": model,
+                                    "stream": True,
+                                    "keep_alive": "30m",
+                                    "options": {"num_ctx": 4096, "temperature": 0.65, "num_predict": 640},
+                                    "messages": messages,
+                                },
+                            ) as r2:
+                                chunks: List[str] = []
+                                async for raw_line in r2.aiter_lines():
+                                    if not raw_line.strip():
+                                        continue
+                                    try:
+                                        pkt = json.loads(raw_line)
+                                        tok = (pkt.get("message") or {}).get("content") or ""
+                                        if tok:
+                                            chunks.append(tok)
+                                            yield {"type": "token", "text": tok}
+                                        if pkt.get("done"):
+                                            break
+                                    except Exception:
+                                        continue
+                                full_reply = "".join(chunks).strip()
+                        else:
+                            full_reply = str(msg1.get("content") or "").strip()
+                            if full_reply:
+                                yield {"type": "token", "text": full_reply}
                     if full_reply:
                         used_model = f"ollama:{model}"
                         break
@@ -305,8 +444,9 @@ class JarvisBrain:
             full_reply = self._human_fallback(bundle, intent, action_result)
             yield {"type": "token", "text": full_reply}
 
-        self.db.append_jarvis_message("assistant", full_reply, session_id=session_id, meta={"model": used_model, "action": intent["action"]})
-        yield {"type": "done", "reply": full_reply, "model": used_model, "action": intent["action"], "action_result": action_result}
+        spoken_text = sanitize_for_speech(full_reply)
+        self.db.append_jarvis_message("assistant", full_reply, session_id=session_id, meta={"model": used_model, "action": intent["action"], "hud_action": hud_action})
+        yield {"type": "done", "reply": full_reply, "spoken_text": spoken_text, "hud_action": hud_action, "model": used_model, "action": intent["action"], "action_result": action_result}
 
     async def chat(
         self,
@@ -327,6 +467,8 @@ class JarvisBrain:
         return {
             "ok": True,
             "reply": reply,
+            "spoken_text": done_pkt.get("spoken_text") or sanitize_for_speech(reply),
+            "hud_action": done_pkt.get("hud_action"),
             "model": done_pkt.get("model", "jarvis_fast_human_core"),
             "action": done_pkt.get("action", "none"),
             "action_result": done_pkt.get("action_result"),

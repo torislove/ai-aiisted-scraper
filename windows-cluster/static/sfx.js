@@ -9,8 +9,45 @@
       this.ctx = null;
       this.analyser = null;
       this.freqData = null;
+      this.ttsAnalyser = null;
+      this.ttsFreqData = null;
+      this.ttsSource = null;
       this.micStream = null;
       this.enabled = true;
+    }
+
+    stopPlayback() {
+      if (this.ttsSource) {
+        try { this.ttsSource.stop(); } catch (_) {}
+        this.ttsSource = null;
+      }
+    }
+
+    async playAudioBytes(arrayBuf, onEnd) {
+      try {
+        const ctx = this._ensureCtx();
+        if (!ctx) return false;
+        this.stopPlayback();
+        const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
+        const src = ctx.createBufferSource();
+        src.buffer = decoded;
+        if (!this.ttsAnalyser) {
+          this.ttsAnalyser = ctx.createAnalyser();
+          this.ttsAnalyser.fftSize = 64;
+          this.ttsFreqData = new Uint8Array(this.ttsAnalyser.frequencyBinCount);
+        }
+        src.connect(this.ttsAnalyser);
+        this.ttsAnalyser.connect(ctx.destination);
+        this.ttsSource = src;
+        src.onended = () => {
+          this.ttsSource = null;
+          if (typeof onEnd === 'function') onEnd();
+        };
+        src.start(0);
+        return true;
+      } catch (_) {
+        return false;
+      }
     }
 
     _ensureCtx() {
@@ -75,6 +112,12 @@
 
     getReactiveLevel(t) {
       const j = window.jarvisUI;
+      if (this.ttsSource && this.ttsAnalyser && this.ttsFreqData) {
+        this.ttsAnalyser.getByteFrequencyData(this.ttsFreqData);
+        let sum = 0;
+        for (let i = 0; i < this.ttsFreqData.length; i++) sum += this.ttsFreqData[i];
+        return Math.min(1, (sum / this.ttsFreqData.length) / 170);
+      }
       if (this.analyser && j && j.listening && this.freqData) {
         this.analyser.getByteFrequencyData(this.freqData);
         let sum = 0;
@@ -101,17 +144,23 @@
         const barW = Math.max(2, W / bars - 2);
         const j = window.jarvisUI;
         const listening = Boolean(j && j.listening);
+        const realTts = Boolean(this.ttsSource && this.ttsAnalyser && this.ttsFreqData);
         const speaking = Boolean(j && j.isSpeaking);
         const pri = getComputedStyle(document.documentElement).getPropertyValue('--cyan').trim() || '#22d3ee';
 
         if (this.analyser && listening && this.freqData) {
           this.analyser.getByteFrequencyData(this.freqData);
         }
+        if (realTts) {
+          this.ttsAnalyser.getByteFrequencyData(this.ttsFreqData);
+        }
 
         for (let i = 0; i < bars; i++) {
           let amp = 0.1 + Math.abs(Math.sin(phase + i * 0.28)) * 0.15;
           if (listening && this.freqData) {
             amp = Math.max(0.12, this.freqData[i % this.freqData.length] / 235);
+          } else if (realTts) {
+            amp = Math.max(0.14, this.ttsFreqData[i % this.ttsFreqData.length] / 210);
           } else if (speaking) {
             amp = 0.22 + Math.abs(Math.sin(phase * 2.2 + i * 0.42)) * 0.72;
           }

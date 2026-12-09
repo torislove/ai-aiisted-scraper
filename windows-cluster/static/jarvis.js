@@ -21,8 +21,19 @@
       this.selectedVoice = null;
       this.speakQueue = [];
       this.isSpeaking = false;
+      this.voiceStatus = { kokoro_online: false, faster_whisper_installed: false };
+      this.mediaRecorder = null;
+      this.mediaChunks = [];
       this._initSpeechRecognition();
       this._initVoices();
+      this._probeVoiceBackend();
+    }
+
+    async _probeVoiceBackend() {
+      try {
+        const d = await (await fetch('/api/voice/status')).json();
+        if (d.ok) this.voiceStatus = d;
+      } catch (_) {}
     }
 
     _el(id) {
@@ -172,10 +183,51 @@
       this.recognition = rec;
     }
 
-    toggleMic() {
+    async toggleMic() {
       this.unlockAudio(false);
       window.SoundEngine?.enableMicAnalyser();
       window.SoundEngine?.playMicOn();
+
+      // Upgrade 1: Use local faster-whisper via MediaRecorder when backend Whisper is ready
+      if (this.voiceStatus?.faster_whisper_installed && navigator.mediaDevices?.getUserMedia) {
+        if (this.listening && this.mediaRecorder && this.mediaRecorder.state === 'recording') {
+          this.mediaRecorder.stop();
+          return;
+        }
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          this.mediaChunks = [];
+          const rec = new MediaRecorder(stream);
+          this.mediaRecorder = rec;
+          this.listening = true;
+          this.setReactorState('listening');
+          this._el('jarvisMicBtn')?.classList.add('active-mic');
+          rec.ondataavailable = (ev) => { if (ev.data?.size) this.mediaChunks.push(ev.data); };
+          rec.onstop = async () => {
+            this.listening = false;
+            this._el('jarvisMicBtn')?.classList.remove('active-mic');
+            this.setReactorState('thinking');
+            stream.getTracks().forEach((t) => t.stop());
+            const blob = new Blob(this.mediaChunks, { type: 'audio/webm' });
+            try {
+              const stt = await (await fetch('/api/voice/stt', {
+                method: 'POST',
+                headers: { 'Content-Type': blob.type || 'audio/webm', 'X-Audio-Filename': 'mic.webm' },
+                body: blob,
+              })).json();
+              if (stt.ok && stt.text) {
+                this.send(stt.text);
+                return;
+              }
+            } catch (_) {}
+            this.setReactorState('idle');
+          };
+          rec.start();
+          setTimeout(() => { if (rec.state === 'recording') rec.stop(); }, 6500);
+          return;
+        } catch (_) {}
+      }
+
       if (!this.recognition) {
         this.appendBubble('assistant', 'Microphone speech recognition is not supported in this browser; please type below.');
         return;
@@ -257,50 +309,70 @@
       }
     }
 
+    _sanitizeClientSpeech(text) {
+      let s = String(text || '').replace(/```[\s\S]*?```/g, ' ').replace(/https?:\/\/\S+/g, ' ').replace(/\[[A-Z_]+(?::[^\]]*)?\]/g, ' ');
+      return s.replace(/[`*#_{}[\]]/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+
     queueSpeech(text, interrupt = false) {
-      if (!this.voiceEnabled || !window.speechSynthesis || !text) return;
-      const clean = String(text).replace(/[`*#_{}[\]]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!this.voiceEnabled || !text) return;
+      const clean = this._sanitizeClientSpeech(text);
       if (!clean) return;
       if (interrupt) {
         this.speakQueue = [];
-        try { window.speechSynthesis.cancel(); } catch (_) {}
+        window.SoundEngine?.stopPlayback();
+        try { window.speechSynthesis?.cancel(); } catch (_) {}
         this.isSpeaking = false;
       }
-      this.speakQueue.push(clean.slice(0, 420));
+      this.speakQueue.push(clean.slice(0, 460));
       this._drainSpeakQueue();
     }
 
-    _drainSpeakQueue() {
-      if (this.isSpeaking || this.speakQueue.length === 0 || !window.speechSynthesis) return;
+    async _drainSpeakQueue() {
+      if (this.isSpeaking || this.speakQueue.length === 0) return;
       const chunk = this.speakQueue.shift();
       this.isSpeaking = true;
       this.setReactorState('speaking');
+
+      const finishChunk = () => {
+        this.isSpeaking = false;
+        if (this.speakQueue.length > 0) {
+          this._drainSpeakQueue();
+        } else {
+          this.setReactorState('idle');
+          if ((this.liveTalkMode || this.wakeWordMode) && this.recognition && !this.listening) {
+            setTimeout(() => { try { this.recognition.start(); } catch (_) {} }, 260);
+          }
+        }
+      };
+
+      // Try local Kokoro-82M CPU ONNX first via /api/voice/tts for realistic British voice + real AnalyserNode waves
+      try {
+        const res = await fetch('/api/voice/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: chunk, voice: 'bm_george' }),
+        });
+        const ctype = res.headers.get('content-type') || '';
+        if (res.ok && ctype.includes('audio')) {
+          const buf = await res.arrayBuffer();
+          const played = await window.SoundEngine?.playAudioBytes(buf, finishChunk);
+          if (played) return;
+        }
+      } catch (_) {}
+
+      // Fallback cleanly to OS SpeechSynthesis using sanitized text (never reading code/Markdown)
+      if (!window.speechSynthesis) { finishChunk(); return; }
       try {
         const utter = new SpeechSynthesisUtterance(chunk);
         if (this.selectedVoice) utter.voice = this.selectedVoice;
         utter.rate = 1.06;
-        utter.pitch = 0.96;
-        utter.onend = () => {
-          this.isSpeaking = false;
-          if (this.speakQueue.length > 0) {
-            this._drainSpeakQueue();
-          } else {
-            this.setReactorState('idle');
-            if (this.liveTalkMode && this.recognition && !this.listening) {
-              setTimeout(() => {
-                try { this.recognition.start(); } catch (_) {}
-              }, 260);
-            }
-          }
-        };
-        utter.onerror = () => {
-          this.isSpeaking = false;
-          this.setReactorState('idle');
-        };
+        utter.pitch = 0.94;
+        utter.onend = finishChunk;
+        utter.onerror = finishChunk;
         window.speechSynthesis.speak(utter);
       } catch (_) {
-        this.isSpeaking = false;
-        this.setReactorState('idle');
+        finishChunk();
       }
     }
 
@@ -418,6 +490,11 @@
                   spokenCursor += match[0].length;
                 }
               } else if (pkt.type === 'done') {
+                if (pkt.hud_action) {
+                  if (pkt.hud_action.mode) window.HoloStage?.setMode(pkt.hud_action.mode);
+                  if (pkt.hud_action.graph) window.HoloStage?.setGraph(pkt.hud_action.graph);
+                  if (pkt.hud_action.theme) window.HoloStage?.setTheme(pkt.hud_action.theme);
+                }
                 const leftover = fullText.slice(spokenCursor).trim();
                 if (leftover) {
                   this.queueSpeech(leftover, firstInterrupt);

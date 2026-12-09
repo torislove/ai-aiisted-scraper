@@ -16,12 +16,53 @@ import hashlib
 import json
 import random
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from db import ClusterDB
 from estimator import get_country_psychology_synonyms
 from google_categories import classify_category_tier
 from lead_cleaner import assess_lead_genuineness, clean_lead_record
+
+
+# Anti-Forgetting ("JSON Zombie") General Conversation, Native Tool-Calling & Coding Replay Examples (20% Mix)
+GENERAL_REPLAY_EXAMPLES: List[Dict[str, str]] = [
+    {
+        "task": "general_conversation",
+        "instruction": "Respond naturally as J.A.R.V.I.S., a dry-witted, razor-sharp British engineer and AI co-pilot.",
+        "input": "Give me a quick pep talk before we expand to all Indian states tonight.",
+        "output": "Every circuit is cool, every checkpoint is fsynced, and the cluster hasn't met a zone it couldn't map, sir. Keep your coffee warm and leave the heavy lifting to the nodes.",
+    },
+    {
+        "task": "general_coding",
+        "instruction": "Write clean, production-grade Python code.",
+        "input": "Write a Python decorator to retry an async HTTP request on status 429 with exponential backoff.",
+        "output": "```python\nimport asyncio, functools\n\ndef retry_429(max_attempts=3, base_delay=1.5):\n    def deco(fn):\n        @functools.wraps(fn)\n        async def wrapper(*args, **kwargs):\n            for attempt in range(max_attempts):\n                resp = await fn(*args, **kwargs)\n                if getattr(resp, 'status_code', 200) != 429 or attempt == max_attempts - 1:\n                    return resp\n                await asyncio.sleep(base_delay * (2 ** attempt))\n            return resp\n        return wrapper\n    return deco\n```",
+    },
+    {
+        "task": "tool_calling_reasoning",
+        "instruction": "Decide whether a live cluster tool call is needed. If yes, emit tool_calls JSON; otherwise reply naturally.",
+        "input": "Check how many verified catering businesses in Arundelpet already have emails.",
+        "output": json.dumps({"tool_call": {"name": "query_leads_db", "arguments": {"zone": "Arundelpet", "category": "Catering", "has_email": True, "limit": 10}}}, ensure_ascii=False),
+    },
+    {
+        "task": "tool_calling_reasoning",
+        "instruction": "Decide whether a live cluster tool call is needed. If yes, emit tool_calls JSON; otherwise reply naturally.",
+        "input": "Switch the center hologram to the 4-node cluster grid and open the tier wave chart.",
+        "output": json.dumps({"tool_call": {"name": "set_hud_view", "arguments": {"mode": "CLUSTER", "graph": "tiers"}}}, ensure_ascii=False),
+    },
+    {
+        "task": "general_architecture",
+        "instruction": "Explain distributed database safety simply without reciting JSON blobs.",
+        "input": "Why does SQLite WAL synchronous=FULL protect us during sudden power cuts?",
+        "output": "Think of WAL as an indestructible black-box flight recorder: every 25 leads and your exact job cursor are written sequentially and flushed to disk before commit returns, so even pulling the plug mid-scrape leaves zero corrupted pages on reboot.",
+    },
+    {
+        "task": "general_coding",
+        "instruction": "Write clean JavaScript/WebAudio code.",
+        "input": "How do you drive a Three.js shader amplitude from a live Web Audio AnalyserNode?",
+        "output": "```js\nconst data = new Uint8Array(analyser.frequencyBinCount);\nfunction tick() {\n  analyser.getByteFrequencyData(data);\n  const avg = data.reduce((a, b) => a + b, 0) / (data.length * 255);\n  uniforms.uEnergy.value = 0.3 + avg * 1.4;\n  requestAnimationFrame(tick);\n}\n```",
+    },
+]
 
 
 def audit_training_dataset(
@@ -309,19 +350,32 @@ def build_gold_training_corpus(
             all_examples.append(ex)
 
     kept_leads: List[Dict[str, Any]] = []
+    entity_groups: Dict[str, List[Dict[str, str]]] = {}
+    curriculum_examples: List[Dict[str, str]] = []
+    replay_examples: List[Dict[str, str]] = list(GENERAL_REPLAY_EXAMPLES)
+
+    def _dedup_push(target_list: List[Dict[str, str]], ex: Dict[str, str]) -> None:
+        sig = hashlib.sha1(f"{ex['instruction']}||{ex['input']}".encode("utf-8", errors="ignore")).hexdigest()
+        if sig not in seen_hashes:
+            seen_hashes.add(sig)
+            target_list.append(ex)
+
     for cat_key, items in by_cat.items():
         for lead in items:
             kept_leads.append(lead)
+            ekey = lead.get("placeId") or lead.get("phone_normalized") or f"{lead['name'].lower()}::{lead['zone'].lower()}"
+            grp = entity_groups.setdefault(str(ekey), [])
             for ex in _row_to_tasks(lead, is_genuine=True):
-                add_example(ex)
+                _dedup_push(grp, ex)
 
-    # Contrastive negative examples (capped <= 25% of genuine leads) so AI learns real vs stub/border rejection
     neg_cap = min(len(quarantine_samples), max(20, len(kept_leads) // 4))
     for q_item in quarantine_samples[:neg_cap]:
+        ekey = f"neg::{q_item['name'].lower()}::{q_item['zone'].lower()}"
+        grp = entity_groups.setdefault(ekey, [])
         for ex in _row_to_tasks(q_item, is_genuine=False, reject_reasons=q_item.get("genuineness_reasons")):
-            add_example(ex)
+            _dedup_push(grp, ex)
 
-    # Inject Tier-Tagged Taxonomies & Buyer Psychology Synonyms
+    # Inject Tier-Tagged Taxonomies & Buyer Psychology Synonyms (40% Code + Curriculum Bucket)
     tree = db.get_structured_taxonomy_tree()
     for u in tree.get("umbrellas") or []:
         u_name = u["umbrella"]
@@ -333,16 +387,16 @@ def build_gold_training_corpus(
                 in_syns = get_country_psychology_synonyms("IN", sc)
                 merged_syns = list(dict.fromkeys([*syns, *in_syns]))[:10]
                 tier = classify_category_tier(sc, u_name)
-                add_example(
+                _dedup_push(
+                    curriculum_examples,
                     {
                         "task": "taxonomy_expansion",
                         "instruction": "Map this sub-category into its Priority Tier, Canonical Umbrella, and local Indian search synonyms.",
                         "input": f"Sub-Category: {sc}",
                         "output": f"Tier {tier} | Umbrella: {u_name} > Sub-Umbrella: {su_name} | Search Synonyms: {', '.join(merged_syns)}",
-                    }
+                    },
                 )
 
-    # Inject Codebase & Tiered Multi-PC Orchestrator curriculum
     curr_path = train_dir / "curriculum_knowledge.jsonl"
     if curr_path.exists():
         for ln in curr_path.read_text(encoding="utf-8").splitlines():
@@ -351,25 +405,51 @@ def build_gold_training_corpus(
             try:
                 row = json.loads(ln)
                 if row.get("instruction") and row.get("output"):
-                    add_example(
+                    _dedup_push(
+                        curriculum_examples,
                         {
                             "task": "orchestrator_knowledge",
                             "instruction": str(row["instruction"]),
                             "input": str(row.get("input") or ""),
                             "output": str(row["output"]),
-                        }
+                        },
                     )
             except Exception:
                 pass
 
+    # Group-level 85 / 10 / 5 Split FIRST so NO phone / place_id leaks from train into test!
     rng = random.Random(42)
-    rng.shuffle(all_examples)
-    n = len(all_examples)
-    n_train = max(1, int(n * 0.85))
-    n_val = max(0, int(n * 0.10))
-    train_set = all_examples[:n_train]
-    val_set = all_examples[n_train : n_train + n_val]
-    test_set = all_examples[n_train + n_val :]
+    group_keys = list(entity_groups.keys())
+    rng.shuffle(group_keys)
+    gk_n = len(group_keys)
+    gk_tr = max(1, int(gk_n * 0.85))
+    gk_va = max(0, int(gk_n * 0.10))
+
+    train_lead_ex = [ex for k in group_keys[:gk_tr] for ex in entity_groups[k]]
+    val_lead_ex = [ex for k in group_keys[gk_tr : gk_tr + gk_va] for ex in entity_groups[k]]
+    test_lead_ex = [ex for k in group_keys[gk_tr + gk_va :] for ex in entity_groups[k]]
+
+    rng.shuffle(curriculum_examples)
+    c_n = len(curriculum_examples)
+    c_tr = max(1, int(c_n * 0.85)) if c_n else 0
+    c_va = int(c_n * 0.10) if c_n else 0
+
+    # Balance 40% Leads / 40% Code+Curriculum / 20% General Conversation & Coding Replay
+    target_replay = max(len(replay_examples), min(400, (len(train_lead_ex) + c_tr) // 4))
+    balanced_replay = [
+        {**replay_examples[i % len(replay_examples)]}
+        for i in range(target_replay)
+    ] if replay_examples else []
+    r_tr = max(1, int(len(balanced_replay) * 0.85))
+    r_va = int(len(balanced_replay) * 0.10)
+
+    train_set = train_lead_ex + curriculum_examples[:c_tr] + balanced_replay[:r_tr]
+    val_set = val_lead_ex + curriculum_examples[c_tr : c_tr + c_va] + balanced_replay[r_tr : r_tr + r_va]
+    test_set = test_lead_ex + curriculum_examples[c_tr + c_va :] + balanced_replay[r_tr + r_va :]
+    rng.shuffle(train_set)
+    rng.shuffle(val_set)
+    rng.shuffle(test_set)
+    n = len(train_set) + len(val_set) + len(test_set)
 
     gold_dir = cold_dir / "custom_model_training"
     gold_dir.mkdir(parents=True, exist_ok=True)
@@ -415,6 +495,8 @@ def build_gold_training_corpus(
         "negative_quarantine_examples": neg_cap,
         "rejected_low_quality": rejected,
         "categories_balanced": len(by_cat),
+        "mix_ratio": {"leads_40": len(train_lead_ex), "code_curriculum_40": c_tr, "general_replay_20": r_tr},
+        "zero_entity_leakage_split": True,
         "total_training_examples": n,
         "splits": {"train": len(train_set), "val": len(val_set), "test": len(test_set)},
     }

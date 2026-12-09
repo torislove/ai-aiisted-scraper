@@ -262,6 +262,15 @@ class ClusterDB:
                     created_at REAL NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS india_pincodes (
+                    pincode TEXT PRIMARY KEY,
+                    state TEXT NOT NULL,
+                    district TEXT NOT NULL DEFAULT '',
+                    taluk TEXT NOT NULL DEFAULT '',
+                    lat REAL NOT NULL DEFAULT 0.0,
+                    lng REAL NOT NULL DEFAULT 0.0
+                );
+
                 CREATE TABLE IF NOT EXISTS state_campaigns (
                     id TEXT PRIMARY KEY,
                     country TEXT NOT NULL,
@@ -286,7 +295,59 @@ class ClusterDB:
                     self._conn.execute(col_sql)
                 except sqlite3.OperationalError:
                     pass
+            self._conn.execute("INSERT OR IGNORE INTO india_pincodes (pincode, state, district, taluk, lat, lng) VALUES ('508206', 'Telangana', 'Suryapet', 'Kodad', 16.997, 79.967)")
+            self._conn.execute("INSERT OR IGNORE INTO india_pincodes (pincode, state, district, taluk, lat, lng) VALUES ('522002', 'Andhra Pradesh', 'Guntur', 'Brodipet', 16.307, 80.435)")
+            self._conn.execute("INSERT OR IGNORE INTO india_pincodes (pincode, state, district, taluk, lat, lng) VALUES ('522007', 'Andhra Pradesh', 'Guntur', 'Lakshmipuram', 16.315, 80.428)")
+            self._conn.execute("INSERT OR IGNORE INTO india_pincodes (pincode, state, district, taluk, lat, lng) VALUES ('520010', 'Andhra Pradesh', 'NTR Vijayawada', 'Benz Circle', 16.498, 80.654)")
+            self._conn.execute("INSERT OR IGNORE INTO india_pincodes (pincode, state, district, taluk, lat, lng) VALUES ('500081', 'Telangana', 'Hyderabad', 'Madhapur', 17.448, 78.391)")
             self._conn.commit()
+
+    def bulk_upsert_pincodes(self, rows: List[Tuple[str, str, str, str, float, float]]) -> int:
+        if not rows:
+            return 0
+        with self._lock:
+            self._conn.executemany(
+                "INSERT OR REPLACE INTO india_pincodes (pincode, state, district, taluk, lat, lng) VALUES (?, ?, ?, ?, ?, ?)",
+                rows,
+            )
+            self._conn.commit()
+        return len(rows)
+
+    def get_pincode_lookup_dict(self) -> Dict[str, Tuple[str, str, str]]:
+        with self._lock:
+            rows = self._conn.execute("SELECT pincode, state, district, taluk FROM india_pincodes").fetchall()
+            return {r["pincode"]: (r["state"], r["district"], r["taluk"]) for r in rows}
+
+    def query_leads_structured(
+        self,
+        zone: str = "",
+        category: str = "",
+        state: str = "",
+        has_email: bool = False,
+        limit: int = 10,
+    ) -> Dict[str, Any]:
+        """Exact ground-truth SQLite query used by J.A.R.V.I.S. native tool calling (never guesses digits)."""
+        clauses = ["name != ''"]
+        params: List[Any] = []
+        if zone:
+            clauses.append("(LOWER(zone) LIKE LOWER(?) OR LOWER(address) LIKE LOWER(?))")
+            params.extend([f"%{zone}%", f"%{zone}%"])
+        if category:
+            clauses.append("(LOWER(category) LIKE LOWER(?) OR LOWER(name) LIKE LOWER(?))")
+            params.extend([f"%{category}%", f"%{category}%"])
+        if state:
+            clauses.append("LOWER(state) LIKE LOWER(?)")
+            params.append(f"%{state}%")
+        if has_email:
+            clauses.append("email != ''")
+        where_sql = "WHERE " + " AND ".join(clauses)
+        with self._lock:
+            cnt = self._conn.execute(f"SELECT COUNT(*) AS c FROM leads {where_sql}", tuple(params)).fetchone()["c"]
+            rows = self._conn.execute(
+                f"SELECT name, category, zone, state, phone, email, website, quality_score FROM leads {where_sql} ORDER BY quality_score DESC, updated_at DESC LIMIT ?",
+                (*params, max(1, min(int(limit), 25))),
+            ).fetchall()
+        return {"total_matching": int(cnt), "sample": [dict(r) for r in rows]}
 
     def wal_checkpoint(self, mode: str = "PASSIVE") -> None:
         clean_mode = mode if mode in {"PASSIVE", "FULL", "RESTART", "TRUNCATE"} else "PASSIVE"
@@ -1315,6 +1376,7 @@ class ClusterDB:
     def reclean_and_verify_all_leads(self) -> Dict[str, Any]:
         """Fixes 0-1 vs 0-100 quality scores, repairs zones, and tags genuineness/geofence flags on all live leads."""
         total = genuine = quarantined = zone_fixed = 0
+        pin_map = self.get_pincode_lookup_dict()
         with self._lock:
             rows = self._conn.execute(
                 "SELECT id, country, state, zone, category, name, phone, email, website, address, source_engine, raw_json FROM leads"
@@ -1344,6 +1406,7 @@ class ClusterDB:
                     default_state=r["state"] or "",
                     default_zone=r["zone"] or "",
                     default_category=r["category"] or "",
+                    pincode_lookup=pin_map,
                 )
                 if cleaned["zone"] != r["zone"]:
                     zone_fixed += 1

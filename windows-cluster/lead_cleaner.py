@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 
 JUNK_SITE_RE = re.compile(
@@ -124,17 +124,40 @@ def canonicalize_zone(raw_zone: str, address: str = "", district: str = "") -> s
     return (z or district or "")[:80]
 
 
+INDIA_PIN_DIV_3DIGIT: Dict[str, tuple[str, str]] = {
+    "110": ("Delhi", "New Delhi"),
+    "400": ("Maharashtra", "Mumbai"), "411": ("Maharashtra", "Pune"), "440": ("Maharashtra", "Nagpur"),
+    "500": ("Telangana", "Hyderabad"), "501": ("Telangana", "Rangareddy"), "502": ("Telangana", "Sangareddy"),
+    "503": ("Telangana", "Nizamabad"), "504": ("Telangana", "Adilabad"), "505": ("Telangana", "Karimnagar"),
+    "506": ("Telangana", "Warangal"), "507": ("Telangana", "Khammam"), "508": ("Telangana", "Suryapet"),
+    "509": ("Telangana", "Mahabubnagar"),
+    "515": ("Andhra Pradesh", "Anantapur"), "516": ("Andhra Pradesh", "Kadapa"),
+    "517": ("Andhra Pradesh", "Tirupati"), "518": ("Andhra Pradesh", "Kurnool"),
+    "520": ("Andhra Pradesh", "NTR Vijayawada"), "521": ("Andhra Pradesh", "Krishna"),
+    "522": ("Andhra Pradesh", "Guntur"), "523": ("Andhra Pradesh", "Prakasam"),
+    "524": ("Andhra Pradesh", "Nellore"), "530": ("Andhra Pradesh", "Visakhapatnam"),
+    "531": ("Andhra Pradesh", "Anakapalli"), "532": ("Andhra Pradesh", "Srikakulam"),
+    "533": ("Andhra Pradesh", "Kakinada"), "534": ("Andhra Pradesh", "Eluru"),
+    "535": ("Andhra Pradesh", "Vizianagaram"),
+    "560": ("Karnataka", "Bengaluru"), "570": ("Karnataka", "Mysuru"), "575": ("Karnataka", "Mangaluru"),
+    "600": ("Tamil Nadu", "Chennai"), "641": ("Tamil Nadu", "Coimbatore"), "625": ("Tamil Nadu", "Madurai"),
+}
+
+
 def resolve_true_zone_and_state(
     address: str,
     raw_zone: str,
     claimed_state: str,
     pincode: str = "",
     district: str = "",
+    pincode_lookup: Optional[Dict[str, tuple[str, str, str]]] = None,
 ) -> Dict[str, Any]:
     """
-    Instead of discarding Out-of-Bounds commercial leads (e.g. a Telangana border business
-    found during an Andhra Pradesh sweep), automatically assigns them to their TRUE State & Zone
-    using India Post PIN prefixes + address tokens.
+    3-Tier Offline PIN & Geo-Hub Auto-Assignment:
+      1) Exact 6-digit India Post PIN table lookup (`india_pincodes` SQLite cache)
+      2) 3-digit Postal Head Office Division Map (`508` -> Telangana/Suryapet, `522` -> AP/Guntur)
+      3) 2-digit State Prefix + explicit address State/Town tokens
+    Routes genuine out-of-bounds commercial leads cleanly into their TRUE State/District/Zone!
     """
     addr = str(address or "").strip()
     pin = str(pincode or "").strip()
@@ -144,16 +167,38 @@ def resolve_true_zone_and_state(
             pin = m_pin.group(1)
 
     resolved_state = str(claimed_state or "").strip()
+    resolved_district = str(district or "").strip()
+    pin_taluk = ""
     routed = False
 
-    # 1) Pin prefix resolves true Indian State deterministically
-    if pin and len(pin) == 6 and pin[:2] in INDIA_PIN_PREFIX_STATE:
+    # 1) Lookup #1: Exact 6-digit PIN lookup table
+    if pin and pincode_lookup and pin in pincode_lookup:
+        st, dist, tal = pincode_lookup[pin]
+        if st and (not resolved_state or st.lower() != resolved_state.lower()):
+            resolved_state = st
+            routed = True
+        if dist:
+            resolved_district = dist
+        if tal:
+            pin_taluk = tal
+
+    # 2) Lookup #2: 3-digit India Post division map
+    if not routed and pin and len(pin) == 6 and pin[:3] in INDIA_PIN_DIV_3DIGIT:
+        div_st, div_dist = INDIA_PIN_DIV_3DIGIT[pin[:3]]
+        if not resolved_state or div_st.lower() != resolved_state.lower():
+            resolved_state = div_st
+            routed = True
+        if not resolved_district:
+            resolved_district = div_dist
+
+    # 3) Fallback: 2-digit prefix resolves true Indian State deterministically
+    if not routed and pin and len(pin) == 6 and pin[:2] in INDIA_PIN_PREFIX_STATE:
         pin_state = INDIA_PIN_PREFIX_STATE[pin[:2]]
         if not resolved_state or pin_state.lower() != resolved_state.lower():
             resolved_state = pin_state
             routed = True
 
-    # 2) Explicit state name token inside address overrides mismatch
+    # 4) Explicit state name token inside address overrides mismatch
     addr_low = addr.lower()
     for st_key in STATE_GEO_BOUNDS:
         if f", {st_key}" in addr_low or re.search(rf"\b{re.escape(st_key)}\b", addr_low):
@@ -162,11 +207,10 @@ def resolve_true_zone_and_state(
                 routed = True
             break
 
-    # 3) If routed to another state or landmark-polluted zone, snap zone cleanly from address
-    resolved_zone = canonicalize_zone(raw_zone, addr, district=district)
-    if routed and addr:
+    # 5) Snap canonical zone from address or exact taluk when routed
+    resolved_zone = pin_taluk or canonicalize_zone(raw_zone, addr, district=resolved_district)
+    if routed and addr and not pin_taluk:
         parts = [p.strip() for p in addr.split(",") if p.strip()]
-        # Typically "... , Town/City, State 508206" -> Town/City sits right before State/PIN
         for i in range(len(parts) - 1, -1, -1):
             token = re.sub(r"\d{6}", "", parts[i]).strip()
             if token and resolved_state.lower() not in token.lower() and not re.search(r"^(india|andhra|telangana|karnataka|tamil|maharashtra|near|opp)", token, re.I) and len(token) <= 32:
@@ -175,6 +219,7 @@ def resolve_true_zone_and_state(
 
     return {
         "resolved_state": resolved_state,
+        "resolved_district": resolved_district,
         "resolved_zone": resolved_zone,
         "resolved_pincode": pin,
         "routed_to_true_zone": routed,
@@ -224,7 +269,11 @@ def compute_lead_quality(
     return round(min(100.0, score), 1)
 
 
-def assess_lead_genuineness(record: Dict[str, Any], target_state: str = "") -> Dict[str, Any]:
+def assess_lead_genuineness(
+    record: Dict[str, Any],
+    target_state: str = "",
+    pincode_lookup: Optional[Dict[str, tuple[str, str, str]]] = None,
+) -> Dict[str, Any]:
     """
     Validates true business genuineness (rejecting fake/empty social stubs, HTML junk, closed places)
     and auto-routes legitimate out-of-bounds commercial leads to their exact true State & Zone
@@ -275,7 +324,12 @@ def assess_lead_genuineness(record: Dict[str, Any], target_state: str = "") -> D
     if address and re.match(r"^[a-z\s]+,\s*[a-z\s]+district$", address.strip(), re.I) and not phone and not has_gps:
         reasons.append("hardcoded_stub_address")
 
-    route_info = resolve_true_zone_and_state(address, zone, state, pincode=pin, district=str(record.get("district") or rj.get("district") or ""))
+    route_info = resolve_true_zone_and_state(
+        address, zone, state,
+        pincode=pin,
+        district=str(record.get("district") or rj.get("district") or ""),
+        pincode_lookup=pincode_lookup,
+    )
     resolved_state = route_info["resolved_state"] or state
     resolved_zone = route_info["resolved_zone"] or zone
     pin = route_info["resolved_pincode"] or pin
@@ -318,6 +372,7 @@ def clean_lead_record(
     default_state: str = "",
     default_zone: str = "",
     default_category: str = "",
+    pincode_lookup: Optional[Dict[str, tuple[str, str, str]]] = None,
 ) -> Dict[str, Any]:
     cc = str(raw.get("country") or default_country or "IN").upper().strip()
     name = re.sub(r"\s+", " ", str(raw.get("name") or "")).strip(" -|,")
@@ -349,13 +404,15 @@ def clean_lead_record(
         "website": website,
         "address": address[:360],
     }
-    audit = assess_lead_genuineness(merged, target_state=state)
+    audit = assess_lead_genuineness(merged, target_state=state, pincode_lookup=pincode_lookup)
     # Apply OOB true-zone routing automatically when a genuine lead's address/PIN belongs to its exact zone/state
     if audit["routed_to_true_zone"] and audit["is_genuine"]:
         merged["origin_scan_state"] = state
         merged["origin_scan_zone"] = zone
         merged["state"] = audit["resolved_state"] or state
         merged["zone"] = audit["resolved_zone"] or zone
+        if route_dist := str(merged.get("district") or "").strip():
+            pass
     merged["quality_score"] = audit["genuineness_score"]
     merged["is_genuine"] = audit["is_genuine"]
     merged["genuineness_reasons"] = audit["reject_reasons"]
