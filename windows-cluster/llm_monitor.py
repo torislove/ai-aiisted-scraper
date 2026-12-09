@@ -84,13 +84,14 @@ class LocalMonitorLLM:
         if chosen_model and (matrix or nodes):
             compact_prompt = json.dumps(
                 {
-                    "task": "You are a cool local cluster monitor. Inspect nodes, thermal throttling, India-first job queue, and engine failures. Return strict JSON: {\"summary\":\"short 1-line diagnosis\",\"cooldowns\":[{\"node_id\":1,\"country\":\"IN\",\"engine\":\"name\",\"cooldown_sec\":120,\"reason\":\"why\"}]}",
+                    "task": "You are a concise cluster monitor. Report real health only. Return strict JSON: {\"summary\":\"short 1-line diagnosis\",\"cooldowns\":[]}. NEVER invent a temperature issue if thermal_status is COOL, and ONLY add a cooldown if failures >= 2.",
                     "nodes": [
                         {
                             "id": n.get("node_id"),
                             "class": (n.get("hardware") or {}).get("device_class"),
                             "gpu": (n.get("hardware") or {}).get("gpu_name"),
-                            "temp_c": (n.get("hardware") or {}).get("gpu_temp_c"),
+                            "thermal_status": "THROTTLED" if (n.get("hardware") or {}).get("thermal_throttled") else "COOL",
+                            "temp_c": (n.get("hardware") or {}).get("gpu_temp_c") or "normal",
                             "cpu_pct": (n.get("hardware") or {}).get("cpu_pct"),
                             "online": n.get("online"),
                         }
@@ -101,6 +102,7 @@ class LocalMonitorLLM:
                 },
                 ensure_ascii=False,
             )
+            fail_lookup = {(int(m["node_id"]), m["country"], m["engine"]): int(m.get("failures") or 0) for m in matrix}
             try:
                 async with httpx.AsyncClient(timeout=12.0) as client:
                     r = await client.post(
@@ -118,19 +120,23 @@ class LocalMonitorLLM:
                         raw_txt = r.json().get("message", {}).get("content", "{}")
                         parsed = json.loads(raw_txt)
                         if isinstance(parsed.get("summary"), str) and parsed["summary"].strip():
-                            final_summary = parsed["summary"].strip()[:280]
+                            s_txt = parsed["summary"].strip()[:280]
+                            if not ("temperature issue" in s_txt.lower() and not any((n.get("hardware") or {}).get("thermal_throttled") for n in nodes)):
+                                final_summary = s_txt
                         if isinstance(parsed.get("cooldowns"), list):
                             for cd in parsed["cooldowns"][:5]:
                                 if isinstance(cd, dict) and cd.get("engine") and cd.get("country"):
-                                    cooldowns.append(
-                                        {
-                                            "node_id": int(cd.get("node_id") or self.node_id),
-                                            "country": str(cd["country"]).upper(),
-                                            "engine": str(cd["engine"]),
-                                            "cooldown_sec": min(600, max(30, float(cd.get("cooldown_sec") or 120))),
-                                            "reason": str(cd.get("reason") or "LLM scheduler directive")[:160],
-                                        }
-                                    )
+                                    key = (int(cd.get("node_id") or self.node_id), str(cd["country"]).upper(), str(cd["engine"]))
+                                    if fail_lookup.get(key, 0) >= 2:
+                                        cooldowns.append(
+                                            {
+                                                "node_id": key[0],
+                                                "country": key[1],
+                                                "engine": key[2],
+                                                "cooldown_sec": min(600, max(30, float(cd.get("cooldown_sec") or 120))),
+                                                "reason": str(cd.get("reason") or "LLM scheduler directive")[:160],
+                                            }
+                                        )
                         mode = f"ollama:{chosen_model}"
             except Exception:
                 pass

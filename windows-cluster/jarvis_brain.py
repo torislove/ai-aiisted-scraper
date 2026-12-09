@@ -107,6 +107,16 @@ class JarvisBrain:
             },
             "training_stages_plain": [f"{s['title']}: {s['plain_summary']}" for s in training_stages],
             "geo_universe": {"total_hubs": geo_sum["total_hubs"], "places_covered": geo_sum["total_places_covered"]},
+            "job_routing_strategy": (
+                "1) India-First Priority: Cities/Districts -> 6,500+ Mandal Hubs covering 555,734 Indian villages -> US/GB/AU/AE -> Global 11. "
+                "2) Multi-Slot RAM Pool: Assigns 3-6 concurrent zones to 32GB desktops, 1-2 cool zones to gaming laptops, HTTP jobs to Android phones. "
+                "3) All 12 Engines Parallel + 4-Quadrant Micro-Grid Zoom when Maps hits 45+ leads + Country Buyer Psychology words + 25-lead SQLite WAL checkpoints + E: 2TB HDD Vault."
+            ),
+            "online_best_practices": [
+                "Auto-discovers missing commercial categories via taxonomy_explorer & public B2B web terms.",
+                "Rotates per-engine cooldowns automatically if rate_limited while keeping other 11 engines extracting.",
+                "Cleanly repairs +91/+1/+44/+61/+971 phones & removes aggregator links before indexing into SSD Vector DB."
+            ],
             "knowledge_facts": [k.get("text") for k in know_matches],
             "storage": {"hot_dir": storage_st.get("hot_dir"), "cold_archive_dir": storage_st.get("cold_archive_dir")},
             "district_estimates_top": dist_estimates,
@@ -123,10 +133,10 @@ class JarvisBrain:
                 {
                     "role": "system",
                     "content": (
-                        "You are J.A.R.V.I.S., speaking directly to the user in simple, plain everyday English. "
-                        "Explain what the AI has trained on (villages, mandals, states, taxonomies, and 12 engines) "
-                        "and how it schedules scraping jobs cleanly across all PCs, laptops, and phones. "
-                        "Use ONLY facts from Live Context JSON."
+                        "You are J.A.R.V.I.S., the intelligent voice & ops co-pilot of this scraping cluster. "
+                        "Always answer directly and confidently in clear, simple plain English using the concrete facts in Live Context JSON "
+                        "(training_stages_plain, geo_universe, job_routing_strategy, online_best_practices, cluster, storage, and lead_matches). "
+                        "Never claim data is missing when it is right there in Context!"
                     ),
                 },
                 *[{"role": m["role"], "content": m["content"][:500]} for m in history[:-1][-8:]],
