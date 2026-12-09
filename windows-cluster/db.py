@@ -7,6 +7,7 @@ Enforces PRAGMA journal_mode=WAL and PRAGMA synchronous=FULL on every connection
 from __future__ import annotations
 
 import csv
+import gzip
 import hashlib
 import io
 import json
@@ -62,7 +63,7 @@ class ClusterDB:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute("PRAGMA synchronous=FULL;")
-        conn.execute("PRAGMA busy_timeout=5000;")
+        conn.execute("PRAGMA busy_timeout=15000;")
         conn.execute("PRAGMA temp_store=MEMORY;")
         conn.execute("PRAGMA foreign_keys=ON;")
         return conn
@@ -95,6 +96,8 @@ class ClusterDB:
 
                 CREATE INDEX IF NOT EXISTS idx_jobs_status_prio
                     ON scrape_jobs(status, priority, updated_at);
+                CREATE INDEX IF NOT EXISTS idx_jobs_state_status_prio_zone
+                    ON scrape_jobs(state, status, priority, zone);
                 CREATE INDEX IF NOT EXISTS idx_jobs_assigned
                     ON scrape_jobs(assigned_node_id, status);
                 CREATE INDEX IF NOT EXISTS idx_jobs_taxonomy
@@ -290,16 +293,43 @@ class ClusterDB:
             for col_sql in (
                 "ALTER TABLE leads ADD COLUMN vector_indexed INTEGER NOT NULL DEFAULT 0",
                 "ALTER TABLE leads ADD COLUMN quality_score REAL NOT NULL DEFAULT 0.0",
+                "ALTER TABLE leads ADD COLUMN enrich_attempts INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE leads ADD COLUMN last_enriched_at REAL NOT NULL DEFAULT 0.0",
             ):
                 try:
                     self._conn.execute(col_sql)
                 except sqlite3.OperationalError:
                     pass
-            self._conn.execute("INSERT OR IGNORE INTO india_pincodes (pincode, state, district, taluk, lat, lng) VALUES ('508206', 'Telangana', 'Suryapet', 'Kodad', 16.997, 79.967)")
-            self._conn.execute("INSERT OR IGNORE INTO india_pincodes (pincode, state, district, taluk, lat, lng) VALUES ('522002', 'Andhra Pradesh', 'Guntur', 'Brodipet', 16.307, 80.435)")
-            self._conn.execute("INSERT OR IGNORE INTO india_pincodes (pincode, state, district, taluk, lat, lng) VALUES ('522007', 'Andhra Pradesh', 'Guntur', 'Lakshmipuram', 16.315, 80.428)")
-            self._conn.execute("INSERT OR IGNORE INTO india_pincodes (pincode, state, district, taluk, lat, lng) VALUES ('520010', 'Andhra Pradesh', 'NTR Vijayawada', 'Benz Circle', 16.498, 80.654)")
-            self._conn.execute("INSERT OR IGNORE INTO india_pincodes (pincode, state, district, taluk, lat, lng) VALUES ('500081', 'Telangana', 'Hyderabad', 'Madhapur', 17.448, 78.391)")
+            pin_cnt = int(self._conn.execute("SELECT COUNT(*) FROM india_pincodes").fetchone()[0] or 0)
+            if pin_cnt < 1000:
+                pin_gz = Path(__file__).resolve().parent / "data" / "india_pincodes_full.csv.gz"
+                if pin_gz.exists():
+                    rows_to_load: List[Tuple[str, str, str, str, float, float]] = []
+                    with gzip.open(pin_gz, "rt", encoding="utf-8", errors="ignore") as gz_f:
+                        reader = csv.DictReader(gz_f)
+                        for rec in reader:
+                            pc = str(rec.get("pincode") or "").strip()
+                            if len(pc) == 6 and pc.isdigit():
+                                rows_to_load.append(
+                                    (
+                                        pc,
+                                        str(rec.get("state") or "").strip(),
+                                        str(rec.get("district") or "").strip(),
+                                        str(rec.get("taluk") or "").strip(),
+                                        float(rec.get("lat") or 0.0),
+                                        float(rec.get("lng") or 0.0),
+                                    )
+                                )
+                    if rows_to_load:
+                        self._conn.executemany(
+                            "INSERT OR IGNORE INTO india_pincodes (pincode, state, district, taluk, lat, lng) VALUES (?, ?, ?, ?, ?, ?)",
+                            rows_to_load,
+                        )
+            self._conn.execute("INSERT OR REPLACE INTO india_pincodes (pincode, state, district, taluk, lat, lng) VALUES ('508206', 'Telangana', 'Suryapet', 'Kodad', 16.997, 79.967)")
+            self._conn.execute("INSERT OR REPLACE INTO india_pincodes (pincode, state, district, taluk, lat, lng) VALUES ('522002', 'Andhra Pradesh', 'Guntur', 'Brodipet', 16.307, 80.435)")
+            self._conn.execute("INSERT OR REPLACE INTO india_pincodes (pincode, state, district, taluk, lat, lng) VALUES ('522007', 'Andhra Pradesh', 'Guntur', 'Lakshmipuram', 16.315, 80.428)")
+            self._conn.execute("INSERT OR REPLACE INTO india_pincodes (pincode, state, district, taluk, lat, lng) VALUES ('520010', 'Andhra Pradesh', 'NTR Vijayawada', 'Benz Circle', 16.498, 80.654)")
+            self._conn.execute("INSERT OR REPLACE INTO india_pincodes (pincode, state, district, taluk, lat, lng) VALUES ('500081', 'Telangana', 'Hyderabad', 'Madhapur', 17.448, 78.391)")
             self._conn.commit()
 
     def bulk_upsert_pincodes(self, rows: List[Tuple[str, str, str, str, float, float]]) -> int:
@@ -685,7 +715,11 @@ class ClusterDB:
         """Called on worker when coordinator assigns a job over P2P."""
         ts = now_epoch()
         jid = str(job_payload["id"])
+        remote_ts = float(job_payload.get("updated_at") or ts)
         with self._lock:
+            floor_ts = float(self.get_meta("sync_floor_ts", "0") or 0.0)
+            if floor_ts > 0.0 and remote_ts < floor_ts:
+                return {**job_payload, "status": "ignored_stale"}
             existing = self.get_job(jid)
             if not existing:
                 self._conn.execute(
@@ -1180,7 +1214,8 @@ class ClusterDB:
             max_ts = since
             for row in jobs_list + leads_list:
                 max_ts = max(max_ts, float(row.get("updated_at") or 0.0))
-            return {"jobs": jobs_list, "leads": leads_list, "latest_ts": max_ts}
+            floor_ts = float(self.get_meta("sync_floor_ts", "0") or 0.0)
+            return {"jobs": jobs_list, "leads": leads_list, "latest_ts": max_ts, "sync_floor_ts": floor_ts}
 
     def get_max_updated_at(self) -> float:
         with self._lock:
@@ -1444,10 +1479,13 @@ class ClusterDB:
             del_leads = self._conn.execute("DELETE FROM leads").rowcount or 0
             self._conn.execute("DELETE FROM engine_health")
             self._conn.execute("DELETE FROM p2p_dialogue")
+            self._conn.execute("DELETE FROM cluster_meta WHERE key LIKE 'state_zone_cursor::%'")
             self._conn.execute(
                 "UPDATE state_campaigns SET status = 'pending', total_jobs = 0, completed_jobs = 0, leads_extracted = 0, completeness_pct = 0.0"
             )
             self.set_meta("sync_floor_ts", str(now_epoch() + 1.0))
+            self._story_cache_data = None
+            self._story_cache_ts = 0.0
             self._conn.commit()
             try:
                 self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
@@ -1996,6 +2034,175 @@ class ClusterDB:
                 d["completeness_pct"] = round((done * 100.0 / tot), 1) if tot > 0 else float(d.get("completeness_pct") or 0.0)
                 out.append(d)
             return out
+
+    def get_leads_needing_email_enrichment(self, limit: int = 12) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT id, name, website, email, facebook, instagram, zone, state, enrich_attempts, last_enriched_at
+                FROM leads
+                WHERE TRIM(COALESCE(website, '')) != ''
+                  AND TRIM(COALESCE(email, '')) = ''
+                  AND COALESCE(enrich_attempts, 0) < 2
+                ORDER BY quality_score DESC, updated_at DESC
+                LIMIT ?
+                """,
+                (max(1, min(50, int(limit or 12))),),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def mark_lead_enrich_result(
+        self,
+        lead_id: str,
+        email: str = "",
+        facebook: str = "",
+        instagram: str = "",
+    ) -> None:
+        ts = now_epoch()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT email, facebook, instagram, quality_score FROM leads WHERE id=?",
+                (str(lead_id),),
+            ).fetchone()
+            if not row:
+                return
+            final_email = str(row["email"] or "").strip() or str(email or "").strip()
+            final_fb = str(row["facebook"] or "").strip() or str(facebook or "").strip()
+            final_ig = str(row["instagram"] or "").strip() or str(instagram or "").strip()
+            q = float(row["quality_score"] or 0.0)
+            if final_email and not str(row["email"] or "").strip():
+                q = min(100.0, q + 10.0)
+            self._conn.execute(
+                """
+                UPDATE leads
+                SET email=?, facebook=?, instagram=?, quality_score=?,
+                    enrich_attempts = COALESCE(enrich_attempts, 0) + 1,
+                    last_enriched_at = ?,
+                    updated_at = ?
+                WHERE id=?
+                """,
+                (final_email, final_fb, final_ig, q, ts, ts, str(lead_id)),
+            )
+            self._conn.commit()
+
+    def get_natural_zone_story(self, ttl_sec: float = 15.0) -> Dict[str, Any]:
+        """Cached 15s natural-language cluster zone & tier progress digest (bounded top-5 completed + next-5 queued)."""
+        now_ts = time.time()
+        cached = getattr(self, "_story_cache_data", None)
+        cached_ts = float(getattr(self, "_story_cache_ts", 0.0) or 0.0)
+        if cached is not None and (now_ts - cached_ts) < max(1.0, float(ttl_sec)):
+            return cached
+
+        with self._lock:
+            totals_row = self._conn.execute(
+                """
+                SELECT
+                    COUNT(*) AS total_jobs,
+                    SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS completed_jobs,
+                    SUM(CASE WHEN status='running' THEN 1 ELSE 0 END) AS running_jobs,
+                    SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pending_jobs,
+                    SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed_jobs
+                FROM scrape_jobs
+                """
+            ).fetchone()
+            total_leads = int(self._conn.execute("SELECT COUNT(*) FROM leads").fetchone()[0] or 0)
+            running_rows = self._conn.execute(
+                """
+                SELECT state, district, zone, category, priority, assigned_node_id, leads_found
+                FROM scrape_jobs
+                WHERE status='running'
+                ORDER BY assigned_node_id ASC, priority ASC, updated_at DESC
+                LIMIT 12
+                """
+            ).fetchall()
+            completed_zones_rows = self._conn.execute(
+                """
+                SELECT state, district, zone,
+                       SUM(leads_found) AS leads_found,
+                       COUNT(*) AS jobs_done,
+                       MAX(updated_at) AS last_at
+                FROM scrape_jobs
+                WHERE status='completed'
+                GROUP BY state, district, zone
+                ORDER BY last_at DESC
+                LIMIT 5
+                """
+            ).fetchall()
+            queued_zones_rows = self._conn.execute(
+                """
+                SELECT state, district, zone,
+                       MIN(priority) AS min_prio,
+                       COUNT(*) AS jobs_pending
+                FROM scrape_jobs
+                WHERE status='pending'
+                GROUP BY state, district, zone
+                ORDER BY min_prio ASC, zone ASC
+                LIMIT 5
+                """
+            ).fetchall()
+            tier_rows = self._conn.execute(
+                """
+                SELECT
+                    CASE
+                        WHEN priority < 10000000 THEN 'Tier 1: Events & Weddings'
+                        WHEN priority < 20000000 THEN 'Tier 2: Hospitals & Healthcare'
+                        WHEN priority < 30000000 THEN 'Tier 3: High-Value B2B & Services'
+                        ELSE 'Tier 4: General Commercial'
+                    END AS tier_label,
+                    MIN(priority) AS min_prio,
+                    COUNT(*) AS total_jobs,
+                    SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS completed_jobs,
+                    SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pending_jobs,
+                    SUM(CASE WHEN status='running' THEN 1 ELSE 0 END) AS running_jobs
+                FROM scrape_jobs
+                GROUP BY tier_label
+                ORDER BY min_prio ASC
+                """
+            ).fetchall()
+
+        totals = {
+            "total_jobs": int(totals_row["total_jobs"] or 0),
+            "completed_jobs": int(totals_row["completed_jobs"] or 0),
+            "running_jobs": int(totals_row["running_jobs"] or 0),
+            "pending_jobs": int(totals_row["pending_jobs"] or 0),
+            "failed_jobs": int(totals_row["failed_jobs"] or 0),
+            "total_leads": total_leads,
+        }
+        active_workers = [dict(r) for r in running_rows]
+        top_completed = [dict(r) for r in completed_zones_rows]
+        next_queued = [dict(r) for r in queued_zones_rows]
+        tiers = [dict(r) for r in tier_rows]
+
+        active_parts = [f"PC #{r.get('assigned_node_id') or '?'} on {r.get('zone')} ({r.get('category')})" for r in active_workers[:4]]
+        done_parts = [f"{r.get('zone')} ({int(r.get('leads_found') or 0)} leads)" for r in top_completed[:5]]
+        next_parts = [str(r.get("zone") or "") for r in next_queued[:5] if r.get("zone")]
+
+        story_lines = [
+            f"Cluster currently holds {totals['total_leads']:,} verified leads across {totals['completed_jobs']:,} completed and {totals['pending_jobs']:,} queued jobs."
+        ]
+        if active_parts:
+            story_lines.append("Active workers: " + "; ".join(active_parts) + ".")
+        else:
+            story_lines.append("No active scraping worker is mid-job right now.")
+        if done_parts:
+            story_lines.append("Recently completed zones: " + ", ".join(done_parts) + ".")
+        if next_parts:
+            story_lines.append("Next queued zones: " + ", ".join(next_parts) + ".")
+
+        result = {
+            "ok": True,
+            "cached_at": now_ts,
+            "ttl_sec": ttl_sec,
+            "totals": totals,
+            "active_workers": active_workers,
+            "top_completed_zones": top_completed,
+            "next_queued_zones": next_queued,
+            "tiers": tiers,
+            "story_text": " ".join(story_lines),
+        }
+        self._story_cache_data = result
+        self._story_cache_ts = now_ts
+        return result
 
 
 

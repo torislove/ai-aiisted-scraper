@@ -1,27 +1,22 @@
-﻿# windows-cluster/setup_voice_stack.ps1
-# Sets up Local Natural British Voice (Kokoro-82M CPU ONNX on :8880) + Indian English STT (`faster-whisper`)
-$ErrorActionPreference = "Continue"
+# windows-cluster/setup_voice_stack.ps1
+# Sets up Local Native Python Voice Stack (NO Docker / vmmemWSL):
+#   - Kokoro-82M CPU ONNX (`kokoro-onnx` + `soundfile`) -> ~300-400 MB RAM, 0 VRAM
+#   - Indian English STT (`faster-whisper`) -> `small` int8 on CPU with DOMAIN_PROMPT
+$ErrorActionPreference = "Stop"
 
-Write-Host "[VOICE-STACK] Checking Docker Desktop for Kokoro-82M CPU ONNX (:8880)..." -ForegroundColor Cyan
-$DockerOk = $false
-try {
-    docker ps 2>$null | Out-Null
-    if ($LASTEXITCODE -eq 0) { $DockerOk = $true }
-} catch {}
+$Root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$ModelDir = Join-Path $Root "models_voice"
+New-Item -ItemType Directory -Force -Path $ModelDir | Out-Null
 
-if ($DockerOk) {
-    $Existing = docker ps -a --filter "name=kokoro-tts" --format "{{.Names}}" 2>$null
-    if ($Existing -eq "kokoro-tts") {
-        Write-Host "[VOICE-STACK] Starting existing kokoro-tts container..." -ForegroundColor Green
-        docker start kokoro-tts
-    } else {
-        Write-Host "[VOICE-STACK] Launching Kokoro-82M CPU container (0 VRAM, ~300 MB RAM) on port 8880..." -ForegroundColor Green
-        docker run -d --name kokoro-tts -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu
+Write-Host "[VOICE-STACK] Installing kokoro-onnx, faster-whisper, and soundfile..." -ForegroundColor Cyan
+python -m pip install --upgrade --prefer-binary kokoro-onnx faster-whisper soundfile
+
+$Base = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
+foreach ($File in @("kokoro-v1.0.onnx", "voices-v1.0.bin")) {
+    $Dest = Join-Path $ModelDir $File
+    if (-not (Test-Path $Dest) -or (Get-Item $Dest).Length -lt 1000000) {
+        Write-Host "[VOICE-STACK] Downloading $File..." -ForegroundColor Cyan
+        curl.exe -L --retry 3 -o $Dest "$Base/$File"
     }
-} else {
-    Write-Host "[VOICE-STACK] Docker Desktop daemon is not running — start Docker Desktop and re-run this script for Kokoro TTS (:8880)." -ForegroundColor Yellow
 }
-
-Write-Host "[VOICE-STACK] Installing faster-whisper + soundfile for Indian-English domain STT..." -ForegroundColor Cyan
-python -m pip install --upgrade faster-whisper soundfile python-multipart
-Write-Host "[VOICE-STACK] Complete! Test voice in J.A.R.V.I.S. HUD or http://127.0.0.1:8880/web" -ForegroundColor Green
+Write-Host "[VOICE-STACK] Complete! Native Python Kokoro-82M + faster-whisper ready (0 Docker, 0 VRAM)." -ForegroundColor Green

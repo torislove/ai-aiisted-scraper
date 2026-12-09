@@ -40,15 +40,21 @@ GENERAL_REPLAY_EXAMPLES: List[Dict[str, str]] = [
     },
     {
         "task": "tool_calling_reasoning",
-        "instruction": "Decide whether a live cluster tool call is needed. If yes, emit tool_calls JSON; otherwise reply naturally.",
+        "instruction": "For each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags. Available tools: query_leads_db, start_zone_scrape, get_cluster_status, set_hud_view, trigger_email_enricher.",
         "input": "Check how many verified catering businesses in Arundelpet already have emails.",
-        "output": json.dumps({"tool_call": {"name": "query_leads_db", "arguments": {"zone": "Arundelpet", "category": "Catering", "has_email": True, "limit": 10}}}, ensure_ascii=False),
+        "output": "<tool_call>\n" + json.dumps({"name": "query_leads_db", "arguments": {"zone": "Arundelpet", "category": "Catering", "has_email": True, "limit": 10}}, ensure_ascii=False) + "\n</tool_call>",
     },
     {
         "task": "tool_calling_reasoning",
-        "instruction": "Decide whether a live cluster tool call is needed. If yes, emit tool_calls JSON; otherwise reply naturally.",
-        "input": "Switch the center hologram to the 4-node cluster grid and open the tier wave chart.",
-        "output": json.dumps({"tool_call": {"name": "set_hud_view", "arguments": {"mode": "CLUSTER", "graph": "tiers"}}}, ensure_ascii=False),
+        "instruction": "For each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags. Available tools: query_leads_db, start_zone_scrape, get_cluster_status, set_hud_view, trigger_email_enricher.",
+        "input": "Switch the center hologram to the 4-node cluster grid and inspect live cluster status.",
+        "output": "<tool_call>\n" + json.dumps({"name": "set_hud_view", "arguments": {"mode": "CLUSTER"}}, ensure_ascii=False) + "\n</tool_call>\n<tool_call>\n" + json.dumps({"name": "get_cluster_status", "arguments": {}}, ensure_ascii=False) + "\n</tool_call>",
+    },
+    {
+        "task": "tool_calling_reasoning",
+        "instruction": "For each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags. Available tools: query_leads_db, start_zone_scrape, get_cluster_status, set_hud_view, trigger_email_enricher.",
+        "input": "Launch a Tier-1 Events scrape wave across Brodipet in Andhra Pradesh.",
+        "output": "<tool_call>\n" + json.dumps({"name": "start_zone_scrape", "arguments": {"state_name": "Andhra Pradesh", "max_zones": 3}}, ensure_ascii=False) + "\n</tool_call>",
     },
     {
         "task": "general_architecture",

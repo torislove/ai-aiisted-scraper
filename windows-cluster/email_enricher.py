@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Dict, List
 from urllib.parse import urljoin
@@ -37,10 +38,13 @@ def _crawl_single_site(lead: Dict[str, Any]) -> Dict[str, Any]:
     emails: List[str] = []
     socials: Dict[str, str] = {}
     headers = {"User-Agent": "Mozilla/5.0 (compatible; ScraperAI-CommercialIndexer/2.0)"}
+    started_at = time.monotonic()
 
     try:
-        with httpx.Client(timeout=5.5, follow_redirects=True, verify=False, headers=headers) as client:
+        with httpx.Client(timeout=httpx.Timeout(8.0, connect=3.5), follow_redirects=True, verify=False, headers=headers) as client:
             for path in ("", "/contact", "/contact-us", "/about"):
+                if (time.monotonic() - started_at) >= 7.5:
+                    break
                 target = url if not path else urljoin(url.rstrip("/") + "/", path.lstrip("/"))
                 try:
                     resp = client.get(target)
@@ -82,10 +86,12 @@ def run_work_safe_email_enrichment(db: ClusterDB, max_sites: int = 40, workers: 
         rows = db._conn.execute(
             """
             SELECT id, country, state, zone, category, name, phone, phone_normalized, email,
-                   website, address, source_engine, raw_json
+                   website, address, source_engine, raw_json, COALESCE(enrich_attempts, 0) AS enrich_attempts
             FROM leads
-            WHERE website != '' AND (email = '' OR email IS NULL)
-            ORDER BY updated_at DESC
+            WHERE TRIM(COALESCE(website, '')) != ''
+              AND TRIM(COALESCE(email, '')) = ''
+              AND COALESCE(enrich_attempts, 0) < 2
+            ORDER BY quality_score DESC, updated_at DESC
             LIMIT ?
             """,
             (max(1, min(int(max_sites), 250)),),
@@ -107,12 +113,23 @@ def run_work_safe_email_enrichment(db: ClusterDB, max_sites: int = 40, workers: 
     socials_unlocked = 0
     by_id = {t["id"]: t for t in targets}
 
+    now_ts = time.time()
     with db._lock:
         for res in results:
-            if not res.get("found"):
-                continue
             orig = by_id.get(res["id"])
             if not orig:
+                continue
+            if not res.get("found"):
+                db._conn.execute(
+                    """
+                    UPDATE leads
+                    SET enrich_attempts = COALESCE(enrich_attempts, 0) + 1,
+                        last_enriched_at = ?,
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (now_ts, now_ts, orig["id"]),
+                )
                 continue
             try:
                 rj = json.loads(orig.get("raw_json") or "{}")
@@ -134,10 +151,15 @@ def run_work_safe_email_enrichment(db: ClusterDB, max_sites: int = 40, workers: 
             db._conn.execute(
                 """
                 UPDATE leads
-                SET email = ?, quality_score = ?, raw_json = ?
+                SET email = ?,
+                    quality_score = ?,
+                    raw_json = ?,
+                    enrich_attempts = COALESCE(enrich_attempts, 0) + 1,
+                    last_enriched_at = ?,
+                    updated_at = ?
                 WHERE id = ?
                 """,
-                (cleaned["email"], float(cleaned["quality_score"]), json.dumps(cleaned, ensure_ascii=False), orig["id"]),
+                (cleaned["email"], float(cleaned["quality_score"]), json.dumps(cleaned, ensure_ascii=False), now_ts, now_ts, orig["id"]),
             )
         db._conn.commit()
 

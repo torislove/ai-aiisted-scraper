@@ -101,6 +101,7 @@ class HeartbeatBody(BaseModel):
     leads_per_min: float = 0.0
     total_leads: int = 0
     uptime_sec: float = 0.0
+    sync_floor_ts: float = 0.0
     hardware: Dict[str, Any] = {}
 
 
@@ -111,6 +112,7 @@ class JoinBody(BaseModel):
     device_class: str = "desktop-pc"
     gpu_name: str = ""
     gpu_vendor: str = "cpu"
+    sync_floor_ts: float = 0.0
     capabilities: List[str] = []
 
 
@@ -263,6 +265,7 @@ class ClusterRuntime:
 
         self.shutting_down = asyncio.Event()
         self.worker_stop_event = asyncio.Event()
+        self.coordinator_lock = asyncio.Lock()
         self.active_jobs: Dict[str, Dict[str, Any]] = {}
         self.active_checkpoints: Dict[str, Dict[str, Any]] = {}
         self.active_tasks: Dict[str, asyncio.Task] = {}
@@ -353,6 +356,7 @@ class ClusterRuntime:
             "leads_per_min": self.current_leads_per_min(),
             "uptime_sec": round(time.time() - self.election.started_at, 1),
             "sidecar_healthy": self.sidecar.healthy,
+            "sync_floor_ts": float(self.db.get_meta("sync_floor_ts", "0") or 0.0),
             "hardware": self.hw,
         }
 
@@ -376,6 +380,7 @@ async def _register_with_seed_peers(rt: ClusterRuntime) -> None:
         "device_class": rt.hw.get("device_class", "desktop-pc"),
         "gpu_name": rt.hw.get("gpu_name", ""),
         "gpu_vendor": rt.hw.get("gpu_vendor", "cpu"),
+        "sync_floor_ts": float(rt.db.get_meta("sync_floor_ts", "0") or 0.0),
         "capabilities": rt.hw.get("capabilities", []),
     }
     async with httpx.AsyncClient(timeout=3.0) as client:
@@ -386,7 +391,12 @@ async def _register_with_seed_peers(rt: ClusterRuntime) -> None:
         for res in results:
             if isinstance(res, httpx.Response) and res.status_code == 200:
                 try:
-                    for p in res.json().get("peers") or []:
+                    jdata = res.json()
+                    p_floor = float(jdata.get("sync_floor_ts") or 0.0)
+                    cur_floor = float(rt.db.get_meta("sync_floor_ts", "0") or 0.0)
+                    if p_floor > cur_floor:
+                        rt.db.set_meta("sync_floor_ts", str(p_floor))
+                    for p in jdata.get("peers") or []:
                         if p.get("node_url") and int(p.get("node_id") or 0) != NODE_ID:
                             rt.election.register_peer_url(p["node_url"])
                 except Exception:
@@ -442,46 +452,48 @@ async def coordinator_loop(rt: ClusterRuntime) -> None:
                         rt.emit_stream_event({"type": "log", "text": f"[FAILOVER] Reclaimed {len(unlocked)} interrupted jobs from Node(s) {dead_ids}"})
                         await rt.sync.push_delta_to_peers(rt.election.get_online_peer_urls(), unlocked, [])
 
-                if not rt.db.is_cluster_paused():
-                    running_after = rt.db.get_running_jobs()
-                    open_slots = rt.election.get_idle_healthy_nodes(running_after)
-                    if open_slots:
-                        lock_mode = rt.db.get_meta("state_lock_mode", "one_state_per_pc")
-                        active_camps = [c for c in rt.db.get_state_campaigns("IN") if c["status"] == "active"]
-                        node_state_map = assign_states_per_node(
-                            rt.db,
-                            [int(n["node_id"]) for n in open_slots],
-                            mode=lock_mode,
-                        )
-                        if active_camps:
-                            for st_target in set(node_state_map.values()):
-                                if st_target:
-                                    await asyncio.to_thread(ensure_state_next_batch, rt.db, st_target, "IN", 2)
-                        for node_info in open_slots:
-                            target_nid = int(node_info["node_id"])
-                            st_filter = node_state_map.get(target_nid, "") if lock_mode != "free" else ""
-                            picks = rt.db.pick_next_pending_jobs(limit=1, state_filter=st_filter)
-                            if not picks and st_filter and not active_camps:
-                                picks = rt.db.pick_next_pending_jobs(limit=1, state_filter="")
-                            if not picks:
-                                continue
-                            job = picks[0]
-                            assigned = rt.db.assign_job_to_node(job["id"], target_nid)
-                            if not assigned:
-                                continue
-                            if target_nid != NODE_ID:
-                                target_url = str(node_info.get("node_url") or "").rstrip("/")
-                                if target_url:
-                                    try:
-                                        async with httpx.AsyncClient(timeout=4.0) as client:
-                                            await client.post(
-                                                f"{target_url}/api/p2p/assign",
-                                                json={"coordinator_id": NODE_ID, "job": assigned},
-                                                headers={"X-API-Key": API_KEY},
-                                            )
-                                    except Exception:
-                                        pass
-                            await rt.sync.push_delta_to_peers(rt.election.get_online_peer_urls(), [assigned], [])
+                if not rt.db.is_cluster_paused() and not rt.worker_stop_event.is_set():
+                    async with rt.coordinator_lock:
+                        if not rt.db.is_cluster_paused() and not rt.worker_stop_event.is_set():
+                            running_after = rt.db.get_running_jobs()
+                            open_slots = rt.election.get_idle_healthy_nodes(running_after)
+                            if open_slots:
+                                lock_mode = rt.db.get_meta("state_lock_mode", "one_state_per_pc")
+                                active_camps = [c for c in rt.db.get_state_campaigns("IN") if c["status"] == "active"]
+                                node_state_map = assign_states_per_node(
+                                    rt.db,
+                                    [int(n["node_id"]) for n in open_slots],
+                                    mode=lock_mode,
+                                )
+                                if active_camps:
+                                    for st_target in set(node_state_map.values()):
+                                        if st_target:
+                                            await asyncio.to_thread(ensure_state_next_batch, rt.db, st_target, "IN", 2)
+                                for node_info in open_slots:
+                                    target_nid = int(node_info["node_id"])
+                                    st_filter = node_state_map.get(target_nid, "") if lock_mode != "free" else ""
+                                    picks = rt.db.pick_next_pending_jobs(limit=1, state_filter=st_filter)
+                                    if not picks and st_filter and not active_camps:
+                                        picks = rt.db.pick_next_pending_jobs(limit=1, state_filter="")
+                                    if not picks:
+                                        continue
+                                    job = picks[0]
+                                    assigned = rt.db.assign_job_to_node(job["id"], target_nid)
+                                    if not assigned:
+                                        continue
+                                    if target_nid != NODE_ID:
+                                        target_url = str(node_info.get("node_url") or "").rstrip("/")
+                                        if target_url:
+                                            try:
+                                                async with httpx.AsyncClient(timeout=4.0) as client:
+                                                    await client.post(
+                                                        f"{target_url}/api/p2p/assign",
+                                                        json={"coordinator_id": NODE_ID, "job": assigned},
+                                                        headers={"X-API-Key": API_KEY},
+                                                    )
+                                            except Exception:
+                                                pass
+                                    await rt.sync.push_delta_to_peers(rt.election.get_online_peer_urls(), [assigned], [])
         except Exception:
             pass
 
@@ -666,6 +678,29 @@ async def llm_monitor_and_vector_loop(rt: ClusterRuntime) -> None:
             pass
 
 
+async def email_enricher_loop(rt: ClusterRuntime) -> None:
+    """Dedicated non-blocking async loop for website email/social enrichment (<= 8s/site, max 2 attempts/lead)."""
+    await asyncio.sleep(6.0)
+    while not rt.shutting_down.is_set():
+        try:
+            if not rt.db.is_cluster_paused() and not rt.hw.get("thermal_throttled"):
+                res = await asyncio.to_thread(run_work_safe_email_enrichment, rt.db, 8, 3)
+                unlocked = int((res or {}).get("emails_unlocked") or 0) + int((res or {}).get("socials_unlocked") or 0)
+                if unlocked > 0:
+                    rt.emit_stream_event(
+                        {
+                            "type": "log",
+                            "text": f"[ENRICHER] Scanned {res.get('scanned', 0)} sites -> +{res.get('emails_unlocked', 0)} emails, +{res.get('socials_unlocked', 0)} socials",
+                        }
+                    )
+        except Exception:
+            pass
+        try:
+            await asyncio.wait_for(rt.shutting_down.wait(), timeout=25.0)
+        except asyncio.TimeoutError:
+            pass
+
+
 async def periodic_maintenance_loop(rt: ClusterRuntime) -> None:
     ticks = 0
     while not rt.shutting_down.is_set():
@@ -734,6 +769,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(coordinator_loop(rt)),
         asyncio.create_task(worker_pool_loop(rt)),
         asyncio.create_task(llm_monitor_and_vector_loop(rt)),
+        asyncio.create_task(email_enricher_loop(rt)),
         asyncio.create_task(periodic_maintenance_loop(rt)),
         asyncio.create_task(_warmup_jarvis_model(rt)),
     ]
@@ -1056,10 +1092,15 @@ async def join_cluster(body: JoinBody, x_api_key: Optional[str] = Header(default
             },
         }
     )
+    self_floor = float(rt.db.get_meta("sync_floor_ts", "0") or 0.0)
+    if float(body.sync_floor_ts or 0.0) > self_floor and assigned_id == 1:
+        self_floor = float(body.sync_floor_ts)
+        rt.db.set_meta("sync_floor_ts", str(self_floor))
     return {
         "ok": True,
         "assigned_node_id": assigned_id,
         "coordinator_id": rt.election.get_active_coordinator_id(),
+        "sync_floor_ts": self_floor,
         "peers": rt.db.list_peers(),
     }
 
@@ -1090,7 +1131,16 @@ async def receive_heartbeat(body: HeartbeatBody, x_api_key: Optional[str] = Head
         str(hw.get("gpu_vendor") or "cpu"),
         list(hw.get("capabilities") or []),
     )
-    return {"ok": True, "ack_from": NODE_ID, "coordinator_id": rt.election.get_active_coordinator_id()}
+    self_floor = float(rt.db.get_meta("sync_floor_ts", "0") or 0.0)
+    if int(body.node_id) == 1 and float(body.sync_floor_ts or 0.0) > self_floor:
+        self_floor = float(body.sync_floor_ts)
+        rt.db.set_meta("sync_floor_ts", str(self_floor))
+    return {
+        "ok": True,
+        "ack_from": NODE_ID,
+        "coordinator_id": rt.election.get_active_coordinator_id(),
+        "sync_floor_ts": self_floor,
+    }
 
 
 @app.post("/api/p2p/assign")
@@ -1432,33 +1482,35 @@ async def cluster_clear_ram() -> Dict[str, Any]:
 async def cluster_reset_fresh(propagate: bool = Query(default=True)) -> Dict[str, Any]:
     rt = require_rt()
     rt.worker_stop_event.set()
-    for t in list(rt.active_tasks.values()):
-        t.cancel()
-    if rt.active_tasks:
-        await asyncio.gather(*list(rt.active_tasks.values()), return_exceptions=True)
-    rt.active_tasks.clear()
-    rt.active_jobs.clear()
-    rt.active_checkpoints.clear()
+    async with rt.coordinator_lock:
+        for t in list(rt.active_tasks.values()):
+            t.cancel()
+        if rt.active_tasks:
+            await asyncio.gather(*list(rt.active_tasks.values()), return_exceptions=True)
+        rt.active_tasks.clear()
+        rt.active_jobs.clear()
+        rt.active_checkpoints.clear()
 
-    if propagate:
-        peers = rt.election.get_online_peer_urls()
-        if peers:
-            async with httpx.AsyncClient(timeout=3.0) as client:
-                await asyncio.gather(
-                    *[client.post(f"{u}/api/cluster/reset-fresh?propagate=false") for u in peers],
-                    return_exceptions=True,
-                )
+        if propagate:
+            peers = rt.election.get_online_peer_urls()
+            if peers:
+                async with httpx.AsyncClient(timeout=3.0) as client:
+                    await asyncio.gather(
+                        *[client.post(f"{u}/api/cluster/reset-fresh?propagate=false") for u in peers],
+                        return_exceptions=True,
+                    )
 
-    wiped = rt.db.reset_fresh_workspace()
-    keep = get_selected_brain_model(rt.db, rt.hw)
-    ollama_res = (await enforce_single_ollama_model(keep)) if propagate else {"unloaded": []}
-    rt.perf_mode = "work_safe"
-    rt.override_slots = 1
-    rt.hw = rt.sample_hw()
-    gc.collect()
-    rt.worker_stop_event.clear()
-    rt.emit_stream_event({"type": "log", "text": f"[FRESH RESET] Cleared {wiped['deleted_jobs']} jobs & {wiped['deleted_leads']} old leads; Work-Safe + 1-Model ({keep}) active!"})
-    return {"ok": True, **wiped, "kept_model": keep, "unloaded_models": ollama_res["unloaded"], "hardware": rt.hw}
+        wiped = rt.db.reset_fresh_workspace()
+        keep = get_selected_brain_model(rt.db, rt.hw)
+        ollama_res = (await enforce_single_ollama_model(keep)) if propagate else {"unloaded": []}
+        rt.perf_mode = "work_safe"
+        rt.override_slots = 1
+        rt.hw = rt.sample_hw()
+        gc.collect()
+        rt.worker_stop_event.clear()
+        rt.emit_stream_event({"type": "log", "text": f"[FRESH RESET] Cleared {wiped['deleted_jobs']} jobs & {wiped['deleted_leads']} old leads; Work-Safe + 1-Model ({keep}) active!"})
+        floor_ts = float(rt.db.get_meta("sync_floor_ts", "0") or 0.0)
+        return {"ok": True, **wiped, "sync_floor_ts": floor_ts, "kept_model": keep, "unloaded_models": ollama_res["unloaded"], "hardware": rt.hw}
 
 
 @app.post("/api/cluster/pc-lock")
@@ -1641,7 +1693,21 @@ async def orchestration_overview_route() -> Dict[str, Any]:
         {"stage": 5, "name": "Website Contact, Email & Phone Enrich", "status": "active", "metric": f"{clean.get('with_phone', 0):,} phones · {clean.get('with_email', 0):,} emails"},
         {"stage": 6, "name": "Golden Merger Dedup + WAL + HDD Vault", "status": "active", "metric": f"{summary.get('total_leads', 0):,} clean unique leads"},
     ]
-    return {"ok": True, "state_lock_mode": lock_mode, "stages": stages, "pc_roster": pc_roster, "engines": engines_full}
+    story = rt.db.get_natural_zone_story(ttl_sec=15.0)
+    return {
+        "ok": True,
+        "state_lock_mode": lock_mode,
+        "stages": stages,
+        "tiers": story.get("tiers", []),
+        "pc_roster": pc_roster,
+        "engines": engines_full,
+    }
+
+
+@app.get("/api/cluster/zones-story")
+async def cluster_zones_story_route() -> Dict[str, Any]:
+    rt = require_rt()
+    return rt.db.get_natural_zone_story(ttl_sec=15.0)
 
 
 @app.post("/api/campaign/start-state")

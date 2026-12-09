@@ -9,6 +9,7 @@ Local Natural Voice Stack (Zero VRAM Contention on Main PC GPU):
 
 from __future__ import annotations
 
+import io
 import os
 import re
 import tempfile
@@ -19,8 +20,12 @@ import httpx
 
 
 KOKORO_URL = os.getenv("KOKORO_URL", "http://127.0.0.1:8880").rstrip("/")
+MODELS_VOICE_DIR = Path(os.getenv("MODELS_VOICE_DIR") or (Path(__file__).resolve().parent / "models_voice"))
+KOKORO_ONNX_PATH = MODELS_VOICE_DIR / "kokoro-v1.0.onnx"
+KOKORO_VOICES_PATH = MODELS_VOICE_DIR / "voices-v1.0.bin"
 WHISPER_PEER_URL = os.getenv("WHISPER_PEER_URL", "").rstrip("/")
 WHISPER_MODEL_SIZE = os.getenv("WHISPER_MODEL_SIZE", "small")
+MIN_STT_BYTES = 2048
 
 DOMAIN_PROMPT = (
     "Jarvis, Qwen, Ollama, FastAPI, SQLite WAL, GGUF, QLoRA, Gosom, Justdial, "
@@ -30,6 +35,7 @@ DOMAIN_PROMPT = (
 )
 
 _WHISPER_SINGLETON = None
+_KOKORO_SINGLETON = None
 
 
 def sanitize_for_speech(text: str) -> str:
@@ -41,6 +47,8 @@ def sanitize_for_speech(text: str) -> str:
     if not s:
         return ""
     had_code = bool(re.search(r"```[\s\S]*?```", s))
+    s = re.sub(r"<tool_call>[\s\S]*?</tool_call>", " ", s)
+    s = re.sub(r"<tools>[\s\S]*?</tools>", " ", s)
     s = re.sub(r"```[\s\S]*?```", " ", s)
     s = re.sub(r"\{[^{}]{20,}\}", " ", s)
     s = re.sub(r"https?://\S+", " ", s)
@@ -54,14 +62,47 @@ def sanitize_for_speech(text: str) -> str:
     return s[:650]
 
 
-async def check_voice_stack_status() -> Dict[str, Any]:
-    kokoro_up = False
+def _kokoro_native_ready() -> bool:
     try:
-        async with httpx.AsyncClient(timeout=1.5) as client:
-            r = await client.get(f"{KOKORO_URL}/health")
-            kokoro_up = r.status_code < 400
+        import importlib.util
+        return (
+            importlib.util.find_spec("kokoro_onnx") is not None
+            and importlib.util.find_spec("soundfile") is not None
+            and KOKORO_ONNX_PATH.exists()
+            and KOKORO_VOICES_PATH.exists()
+        )
     except Exception:
-        kokoro_up = False
+        return False
+
+
+def _get_kokoro_engine():
+    global _KOKORO_SINGLETON
+    if _KOKORO_SINGLETON is None:
+        from kokoro_onnx import Kokoro
+        _KOKORO_SINGLETON = Kokoro(str(KOKORO_ONNX_PATH), str(KOKORO_VOICES_PATH))
+    return _KOKORO_SINGLETON
+
+
+def _synthesize_kokoro_onnx_sync(spoken: str, voice: str = "bm_george") -> bytes:
+    import soundfile as sf
+    kokoro = _get_kokoro_engine()
+    lang = "en-gb" if str(voice or "bm_george").startswith(("bm_", "bf_")) else "en-us"
+    samples, sample_rate = kokoro.create(spoken, voice=voice or "bm_george", speed=1.04, lang=lang)
+    buf = io.BytesIO()
+    sf.write(buf, samples, sample_rate, format="WAV")
+    return buf.getvalue()
+
+
+async def check_voice_stack_status() -> Dict[str, Any]:
+    kokoro_native = _kokoro_native_ready()
+    kokoro_http_up = False
+    if not kokoro_native:
+        try:
+            async with httpx.AsyncClient(timeout=1.5) as client:
+                r = await client.get(f"{KOKORO_URL}/health")
+                kokoro_http_up = r.status_code < 400
+        except Exception:
+            kokoro_http_up = False
 
     whisper_ready = False
     try:
@@ -71,10 +112,13 @@ async def check_voice_stack_status() -> Dict[str, Any]:
         whisper_ready = False
 
     return {
+        "kokoro_mode": "native_python_onnx" if kokoro_native else ("http_sidecar" if kokoro_http_up else "browser_fallback"),
+        "kokoro_native_ready": kokoro_native,
         "kokoro_url": KOKORO_URL,
-        "kokoro_online": kokoro_up,
+        "kokoro_online": bool(kokoro_native or kokoro_http_up),
         "whisper_peer_url": WHISPER_PEER_URL,
         "faster_whisper_installed": whisper_ready,
+        "min_stt_bytes": MIN_STT_BYTES,
         "default_voice": "bm_george",
         "stt_lang": "en-IN",
     }
@@ -82,12 +126,26 @@ async def check_voice_stack_status() -> Dict[str, Any]:
 
 async def synthesize_tts_audio(text: str, voice: str = "bm_george") -> Dict[str, Any]:
     """
-    Calls local Kokoro-82M CPU server (:8880) to synthesize natural British English speech
-    while consuming 0 VRAM. Falls back cleanly with sanitized `spoken_text` if offline.
+    Synthesizes natural British English speech locally via native Python `kokoro-onnx`
+    (CPU ONNX, ~300-400 MB RAM, 0 VRAM, zero Docker/WSL overhead), with graceful fallback.
     """
     spoken = sanitize_for_speech(text)
     if not spoken:
         return {"ok": False, "fallback": "empty", "spoken_text": ""}
+
+    if _kokoro_native_ready():
+        try:
+            wav_bytes = await __import__("asyncio").to_thread(_synthesize_kokoro_onnx_sync, spoken, voice or "bm_george")
+            if wav_bytes:
+                return {
+                    "ok": True,
+                    "engine": "kokoro_python_onnx",
+                    "media_type": "audio/wav",
+                    "audio_bytes": wav_bytes,
+                    "spoken_text": spoken,
+                }
+        except Exception:
+            pass
 
     try:
         async with httpx.AsyncClient(timeout=12.0) as client:
@@ -104,7 +162,7 @@ async def synthesize_tts_audio(text: str, voice: str = "bm_george") -> Dict[str,
             if r.status_code == 200 and r.content:
                 return {
                     "ok": True,
-                    "engine": "kokoro_cpu_onnx",
+                    "engine": "kokoro_cpu_onnx_http",
                     "media_type": "audio/mpeg",
                     "audio_bytes": r.content,
                     "spoken_text": spoken,
@@ -116,7 +174,7 @@ async def synthesize_tts_audio(text: str, voice: str = "bm_george") -> Dict[str,
         "ok": False,
         "fallback": "browser_tts",
         "spoken_text": spoken,
-        "hint": "Start Kokoro TTS container on :8880 via setup_voice_stack.ps1",
+        "hint": "Install kokoro-onnx + models_voice files via setup_voice_stack.ps1",
     }
 
 
@@ -154,10 +212,15 @@ def _transcribe_local_sync(audio_bytes: bytes, suffix: str = ".webm") -> str:
 async def transcribe_stt_audio(audio_bytes: bytes, filename: str = "mic.webm") -> Dict[str, Any]:
     """
     Transcribes Indian-accented English + technical vocabulary locally via LAN Whisper Peer
-    or CPU `faster-whisper` (`small` `int8`), returning clean transcript or fallback signal.
+    or CPU `faster-whisper` (`small` `int8`), rejecting tiny (< 2 KB) clips before decoding.
     """
-    if not audio_bytes:
-        return {"ok": False, "error": "Empty audio payload"}
+    if not audio_bytes or len(audio_bytes) < MIN_STT_BYTES:
+        return {
+            "ok": False,
+            "skipped": True,
+            "fallback": "browser_en_in",
+            "error": f"Audio clip shorter than 2 KB guard ({len(audio_bytes or b'')} bytes); ignored to prevent decoder error.",
+        }
 
     if WHISPER_PEER_URL:
         try:

@@ -365,7 +365,7 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
             "POST",
             f"http://127.0.0.1:{ports[1]}/api/jarvis/chat-stream",
             json={"message": "Explain status simply", "session_id": "test_stream"},
-            timeout=25.0,
+            timeout=35.0,
         ) as sresp:
             assert sresp.status_code == 200
             stream_body = "".join(sresp.iter_text())
@@ -456,6 +456,7 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         assert c1 == 1 and c2 == 0, "Duplicate phone must Golden-Merge rather than insert 2nd row"
         merged_rows = dedup_db.get_recent_structured_leads(limit=5)
         assert len(merged_rows) == 1 and merged_rows[0]["email"] == "sales@kodadmotors.in" and merged_rows[0]["website"] == "https://kodadmotors.in"
+        assert dedup_db._conn.execute("SELECT COUNT(*) FROM india_pincodes").fetchone()[0] >= 18000, "Must load full India Post >=18,000 6-digit pincode dataset"
         dedup_db.close()
 
         # Verify Speech Sanitizer, Offline 6-Digit PIN Lookup, Voice Status API, & 40/40/20 Anti-Zombie Corpus
@@ -464,8 +465,87 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         assert "```" not in san and "https://" not in san and "[MODE:GLOBE]" not in san and "**" not in san
         vs_r = httpx.get(base + "/api/voice/status", timeout=5.0).json()
         assert vs_r["ok"] and vs_r["default_voice"] == "bm_george" and vs_r["stt_lang"] == "en-IN"
+        assert vs_r["kokoro_mode"] == "native_python_onnx" and vs_r["faster_whisper_installed"] is True
+
+        # Verify real >=3s Kokoro ONNX synthesis + PyAV WebM encoding + faster-whisper STT containing Arundelpet & Gosom + <2KB guard
+        tiny_stt = httpx.post(base + "/api/voice/stt", content=b"short_key", headers={"x-audio-filename": "tiny.webm"}, timeout=5.0).json()
+        assert tiny_stt["ok"] is False and tiny_stt.get("skipped") is True, f"Short blob must be skipped cleanly: {tiny_stt}"
+
+        tts_resp = httpx.post(
+            base + "/api/voice/tts",
+            json={"text": "System ready, sir. Scanning Arundelpet and Gosom business zones for verified catering leads right now.", "voice": "bm_george"},
+            timeout=25.0,
+        )
+        assert tts_resp.status_code == 200 and "audio/wav" in (tts_resp.headers.get("content-type") or "")
+        assert tts_resp.headers.get("x-voice-engine") == "kokoro_python_onnx"
+        import io as _io, av as _av, numpy as _np, soundfile as _sf
+        _samples, _sr = _sf.read(_io.BytesIO(tts_resp.content), dtype="float32")
+        assert (len(_samples) / float(_sr)) >= 3.0, "Generated TTS test clip must be >= 3s"
+        _webm_buf = _io.BytesIO()
+        with _av.open(_webm_buf, mode="w", format="webm") as _c:
+            _st = _c.add_stream("libopus", rate=48000)
+            _rs = _av.AudioResampler(format="s16", layout="mono", rate=48000)
+            _pcm = (_np.clip(_samples, -1.0, 1.0) * 32767.0).astype(_np.int16)
+            _fr = _av.AudioFrame.from_ndarray(_pcm[_np.newaxis, :], format="s16", layout="mono")
+            _fr.sample_rate = _sr
+            for _rf in _rs.resample(_fr):
+                for _pkt in _st.encode(_rf):
+                    _c.mux(_pkt)
+            for _rf in _rs.resample(None):
+                for _pkt in _st.encode(_rf):
+                    _c.mux(_pkt)
+            for _pkt in _st.encode(None):
+                _c.mux(_pkt)
+        stt_resp = httpx.post(
+            base + "/api/voice/stt",
+            content=_webm_buf.getvalue(),
+            headers={"x-audio-filename": "arundelpet_gosom.webm"},
+            timeout=45.0,
+        ).json()
+        assert stt_resp["ok"] is True, f"WebM STT failed: {stt_resp}"
+        _tr_low = stt_resp["text"].lower()
+        assert "arundelpet" in _tr_low and "gosom" in _tr_low, f"Missing domain words in STT transcript: {stt_resp['text']}"
+
         j_chat = httpx.post(base + "/api/jarvis/chat", json={"message": "Give me a quick cluster update", "session_id": "v_check"}, timeout=35.0).json()
-        assert j_chat["ok"] and "spoken_text" in j_chat and "https://" not in j_chat["spoken_text"]
+        assert j_chat["ok"] and "spoken_text" in j_chat and "https://" not in j_chat["spoken_text"] and "<tool_call>" not in j_chat["spoken_text"]
+
+        # Verify zones-story caching + bounded top-5 output & orchestration tiers + sync_floor_ts handshake
+        st1 = httpx.get(base + "/api/cluster/zones-story", timeout=5.0).json()
+        st2 = httpx.get(base + "/api/cluster/zones-story", timeout=5.0).json()
+        assert st1["ok"] and len(st1["top_completed_zones"]) <= 5 and len(st1["next_queued_zones"]) <= 5 and st1["cached_at"] == st2["cached_at"]
+        ov_r = httpx.get(base + "/api/orchestration/overview", timeout=5.0).json()
+        assert ov_r["ok"] and isinstance(ov_r.get("tiers"), list)
+        hb_ack = httpx.post(
+            base + "/api/p2p/heartbeat",
+            json={"node_id": 2, "node_url": "http://127.0.0.1:8009", "status": "online", "hardware": {"device_class": "desktop-pc"}},
+            headers={"X-API-Key": "test-cluster-secret"},
+            timeout=5.0,
+        ).json()
+        assert "sync_floor_ts" in hb_ack
+
+        # Verify tier-scoped ensure_state_next_batch (triggers on pending_in_current_tier < 25 even when Tier 2 has >25 pending)
+        from state_campaign import ensure_state_next_batch
+        tier_db = ClusterDB(tmp / "tier_batch_check.db")
+        tier_db.set_meta("state_zone_cursor::IN::Andhra Pradesh", "1")
+        t_batch = [{"id": f"t2_{i}", "country": "IN", "state": "Andhra Pradesh", "district": "Guntur", "zone": f"Zone_{i}", "lat": 16.3, "lng": 80.4, "radius_km": 3.0, "category": f"Hospitals {i}", "priority": 10_000_000 + i} for i in range(40)]
+        t_batch.append({"id": "t1_0", "country": "IN", "state": "Andhra Pradesh", "district": "Guntur", "zone": "Zone_0", "lat": 16.3, "lng": 80.4, "radius_km": 3.0, "category": "Wedding Venues", "priority": 1})
+        tier_db.seed_jobs_bulk(t_batch)
+        added_next = ensure_state_next_batch(tier_db, "Andhra Pradesh", "IN", batch_zones=1)
+        assert added_next > 0, "ensure_state_next_batch must fire when Tier 1 pending < 25 even if Tier 2 has 40 pending"
+        tier_db.close()
+
+        # Verify email_enricher caps enrich_attempts <= 2 on unreachable sites
+        from email_enricher import run_work_safe_email_enrichment
+        en_db = ClusterDB(tmp / "enrich_cap.db")
+        en_db.seed_jobs_bulk([{"country": "IN", "state": "Andhra Pradesh", "zone": "Brodipet", "category": "Services"}])
+        ej = en_db.pick_next_pending_jobs(limit=1)[0]
+        ins_en, _, _ = en_db.flush_batch_and_checkpoint(ej["id"], 1, [{"name": "Dead Site Co", "phone": "9848099988", "website": "http://127.0.0.1:59999"}], {})
+        assert ins_en == 1, f"Failed to insert test lead for email_enricher test: {ins_en}"
+        for _ in range(3):
+            run_work_safe_email_enrichment(en_db, max_sites=5, workers=2)
+        att_cnt = en_db._conn.execute("SELECT enrich_attempts FROM leads LIMIT 1").fetchone()[0]
+        assert att_cnt == 2, f"Unreachable site must stop retrying after 2 attempts, got {att_cnt}"
+        en_db.close()
 
         rep_r = httpx.post(base + "/api/cluster/reprioritize-tiers?rescore_leads=true", timeout=10.0).json()
         assert rep_r["ok"] and rep_r["reprioritized"]["removed_foreign_pending"] >= 0
@@ -480,6 +560,8 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         assert pk_r["ok"] and pk_r["count"] >= 1
         gold_dir = Path(bg_r["gold_dir"])
         assert (gold_dir / "train.jsonl").exists() and (gold_dir / "val.jsonl").exists() and (gold_dir / "test.jsonl").exists()
+        train_txt = (gold_dir / "train.jsonl").read_text(encoding="utf-8")
+        assert "<tool_call>" in train_txt and "</tool_call>" in train_txt, "20% replay tool rows must use Qwen2.5 Hermes <tool_call> format"
         csv_text = httpx.get(base + "/api/leads/export.csv?verified_only=true", timeout=10.0).text
         assert "Business Intent" in csv_text and "WhatsApp Link" in csv_text and "Verified Genuine" in csv_text
         dry_r = httpx.post(
@@ -488,9 +570,11 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
             timeout=10.0,
         ).json()
         assert dry_r["ok"] and dry_r["dry_run"] and dry_r["abliterated"] and Path(dry_r["modelfile"]).exists()
+        mf_txt = Path(dry_r["modelfile"]).read_text(encoding="utf-8")
+        assert 'TEMPLATE """' in mf_txt and "<tool_call>" in mf_txt and "<|im_start|>" in mf_txt
 
         rf_r = httpx.post(base + "/api/cluster/reset-fresh", timeout=25.0).json()
-        assert rf_r["ok"]
+        assert rf_r["ok"] and "sync_floor_ts" in rf_r
         post_rf = httpx.get(base + "/api/cluster/status", timeout=5.0).json()
         assert post_rf["summary"]["total_leads"] == 0 and post_rf["summary"]["jobs"]["total"] == 0, f"Unexpected post-reset summary: {post_rf['summary']}"
         assert post_rf["taxonomy_tree"]["umbrellas_count"] >= 12 and post_rf["taxonomy_tree"]["sub_categories_count"] >= 50

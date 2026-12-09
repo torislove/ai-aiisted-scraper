@@ -35,7 +35,7 @@
     .hud-cinematic .wing-col { opacity: 0; transform: scale(0.95); pointer-events: none; transition: all .3s ease; }
     .wing-col { transition: all .3s ease; }
     .theme-pills { display:inline-flex; gap:4px; align-items:center; }
-    .theme-dot { width:13px; height:13px; border-radius:50%; cursor:pointer; border:2px solid rgba(255,255,255,.3); }
+    .theme-dot { width:13px; height:13px; padding:0; border-radius:50%; cursor:pointer; border:2px solid rgba(255,255,255,.3); }
     .theme-dot.active { border-color:#fff; box-shadow:0 0 8px currentColor; transform:scale(1.15); }
     .mk85-modes { position:absolute; top:8px; left:50%; transform:translateX(-50%); z-index:8; display:flex; gap:4px; background:rgba(2,8,20,.78); padding:3px 6px; border-radius:8px; border:1px solid var(--border); }
     .mk85-mode-btn { background:transparent; border:1px solid transparent; color:var(--muted); font-size:9px; font-weight:800; padding:3px 7px; border-radius:5px; cursor:pointer; font-family:'Orbitron',sans-serif; }
@@ -219,9 +219,9 @@
       <button class="btn" id="btnTurbo" onclick="setPerfMode('turbo')">Turbo</button>
       <button class="btn" id="pcLockBtn" onclick="togglePcLock()">PC Lock: OFF</button>
       <div class="theme-pills" title="HUD Theme">
-        <div class="theme-dot active" data-theme="cyan" style="background:#22d3ee;color:#22d3ee;" onclick="HoloStage?.setTheme('cyan')"></div>
-        <div class="theme-dot" data-theme="gold" style="background:#f59e0b;color:#f59e0b;" onclick="HoloStage?.setTheme('gold')"></div>
-        <div class="theme-dot" data-theme="emerald" style="background:#10b981;color:#10b981;" onclick="HoloStage?.setTheme('emerald')"></div>
+        <button type="button" class="theme-dot active" data-theme="cyan" aria-label="Cyan HUD Theme" style="background:#22d3ee;color:#22d3ee;" onclick="HoloStage?.setTheme('cyan')"></button>
+        <button type="button" class="theme-dot" data-theme="gold" aria-label="Gold HUD Theme" style="background:#f59e0b;color:#f59e0b;" onclick="HoloStage?.setTheme('gold')"></button>
+        <button type="button" class="theme-dot" data-theme="emerald" aria-label="Emerald HUD Theme" style="background:#10b981;color:#10b981;" onclick="HoloStage?.setTheme('emerald')"></button>
       </div>
       <button class="btn" id="btnScanToggle" onclick="document.getElementById('scanlines').classList.toggle('hidden-scan');this.classList.toggle('active')">SCAN</button>
       <button class="btn" id="btnCinematic" onclick="toggleCinematicHud()" title="Hide/Show Wings (Hotkey: H)">HUD</button>
@@ -495,7 +495,17 @@
       const zMap = {};
       (d.recent_leads || []).forEach((l) => { const zn = l.zone || 'Guntur'; zMap[zn] = (zMap[zn] || 0) + 1; });
       const entries = Object.entries(zMap).slice(0, 8);
-      zGrid.innerHTML = entries.map(([zn, cnt]) => `<div class="zone-mini-cell" onclick="document.getElementById('zoneInspectorBox').innerHTML='<b style=color:var(--cyan)>${esc(zn)}</b>: <b>${cnt}</b> recent live leads'; SoundEngine?.playLeadPing();">${esc(zn.slice(0,9))} <b>${cnt}</b></div>`).join('') || '';
+      zGrid.innerHTML = entries.map(([zn, cnt]) => `<button type="button" class="zone-mini-cell" onclick="window._zoneInspectUntil=Date.now()+12000; document.getElementById('zoneInspectorBox').innerHTML='<b style=color:var(--cyan)>${esc(zn)}</b>: <b>${cnt}</b> recent live leads'; SoundEngine?.playLeadPing();">${esc(zn.slice(0,9))} <b>${cnt}</b></button>`).join('') || '';
+      const nowMs = Date.now();
+      if (nowMs - (window._lastStoryFetch || 0) > 15000 && nowMs > (window._zoneInspectUntil || 0)) {
+        window._lastStoryFetch = nowMs;
+        fetch('/api/cluster/zones-story').then((r) => r.ok ? r.json() : null).then((st) => {
+          const box = document.getElementById('zoneInspectorBox');
+          if (box && st && st.story_text && Date.now() > (window._zoneInspectUntil || 0)) {
+            box.textContent = st.story_text;
+          }
+        }).catch(() => {});
+      }
     }
     document.getElementById('flowingLeadsBox').innerHTML = (d.recent_leads || []).slice(0, 5).map((l) => `
       <div style="font-size:10px; margin-bottom:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">

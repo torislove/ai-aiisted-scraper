@@ -343,11 +343,30 @@ def ensure_state_next_batch(
     """
     cc = country.upper()
     with db._lock:
-        pend = db._conn.execute(
-            "SELECT COUNT(*) FROM scrape_jobs WHERE country=? AND LOWER(state)=LOWER(?) AND status='pending'",
+        cur_tier_row = db._conn.execute(
+            """
+            SELECT MIN(
+                CASE
+                    WHEN priority < 10000000 THEN 1
+                    WHEN priority < 20000000 THEN 2
+                    WHEN priority < 30000000 THEN 3
+                    ELSE 4
+                END
+            ) FROM scrape_jobs WHERE country=? AND LOWER(state)=LOWER(?) AND status='pending'
+            """,
             (cc, state_name),
         ).fetchone()[0]
-    if int(pend or 0) >= 25:
+        cur_tier = int(cur_tier_row or 1)
+        lo = (cur_tier - 1) * 10_000_000
+        hi = cur_tier * 10_000_000
+        pend_in_tier = int(
+            db._conn.execute(
+                "SELECT COUNT(*) FROM scrape_jobs WHERE country=? AND LOWER(state)=LOWER(?) AND status='pending' AND priority >= ? AND priority < ?",
+                (cc, state_name, lo, hi),
+            ).fetchone()[0]
+            or 0
+        )
+    if pend_in_tier >= 25:
         return 0
 
     all_zones = _load_zones_for_state(db, cc, state_name, max_zones=5000)

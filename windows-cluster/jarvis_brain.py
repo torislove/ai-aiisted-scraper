@@ -370,10 +370,10 @@ class JarvisBrain:
                 *[{"role": m["role"], "content": m["content"][:400]} for m in clean_hist],
                 {"role": "user", "content": clean_msg},
             ]
-            for model in self._choose_models(hw):
+            for model in self._choose_models(hw)[:2]:
                 try:
                     # Step 1: Non-streaming tool probe if cluster/DB query may need native tool_calls (temperature=0.65)
-                    async with httpx.AsyncClient(timeout=26.0) as client:
+                    async with httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=2.0)) as client:
                         r1 = await client.post(
                             f"{OLLAMA_URL}/api/chat",
                             json={
@@ -431,12 +431,19 @@ class JarvisBrain:
                                         continue
                                 full_reply = "".join(chunks).strip()
                         else:
-                            full_reply = str(msg1.get("content") or "").strip()
+                            raw_c = str(msg1.get("content") or "").strip()
+                            # Guard: never emit raw <tool_call> XML blocks to UI or TTS even if model falls back to text tool formatting
+                            if "<tool_call>" in raw_c:
+                                import re as _re
+                                raw_c = _re.sub(r"<tool_call>[\s\S]*?</tool_call>", "", raw_c).strip()
+                            full_reply = raw_c
                             if full_reply:
                                 yield {"type": "token", "text": full_reply}
                     if full_reply:
                         used_model = f"ollama:{model}"
                         break
+                except httpx.TimeoutException:
+                    break
                 except Exception:
                     continue
 

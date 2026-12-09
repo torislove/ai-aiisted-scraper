@@ -98,6 +98,11 @@ class PeerSyncManager:
                         if r.status_code >= 400:
                             break
                         data = r.json()
+                        peer_floor = float(data.get("sync_floor_ts") or 0.0)
+                        if peer_floor > floor_ts:
+                            floor_ts = peer_floor
+                            self.db.set_meta("sync_floor_ts", str(floor_ts))
+                            cursor = max(cursor, floor_ts)
                         jobs = data.get("jobs") or []
                         leads = data.get("leads") or []
                         if not jobs and not leads:

@@ -21,6 +21,12 @@ foreach ($pat in $CopyItems) {
   Copy-Item (Join-Path $AppDir $pat) -Destination $StageDir -ErrorAction SilentlyContinue
 }
 Copy-Item (Join-Path $AppDir "static") -Destination (Join-Path $StageDir "static") -Recurse -Force
+$PinFile = Join-Path $AppDir "data\india_pincodes_full.csv.gz"
+if (Test-Path $PinFile) {
+  $StageDataDir = Join-Path $StageDir "data"
+  New-Item -ItemType Directory -Force -Path $StageDataDir | Out-Null
+  Copy-Item $PinFile -Destination $StageDataDir -Force
+}
 
 Compress-Archive -Path $StageDir -DestinationPath $ZipPath -Force
 Remove-Item $StageDir -Recurse -Force

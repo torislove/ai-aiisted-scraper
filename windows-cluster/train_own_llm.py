@@ -81,11 +81,66 @@ def check_ml_environment(cold_dir: Path) -> Dict[str, Any]:
     }
 
 
+QWEN25_HERMES_TEMPLATE = '''TEMPLATE """{{- if .Messages }}
+{{- if or .System .Tools }}<|im_start|>system
+{{- if .System }}
+{{ .System }}
+{{- end }}
+{{- if .Tools }}
+
+# Tools
+
+You may call one or more functions to assist with the user query.
+
+You are provided with function signatures within <tools></tools> XML tags:
+<tools>
+{{- range .Tools }}
+{"type": "function", "function": {{ .Function }}}
+{{- end }}
+</tools>
+
+For each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:
+<tool_call>
+{"name": <function-name>, "arguments": <args-json-object>}
+</tool_call>
+{{- end }}<|im_end|>
+{{ end }}
+{{- range $i, $_ := .Messages }}
+{{- $last := eq (len (slice $.Messages $i)) 1 -}}
+{{- if eq .Role "user" }}<|im_start|>user
+{{ .Content }}<|im_end|>
+{{ else if eq .Role "assistant" }}<|im_start|>assistant
+{{ if .Content }}{{ .Content }}
+{{- else if .ToolCalls }}<tool_call>
+{{ range .ToolCalls }}{"name": "{{ .Function.Name }}", "arguments": {{ .Function.Arguments }}}
+{{ end }}</tool_call>
+{{- end }}{{ if not $last }}<|im_end|>
+{{ end }}
+{{- else if eq .Role "tool" }}<|im_start|>user
+<tool_response>
+{{ .Content }}
+</tool_response><|im_end|>
+{{ end }}
+{{- if and (ne .Role "assistant") $last }}<|im_start|>assistant
+{{ end }}
+{{- end }}
+{{- else }}
+{{- if .System }}<|im_start|>system
+{{ .System }}<|im_end|>
+{{ end }}{{ if .Prompt }}<|im_start|>user
+{{ .Prompt }}<|im_end|>
+{{ end }}<|im_start|>assistant
+{{ end }}{{ .Response }}{{ if .Response }}<|im_end|>{{ end }}"""'''
+
+
 def generate_zero_hallucination_modelfile(gguf_path: Path, model_alias: str = "scraper-ai-custom") -> Path:
-    """Writes an Ollama Modelfile with low-temp deterministic settings and strict LIVE FACTS grounding."""
+    """Writes an Ollama Modelfile with exact Qwen2.5 Hermes <tool_call> TEMPLATE and strict LIVE FACTS grounding."""
     mf = gguf_path.parent / f"Modelfile.{model_alias}"
     content = (
         f"FROM {gguf_path}\n"
+        f"{QWEN25_HERMES_TEMPLATE}\n"
+        'PARAMETER stop "<|im_start|>"\n'
+        'PARAMETER stop "<|im_end|>"\n'
         "PARAMETER temperature 0.12\n"
         "PARAMETER repeat_penalty 1.1\n"
         "PARAMETER top_p 0.85\n"
@@ -187,7 +242,11 @@ def _execute_qlora_worker(
     )
 
     def fmt(example: Dict[str, Any]) -> Dict[str, str]:
-        prompt = f"### Instruction:\n{example['instruction']}\n### Input:\n{example['input']}\n### Response:\n{example['output']}"
+        prompt = (
+            f"<|im_start|>system\n{example['instruction']}<|im_end|>\n"
+            f"<|im_start|>user\n{example['input']}<|im_end|>\n"
+            f"<|im_start|>assistant\n{example['output']}<|im_end|>"
+        )
         return {"text": prompt}
 
     ds = ds.map(fmt)
