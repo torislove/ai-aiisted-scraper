@@ -28,12 +28,21 @@ from db import ClusterDB, now_epoch
 from discovery import WifiAutoDiscovery
 from election import ClusterElectionState, send_wake_on_lan
 from estimator import estimate_district_completeness
+from google_categories import sync_all_google_categories_to_tree
 from hardware import get_hardware_telemetry
 from jarvis_brain import JarvisBrain
 from knowledge_trainer import CurriculumKnowledgeTrainer
 from llm_monitor import LocalMonitorLLM
 from llm_trainer import LocalVectorTrainer
+from model_manager import (
+    get_selected_brain_model,
+    list_local_ollama_models,
+    set_selected_brain_model,
+    transfer_knowledge_to_model,
+)
+from peer_comms import PeerMeshComms
 from planner import get_scrape_roadmap, prioritize_umbrella_wave
+from state_campaign import check_and_advance_state_campaign, init_india_state_campaigns, start_state_sweep
 from scraper_hook import run_scraper_engine
 from seed_jobs import seed_cluster_jobs, seed_indian_mandal_jobs
 from sidecar_supervisor import TlsSidecarSupervisor
@@ -132,6 +141,40 @@ class EpochTrainBody(BaseModel):
     epochs: int = 5
 
 
+class AgentTalkBody(BaseModel):
+    msg_uid: Optional[str] = None
+    from_node_id: int
+    to_node_id: int = 0
+    topic: str = "coordination"
+    message: str
+    payload: Dict[str, Any] = {}
+    created_at: Optional[float] = None
+
+
+class QuickScrapeBody(BaseModel):
+    category: str
+    umbrella: str = "Software & Technology"
+    country: str = "IN"
+    max_cities: int = 8
+
+
+class StartStateSweepBody(BaseModel):
+    country: str = "IN"
+    state_name: str = "Andhra Pradesh"
+    include_all_google_categories: bool = True
+    max_zones: int = 20
+    max_categories: int = 12
+
+
+class SelectModelBody(BaseModel):
+    model_name: str
+
+
+class TransferKnowledgeBody(BaseModel):
+    base_model: Optional[str] = None
+    target_alias: str = "jarvis-master-brain"
+
+
 class OtaUpdateBody(BaseModel):
     bundle_b64: str
     signature: str
@@ -173,6 +216,8 @@ class ClusterRuntime:
         self.storage = TieredStorageManager(self.db, BASE_DIR, archive_override=os.getenv("ARCHIVE_HDD_DIR", ""))
         self.knowledge = CurriculumKnowledgeTrainer(self.db, VECTOR_DIR, TRAIN_DIR)
         self.jarvis = JarvisBrain(self.db, self.vector_trainer, self.storage, NODE_ID, knowledge=self.knowledge)
+        self.peer_comms = PeerMeshComms(self.db, NODE_ID, API_KEY)
+        self._last_narrated_at: float = 0.0
 
         self.shutting_down = asyncio.Event()
         self.worker_stop_event = asyncio.Event()
@@ -206,6 +251,13 @@ class ClusterRuntime:
                 q.put_nowait(ev)
             except Exception:
                 pass
+
+    def narrate_proactively(self, text: str, kind: str = "brief", force: bool = False) -> None:
+        now = time.time()
+        if not force and (now - self._last_narrated_at) < 14.0:
+            return
+        self._last_narrated_at = now
+        self.emit_stream_event({"type": "jarvis_speak", "text": str(text), "kind": kind})
 
     async def _on_wifi_peer_discovered(self, peer: Dict[str, Any]) -> None:
         nid = int(peer.get("node_id") or 0)
@@ -334,6 +386,12 @@ async def coordinator_loop(rt: ClusterRuntime) -> None:
     while not rt.shutting_down.is_set():
         try:
             if rt.election.am_i_coordinator():
+                adv = check_and_advance_state_campaign(rt.db, "IN")
+                if adv.get("advanced"):
+                    rt.narrate_proactively(
+                        f"{adv['completed_state']} state sweep finished! Shifting all computers to {adv['next_state']} now.",
+                        force=True,
+                    )
                 running = rt.db.get_running_jobs()
                 dead_ids = rt.election.get_dead_worker_node_ids(running)
                 if dead_ids:
@@ -484,19 +542,61 @@ async def worker_pool_loop(rt: ClusterRuntime) -> None:
         await asyncio.sleep(0.8)
 
 
+async def _warmup_jarvis_model(rt: ClusterRuntime) -> None:
+    model = str(rt.hw.get("jarvis_model") or "").strip()
+    if not model or model == "none" or rt.hw.get("device_class") == "mobile-android":
+        return
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            await client.post(
+                f"{os.getenv('OLLAMA_URL', 'http://127.0.0.1:11434').rstrip('/')}/api/chat",
+                json={
+                    "model": model,
+                    "stream": False,
+                    "keep_alive": "30m",
+                    "messages": [{"role": "user", "content": "Say OK"}],
+                    "options": {"num_predict": 4},
+                },
+            )
+            rt.emit_stream_event({"type": "log", "text": f"[BRAIN WARMUP] {model} pinned warmly in VRAM/RAM ({rt.hw.get('gpu_name')})"})
+    except Exception:
+        pass
+
+
 async def llm_monitor_and_vector_loop(rt: ClusterRuntime) -> None:
     await asyncio.sleep(2.0)
+    cycles = 0
     while not rt.shutting_down.is_set():
+        cycles += 1
         try:
+            nodes = rt.election.get_all_nodes_snapshot(rt.db.list_peers())
+            summary = rt.db.get_summary()
+            peer_urls = rt.election.get_online_peer_urls()
+
             if rt.election.am_i_coordinator():
-                nodes = rt.election.get_all_nodes_snapshot(rt.db.list_peers())
-                summary = rt.db.get_summary()
                 st = await rt.monitor_llm.evaluate_cluster(nodes, summary, rt.hw)
                 rt.emit_stream_event({"type": "log", "text": f"[LLM-MONITOR] {st.get('last_summary', '')}"})
 
+            await rt.peer_comms.run_autonomous_peer_turn(
+                nodes, summary, rt.hw, peer_urls, emit_cb=rt.emit_stream_event
+            )
+
             if rt.hw.get("can_vector_host") or NODE_ID == 1:
                 if not rt.hw.get("thermal_throttled"):
-                    await rt.vector_trainer.index_pending_leads_and_train(limit=120)
+                    idx_res = await rt.vector_trainer.index_pending_leads_and_train(limit=120)
+                    newly_idx = int((idx_res or {}).get("newly_indexed") or 0)
+                    if newly_idx >= 25 or (cycles % 4 == 0 and not rt.db.get_training_metrics(limit=1)):
+                        ep = await run_live_multi_epoch_training(
+                            rt.db,
+                            Path(TRAIN_DIR),
+                            epochs=5,
+                            on_epoch_cb=lambda t: rt.emit_stream_event({"type": "training_tick", **t}),
+                            hw=rt.hw,
+                        )
+                        if ep.get("ok"):
+                            rt.narrate_proactively(
+                                f"I just refreshed our neural classifier across {ep['samples_trained']} samples at {ep['final_val_acc']}% accuracy."
+                            )
         except Exception:
             pass
 
@@ -541,8 +641,10 @@ async def lifespan(app: FastAPI):
     )
     rt.election.update_self(rt.build_self_status())
 
-    if rt.db.get_structured_taxonomy_tree().get("umbrellas_count", 0) == 0:
-        sync_structured_taxonomy_tree(rt.db)
+    if rt.db.get_structured_taxonomy_tree().get("sub_categories_count", 0) < 60:
+        sync_all_google_categories_to_tree(rt.db)
+    if not rt.db.get_state_campaigns("IN"):
+        init_india_state_campaigns(rt.db)
 
     if os.getenv("AUTO_SEED_ON_BOOT", "0") == "1" and NODE_ID == 1 and rt.db.get_summary()["jobs"]["total"] == 0:
         seed_cluster_jobs(rt.db, countries=["IN", "US", "GB", "AU", "AE"], max_zones_per_country=25, max_categories=5)
@@ -568,6 +670,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(worker_pool_loop(rt)),
         asyncio.create_task(llm_monitor_and_vector_loop(rt)),
         asyncio.create_task(periodic_maintenance_loop(rt)),
+        asyncio.create_task(_warmup_jarvis_model(rt)),
     ]
     if os.getenv("ENABLE_PRETRAIN_BOOT", "1") == "1" and (rt.hw.get("can_vector_host") or NODE_ID == 1):
         if not rt.db.get_training_stages():
@@ -750,6 +853,9 @@ async def cluster_status() -> Dict[str, Any]:
         "taxonomy_tree": rt.db.get_structured_taxonomy_tree(),
         "online_learnings": rt.db.get_online_learnings(limit=12),
         "training_metrics": rt.db.get_training_metrics(limit=25),
+        "p2p_dialogue": rt.db.get_p2p_dialogue(limit=25),
+        "state_campaigns": rt.db.get_state_campaigns("IN"),
+        "selected_brain": get_selected_brain_model(rt.db, rt.hw),
         "roadmap": get_scrape_roadmap(rt.db),
         "sync": rt.sync.stats,
         "terminal_logs": rt.terminal_logs[-20:],
@@ -867,6 +973,29 @@ async def receive_assignment(body: AssignBody, x_api_key: Optional[str] = Header
     rt = require_rt()
     saved = rt.db.force_accept_assignment(body.job, NODE_ID)
     return {"ok": True, "node_id": NODE_ID, "job_id": saved.get("id")}
+
+
+@app.post("/api/p2p/agent-talk")
+async def receive_agent_talk(body: AgentTalkBody, x_api_key: Optional[str] = Header(default=None)) -> Dict[str, Any]:
+    verify_api_key(x_api_key)
+    rt = require_rt()
+    saved = rt.db.record_p2p_dialogue(
+        from_node_id=body.from_node_id,
+        to_node_id=body.to_node_id,
+        topic=body.topic,
+        message=body.message,
+        payload=body.payload,
+        msg_uid=body.msg_uid,
+        created_at=body.created_at,
+    )
+    rt.emit_stream_event({"type": "p2p_msg", **saved})
+    return {"ok": True, **saved}
+
+
+@app.get("/api/p2p/dialogue")
+async def list_p2p_dialogue(limit: int = Query(default=25)) -> Dict[str, Any]:
+    rt = require_rt()
+    return {"ok": True, "dialogue": rt.db.get_p2p_dialogue(limit=limit)}
 
 
 @app.post("/api/sync/push")
@@ -997,14 +1126,51 @@ async def ai_run_epoch_training(body: Optional[EpochTrainBody] = None) -> Dict[s
                 "text": f"[LIVE TRAINING] Finished {res['epochs_completed']} epochs -> Val Accuracy {res['final_val_acc']}% (Loss {res['final_loss']}) on {res['backend']}",
             }
         )
+        rt.narrate_proactively(
+            f"Epoch training complete across {res['samples_trained']} samples. Accuracy reached {res['final_val_acc']}%.",
+            force=True,
+        )
     return res
+
+
+@app.post("/api/planner/quick-scrape")
+async def planner_quick_scrape_route(body: QuickScrapeBody) -> Dict[str, Any]:
+    rt = require_rt()
+    from planner import INDIA_PRIORITY_TECH_AND_METRO_HUBS
+    from db import make_job_id
+    cc = body.country.upper()
+    batch = []
+    if cc == "IN":
+        for idx, (city, state, lat, lng) in enumerate(INDIA_PRIORITY_TECH_AND_METRO_HUBS[: body.max_cities]):
+            batch.append(
+                {
+                    "id": make_job_id("IN", state, city, body.category),
+                    "country": "IN",
+                    "state": state,
+                    "district": city,
+                    "zone": city,
+                    "lat": lat,
+                    "lng": lng,
+                    "radius_km": 4.0,
+                    "category": body.category,
+                    "subcategories": [body.category],
+                    "priority": 1 + idx,
+                }
+            )
+    inserted = rt.db.seed_jobs_bulk(batch) if batch else 0
+    deltas = rt.db.get_deltas_since(now_epoch() - 20.0, limit=300)
+    asyncio.create_task(rt.sync.push_delta_to_peers(rt.election.get_online_peer_urls(), deltas["jobs"], []))
+    rt.narrate_proactively(f"Launched {body.category} across {len(batch)} priority Indian hubs right now.", force=True)
+    return {"ok": True, "category": body.category, "inserted": inserted}
 
 
 @app.get("/api/taxonomy/tree")
 async def get_taxonomy_tree_route() -> Dict[str, Any]:
     rt = require_rt()
-    if rt.db.get_structured_taxonomy_tree().get("umbrellas_count", 0) == 0:
-        sync_structured_taxonomy_tree(rt.db)
+    if rt.db.get_structured_taxonomy_tree().get("sub_categories_count", 0) < 60:
+        sync_all_google_categories_to_tree(rt.db)
+    if not rt.db.get_state_campaigns("IN"):
+        init_india_state_campaigns(rt.db)
     return {"ok": True, **rt.db.get_structured_taxonomy_tree()}
 
 
@@ -1017,8 +1183,10 @@ async def planner_roadmap_route() -> Dict[str, Any]:
 @app.post("/api/planner/prioritize")
 async def planner_prioritize_route(body: PrioritizeWaveBody) -> Dict[str, Any]:
     rt = require_rt()
-    if rt.db.get_structured_taxonomy_tree().get("umbrellas_count", 0) == 0:
-        sync_structured_taxonomy_tree(rt.db)
+    if rt.db.get_structured_taxonomy_tree().get("sub_categories_count", 0) < 60:
+        sync_all_google_categories_to_tree(rt.db)
+    if not rt.db.get_state_campaigns("IN"):
+        init_india_state_campaigns(rt.db)
     res = await asyncio.to_thread(prioritize_umbrella_wave, rt.db, body.umbrella, body.country, body.max_cities)
     deltas = rt.db.get_deltas_since(now_epoch() - 20.0, limit=500)
     asyncio.create_task(rt.sync.push_delta_to_peers(rt.election.get_online_peer_urls(), deltas["jobs"], []))
@@ -1114,7 +1282,85 @@ async def _run_jarvis_action(rt: ClusterRuntime, intent: Dict[str, Any]) -> Dict
         )
     if act == "prioritize_software":
         return await planner_prioritize_route(PrioritizeWaveBody(umbrella="Software & Technology", country="IN", max_cities=12))
+    if act == "start_state_sweep":
+        return await campaign_start_state_route(StartStateSweepBody(country="IN", state_name=intent.get("state", "Andhra Pradesh")))
+    if act == "transfer_knowledge":
+        return await ai_transfer_knowledge_route(TransferKnowledgeBody())
     return {"ok": False}
+
+
+@app.get("/api/campaign/states")
+async def campaign_states_route(country: str = Query(default="IN")) -> Dict[str, Any]:
+    rt = require_rt()
+    if not rt.db.get_state_campaigns(country):
+        init_india_state_campaigns(rt.db)
+    return {"ok": True, "country": country.upper(), "states": rt.db.get_state_campaigns(country)}
+
+
+@app.post("/api/campaign/start-state")
+async def campaign_start_state_route(body: StartStateSweepBody) -> Dict[str, Any]:
+    rt = require_rt()
+    res = await asyncio.to_thread(
+        start_state_sweep,
+        rt.db,
+        body.country,
+        body.state_name,
+        body.include_all_google_categories,
+        body.max_zones,
+        body.max_categories,
+    )
+    deltas = rt.db.get_deltas_since(now_epoch() - 25.0, limit=1000)
+    asyncio.create_task(rt.sync.push_delta_to_peers(rt.election.get_online_peer_urls(), deltas["jobs"], []))
+    rt.emit_stream_event(
+        {"type": "log", "text": f"[STATE CAMPAIGN] Locked onto {body.state_name} ({res['zones_targeted']} zones x {res['categories_per_zone']} Universal/Google cats -> {res['inserted_jobs']} jobs)"}
+    )
+    rt.narrate_proactively(
+        f"State campaign active for {body.state_name}. Queued {res['inserted_jobs']} all-business and Google category jobs across {res['zones_targeted']} cities and mandals.",
+        force=True,
+    )
+    return res
+
+
+@app.get("/api/ai/models")
+async def ai_models_route() -> Dict[str, Any]:
+    rt = require_rt()
+    installed = await list_local_ollama_models()
+    return {
+        "ok": True,
+        "selected": get_selected_brain_model(rt.db, rt.hw),
+        "models": installed,
+    }
+
+
+@app.post("/api/ai/select-model")
+async def ai_select_model_route(body: SelectModelBody) -> Dict[str, Any]:
+    rt = require_rt()
+    sel = set_selected_brain_model(rt.db, body.model_name)
+    rt.emit_stream_event({"type": "log", "text": f"[BRAIN SWITCH] Active J.A.R.V.I.S. brain switched to '{sel}'"})
+    rt.narrate_proactively(f"Switched active neural brain to {sel}. Ready for instructions.", force=True)
+    return {"ok": True, "selected": sel}
+
+
+@app.post("/api/ai/transfer-knowledge")
+async def ai_transfer_knowledge_route(body: Optional[TransferKnowledgeBody] = None) -> Dict[str, Any]:
+    rt = require_rt()
+    b = body or TransferKnowledgeBody()
+    res = await transfer_knowledge_to_model(
+        rt.db,
+        rt.vector_trainer,
+        Path(TRAIN_DIR),
+        rt.hw,
+        base_model=b.base_model,
+        target_alias=b.target_alias,
+    )
+    rt.emit_stream_event(
+        {"type": "log", "text": f"[KNOWLEDGE TRANSFER] Distilled {res['categories_transferred']} Google categories & vectors onto {res['base_model']} -> {res['target_model']}"}
+    )
+    rt.narrate_proactively(
+        f"Knowledge distillation finished. Transferred {res['categories_transferred']} Google categories and {res['vectors_indexed']} vectors into {res['target_model']}.",
+        force=True,
+    )
+    return res
 
 
 @app.post("/api/jarvis/chat")
@@ -1128,6 +1374,35 @@ async def jarvis_chat(body: JarvisChatBody) -> Dict[str, Any]:
         rt.hw,
         action_runner=lambda intent: _run_jarvis_action(rt, intent),
     )
+
+
+@app.post("/api/jarvis/chat-stream")
+async def jarvis_chat_stream(body: JarvisChatBody) -> StreamingResponse:
+    rt = require_rt()
+    nodes = rt.election.get_all_nodes_snapshot(rt.db.list_peers())
+
+    async def event_stream():
+        async for ev in rt.jarvis.stream_chat(
+            body.message,
+            body.session_id,
+            nodes,
+            rt.hw,
+            action_runner=lambda intent: _run_jarvis_action(rt, intent),
+        ):
+            yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+
+@app.get("/api/jarvis/welcome")
+async def jarvis_welcome() -> Dict[str, Any]:
+    rt = require_rt()
+    nodes = rt.election.get_all_nodes_snapshot(rt.db.list_peers())
+    return {
+        "ok": True,
+        "text": rt.jarvis.build_welcome_briefing(nodes),
+        "jarvis_model": rt.hw.get("jarvis_model") or rt.hw.get("llm_model") or "qwen2.5:7b",
+    }
 
 
 @app.get("/api/jarvis/history")
@@ -1148,6 +1423,11 @@ async def discover_taxonomies_route(body: DiscoverTaxonomyBody) -> Dict[str, Any
     deltas = rt.db.get_deltas_since(now_epoch() - 15.0, limit=500)
     asyncio.create_task(rt.sync.push_delta_to_peers(rt.election.get_online_peer_urls(), deltas["jobs"], []))
     rt.emit_stream_event({"type": "log", "text": f"[TAXONOMY DISCOVERY] Added {len(res['discovered_now'])} categories -> {res['jobs_queued']} zone jobs"})
+    if res.get("discovered_now"):
+        rt.narrate_proactively(
+            f"Online research complete. I learned {len(res['discovered_now'])} new categories including {res['discovered_now'][0]}, and queued {res['jobs_queued']} priority zones.",
+            force=True,
+        )
     return res
 
 

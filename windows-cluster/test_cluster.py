@@ -303,8 +303,30 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         assert tax_r["ok"] and len(tax_r["discovered_now"]) >= 1
 
         tree_r = httpx.get(f"http://127.0.0.1:{ports[1]}/api/taxonomy/tree", timeout=5.0).json()
-        assert tree_r["ok"] and tree_r["umbrellas_count"] >= 6
+        assert tree_r["ok"] and tree_r["umbrellas_count"] >= 10 and tree_r["sub_categories_count"] >= 50
         assert any("Software & Technology" in u["umbrella"] for u in tree_r["umbrellas"])
+        assert any("Wildcard" in u["umbrella"] for u in tree_r["umbrellas"])
+
+        st_camp = httpx.get(f"http://127.0.0.1:{ports[1]}/api/campaign/states?country=IN", timeout=5.0).json()
+        assert st_camp["ok"] and len(st_camp["states"]) >= 15
+
+        sweep_r = httpx.post(
+            f"http://127.0.0.1:{ports[1]}/api/campaign/start-state",
+            json={"country": "IN", "state_name": "Andhra Pradesh", "include_all_google_categories": True, "max_zones": 5, "max_categories": 6},
+            timeout=15.0,
+        ).json()
+        assert sweep_r["ok"] and sweep_r["active_state"] == "Andhra Pradesh" and sweep_r["inserted_jobs"] >= 1
+
+        mod_list = httpx.get(f"http://127.0.0.1:{ports[1]}/api/ai/models", timeout=5.0).json()
+        assert mod_list["ok"]
+        sel_r = httpx.post(f"http://127.0.0.1:{ports[1]}/api/ai/select-model", json={"model_name": "qwen2.5:7b"}, timeout=5.0).json()
+        assert sel_r["ok"] and sel_r["selected"] == "qwen2.5:7b"
+        tr_r = httpx.post(
+            f"http://127.0.0.1:{ports[1]}/api/ai/transfer-knowledge",
+            json={"base_model": "qwen2.5:7b", "target_alias": "jarvis-master-brain"},
+            timeout=45.0,
+        ).json()
+        assert tr_r["ok"] and tr_r["categories_transferred"] >= 50
 
         road_r = httpx.get(f"http://127.0.0.1:{ports[1]}/api/planner/roadmap", timeout=5.0).json()
         assert road_r["ok"] and len(road_r["waves"]) == 4
@@ -316,20 +338,49 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         ).json()
         assert prio_r["ok"] and prio_r["inserted_priority_jobs"] >= 1
 
+        qs_r = httpx.post(
+            f"http://127.0.0.1:{ports[1]}/api/planner/quick-scrape",
+            json={"category": "B2B SaaS Product Companies", "country": "IN", "max_cities": 4},
+            timeout=10.0,
+        ).json()
+        assert qs_r["ok"] and qs_r["inserted"] >= 1
+
+        # Verify P2P dialogue persistence & JARVIS welcome + SSE streaming endpoint
+        talk_r = httpx.post(
+            f"http://127.0.0.1:{ports[1]}/api/p2p/agent-talk",
+            json={"from_node_id": 2, "to_node_id": 1, "topic": "mesh_test", "message": "Node #2 ready on RTX 3050 CUDA"},
+            headers={"X-API-Key": "test-cluster-secret"},
+            timeout=5.0,
+        ).json()
+        assert talk_r["ok"] and len(httpx.get(f"http://127.0.0.1:{ports[1]}/api/p2p/dialogue", timeout=5.0).json()["dialogue"]) >= 1
+
+        wel_r = httpx.get(f"http://127.0.0.1:{ports[1]}/api/jarvis/welcome", timeout=5.0).json()
+        assert wel_r["ok"] and "verified leads" in wel_r["text"]
+
+        with httpx.stream(
+            "POST",
+            f"http://127.0.0.1:{ports[1]}/api/jarvis/chat-stream",
+            json={"message": "Explain status simply", "session_id": "test_stream"},
+            timeout=25.0,
+        ) as sresp:
+            assert sresp.status_code == 200
+            stream_body = "".join(sresp.iter_text())
+            assert '"type": "done"' in stream_body
+
         j1 = httpx.post(
             f"http://127.0.0.1:{ports[1]}/api/jarvis/chat",
             json={"message": "Give me district estimates and archive to 2TB vault", "session_id": "test_sess"},
-            timeout=20.0,
+            timeout=25.0,
         ).json()
         j2 = httpx.post(
             f"http://127.0.0.1:{ports[1]}/api/jarvis/chat",
             json={"message": "Switch cluster to turbo mode", "session_id": "test_sess"},
-            timeout=20.0,
+            timeout=25.0,
         ).json()
         assert j1["ok"] and j2["ok"] and len(j2["history"]) >= 4 and j2["action"] == "tune_mode"
         est_r = httpx.get(f"http://127.0.0.1:{ports[1]}/api/cluster/estimates", timeout=5.0).json()
         assert est_r["ok"] and len(est_r["estimates"]) >= 1
-        print(f"[PASS] 3D Earth assets, 5-Epoch Training (Acc={ep_r['final_val_acc']}%), 3-Tier Umbrella Tree, Roadmap, & JARVIS verified")
+        print(f"[PASS] 3D Earth, 5-Epoch Training (Acc={ep_r['final_val_acc']}%), Streaming Voice, P2P Talk, & Quick-Scrape verified")
     finally:
         for p in procs.values():
             try:

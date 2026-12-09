@@ -251,6 +251,31 @@ class ClusterDB:
                     note TEXT NOT NULL DEFAULT '',
                     created_at REAL NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS p2p_dialogue (
+                    msg_uid TEXT PRIMARY KEY,
+                    from_node_id INTEGER NOT NULL,
+                    to_node_id INTEGER NOT NULL DEFAULT 0,
+                    topic TEXT NOT NULL DEFAULT 'coordination',
+                    message TEXT NOT NULL,
+                    payload_json TEXT NOT NULL DEFAULT '{}',
+                    created_at REAL NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS state_campaigns (
+                    id TEXT PRIMARY KEY,
+                    country TEXT NOT NULL,
+                    state_name TEXT NOT NULL,
+                    wave_order INTEGER NOT NULL DEFAULT 1,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    mode TEXT NOT NULL DEFAULT 'all_google_plus_wildcard',
+                    total_jobs INTEGER NOT NULL DEFAULT 0,
+                    completed_jobs INTEGER NOT NULL DEFAULT 0,
+                    leads_extracted INTEGER NOT NULL DEFAULT 0,
+                    completeness_pct REAL NOT NULL DEFAULT 0.0,
+                    updated_at REAL NOT NULL,
+                    UNIQUE(country, state_name)
+                );
                 """
             )
             for col_sql in (
@@ -1399,6 +1424,156 @@ class ClusterDB:
         with self._lock:
             rows = self._conn.execute("SELECT * FROM training_metrics ORDER BY id ASC").fetchall()
             return [dict(r) for r in rows[-limit:]]
+
+    def record_p2p_dialogue(
+        self,
+        from_node_id: int,
+        to_node_id: int,
+        topic: str,
+        message: str,
+        payload: Optional[Dict[str, Any]] = None,
+        msg_uid: Optional[str] = None,
+        created_at: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        ts = float(created_at or now_epoch())
+        uid = str(msg_uid or f"n{int(from_node_id)}_{int(ts * 1000)}_{hashlib.sha1(message.encode('utf-8')).hexdigest()[:8]}")
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO p2p_dialogue (msg_uid, from_node_id, to_node_id, topic, message, payload_json, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(msg_uid) DO NOTHING
+                """,
+                (uid, int(from_node_id), int(to_node_id), str(topic)[:60], str(message)[:420], json.dumps(payload or {}), ts),
+            )
+            self._conn.execute(
+                "DELETE FROM p2p_dialogue WHERE msg_uid NOT IN (SELECT msg_uid FROM p2p_dialogue ORDER BY created_at DESC LIMIT 80)"
+            )
+            self._conn.commit()
+        return {
+            "msg_uid": uid,
+            "from_node_id": int(from_node_id),
+            "to_node_id": int(to_node_id),
+            "topic": str(topic)[:60],
+            "message": str(message)[:420],
+            "payload": payload or {},
+            "created_at": ts,
+        }
+
+    def get_p2p_dialogue(self, limit: int = 25, since: float = 0.0) -> List[Dict[str, Any]]:
+        with self._lock:
+            if since > 0:
+                rows = self._conn.execute(
+                    "SELECT * FROM p2p_dialogue WHERE created_at > ? ORDER BY created_at ASC LIMIT ?",
+                    (float(since), limit),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT * FROM p2p_dialogue ORDER BY created_at DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+                rows = list(reversed(rows))
+            return [dict(r) for r in rows]
+
+    def upsert_state_campaigns(self, rows: List[Dict[str, Any]]) -> None:
+        if not rows:
+            return
+        ts = now_epoch()
+        with self._lock:
+            for r in rows:
+                cid = f"{r['country'].upper()}::{r['state_name']}"
+                self._conn.execute(
+                    """
+                    INSERT INTO state_campaigns (id, country, state_name, wave_order, status, mode, total_jobs, completed_jobs, leads_extracted, completeness_pct, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(id) DO UPDATE SET
+                        wave_order=excluded.wave_order,
+                        updated_at=excluded.updated_at
+                    """,
+                    (
+                        cid,
+                        r["country"].upper(),
+                        r["state_name"],
+                        int(r.get("wave_order") or 1),
+                        str(r.get("status") or "pending"),
+                        str(r.get("mode") or "all_google_plus_wildcard"),
+                        int(r.get("total_jobs") or 0),
+                        int(r.get("completed_jobs") or 0),
+                        int(r.get("leads_extracted") or 0),
+                        float(r.get("completeness_pct") or 0.0),
+                        ts,
+                    ),
+                )
+            self._conn.commit()
+
+    def update_state_campaign_progress(
+        self,
+        country: str,
+        state_name: str,
+        status: Optional[str] = None,
+        total_jobs: Optional[int] = None,
+        completed_jobs: Optional[int] = None,
+        leads_extracted: Optional[int] = None,
+        completeness_pct: Optional[float] = None,
+    ) -> None:
+        cid = f"{country.upper()}::{state_name}"
+        ts = now_epoch()
+        with self._lock:
+            cur = self._conn.execute("SELECT * FROM state_campaigns WHERE id = ?", (cid,)).fetchone()
+            if not cur:
+                return
+            self._conn.execute(
+                """
+                UPDATE state_campaigns
+                SET status = COALESCE(?, status),
+                    total_jobs = COALESCE(?, total_jobs),
+                    completed_jobs = COALESCE(?, completed_jobs),
+                    leads_extracted = COALESCE(?, leads_extracted),
+                    completeness_pct = COALESCE(?, completeness_pct),
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (status, total_jobs, completed_jobs, leads_extracted, completeness_pct, ts, cid),
+            )
+            self._conn.commit()
+
+    def get_state_campaigns(self, country: str = "IN") -> List[Dict[str, Any]]:
+        cc = str(country or "IN").upper()
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT sc.*,
+                       COALESCE(j.tot, sc.total_jobs) AS live_total_jobs,
+                       COALESCE(j.done, sc.completed_jobs) AS live_completed_jobs,
+                       COALESCE(j.run, 0) AS live_running_jobs,
+                       COALESCE(j.pend, 0) AS live_pending_jobs,
+                       COALESCE(j.leads, sc.leads_extracted) AS live_leads
+                FROM state_campaigns sc
+                LEFT JOIN (
+                    SELECT country, state,
+                           COUNT(*) AS tot,
+                           SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS done,
+                           SUM(CASE WHEN status='running' THEN 1 ELSE 0 END) AS run,
+                           SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pend,
+                           SUM(leads_found) AS leads
+                    FROM scrape_jobs
+                    GROUP BY country, state
+                ) j ON j.country = sc.country AND LOWER(j.state) = LOWER(sc.state_name)
+                WHERE sc.country = ?
+                ORDER BY
+                    CASE sc.status WHEN 'active' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END,
+                    sc.wave_order ASC
+                """,
+                (cc,),
+            ).fetchall()
+            out = []
+            for r in rows:
+                d = dict(r)
+                tot = int(d.get("live_total_jobs") or 0)
+                done = int(d.get("live_completed_jobs") or 0)
+                d["completeness_pct"] = round((done * 100.0 / tot), 1) if tot > 0 else float(d.get("completeness_pct") or 0.0)
+                out.append(d)
+            return out
 
 
 

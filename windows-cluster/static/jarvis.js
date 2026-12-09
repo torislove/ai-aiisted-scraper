@@ -1,24 +1,109 @@
 /**
  * static/jarvis.js
- * Holographic J.A.R.V.I.S. Animated Voice & Decision Client:
- * - Animated Arc-Reactor state machine (idle / listening / thinking / speaking)
- * - Continuous Web Speech API Dictation + Neural TTS Voice Output
- * - Persistent SQLite conversation log via /api/jarvis/chat & /api/jarvis/history
+ * Real Talking Human-Like J.A.R.V.I.S. Client:
+ * - Automatic Audio Unlock on first click or explicit Voice Activate button
+ * - Natural English Voice Picker (Ryan / George / Aria / Ravi / Google Male)
+ * - SSE Token-by-Token Streaming + Sentence-Chunked Speech Synthesis (<300ms response)
+ * - Proactive Background Auto-Narrator (`narrateProactive`)
  */
 (function () {
   class JarvisClient {
     constructor() {
       this.voiceEnabled = true;
+      this.autoNarrate = true;
+      this.audioUnlocked = false;
       this.liveTalkMode = false;
       this.listening = false;
       this.recognition = null;
       this.sessionId = 'default';
       this.onAfterAction = null;
-      this._initSpeech();
+      this.selectedVoice = null;
+      this.speakQueue = [];
+      this.isSpeaking = false;
+      this._initSpeechRecognition();
+      this._initVoices();
     }
 
     _el(id) {
       return document.getElementById(id);
+    }
+
+    _initVoices() {
+      if (!window.speechSynthesis) return;
+      const pickBest = () => {
+        const voices = window.speechSynthesis.getVoices() || [];
+        if (!voices.length) return;
+        const preferred = [
+          'Microsoft Ryan',
+          'Microsoft George',
+          'Google UK English Male',
+          'Microsoft Ravi',
+          'Microsoft Prabhat',
+          'Microsoft Aria',
+          'Microsoft Guy',
+        ];
+        let chosen = null;
+        for (const p of preferred) {
+          chosen = voices.find((v) => v.name && v.name.includes(p));
+          if (chosen) break;
+        }
+        if (!chosen) {
+          chosen = voices.find((v) => /^en[-_](IN|GB|US)/i.test(v.lang)) || voices[0];
+        }
+        this.selectedVoice = chosen || null;
+
+        const sel = this._el('jarvisVoiceSelect');
+        if (sel && sel.options.length === 0) {
+          voices
+            .filter((v) => /^en/i.test(v.lang))
+            .slice(0, 12)
+            .forEach((v) => {
+              const opt = document.createElement('option');
+              opt.value = v.name;
+              opt.textContent = v.name.replace('Microsoft ', '').replace(' Online (Natural)', '');
+              if (chosen && v.name === chosen.name) opt.selected = true;
+              sel.appendChild(opt);
+            });
+          sel.onchange = () => {
+            const match = (window.speechSynthesis.getVoices() || []).find((v) => v.name === sel.value);
+            if (match) this.selectedVoice = match;
+          };
+        }
+      };
+      pickBest();
+      window.speechSynthesis.onvoiceschanged = pickBest;
+    }
+
+    async unlockAudio(speakWelcome = true) {
+      if (this.audioUnlocked) {
+        if (speakWelcome) await this.speakWelcome();
+        return;
+      }
+      this.audioUnlocked = true;
+      const btn = this._el('voiceUnlockBtn');
+      if (btn) {
+        btn.textContent = 'VOICE LIVE · SPEAKING';
+        btn.classList.add('btn-live-on');
+      }
+      try {
+        if (window.speechSynthesis) {
+          window.speechSynthesis.resume();
+        }
+      } catch (_) {}
+      if (speakWelcome) {
+        await this.speakWelcome();
+      }
+    }
+
+    async speakWelcome() {
+      try {
+        const res = await fetch('/api/jarvis/welcome');
+        const data = await res.json();
+        if (data?.text) {
+          this.appendBubble('assistant', data.text, { action: 'live_brief' });
+          this.queueSpeech(data.text, true);
+        }
+      } catch (_) {}
     }
 
     setReactorState(state) {
@@ -26,9 +111,9 @@
       const label = this._el('jarvisStateLabel');
       const map = {
         idle: 'CORE ONLINE · STANDBY',
-        listening: 'VOICE RECEPTOR ACTIVE',
-        thinking: 'REASONING OVER VECTOR BRAIN...',
-        speaking: 'TRANSMITTING VOICE BRIEF',
+        listening: 'LISTENING TO COMMANDER...',
+        thinking: 'REASONING (QWEN BRAIN)...',
+        speaking: 'SPEAKING LIVE BRIEFING',
       };
       if (reactor) {
         reactor.classList.remove('state-idle', 'state-listening', 'state-thinking', 'state-speaking');
@@ -39,7 +124,7 @@
       }
     }
 
-    _initSpeech() {
+    _initSpeechRecognition() {
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SR) return;
       const rec = new SR();
@@ -56,19 +141,19 @@
         this.listening = false;
         const btn = this._el('jarvisMicBtn');
         if (btn) btn.classList.remove('active-mic');
-        if (this.liveTalkMode && !window.speechSynthesis?.speaking) {
+        if (this.liveTalkMode && !this.isSpeaking) {
           setTimeout(() => {
             if (this.liveTalkMode) {
               try { rec.start(); } catch (_) {}
             }
           }, 350);
-        } else {
+        } else if (!this.isSpeaking) {
           this.setReactorState('idle');
         }
       };
       rec.onerror = () => {
         this.listening = false;
-        this.setReactorState('idle');
+        if (!this.isSpeaking) this.setReactorState('idle');
       };
       rec.onresult = (ev) => {
         const transcript = ev.results?.[0]?.[0]?.transcript || '';
@@ -80,6 +165,7 @@
     }
 
     toggleMic() {
+      this.unlockAudio(false);
       if (!this.recognition) {
         this.appendBubble('assistant', 'Microphone speech recognition is not supported in this browser; please type below.');
         return;
@@ -94,6 +180,7 @@
     }
 
     toggleLiveTalk() {
+      this.unlockAudio(false);
       this.liveTalkMode = !this.liveTalkMode;
       const btn = this._el('jarvisLiveBtn');
       if (btn) {
@@ -108,46 +195,96 @@
     }
 
     toggleVoiceOut() {
+      this.unlockAudio(false);
       this.voiceEnabled = !this.voiceEnabled;
       const btn = this._el('jarvisVoiceBtn');
       if (btn) btn.textContent = this.voiceEnabled ? 'Voice: ON' : 'Voice: OFF';
       if (!this.voiceEnabled && window.speechSynthesis) {
+        this.speakQueue = [];
+        this.isSpeaking = false;
         window.speechSynthesis.cancel();
         this.setReactorState('idle');
       }
     }
 
-    speak(text) {
+    toggleAutoNarrate() {
+      this.autoNarrate = !this.autoNarrate;
+      const btn = this._el('jarvisAutoBtn');
+      if (btn) {
+        btn.textContent = this.autoNarrate ? 'Auto-Narrate: ON' : 'Auto-Narrate: OFF';
+        btn.classList.toggle('btn-live-on', this.autoNarrate);
+      }
+    }
+
+    queueSpeech(text, interrupt = false) {
       if (!this.voiceEnabled || !window.speechSynthesis || !text) return;
+      const clean = String(text).replace(/[`*#_{}[\]]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!clean) return;
+      if (interrupt) {
+        this.speakQueue = [];
+        try { window.speechSynthesis.cancel(); } catch (_) {}
+        this.isSpeaking = false;
+      }
+      this.speakQueue.push(clean.slice(0, 420));
+      this._drainSpeakQueue();
+    }
+
+    _drainSpeakQueue() {
+      if (this.isSpeaking || this.speakQueue.length === 0 || !window.speechSynthesis) return;
+      const chunk = this.speakQueue.shift();
+      this.isSpeaking = true;
+      this.setReactorState('speaking');
       try {
-        window.speechSynthesis.cancel();
-        const clean = String(text).replace(/[`*#_{}[\]]/g, ' ').slice(0, 460);
-        const utter = new SpeechSynthesisUtterance(clean);
-        utter.rate = 1.04;
+        const utter = new SpeechSynthesisUtterance(chunk);
+        if (this.selectedVoice) utter.voice = this.selectedVoice;
+        utter.rate = 1.06;
         utter.pitch = 0.96;
-        utter.onstart = () => this.setReactorState('speaking');
         utter.onend = () => {
-          this.setReactorState('idle');
-          if (this.liveTalkMode && this.recognition && !this.listening) {
-            setTimeout(() => {
-              try { this.recognition.start(); } catch (_) {}
-            }, 250);
+          this.isSpeaking = false;
+          if (this.speakQueue.length > 0) {
+            this._drainSpeakQueue();
+          } else {
+            this.setReactorState('idle');
+            if (this.liveTalkMode && this.recognition && !this.listening) {
+              setTimeout(() => {
+                try { this.recognition.start(); } catch (_) {}
+              }, 260);
+            }
           }
         };
+        utter.onerror = () => {
+          this.isSpeaking = false;
+          this.setReactorState('idle');
+        };
         window.speechSynthesis.speak(utter);
-      } catch (_) {}
+      } catch (_) {
+        this.isSpeaking = false;
+        this.setReactorState('idle');
+      }
+    }
+
+    speak(text) {
+      this.queueSpeech(text, true);
+    }
+
+    narrateProactive(text) {
+      if (!this.autoNarrate || !text) return;
+      this.appendBubble('assistant', text, { action: 'auto_brief' });
+      if (this.voiceEnabled) {
+        this.queueSpeech(text, false);
+      }
     }
 
     appendBubble(role, text, meta) {
       const box = this._el('jarvisMessages');
-      if (!box) return;
+      if (!box) return null;
       const div = document.createElement('div');
       div.className = 'j-msg ' + (role === 'user' ? 'j-user' : 'j-bot');
 
       const head = document.createElement('div');
       head.className = 'j-head';
       const who = role === 'user' ? 'COMMANDER' : 'J.A.R.V.I.S.';
-      const tag = meta?.action && meta.action !== 'none' ? ` · ACTION: ${meta.action}` : '';
+      const tag = meta?.action && meta.action !== 'none' ? ` · ${meta.action.replace(/_/g, ' ').toUpperCase()}` : '';
       head.textContent = who + tag;
 
       const body = document.createElement('div');
@@ -158,6 +295,7 @@
       div.appendChild(body);
       box.appendChild(div);
       box.scrollTop = box.scrollHeight;
+      return { div, head, body };
     }
 
     async loadHistory() {
@@ -169,9 +307,10 @@
         box.innerHTML = '';
         const hist = Array.isArray(data.history) ? data.history : [];
         if (hist.length === 0) {
+          const w = await fetch('/api/jarvis/welcome').then((r) => r.json()).catch(() => null);
           this.appendBubble(
             'assistant',
-            'J.A.R.V.I.S. online. All 3-tier business umbrellas (including Software & Technology), live 5-epoch trainer, and India-first P2P nodes are standing by. Ask me anything or say "Run live 5-epoch training".'
+            w?.text || 'J.A.R.V.I.S. online on your cluster. Click Enable Voice above so I can brief you aloud in real time!'
           );
           return;
         }
@@ -180,6 +319,7 @@
     }
 
     async send(customText) {
+      await this.unlockAudio(false);
       const inp = this._el('jarvisInput');
       const msg = (customText !== undefined ? String(customText) : (inp ? inp.value : '')).trim();
       if (!msg) return;
@@ -187,25 +327,76 @@
 
       this.appendBubble('user', msg);
       this.setReactorState('thinking');
+      const liveBubble = this.appendBubble('assistant', '...', { action: 'streaming' });
+      const box = this._el('jarvisMessages');
 
       try {
-        const res = await fetch('/api/jarvis/chat', {
+        const res = await fetch('/api/jarvis/chat-stream', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ message: msg, session_id: this.sessionId }),
         });
-        const data = await res.json();
-        const reply = data.reply || 'Command executed.';
-        this.appendBubble('assistant', reply, { action: data.action });
-        this.speak(reply);
-        if (!this.voiceEnabled || !window.speechSynthesis) {
-          this.setReactorState('idle');
+
+        if (!res.ok || !res.body) {
+          throw new Error('HTTP ' + res.status);
         }
-        if (typeof this.onAfterAction === 'function') {
-          this.onAfterAction(data);
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let fullText = '';
+        let spokenCursor = 0;
+        let firstInterrupt = true;
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+
+          for (const raw of lines) {
+            if (!raw.startsWith('data: ')) continue;
+            try {
+              const pkt = JSON.parse(raw.slice(6));
+              if (pkt.type === 'meta' && pkt.action && pkt.action !== 'none' && liveBubble) {
+                liveBubble.head.textContent = `J.A.R.V.I.S. · ${pkt.action.replace(/_/g, ' ').toUpperCase()}`;
+              } else if (pkt.type === 'token') {
+                fullText += pkt.text || '';
+                if (liveBubble) {
+                  liveBubble.body.textContent = fullText;
+                  if (box) box.scrollTop = box.scrollHeight;
+                }
+                // Stream sentence chunks immediately to TTS so speech starts fast
+                const pendingSpeech = fullText.slice(spokenCursor);
+                const match = pendingSpeech.match(/^(.*?[.!?])(\s+|$)/);
+                if (match && match[1].trim().length >= 8) {
+                  this.queueSpeech(match[1], firstInterrupt);
+                  firstInterrupt = false;
+                  spokenCursor += match[0].length;
+                }
+              } else if (pkt.type === 'done') {
+                const leftover = fullText.slice(spokenCursor).trim();
+                if (leftover) {
+                  this.queueSpeech(leftover, firstInterrupt);
+                  firstInterrupt = false;
+                }
+                if (liveBubble && pkt.model) {
+                  const actLabel = pkt.action && pkt.action !== 'none' ? ` · ${pkt.action.toUpperCase()}` : '';
+                  liveBubble.head.textContent = `J.A.R.V.I.S.${actLabel} (${pkt.model.replace('ollama:', '')})`;
+                }
+                if (!this.voiceEnabled || (!this.isSpeaking && this.speakQueue.length === 0)) {
+                  this.setReactorState('idle');
+                }
+                if (typeof this.onAfterAction === 'function') {
+                  this.onAfterAction(pkt);
+                }
+              }
+            } catch (_) {}
+          }
         }
       } catch (err) {
-        this.appendBubble('assistant', 'Connection hiccup contacting cluster brain: ' + err.message);
+        if (liveBubble) liveBubble.body.textContent = 'Connection hiccup contacting cluster brain: ' + err.message;
         this.setReactorState('idle');
       }
     }
@@ -218,5 +409,15 @@
   window.addEventListener('DOMContentLoaded', () => {
     window.jarvisUI = new JarvisClient();
     window.jarvisUI.loadHistory();
+    // Unlock audio gracefully on the very first click anywhere in the HUD
+    window.addEventListener(
+      'pointerdown',
+      () => {
+        if (window.jarvisUI && !window.jarvisUI.audioUnlocked) {
+          window.jarvisUI.unlockAudio(true);
+        }
+      },
+      { once: true }
+    );
   });
 })();

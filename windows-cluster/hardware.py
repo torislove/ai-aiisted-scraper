@@ -202,10 +202,11 @@ def get_hardware_telemetry(
     can_train_models = False
     train_backend = "none"
     if device_class == "mobile-android":
-        llm_model, llm_backend, can_cuda_train, can_vector_host = "none", "none", False, False
+        llm_model, jarvis_model, llm_backend, can_cuda_train, can_vector_host = "none", "none", "none", False, False
         capabilities = ["osm_poi", "serp", "practo", "nppes", "contact_enrich"]
     elif device_class == "laptop":
         llm_model = os.getenv("OLLAMA_MONITOR_MODEL", "qwen2.5:0.5b")
+        jarvis_model = llm_model
         llm_backend = "cuda" if gpu_vendor == "nvidia" else "cpu"
         can_cuda_train = False
         can_vector_host = False
@@ -213,15 +214,17 @@ def get_hardware_telemetry(
     elif gpu_vendor == "amd" and (gpu_vram >= 12.0 or total_ram_gb >= 24.0):
         # e.g. Primary PC: Core Ultra 5 + AMD Radeon RX 7600 XT 16 GB VRAM + 31.3 GB RAM
         llm_model = os.getenv("OLLAMA_MONITOR_MODEL", "qwen2.5:1.5b")
+        jarvis_model = os.getenv("OLLAMA_JARVIS_MODEL", "qwen2.5:7b")
         llm_backend = "vulkan"
         can_cuda_train = False
         can_train_models = True
         train_backend = "directml_and_classifier"
         can_vector_host = True
-        capabilities = ["gosom", "gmap_direct", "directories", "osm_poi", "serp", "contact_enrich", "llm_vulkan", "directml_trainer", "vector_db_host"]
+        capabilities = ["gosom", "gmap_direct", "directories", "osm_poi", "serp", "contact_enrich", "llm_vulkan", "qwen7b_jarvis", "directml_trainer", "vector_db_host"]
     elif gpu_vendor == "nvidia" and gpu_vram >= 5.5:
         # e.g. i7-7700 + RTX 3050 6 GB -> CUDA QLoRA + Fast Inference
         llm_model = os.getenv("OLLAMA_MONITOR_MODEL", "qwen2.5:1.5b")
+        jarvis_model = os.getenv("OLLAMA_JARVIS_MODEL", "qwen2.5:1.5b")
         llm_backend = "cuda"
         can_cuda_train = True
         can_train_models = True
@@ -231,6 +234,7 @@ def get_hardware_telemetry(
     elif gpu_vendor == "amd":
         # e.g. i5-9500 + RX 580 8 GB -> Ollama Vulkan + Multi-Engine Scraping
         llm_model = os.getenv("OLLAMA_MONITOR_MODEL", "qwen2.5:1.5b")
+        jarvis_model = os.getenv("OLLAMA_JARVIS_MODEL", "qwen2.5:1.5b")
         llm_backend = "vulkan"
         can_cuda_train = False
         can_train_models = total_ram_gb >= 15.0
@@ -239,6 +243,7 @@ def get_hardware_telemetry(
         capabilities = ["gosom", "gmap_direct", "directories", "osm_poi", "serp", "contact_enrich", "llm_vulkan"]
     elif total_ram_gb >= 24.0:
         llm_model = os.getenv("OLLAMA_MONITOR_MODEL", "qwen2.5:1.5b")
+        jarvis_model = os.getenv("OLLAMA_JARVIS_MODEL", "qwen2.5:7b" if gpu_vram >= 10.0 else "qwen2.5:1.5b")
         llm_backend = "cpu"
         can_cuda_train = False
         can_train_models = True
@@ -247,6 +252,7 @@ def get_hardware_telemetry(
         capabilities = ["gosom", "gmap_direct", "directories", "osm_poi", "serp", "contact_enrich", "llm_monitor", "vector_db_host"]
     else:
         llm_model = os.getenv("OLLAMA_MONITOR_MODEL", "qwen2.5:0.5b")
+        jarvis_model = llm_model
         llm_backend = "cpu"
         can_cuda_train = False
         can_vector_host = False
@@ -317,6 +323,7 @@ def get_hardware_telemetry(
         "max_gpu_temp_c": max_gpu_temp,
         "thermal_throttled": thermal_throttled,
         "llm_model": llm_model,
+        "jarvis_model": jarvis_model,
         "llm_backend": llm_backend,
         "can_cuda_train": can_cuda_train,
         "can_train_models": can_train_models,

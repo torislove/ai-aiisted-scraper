@@ -1,0 +1,259 @@
+"""
+windows-cluster/state_campaign.py
+Autonomous State-by-State -> City-by-City -> Mandal Completion Loop.
+Locks onto ONE priority Indian state at a time, queues ALL Cities, Districts & Rural Mandals
+with Wildcard All-Business + Full Google Business Categories sweeps, and automatically unlocks
+the next State once completeness finishes.
+"""
+
+from __future__ import annotations
+
+import gzip
+import json
+from pathlib import Path
+from typing import Any, Dict, List
+
+from db import ClusterDB, make_job_id
+from google_categories import get_universal_sweep_queries, sync_all_google_categories_to_tree
+
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+ATLAS_DIR = REPO_ROOT / "server" / "data" / "atlas"
+
+INDIA_STATE_PRIORITY_ORDER = [
+    "Andhra Pradesh",
+    "Telangana",
+    "Karnataka",
+    "Delhi",
+    "Maharashtra",
+    "Tamil Nadu",
+    "Gujarat",
+    "Uttar Pradesh",
+    "Rajasthan",
+    "West Bengal",
+    "Kerala",
+    "Haryana",
+    "Punjab",
+    "Madhya Pradesh",
+    "Odisha",
+    "Bihar",
+    "Assam",
+    "Jharkhand",
+    "Chhattisgarh",
+    "Uttarakhand",
+    "Goa",
+]
+
+STATE_FALLBACK_HUBS: Dict[str, List[Dict[str, Any]]] = {
+    "Andhra Pradesh": [
+        {"district": "Guntur", "zone": "Guntur", "lat": 16.3067, "lng": 80.4365, "radius_km": 6.0},
+        {"district": "Vijayawada", "zone": "Vijayawada", "lat": 16.5062, "lng": 80.6480, "radius_km": 6.0},
+        {"district": "Visakhapatnam", "zone": "Visakhapatnam", "lat": 17.6868, "lng": 83.2185, "radius_km": 7.0},
+        {"district": "Tirupati", "zone": "Tirupati", "lat": 13.6288, "lng": 79.4192, "radius_km": 5.0},
+        {"district": "Rajahmundry", "zone": "Rajahmundry", "lat": 17.0005, "lng": 81.8040, "radius_km": 5.0},
+        {"district": "Kakinada", "zone": "Kakinada", "lat": 16.9891, "lng": 82.2475, "radius_km": 5.0},
+        {"district": "Nellore", "zone": "Nellore", "lat": 14.4426, "lng": 79.9865, "radius_km": 5.0},
+        {"district": "Kurnool", "zone": "Kurnool", "lat": 15.8281, "lng": 78.0373, "radius_km": 5.0},
+    ],
+    "Telangana": [
+        {"district": "Hyderabad", "zone": "HITEC City & Madhapur", "lat": 17.4435, "lng": 78.3772, "radius_km": 6.0},
+        {"district": "Hyderabad", "zone": "Secunderabad", "lat": 17.4399, "lng": 78.4983, "radius_km": 6.0},
+        {"district": "Warangal", "zone": "Warangal", "lat": 17.9689, "lng": 79.5941, "radius_km": 5.0},
+        {"district": "Karimnagar", "zone": "Karimnagar", "lat": 18.4386, "lng": 79.1288, "radius_km": 5.0},
+        {"district": "Nizamabad", "zone": "Nizamabad", "lat": 18.6725, "lng": 78.0941, "radius_km": 5.0},
+    ],
+    "Karnataka": [
+        {"district": "Bengaluru", "zone": "Koramangala & Whitefield", "lat": 12.9716, "lng": 77.5946, "radius_km": 7.0},
+        {"district": "Mysuru", "zone": "Mysuru", "lat": 12.2958, "lng": 76.6394, "radius_km": 5.0},
+        {"district": "Hubballi", "zone": "Hubballi-Dharwad", "lat": 15.3647, "lng": 75.1240, "radius_km": 5.0},
+        {"district": "Mangaluru", "zone": "Mangaluru", "lat": 12.9141, "lng": 74.8560, "radius_km": 5.0},
+    ],
+    "Delhi": [
+        {"district": "New Delhi", "zone": "Connaught Place & Central Delhi", "lat": 28.6139, "lng": 77.2090, "radius_km": 6.0},
+        {"district": "South Delhi", "zone": "Okhla & Nehru Place", "lat": 28.5494, "lng": 77.2519, "radius_km": 6.0},
+    ],
+    "Maharashtra": [
+        {"district": "Mumbai", "zone": "Andheri & BKC", "lat": 19.0760, "lng": 72.8777, "radius_km": 7.0},
+        {"district": "Pune", "zone": "Hinjewadi & Pune Central", "lat": 18.5204, "lng": 73.8567, "radius_km": 7.0},
+        {"district": "Nagpur", "zone": "Nagpur", "lat": 21.1458, "lng": 79.0882, "radius_km": 6.0},
+        {"district": "Nashik", "zone": "Nashik", "lat": 19.9975, "lng": 73.7898, "radius_km": 5.0},
+    ],
+    "Tamil Nadu": [
+        {"district": "Chennai", "zone": "OMR & Guindy", "lat": 13.0827, "lng": 80.2707, "radius_km": 7.0},
+        {"district": "Coimbatore", "zone": "Coimbatore", "lat": 11.0168, "lng": 76.9558, "radius_km": 6.0},
+        {"district": "Madurai", "zone": "Madurai", "lat": 9.9252, "lng": 78.1198, "radius_km": 5.0},
+    ],
+}
+
+
+def init_india_state_campaigns(db: ClusterDB) -> List[Dict[str, Any]]:
+    rows = [
+        {"country": "IN", "state_name": st, "wave_order": i + 1, "status": "pending"}
+        for i, st in enumerate(INDIA_STATE_PRIORITY_ORDER)
+    ]
+    db.upsert_state_campaigns(rows)
+    return db.get_state_campaigns("IN")
+
+
+def _load_zones_for_state(db: ClusterDB, country: str, state_name: str, max_zones: int = 30) -> List[Dict[str, Any]]:
+    cc = country.upper()
+    out: List[Dict[str, Any]] = []
+    seen = set()
+
+    # 1) Exact hubs from geo_universe (includes 555k Indian villages rolled up to mandals & cities)
+    try:
+        with db._lock:
+            rows = db._conn.execute(
+                """
+                SELECT state, district, mandal, lat, lng, radius_km
+                FROM geo_universe
+                WHERE country = ? AND LOWER(state) = LOWER(?)
+                LIMIT ?
+                """,
+                (cc, state_name, max_zones * 2),
+            ).fetchall()
+        for r in rows:
+            zname = (r["mandal"] or r["district"] or state_name).strip()
+            if zname.lower() in seen:
+                continue
+            seen.add(zname.lower())
+            out.append(
+                {
+                    "state": r["state"],
+                    "district": r["district"] or zname,
+                    "zone": zname,
+                    "lat": float(r["lat"] or 0.0),
+                    "lng": float(r["lng"] or 0.0),
+                    "radius_km": float(r["radius_km"] or 5.0),
+                }
+            )
+    except Exception:
+        pass
+
+    # 2) Direct Atlas zones matching state_name
+    atlas_file = ATLAS_DIR / f"{cc.lower()}.json.gz"
+    if atlas_file.exists() and len(out) < max_zones:
+        try:
+            with gzip.open(atlas_file, "rt", encoding="utf-8") as fh:
+                items = json.load(fh)
+            for item in items:
+                st = str(item.get("stateName") or item.get("state") or item.get("region") or "").strip()
+                if state_name.lower() not in st.lower():
+                    continue
+                zn = str(item.get("name") or item.get("zone") or "").strip()
+                if not zn or zn.lower() in seen:
+                    continue
+                seen.add(zn.lower())
+                out.append(
+                    {
+                        "state": state_name,
+                        "district": str(item.get("district") or item.get("city") or zn),
+                        "zone": zn,
+                        "lat": float(item.get("lat") or 0.0),
+                        "lng": float(item.get("lng") or 0.0),
+                        "radius_km": float(item.get("radiusKm") or 4.5),
+                    }
+                )
+                if len(out) >= max_zones:
+                    break
+        except Exception:
+            pass
+
+    # 3) Curated fallback city corridors inside that State
+    for fb in STATE_FALLBACK_HUBS.get(state_name, []):
+        if fb["zone"].lower() not in seen and len(out) < max_zones:
+            seen.add(fb["zone"].lower())
+            out.append({"state": state_name, **fb})
+
+    if not out:
+        out.append({"state": state_name, "district": state_name, "zone": f"{state_name} Central", "lat": 20.5, "lng": 78.9, "radius_km": 8.0})
+    return out[:max_zones]
+
+
+def start_state_sweep(
+    db: ClusterDB,
+    country: str = "IN",
+    state_name: str = "Andhra Pradesh",
+    include_all_google_categories: bool = True,
+    max_zones: int = 20,
+    max_categories: int = 12,
+) -> Dict[str, Any]:
+    """
+    Locks the 4-PC cluster onto ONE State, syncs Wildcard All-Business + Full Google Categories,
+    and queues every District, City & Mandal hub in that State at Priority 1!
+    """
+    cc = country.upper()
+    init_india_state_campaigns(db)
+    sync_all_google_categories_to_tree(db)
+
+    # Mark any previously active state in this country back to pending if interrupted, and activate chosen state
+    campaigns = db.get_state_campaigns(cc)
+    for c in campaigns:
+        if c["status"] == "active" and c["state_name"].lower() != state_name.lower():
+            db.update_state_campaign_progress(cc, c["state_name"], status="pending")
+    db.upsert_state_campaigns([{"country": cc, "state_name": state_name, "wave_order": 0, "status": "active"}])
+    db.update_state_campaign_progress(cc, state_name, status="active")
+
+    zones = _load_zones_for_state(db, cc, state_name, max_zones=max_zones)
+    queries = get_universal_sweep_queries(include_wildcard=True, max_categories=max_categories if include_all_google_categories else 4)
+
+    batch: List[Dict[str, Any]] = []
+    for z_idx, z in enumerate(zones):
+        for q in queries:
+            batch.append(
+                {
+                    "id": make_job_id(cc, z["state"], z["zone"], q["category"]),
+                    "country": cc,
+                    "state": z["state"],
+                    "district": z["district"],
+                    "zone": z["zone"],
+                    "lat": z["lat"],
+                    "lng": z["lng"],
+                    "radius_km": z["radius_km"],
+                    "category": q["category"],
+                    "subcategories": q["subcategories"],
+                    "priority": int(q.get("priority") or 2) + z_idx,
+                }
+            )
+    inserted = db.seed_jobs_bulk(batch)
+    return {
+        "ok": True,
+        "country": cc,
+        "active_state": state_name,
+        "zones_targeted": len(zones),
+        "categories_per_zone": len(queries),
+        "inserted_jobs": inserted,
+        "campaigns": db.get_state_campaigns(cc),
+    }
+
+
+def check_and_advance_state_campaign(db: ClusterDB, country: str = "IN") -> Dict[str, Any]:
+    """Checks if active state sweep completed and auto-promotes the next State."""
+    cc = country.upper()
+    campaigns = db.get_state_campaigns(cc)
+    active = next((c for c in campaigns if c["status"] == "active"), None)
+    if not active:
+        return {"advanced": False}
+
+    tot = int(active.get("live_total_jobs") or 0)
+    pend = int(active.get("live_pending_jobs") or 0)
+    run = int(active.get("live_running_jobs") or 0)
+    done = int(active.get("live_completed_jobs") or 0)
+    leads = int(active.get("live_leads") or 0)
+
+    db.update_state_campaign_progress(
+        cc,
+        active["state_name"],
+        total_jobs=tot,
+        completed_jobs=done,
+        leads_extracted=leads,
+        completeness_pct=float(active.get("completeness_pct") or 0.0),
+    )
+
+    if tot > 0 and pend == 0 and run == 0:
+        db.update_state_campaign_progress(cc, active["state_name"], status="completed", completeness_pct=100.0)
+        nxt = next((c for c in campaigns if c["status"] == "pending" and c["state_name"] != active["state_name"]), None)
+        if nxt:
+            res = start_state_sweep(db, country=cc, state_name=nxt["state_name"], include_all_google_categories=True, max_zones=16, max_categories=10)
+            return {"advanced": True, "completed_state": active["state_name"], "next_state": nxt["state_name"], **res}
+    return {"advanced": False, "active_state": active["state_name"]}
