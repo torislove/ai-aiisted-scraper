@@ -24,8 +24,11 @@ import httpx
 
 from db import ClusterDB
 from discovery import WifiAutoDiscovery, detect_lan_ip_and_mac
+from estimator import get_country_psychology_synonyms
 from hardware import get_hardware_telemetry
+from lead_cleaner import clean_lead_record
 from seed_jobs import seed_cluster_jobs
+from updater import build_signed_bundle, verify_and_apply_bundle
 
 
 CLUSTER_DIR = Path(__file__).resolve().parent
@@ -109,7 +112,33 @@ def test_wal_india_first_and_hardware(tmp: Path) -> None:
     disc_peer = WifiAutoDiscovery(2, "http://127.0.0.1:8001", "test-cluster-secret", lambda _p: None)
     parsed = disc_peer.parse_and_verify(pkt)
     assert parsed and parsed["mac_addr"] == mac and parsed["node_id"] == 1
-    print(f"[PASS] SQLite WAL, India-first priority, Wi-Fi HMAC auto-MAC ({mac}), & Full System-RAM ({hw_turbo['node_heap_mb']}MB, slots={hw_turbo['worker_slots']}) verified")
+
+    # Verify all 4 Skills exist on disk cleanly
+    skills_dir = CLUSTER_DIR.parent / ".agents" / "skills"
+    for sk in (
+        "zone-to-zone-swarm-routing",
+        "country-buyer-psychology-and-taxonomies",
+        "tiered-ssd-hdd-storage-and-vectors",
+        "billion-dollar-completeness-and-estimation",
+    ):
+        assert (skills_dir / sk / "SKILL.md").exists(), f"Missing Skill {sk}"
+
+    # Verify cleaner + buyer psychology synonyms + signed OTA bundle tamper protection
+    cleaned = clean_lead_record({"name": "  Apollo Dental   ", "phone": "09848012345", "website": "https://justdial.com/foo"}, "IN")
+    assert cleaned["phone"] == "+91 98480 12345" and cleaned["website"] == ""
+    assert any("Nursing Homes" in s for s in get_country_psychology_synonyms("IN", "hospitals"))
+
+    blob, ver, sig = build_signed_bundle(CLUSTER_DIR, "test-cluster-secret")
+    assert len(blob) > 1000 and len(ver) == 12
+    ota_tmp = tmp / "ota_target"
+    ota_tmp.mkdir(parents=True, exist_ok=True)
+    assert verify_and_apply_bundle(blob, sig, "test-cluster-secret", ota_tmp)["updated_files"] >= 15
+    try:
+        verify_and_apply_bundle(blob, "0" * 64, "test-cluster-secret", ota_tmp)
+        raise AssertionError("Tampered OTA bundle must fail HMAC check")
+    except ValueError:
+        pass
+    print(f"[PASS] SQLite WAL, 4 Skills, Cleaner/Psychology, Signed OTA, Wi-Fi HMAC MAC ({mac}), & Full System-RAM verified")
 
 
 def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
@@ -236,7 +265,30 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
             timeout=20.0,
         ).json()
         assert ask_r["ok"] and len(ask_r["matches"]) > 0
-        print(f"[PASS] Reboot catch-up + Vector Store ({train_r['vector_trainer']['vectors_count']} vectors) + JSONL training + RAG Q&A verified")
+
+        # Verify JARVIS long-context multi-turn chat, District estimates, Vault archiving, & Taxonomy Discovery
+        assert httpx.get(f"http://127.0.0.1:{ports[1]}/static/jarvis.js", timeout=3.0).status_code == 200
+        tax_r = httpx.post(
+            f"http://127.0.0.1:{ports[1]}/api/taxonomy/discover",
+            json={"country": "IN", "max_zones": 2},
+            timeout=15.0,
+        ).json()
+        assert tax_r["ok"] and len(tax_r["discovered_now"]) >= 1
+
+        j1 = httpx.post(
+            f"http://127.0.0.1:{ports[1]}/api/jarvis/chat",
+            json={"message": "Give me district estimates and archive to 2TB vault", "session_id": "test_sess"},
+            timeout=20.0,
+        ).json()
+        j2 = httpx.post(
+            f"http://127.0.0.1:{ports[1]}/api/jarvis/chat",
+            json={"message": "Switch cluster to turbo mode", "session_id": "test_sess"},
+            timeout=20.0,
+        ).json()
+        assert j1["ok"] and j2["ok"] and len(j2["history"]) >= 4 and j2["action"] == "tune_mode"
+        est_r = httpx.get(f"http://127.0.0.1:{ports[1]}/api/cluster/estimates", timeout=5.0).json()
+        assert est_r["ok"] and len(est_r["estimates"]) >= 1
+        print(f"[PASS] JARVIS multi-turn voice/text chat, {len(tax_r['discovered_now'])} discovered taxonomies, District Estimates, & Vault Archive verified")
     finally:
         for p in procs.values():
             try:

@@ -3,93 +3,70 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#050914" />
+  <meta name="theme-color" content="#040814" />
   <link rel="manifest" href="/manifest.json" />
-  <title>SCRAPER // CYBER COMMAND CLUSTER</title>
+  <title>SCRAPER // J.A.R.V.I.S. CYBER COMMAND</title>
   <style>
     :root {
-      --bg: #040814; --panel: rgba(11, 18, 34, 0.92); --border: #172b47;
+      --bg: #040814; --panel: rgba(11, 18, 34, 0.94); --border: #172b47;
       --text: #e2e8f0; --muted: #849bb5; --emerald: #10b981; --cyan: #22d3ee;
       --amber: #f59e0b; --rose: #ef4444;
     }
     * { box-sizing: border-box; }
     html, body {
-      margin: 0; height: 100%; background: radial-gradient(circle at 50% 18%, #0a1930 0%, #040814 70%);
+      margin: 0; height: 100%; background: radial-gradient(circle at 50% 15%, #0a1b34 0%, #040814 72%);
       color: var(--text); font-family: Inter, "Segoe UI", system-ui, sans-serif;
     }
-    @media (min-width: 1080px) {
+    @media (min-width: 1120px) {
       body { overflow: hidden; }
-      .deck { height: 100dvh; display: grid; grid-template-rows: 58px 1fr; padding: 10px; gap: 10px; }
-      .main-grid { display: grid; grid-template-columns: 310px 1fr 370px; gap: 10px; min-height: 0; }
+      .deck { height: 100dvh; display: grid; grid-template-rows: 54px 1fr; padding: 9px; gap: 9px; }
+      .main-grid { display: grid; grid-template-columns: 300px 1fr 395px; gap: 9px; min-height: 0; }
     }
-    @media (max-width: 1079px) {
-      .deck { display: flex; flex-direction: column; padding: 10px; gap: 10px; }
-      .main-grid { display: flex; flex-direction: column; gap: 10px; }
+    @media (max-width: 1119px) {
+      .deck { display: flex; flex-direction: column; padding: 9px; gap: 9px; }
+      .main-grid { display: flex; flex-direction: column; gap: 9px; }
     }
-    .glass {
-      background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
-      box-shadow: inset 0 1px 0 rgba(34, 211, 238, 0.08);
-    }
-    .topbar {
-      display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 14px; flex-wrap: wrap;
-    }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 900; font-size: 14.5px; letter-spacing: 0.04em; color: var(--cyan); }
-    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 10px var(--emerald); animation: pulse 1.6s infinite; }
+    .glass { background: var(--panel); border: 1px solid var(--border); border-radius: 11px; box-shadow: inset 0 1px 0 rgba(34, 211, 238, 0.08); }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 900; font-size: 13.5px; letter-spacing: 0.05em; color: var(--cyan); }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 10px var(--emerald); animation: pulse 1.5s infinite; }
     @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
-    .pill { font-size: 10.5px; font-weight: 800; padding: 3px 9px; border-radius: 999px; background: rgba(16,185,129,0.14); color: var(--emerald); border: 1px solid rgba(16,185,129,0.35); font-family: monospace; }
-    .btn-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    button {
-      border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; cursor: pointer;
-      font-weight: 800; font-size: 11px; color: var(--text); background: #0d1a30; letter-spacing: 0.02em;
-    }
+    .pill { font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 999px; background: rgba(16,185,129,0.14); color: var(--emerald); border: 1px solid rgba(16,185,129,0.35); font-family: monospace; }
+    .btn-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    button { border: 1px solid var(--border); border-radius: 7px; padding: 5px 9px; cursor: pointer; font-weight: 800; font-size: 10.5px; color: var(--text); background: #0d1a30; }
     button:hover { border-color: var(--cyan); }
     button.active, button.primary { background: var(--emerald); color: #042f2e; border-color: transparent; }
     button.warn { background: #78350f; color: #fef3c7; border-color: #b45309; }
     .col { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
-    .scroll-box { overflow-y: auto; min-height: 0; padding: 10px; }
-    .sec-hdr {
-      font-size: 10.5px; font-weight: 900; letter-spacing: 0.08em; color: var(--cyan);
-      text-transform: uppercase; margin-bottom: 7px; display: flex; justify-content: space-between; align-items: center;
-    }
-    .node-card {
-      background: #070e1d; border: 1px solid var(--border); border-radius: 10px; padding: 9px 10px; margin-bottom: 7px;
-      font-size: 11px; display: flex; flex-direction: column; gap: 4px;
-    }
+    .scroll-box { overflow-y: auto; min-height: 0; padding: 9px; }
+    .sec-hdr { font-size: 10px; font-weight: 900; letter-spacing: 0.08em; color: var(--cyan); text-transform: uppercase; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
+    .node-card { background: #070e1d; border: 1px solid var(--border); border-radius: 9px; padding: 8px 9px; margin-bottom: 6px; font-size: 10.5px; display: flex; flex-direction: column; gap: 3px; }
     .node-card.coord { border-color: var(--emerald); }
-    .badge { font-size: 9.5px; font-weight: 800; padding: 2px 6px; border-radius: 999px; text-transform: uppercase; font-family: monospace; }
+    .badge { font-size: 9px; font-weight: 800; padding: 2px 6px; border-radius: 999px; text-transform: uppercase; font-family: monospace; }
     .badge.online, .badge.ok { background: rgba(16,185,129,0.18); color: var(--emerald); }
     .badge.offline, .badge.failed, .badge.sleeping { background: rgba(239,68,68,0.18); color: var(--rose); }
     .badge.running { background: rgba(34,211,238,0.2); color: var(--cyan); }
     .badge.cooldown, .badge.rate_limited, .badge.draining_ups { background: rgba(245,158,11,0.2); color: var(--amber); }
     .badge.empty, .badge.skipped, .badge.idle, .badge.paused { background: rgba(132,155,181,0.18); color: var(--muted); }
-    .center-stage { display: grid; grid-template-rows: 74px 1fr 175px; gap: 8px; min-height: 0; }
-    .kpi-strip { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
-    .kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 8px 11px; display: flex; flex-direction: column; justify-content: center; }
-    .kpi-lbl { font-size: 9.5px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
-    .kpi-num { font-size: 20px; font-weight: 900; font-family: monospace; color: var(--emerald); margin-top: 2px; }
-    .globe-wrap { position: relative; overflow: hidden; min-height: 240px; }
-    .globe-overlay {
-      position: absolute; top: 10px; left: 12px; pointer-events: none; font-family: monospace; font-size: 11px; color: var(--cyan);
-    }
-    .sliders-bar {
-      position: absolute; bottom: 8px; left: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
-      justify-content: space-between; background: rgba(4, 8, 20, 0.84); border: 1px solid var(--border); border-radius: 9px; padding: 6px 10px; font-size: 11px;
-    }
-    .terminal {
-      background: #030711; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px;
-      font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: #34d399; overflow-y: auto; line-height: 1.45;
-    }
-    table { width: 100%; border-collapse: collapse; font-size: 11px; }
-    th, td { padding: 4px 5px; border-bottom: 1px solid rgba(23,43,71,0.7); text-align: left; }
-    th { color: var(--muted); font-size: 9.5px; text-transform: uppercase; }
-    input[type="text"] {
-      width: 100%; background: #040814; border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; color: var(--text); font-size: 11.5px;
-    }
-    .modal {
-      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.72); z-index: 50; place-items: center; padding: 16px;
-    }
+    .center-stage { display: grid; grid-template-rows: 68px 1fr 150px; gap: 8px; min-height: 0; }
+    .kpi-strip { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; }
+    .kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 9px; padding: 7px 10px; display: flex; flex-direction: column; justify-content: center; }
+    .kpi-lbl { font-size: 9px; font-weight: 800; color: var(--muted); text-transform: uppercase; }
+    .kpi-num { font-size: 19px; font-weight: 900; font-family: monospace; color: var(--emerald); }
+    .globe-wrap { position: relative; overflow: hidden; min-height: 220px; }
+    .globe-overlay { position: absolute; top: 9px; left: 11px; pointer-events: none; font-family: monospace; font-size: 10.5px; color: var(--cyan); }
+    .sliders-bar { position: absolute; bottom: 7px; left: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; background: rgba(4, 8, 20, 0.88); border: 1px solid var(--border); border-radius: 8px; padding: 5px 9px; font-size: 10.5px; }
+    .terminal { background: #030711; border: 1px solid var(--border); border-radius: 9px; padding: 7px 9px; font-family: ui-monospace, Consolas, monospace; font-size: 10.5px; color: #34d399; overflow-y: auto; line-height: 1.4; }
+    table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
+    th, td { padding: 4px; border-bottom: 1px solid rgba(23,43,71,0.7); text-align: left; }
+    th { color: var(--muted); font-size: 9px; text-transform: uppercase; }
+    input[type="text"] { width: 100%; background: #040814; border: 1px solid var(--border); border-radius: 7px; padding: 6px 8px; color: var(--text); font-size: 11px; }
+    .tabs { display: flex; gap: 4px; margin-bottom: 6px; }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+    .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.72); z-index: 50; place-items: center; padding: 16px; }
     .modal.open { display: grid; }
-    .modal-card { background: #0b1222; border: 1px solid var(--cyan); border-radius: 14px; padding: 20px; max-width: 560px; width: 100%; }
+    .modal-card { background: #0b1222; border: 1px solid var(--cyan); border-radius: 12px; padding: 18px; max-width: 560px; width: 100%; }
   </style>
 </head>
 <body>
@@ -97,9 +74,9 @@
     <header class="glass topbar">
       <div class="brand">
         <span class="dot"></span>
-        <span>SCRAPER // CYBER COMMAND</span>
+        <span>J.A.R.V.I.S. // SCRAPER CYBER COMMAND</span>
         <span id="coordBadge" class="pill">COORD #1</span>
-        <span id="wifiBadge" class="pill" style="color:var(--cyan); border-color:rgba(34,211,238,0.35);">WIFI AUTO-MESH</span>
+        <span id="storageBadge" class="pill" style="color:var(--cyan); border-color:rgba(34,211,238,0.35);">SSD + VAULT</span>
       </div>
       <div class="btn-row">
         <button id="btnWorkSafe" onclick="setMode('work_safe')">Work-Safe</button>
@@ -107,49 +84,52 @@
         <button id="btnTurbo" onclick="setMode('turbo')">Turbo RAM</button>
         <button class="primary" onclick="post('/api/cluster/resume')">Resume</button>
         <button class="warn" onclick="post('/api/cluster/pause')">Pause</button>
-        <button onclick="post('/api/cluster/retry-failed')">Retry Err</button>
-        <button onclick="seedWave('IN,US,GB,AU,AE', 40)">Seed India+5</button>
-        <button onclick="seedWave('ALL', 20)">Seed All 11</button>
-        <button onclick="post('/api/ai/train-now')">Train+Vec</button>
-        <button onclick="openAndroidModal()">+ Android / PC</button>
+        <button onclick="seedWave('IN,US,GB,AU,AE', 40)">Seed IN+5</button>
+        <button onclick="post('/api/taxonomy/discover', {country:'IN', max_zones:20})">+Discover Taxonomies</button>
+        <button onclick="post('/api/storage/archive-now')">Archive Vault</button>
+        <button onclick="post('/api/cluster/update-all')">Instant Update Fleet</button>
+        <button onclick="openAndroidModal()">+ Add PC / Phone</button>
         <button onclick="window.location='/api/leads/export.csv'">CSV</button>
       </div>
     </header>
 
     <div class="main-grid">
-      <!-- LEFT: FLEET HARDWARE + AUTO MACS -->
-      <aside class="glass col scroll-box">
-        <div class="sec-hdr">
-          <span>Active Fleet (PCs · Laptop · Mobiles)</span>
-          <span id="nodeCount">0 Nodes</span>
+      <!-- LEFT: FLEET HARDWARE + AUTO MACS + SSD/2TB HDD -->
+      <aside class="col">
+        <div class="glass scroll-box" style="flex:1.45;">
+          <div class="sec-hdr"><span>Fleet Nodes &amp; Auto-MACs</span><span id="nodeCount">0 Nodes</span></div>
+          <div id="nodesList"></div>
         </div>
-        <div id="nodesList"></div>
+        <div class="glass scroll-box" style="flex:0.65;">
+          <div class="sec-hdr"><span>NVMe SSD + 2 TB HDD Tiering</span><span id="vaultCnt">0 archived</span></div>
+          <div id="drivesList" style="font-size:10.5px; display:flex; flex-direction:column; gap:5px;"></div>
+        </div>
       </aside>
 
-      <!-- CENTER: 3D SPINNING GLOBE + KPIS + TERMINAL FEED -->
+      <!-- CENTER: 3D SPINNING GLOBE + KPIS + TERMINAL -->
       <main class="center-stage">
         <section class="kpi-strip">
           <div class="kpi"><div class="kpi-lbl">Clean Leads</div><div id="kLeads" class="kpi-num">0</div></div>
           <div class="kpi"><div class="kpi-lbl">Vectors Trained</div><div id="kVecs" class="kpi-num">0</div></div>
           <div class="kpi"><div class="kpi-lbl">Jobs Done</div><div id="kDone" class="kpi-num">0</div></div>
           <div class="kpi"><div class="kpi-lbl">Active Slots</div><div id="kRun" class="kpi-num" style="color:var(--cyan);">0</div></div>
-          <div class="kpi"><div class="kpi-lbl">Queued Targets</div><div id="kPend" class="kpi-num" style="color:var(--amber);">0</div></div>
+          <div class="kpi"><div class="kpi-lbl">Taxonomies</div><div id="kTax" class="kpi-num" style="color:var(--amber);">0</div></div>
         </section>
 
         <section class="glass globe-wrap">
           <canvas id="globeCanvas" style="width:100%; height:100%; display:block; cursor:grab;"></canvas>
           <div class="globe-overlay">
-            <div>TARGET MATRIX // INDIA PRIORITY → GLOBAL 11</div>
-            <div id="monLine" style="color:#a7f3d0; margin-top:3px; max-width:460px;">Monitor LLM Standby</div>
+            <div>BILLION-DOLLAR SWARM // 4-QUADRANT MICRO-GRID ZOOM ACTIVE</div>
+            <div id="monLine" style="color:#a7f3d0; margin-top:2px; max-width:460px;">Monitor LLM Standby</div>
           </div>
           <div class="sliders-bar">
-            <label>Parallel Slots/PC: <strong id="lblSlots">3</strong>
+            <label>Slots/PC: <strong id="lblSlots">3</strong>
               <input id="rngSlots" type="range" min="1" max="6" value="3" oninput="document.getElementById('lblSlots').textContent=this.value" onchange="applySliders()" />
             </label>
-            <label>Engine Concurrency: <strong id="lblConc">10</strong>
+            <label>Concurrency: <strong id="lblConc">10</strong>
               <input id="rngConc" type="range" min="2" max="16" value="10" oninput="document.getElementById('lblConc').textContent=this.value" onchange="applySliders()" />
             </label>
-            <label>Heap RAM Cap: <strong id="lblHeap">8 GB</strong>
+            <label>System Heap: <strong id="lblHeap">8 GB</strong>
               <input id="rngHeap" type="range" min="2" max="14" value="8" oninput="document.getElementById('lblHeap').textContent=this.value+' GB'" onchange="applySliders()" />
             </label>
           </div>
@@ -158,109 +138,103 @@
         <section id="termFeed" class="terminal"></section>
       </main>
 
-      <!-- RIGHT: 12-ENGINE RADAR + COUNTRIES + VECTOR RAG AI -->
+      <!-- RIGHT: J.A.R.V.I.S. VOICE CHAT + 12-ENGINE MATRIX + DISTRICT ESTIMATES -->
       <aside class="col">
-        <div class="glass scroll-box" style="flex:1.15;">
-          <div class="sec-hdr"><span>12-Engine Status Matrix</span><span>Auto-Failover</span></div>
-          <table>
-            <thead><tr><th>Node</th><th>CC</th><th>Engine</th><th>State</th><th>Leads</th></tr></thead>
-            <tbody id="engBody"></tbody>
-          </table>
-        </div>
-
-        <div class="glass scroll-box" style="flex:0.85;">
-          <div class="sec-hdr"><span>Country Progress</span><span>IN Priority</span></div>
-          <table>
-            <thead><tr><th>CC</th><th>Done / Total</th><th>Running</th><th>Leads</th></tr></thead>
-            <tbody id="ccBody"></tbody>
-          </table>
-        </div>
-
-        <div class="glass scroll-box" style="flex:0.9;">
-          <div class="sec-hdr"><span>Vector RAG + LLM Query</span><span id="vecMeta">0 vecs</span></div>
-          <div style="display:flex; gap:6px; margin-bottom:6px;">
-            <input id="ragQ" type="text" placeholder="Query trained leads (e.g. Orthopedics Hyderabad)..." onkeydown="if(event.key==='Enter')askRag()" />
-            <button class="primary" onclick="askRag()">ASK</button>
+        <div class="glass scroll-box" style="flex:1.15; display:flex; flex-direction:column;">
+          <div class="sec-hdr">
+            <span>J.A.R.V.I.S. Voice &amp; Long-Context Co-Pilot</span>
+            <span style="display:flex; gap:4px;">
+              <button id="micBtn" onclick="jarvis.toggleMic()">MIC VOICE</button>
+              <button id="voiceOutBtn" class="active" onclick="jarvis.toggleVoiceOut()">VOICE ON</button>
+            </span>
           </div>
-          <div id="ragOut" style="font-size:11px; color:var(--muted); line-height:1.45;">Ready to search local vector store.</div>
+          <div id="jarvisThread" style="flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:5px; margin-bottom:6px; padding-right:2px;"></div>
+          <div style="display:flex; gap:5px;">
+            <input id="jarvisIn" type="text" placeholder="Ask J.A.R.V.I.S. (e.g. India estimates, Work-Safe, Archive 2TB)..." onkeydown="if(event.key==='Enter')jarvis.send()" />
+            <button class="primary" onclick="jarvis.send()">SEND</button>
+          </div>
+        </div>
+
+        <div class="glass scroll-box" style="flex:0.95;">
+          <div class="tabs">
+            <button id="tEng" class="active" onclick="switchTab('eng')">12 Engines</button>
+            <button id="tEst" onclick="switchTab('est')">District Estimates</button>
+            <button id="tCc" onclick="switchTab('cc')">Countries</button>
+          </div>
+          <div id="paneEng" class="tab-pane active">
+            <table><thead><tr><th>Node</th><th>CC</th><th>Engine</th><th>Status</th><th>Leads</th></tr></thead><tbody id="engBody"></tbody></table>
+          </div>
+          <div id="paneEst" class="tab-pane">
+            <table><thead><tr><th>State · District</th><th>Actual / Est</th><th>Comp %</th></tr></thead><tbody id="estBody"></tbody></table>
+          </div>
+          <div id="paneCc" class="tab-pane">
+            <table><thead><tr><th>Country</th><th>Done / Total</th><th>Run</th><th>Leads</th></tr></thead><tbody id="ccBody"></tbody></table>
+          </div>
         </div>
       </aside>
     </div>
   </div>
 
-  <!-- MODAL: 1-CLICK ANDROID / EXTRA PC JOIN -->
+  <!-- MODAL: 1-CLICK WINDOWS / ANDROID INSTALLERS -->
   <div id="joinModal" class="modal" onclick="if(event.target===this)this.classList.remove('open')">
     <div class="modal-card">
       <div class="sec-hdr"><span>Attach Unlimited PCs, Laptops &amp; Android Phones</span><button onclick="document.getElementById('joinModal').classList.remove('open')">Close</button></div>
-      <p style="font-size:12px; color:var(--muted); line-height:1.5;">
-        All devices on the same Wi-Fi auto-discover each other &amp; assign MAC addresses automatically within 3 seconds.
-      </p>
-      <div style="font-size:11.5px; font-weight:800; color:var(--emerald); margin-top:8px;">1. Windows PC / Laptop (1-Click):</div>
-      <pre id="winCmd" style="background:#040814; padding:9px; border-radius:8px; font-size:11px; overflow:auto;"></pre>
-      <div style="font-size:11.5px; font-weight:800; color:var(--cyan); margin-top:8px;">2. Android Phone Termux Worker (1-Line):</div>
-      <pre id="andCmd" style="background:#040814; padding:9px; border-radius:8px; font-size:11px; overflow:auto;"></pre>
-      <div style="font-size:11px; color:var(--muted); margin-top:6px;">
-        Or open <strong id="mobUrl"></strong> in Android Chrome and tap <em>Add to Home Screen</em> for the mobile Cyber App.
-      </div>
+      <div style="font-size:11px; font-weight:800; color:var(--emerald); margin-top:6px;">Windows PC / Laptop (1-Click Auto-Join Wi-Fi):</div>
+      <pre id="winCmd" style="background:#040814; padding:8px; border-radius:7px; font-size:10.5px; overflow:auto;"></pre>
+      <div style="font-size:11px; font-weight:800; color:var(--cyan); margin-top:6px;">Android Termux Worker (1-Line Installer):</div>
+      <pre id="andCmd" style="background:#040814; padding:8px; border-radius:7px; font-size:10.5px; overflow:auto;"></pre>
+      <div style="font-size:11px; color:var(--muted); margin-top:6px;">Or open <strong id="mobUrl"></strong> in Android Chrome -> Add to Home Screen.</div>
     </div>
   </div>
 
   <script src="/static/globe.js"></script>
+  <script src="/static/jarvis.js"></script>
   <script>
     const globe = window.initCyberGlobe('globeCanvas');
+    const jarvis = window.initJarvisClient({
+      threadEl: document.getElementById('jarvisThread'),
+      inputEl: document.getElementById('jarvisIn'),
+      micBtnEl: document.getElementById('micBtn'),
+      voiceToggleEl: document.getElementById('voiceOutBtn')
+    });
     let currentPerfMode = 'balanced';
 
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
-    }
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
-    async function post(url) { await fetch(url, { method: 'POST' }); refresh(); }
+    async function post(url, body = null) {
+      await fetch(url, {
+        method: 'POST',
+        headers: body ? { 'Content-Type': 'application/json' } : {},
+        body: body ? JSON.stringify(body) : undefined
+      });
+      refresh();
+    }
     async function wakeNode(nid) { await fetch(`/api/p2p/wake/${nid}`, { method: 'POST' }); }
+
+    function switchTab(which) {
+      ['eng', 'est', 'cc'].forEach((k) => {
+        document.getElementById('pane' + k[0].toUpperCase() + k.slice(1)).className = 'tab-pane' + (which === k ? ' active' : '');
+        document.getElementById('t' + k[0].toUpperCase() + k.slice(1)).className = which === k ? 'active' : '';
+      });
+    }
 
     async function setMode(mode) {
       currentPerfMode = mode;
-      await fetch('/api/cluster/tune', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ perf_mode: mode, propagate: true })
-      });
-      refresh();
+      await post('/api/cluster/tune', { perf_mode: mode, propagate: true });
     }
 
     async function applySliders() {
-      await fetch('/api/cluster/tune', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          perf_mode: currentPerfMode,
-          worker_slots: Number(document.getElementById('rngSlots').value),
-          engine_concurrency: Number(document.getElementById('rngConc').value),
-          node_heap_mb: Number(document.getElementById('rngHeap').value) * 1024,
-          propagate: true
-        })
+      await post('/api/cluster/tune', {
+        perf_mode: currentPerfMode,
+        worker_slots: Number(document.getElementById('rngSlots').value),
+        engine_concurrency: Number(document.getElementById('rngConc').value),
+        node_heap_mb: Number(document.getElementById('rngHeap').value) * 1024,
+        propagate: true
       });
-      refresh();
     }
 
     async function seedWave(cc, maxZones) {
-      const list = cc === 'ALL' ? ['IN','US','GB','AU','AE','CA','DE','FR','IE','NZ','SG'] : cc.split(',');
-      await fetch('/api/cluster/seed', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ countries: list, max_zones_per_country: maxZones, max_categories: 10 })
-      });
-      refresh();
-    }
-
-    async function askRag() {
-      const q = document.getElementById('ragQ').value.trim();
-      if (!q) return;
-      document.getElementById('ragOut').textContent = 'Searching trained vectors...';
-      const d = await (await fetch('/api/ai/ask', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q })
-      })).json();
-      const top = (d.matches || []).slice(0, 3).map(m => `• ${m.name} (${m.zone}, ${m.country}) [${m.phone || '-'}]`).join('<br>');
-      document.getElementById('ragOut').innerHTML = `<strong style="color:var(--text);">${d.answer}</strong><div style="margin-top:4px;">${top}</div>`;
+      await post('/api/cluster/seed', { countries: cc.split(','), max_zones_per_country: maxZones, max_categories: 10 });
     }
 
     function openAndroidModal() {
@@ -284,11 +258,8 @@
     es.onmessage = (e) => {
       try {
         const ev = JSON.parse(e.data);
-        if (ev.type === 'lead_pulse' && globe) {
-          globe.firePulse(Number(ev.lat), Number(ev.lng), ev.zone);
-        } else if (ev.type === 'log' && ev.text) {
-          appendLog(ev.text);
-        }
+        if (ev.type === 'lead_pulse' && globe) globe.firePulse(Number(ev.lat), Number(ev.lng), ev.zone);
+        else if (ev.type === 'log' && ev.text) appendLog(ev.text);
       } catch (_) {}
     };
 
@@ -297,30 +268,34 @@
         const d = await (await fetch('/api/cluster/status')).json();
         if (!d.ok) return;
         currentPerfMode = d.perf_mode || 'balanced';
-        ['work_safe', 'balanced', 'turbo'].forEach((m, idx) => {
-          const btnId = ['btnWorkSafe', 'btnBalanced', 'btnTurbo'][idx];
-          document.getElementById(btnId).className = currentPerfMode === m ? 'active' : '';
+        ['work_safe', 'balanced', 'turbo'].forEach((m, i) => {
+          document.getElementById(['btnWorkSafe', 'btnBalanced', 'btnTurbo'][i]).className = currentPerfMode === m ? 'active' : '';
         });
 
-        const sum = d.summary || {};
-        const jobs = sum.jobs || {};
-        const vec = d.vector_trainer || {};
-        const mon = d.llm_monitor || {};
+        const sum = d.summary || {}, jobs = sum.jobs || {}, vec = d.vector_trainer || {}, mon = d.llm_monitor || {}, stg = d.storage || {};
         document.getElementById('kLeads').textContent = (sum.total_leads || 0).toLocaleString();
         document.getElementById('kVecs').textContent = (vec.vectors_count || 0).toLocaleString();
         document.getElementById('kDone').textContent = (jobs.completed || 0).toLocaleString();
         document.getElementById('kRun').textContent = (jobs.running || 0).toLocaleString();
-        document.getElementById('kPend').textContent = (jobs.pending || 0).toLocaleString();
+        document.getElementById('kTax').textContent = String((d.discovered_taxonomies || []).length + 22);
         document.getElementById('coordBadge').textContent = `COORD #${d.coordinator_id} · ${sum.cluster_paused ? 'PAUSED' : 'ONLINE'}`;
+        document.getElementById('storageBadge').textContent = `VAULT: ${stg.cold_media || 'SSD'}`;
         document.getElementById('monLine').textContent = `[${mon.mode || 'guard'}] ${mon.last_summary || ''}`;
-        document.getElementById('vecMeta').textContent = `${vec.vectors_count || 0} vecs · ${vec.training_samples || 0} train`;
+        document.getElementById('vaultCnt').textContent = `${stg.vault_archived_total || 0} vaulted`;
+
+        document.getElementById('drivesList').innerHTML = (stg.drives || []).map((dr) => `
+          <div style="display:flex; justify-content:space-between; background:#070e1d; padding:5px 7px; border-radius:6px; border:1px solid var(--border);">
+            <strong>${dr.mount} (${dr.media})</strong>
+            <span>${dr.free_gb} / ${dr.size_gb} GB free</span>
+          </div>
+        `).join('') + `<div style="color:var(--muted); font-size:9.5px;">Archive Vault: ${stg.cold_archive_dir || '-'}</div>`;
 
         const nodes = d.nodes || [];
         document.getElementById('nodeCount').textContent = `${nodes.filter(n => n.online).length}/${nodes.length} Online`;
         document.getElementById('nodesList').innerHTML = nodes.map((n) => {
           const hw = n.hardware || {};
           const temp = hw.gpu_temp_c != null ? ` ${hw.gpu_temp_c}°C` : '';
-          const wake = (!n.online && hw.mac_addr) ? `<button style="padding:2px 6px; font-size:9.5px;" onclick="wakeNode(${n.node_id})">Wake</button>` : '';
+          const wake = (!n.online && hw.mac_addr) ? `<button style="padding:2px 5px; font-size:9px;" onclick="wakeNode(${n.node_id})">Wake</button>` : '';
           const heapG = hw.node_heap_mb ? `${Math.round(hw.node_heap_mb / 1024)}G` : '-';
           return `
             <div class="node-card ${n.is_coordinator ? 'coord' : ''}">
@@ -328,29 +303,25 @@
                 <strong>#${n.node_id} ${hw.device_class || 'node'}</strong>
                 <span class="badge ${n.status || 'offline'}">${n.is_coordinator ? 'COORD·' : ''}${n.status}</span>
               </div>
-              <div style="color:var(--muted); font-family:monospace; font-size:10px;">MAC: ${hw.mac_addr || 'auto'} · IP: ${hw.lan_ip || '-'} ${wake}</div>
-              <div style="display:flex; justify-content:space-between;"><span>GPU: ${hw.gpu_name || 'CPU'}${temp}</span><strong>RAM ${hw.ram_avail_gb ?? '-'}G (Heap ${heapG})</strong></div>
-              <div style="display:flex; justify-content:space-between;"><span>Slots: ${n.active_slots || 0}/${hw.worker_slots || 1} · LLM: ${hw.llm_model || '-'}</span><strong>${n.leads_per_min || 0}/m</strong></div>
-              <div style="color:var(--cyan); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${n.current_label || 'Idle / Waiting assignment'}</div>
+              <div style="color:var(--muted); font-family:monospace; font-size:9.5px;">MAC: ${hw.mac_addr || 'auto'} · IP: ${hw.lan_ip || '-'} ${wake}</div>
+              <div style="display:flex; justify-content:space-between;"><span>${hw.gpu_name || 'CPU'}${temp}</span><strong>Heap ${heapG} · Free ${hw.ram_avail_gb ?? '-'}G</strong></div>
+              <div style="display:flex; justify-content:space-between;"><span>Slots ${n.active_slots || 0}/${hw.worker_slots || 1} · ${hw.llm_model || '-'}</span><strong>${n.leads_per_min || 0}/m</strong></div>
+              <div style="color:var(--cyan); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${n.current_label || 'Idle'}</div>
             </div>
           `;
         }).join('');
 
-        document.getElementById('engBody').innerHTML = (d.engine_matrix || []).slice(0, 18).map((e) => `
-          <tr>
-            <td>#${e.node_id}</td><td><strong>${e.country}</strong></td><td><code>${e.engine}</code></td>
-            <td><span class="badge ${e.status}">${e.status}</span></td><td><strong>${e.leads_total}</strong></td>
-          </tr>
-        `).join('') || '<tr><td colspan="5" style="color:var(--muted);">Awaiting engine telemetry...</td></tr>';
+        document.getElementById('engBody').innerHTML = (d.engine_matrix || []).slice(0, 14).map((e) => `
+          <tr><td>#${e.node_id}</td><td><strong>${e.country}</strong></td><td><code>${e.engine}</code></td><td><span class="badge ${e.status}">${e.status}</span></td><td><strong>${e.leads_total}</strong></td></tr>
+        `).join('') || '<tr><td colspan="5" style="color:var(--muted);">Waiting for engines...</td></tr>';
+
+        document.getElementById('estBody').innerHTML = (d.district_estimates || []).slice(0, 12).map((r) => `
+          <tr><td>${r.country} · ${r.district}</td><td>${r.actual_leads} / ~${r.estimated_leads}</td><td><strong>${r.completeness_pct}%</strong></td></tr>
+        `).join('') || '<tr><td colspan="3" style="color:var(--muted);">Seed zones to compute estimates.</td></tr>';
 
         document.getElementById('ccBody').innerHTML = (sum.countries || []).map((c) => `
-          <tr>
-            <td><strong>${c.country}</strong></td>
-            <td>${c.completed_jobs} / ${c.total_jobs}</td>
-            <td>${c.running_jobs}</td>
-            <td><strong>${c.job_leads || 0}</strong></td>
-          </tr>
-        `).join('') || '<tr><td colspan="4" style="color:var(--muted);">Click "Seed India+5" above.</td></tr>';
+          <tr><td><strong>${c.country}</strong></td><td>${c.completed_jobs} / ${c.total_jobs}</td><td>${c.running_jobs}</td><td><strong>${c.job_leads || 0}</strong></td></tr>
+        `).join('') || '<tr><td colspan="4" style="color:var(--muted);">No countries seeded yet.</td></tr>';
       } catch (_) {}
     }
 

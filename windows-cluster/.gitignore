@@ -2,8 +2,11 @@
 data/
 vector_store/
 training_data/
+archive_vault/
+dist/
 __pycache__/
 *.db
 *.db-wal
 *.db-shm
+*.ota_tmp
 

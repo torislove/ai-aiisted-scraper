@@ -15,6 +15,8 @@ import os
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
+from estimator import get_country_psychology_synonyms
+
 
 BRIDGE_JS_PATH = Path(__file__).resolve().parent / "engine_bridge.js"
 
@@ -117,6 +119,8 @@ async def run_scraper_engine(
         "heapMb": int(hw.get("node_heap_mb") or 8192),
         "deviceClass": hw.get("device_class") or "desktop-pc",
         "disabledEngines": disabled_engines or [],
+        "psychologySynonyms": get_country_psychology_synonyms(job.get("country", "IN"), job.get("category", "")),
+        "minExpected": 35,
     }
     b64_payload = base64.b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
     heap_mb = int(hw.get("node_heap_mb") or 8192)

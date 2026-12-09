@@ -70,7 +70,9 @@ async function main() {
   } catch (_) {
     subcategories = [];
   }
-  const queries = Array.from(new Set([category, ...subcategories].filter(Boolean))).slice(0, 8);
+  const psychSynonyms = Array.isArray(input.psychologySynonyms) ? input.psychologySynonyms : [];
+  const queries = Array.from(new Set([category, ...psychSynonyms, ...subcategories].filter(Boolean))).slice(0, 10);
+  const minExpected = Math.max(25, Number(input.minExpected || 35));
   const specificity = classifyQuery(category || 'businesses', country);
 
   const zObj = {
@@ -247,6 +249,36 @@ async function main() {
   }
 
   await Promise.allSettled(waveATasks);
+
+  // Wave A2: 4-Quadrant Micro-Grid Auto-Zoom when Google Maps caps (>=45 leads) or zone yields < expected
+  if ((seen.size >= 45 || seen.size < minExpected) && zObj.lat && zObj.lng && !controller.signal.aborted) {
+    await runEngineParallel('micro_grid_zoom', async (counter) => {
+      const rKm = Math.max(1.2, Number(zObj.radiusKm || 3.0));
+      const dDeg = (rKm * 0.42) / 111.0;
+      const subR = Math.max(0.8, Number((rKm * 0.55).toFixed(2)));
+      const quads = [
+        { name: `${zoneName} NW`, lat: zObj.lat + dDeg, lng: zObj.lng - dDeg, radiusKm: subR },
+        { name: `${zoneName} NE`, lat: zObj.lat + dDeg, lng: zObj.lng + dDeg, radiusKm: subR },
+        { name: `${zoneName} SW`, lat: zObj.lat - dDeg, lng: zObj.lng - dDeg, radiusKm: subR },
+        { name: `${zoneName} SE`, lat: zObj.lat - dDeg, lng: zObj.lng + dDeg, radiusKm: subR }
+      ];
+      await Promise.allSettled(
+        quads.map((qz) =>
+          scrapeDirectGoogleMapsBatch({
+            queries: queries.slice(0, 3),
+            zone: qz,
+            baseCity,
+            countryCode: country,
+            maxPages: 3,
+            secondaryMaxPages: 1,
+            concurrency: Math.max(2, Math.floor(concurrency / 2)),
+            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]),
+            onLead: (r) => emitLead(r, 'micro_grid_zoom', counter)
+          }).catch(() => null)
+        )
+      );
+    });
+  }
 
   // Wave B: Deep Contact Extraction in fast parallel chunks
   if (pendingEnrich.length > 0 && !controller.signal.aborted) {

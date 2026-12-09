@@ -9,6 +9,7 @@ Live Work-Safe/Balanced/Turbo Tuning, 3D Globe SSE Stream, Managed TLS Sidecar (
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import signal
@@ -20,19 +21,24 @@ from typing import Any, Dict, List, Optional
 import httpx
 from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 from db import ClusterDB, now_epoch
 from discovery import WifiAutoDiscovery
 from election import ClusterElectionState, send_wake_on_lan
+from estimator import estimate_district_completeness
 from hardware import get_hardware_telemetry
+from jarvis_brain import JarvisBrain
 from llm_monitor import LocalMonitorLLM
 from llm_trainer import LocalVectorTrainer
 from scraper_hook import run_scraper_engine
 from seed_jobs import seed_cluster_jobs
 from sidecar_supervisor import TlsSidecarSupervisor
+from storage_tier import TieredStorageManager
 from sync import PeerSyncManager
+from taxonomy_explorer import discover_and_seed_new_taxonomies
+from updater import build_signed_bundle, verify_and_apply_bundle
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -103,6 +109,22 @@ class AiAskBody(BaseModel):
     question: str
 
 
+class JarvisChatBody(BaseModel):
+    message: str
+    session_id: str = "default"
+
+
+class DiscoverTaxonomyBody(BaseModel):
+    country: str = "IN"
+    max_zones: int = 20
+
+
+class OtaUpdateBody(BaseModel):
+    bundle_b64: str
+    signature: str
+    restart: bool = False
+
+
 class TuneBody(BaseModel):
     perf_mode: str = "balanced"
     worker_slots: Optional[int] = None
@@ -135,6 +157,8 @@ class ClusterRuntime:
         self.sidecar = TlsSidecarSupervisor(port=TLS_SIDECAR_PORT, enabled=bool(ENABLE_TLS_SIDECAR and not is_mobile))
         self.monitor_llm = LocalMonitorLLM(self.db, NODE_ID)
         self.vector_trainer = LocalVectorTrainer(self.db, VECTOR_DIR, TRAIN_DIR)
+        self.storage = TieredStorageManager(self.db, BASE_DIR, archive_override=os.getenv("ARCHIVE_HDD_DIR", ""))
+        self.jarvis = JarvisBrain(self.db, self.vector_trainer, self.storage, NODE_ID)
 
         self.shutting_down = asyncio.Event()
         self.worker_stop_event = asyncio.Event()
@@ -475,6 +499,8 @@ async def periodic_maintenance_loop(rt: ClusterRuntime) -> None:
         try:
             if ticks % 6 == 0:
                 await rt.sync.pull_catchup_from_peers(rt.election.get_online_peer_urls())
+            if ticks % 36 == 0 and (rt.hw.get("can_vector_host") or NODE_ID == 1):
+                await asyncio.to_thread(rt.storage.archive_incremental_to_vault, 2000)
             if ticks % 60 == 0:
                 rt.db.wal_checkpoint("PASSIVE")
         except Exception:
@@ -562,6 +588,14 @@ async def dashboard_home() -> HTMLResponse:
 async def serve_globe_js() -> PlainTextResponse:
     return PlainTextResponse(
         content=(BASE_DIR / "static" / "globe.js").read_text(encoding="utf-8"),
+        media_type="application/javascript",
+    )
+
+
+@app.get("/static/jarvis.js")
+async def serve_jarvis_js() -> PlainTextResponse:
+    return PlainTextResponse(
+        content=(BASE_DIR / "static" / "jarvis.js").read_text(encoding="utf-8"),
         media_type="application/javascript",
     )
 
@@ -661,6 +695,9 @@ async def cluster_status() -> Dict[str, Any]:
         "llm_monitor": rt.monitor_llm.last_status,
         "llm_events": rt.db.get_recent_llm_events(limit=8),
         "vector_trainer": rt.vector_trainer.get_stats(),
+        "storage": rt.storage.get_status(),
+        "district_estimates": estimate_district_completeness(rt.db)[:14],
+        "discovered_taxonomies": rt.db.list_discovered_taxonomies(limit=15),
         "sync": rt.sync.stats,
         "terminal_logs": rt.terminal_logs[-20:],
     }
@@ -878,6 +915,132 @@ async def export_csv(country: str = Query(default="")) -> PlainTextResponse:
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="{fname}"'},
     )
+
+
+async def _run_jarvis_action(rt: ClusterRuntime, intent: Dict[str, Any]) -> Dict[str, Any]:
+    act = intent.get("action")
+    if act == "tune_mode":
+        return await tune_cluster(TuneBody(perf_mode=intent.get("perf_mode", "balanced"), propagate=True))
+    if act == "discover_taxonomies":
+        res = await discover_and_seed_new_taxonomies(
+            rt.db, country=intent.get("country", "IN"), llm_model=rt.hw.get("llm_model") or "qwen2.5:1.5b"
+        )
+        deltas = rt.db.get_deltas_since(now_epoch() - 10.0, limit=500)
+        asyncio.create_task(rt.sync.push_delta_to_peers(rt.election.get_online_peer_urls(), deltas["jobs"], []))
+        return res
+    if act == "archive_vault":
+        return await asyncio.to_thread(rt.storage.archive_incremental_to_vault, 5000)
+    if act == "retry_failed":
+        return await retry_failed()
+    if act == "seed_india":
+        return await trigger_seed(SeedRequestBody(countries=["IN", "US", "GB", "AU", "AE"], max_zones_per_country=40))
+    if act == "push_ota_update":
+        return await trigger_ota_update_all()
+    return {"ok": False}
+
+
+@app.post("/api/jarvis/chat")
+async def jarvis_chat(body: JarvisChatBody) -> Dict[str, Any]:
+    rt = require_rt()
+    nodes = rt.election.get_all_nodes_snapshot(rt.db.list_peers())
+    return await rt.jarvis.chat(
+        body.message,
+        body.session_id,
+        nodes,
+        rt.hw,
+        action_runner=lambda intent: _run_jarvis_action(rt, intent),
+    )
+
+
+@app.get("/api/jarvis/history")
+async def jarvis_history(session_id: str = Query(default="default")) -> Dict[str, Any]:
+    rt = require_rt()
+    return {"ok": True, "history": rt.db.get_jarvis_history(session_id=session_id, limit=30)}
+
+
+@app.post("/api/taxonomy/discover")
+async def discover_taxonomies_route(body: DiscoverTaxonomyBody) -> Dict[str, Any]:
+    rt = require_rt()
+    res = await discover_and_seed_new_taxonomies(
+        rt.db,
+        country=body.country,
+        llm_model=rt.hw.get("llm_model") or "qwen2.5:1.5b",
+        max_zones=body.max_zones,
+    )
+    deltas = rt.db.get_deltas_since(now_epoch() - 15.0, limit=500)
+    asyncio.create_task(rt.sync.push_delta_to_peers(rt.election.get_online_peer_urls(), deltas["jobs"], []))
+    rt.emit_stream_event({"type": "log", "text": f"[TAXONOMY DISCOVERY] Added {len(res['discovered_now'])} categories -> {res['jobs_queued']} zone jobs"})
+    return res
+
+
+@app.post("/api/storage/archive-now")
+async def archive_now() -> Dict[str, Any]:
+    rt = require_rt()
+    res = await asyncio.to_thread(rt.storage.archive_incremental_to_vault, 5000)
+    rt.emit_stream_event({"type": "log", "text": f"[VAULT ARCHIVE] Synced {res.get('archived_now', 0)} leads -> {res.get('cold_archive_dir')}"})
+    return {"ok": True, **res}
+
+
+@app.get("/api/cluster/estimates")
+async def cluster_estimates(country: str = Query(default="")) -> Dict[str, Any]:
+    rt = require_rt()
+    return {"ok": True, "estimates": estimate_district_completeness(rt.db, country=country)}
+
+
+@app.get("/api/cluster/bundle.tar.gz")
+async def get_ota_bundle(x_api_key: Optional[str] = Header(default=None)) -> Response:
+    verify_api_key(x_api_key)
+    blob, ver, sig = build_signed_bundle(BASE_DIR, API_KEY)
+    return Response(
+        content=blob,
+        media_type="application/gzip",
+        headers={"X-Bundle-Version": ver, "X-Bundle-Signature": sig},
+    )
+
+
+@app.post("/api/p2p/self-update")
+async def receive_self_update(body: OtaUpdateBody, x_api_key: Optional[str] = Header(default=None)) -> Dict[str, Any]:
+    verify_api_key(x_api_key)
+    rt = require_rt()
+    blob = base64.b64decode(body.bundle_b64.encode("ascii"))
+    try:
+        res = verify_and_apply_bundle(blob, body.signature, API_KEY, BASE_DIR)
+    except ValueError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    rt.db.wal_checkpoint("FULL")
+    rt.emit_stream_event({"type": "log", "text": f"[OTA UPDATE] Applied bundle v{res['version']} ({res['updated_files']} files)"})
+    if body.restart:
+        async def _exit_soon() -> None:
+            await asyncio.sleep(0.8)
+            os.kill(os.getpid(), signal.SIGTERM)
+        asyncio.create_task(_exit_soon())
+    return res
+
+
+@app.post("/api/cluster/update-all")
+async def trigger_ota_update_all() -> Dict[str, Any]:
+    rt = require_rt()
+    blob, ver, sig = build_signed_bundle(BASE_DIR, API_KEY)
+    b64 = base64.b64encode(blob).decode("ascii")
+    peers = rt.election.get_online_peer_urls()
+    results = []
+    if peers:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resps = await asyncio.gather(
+                *[
+                    client.post(
+                        f"{u}/api/p2p/self-update",
+                        json={"bundle_b64": b64, "signature": sig, "restart": False},
+                        headers={"X-API-Key": API_KEY},
+                    )
+                    for u in peers
+                ],
+                return_exceptions=True,
+            )
+            for u, r in zip(peers, resps):
+                results.append({"peer": u, "ok": isinstance(r, httpx.Response) and r.status_code == 200})
+    rt.emit_stream_event({"type": "log", "text": f"[OTA FLEET] Pushed bundle v{ver} to {len(peers)} peer(s)."})
+    return {"ok": True, "version": ver, "signature": sig, "peers_updated": results}
 
 
 if __name__ == "__main__":

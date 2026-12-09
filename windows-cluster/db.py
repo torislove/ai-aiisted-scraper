@@ -18,6 +18,8 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from lead_cleaner import clean_lead_record
+
 
 def now_iso() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -168,6 +170,26 @@ class ClusterDB:
                     directives_json TEXT NOT NULL DEFAULT '{}',
                     created_at REAL NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS discovered_taxonomies (
+                    id TEXT PRIMARY KEY,
+                    country TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    synonyms_json TEXT NOT NULL DEFAULT '[]',
+                    source TEXT NOT NULL DEFAULT 'web_llm',
+                    seeded INTEGER NOT NULL DEFAULT 0,
+                    created_at REAL NOT NULL,
+                    UNIQUE(country, category)
+                );
+
+                CREATE TABLE IF NOT EXISTS jarvis_messages (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id TEXT NOT NULL DEFAULT 'default',
+                    role TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    meta_json TEXT NOT NULL DEFAULT '{}',
+                    created_at REAL NOT NULL
+                );
                 """
             )
             for col_sql in (
@@ -286,12 +308,168 @@ class ClusterDB:
             ).fetchall()
             return [dict(r) for r in rows]
 
+
+    def fetch_leads_since(self, since: float = 0.0, limit: int = 2000) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM leads WHERE updated_at > ? ORDER BY updated_at ASC LIMIT ?",
+                (float(since), int(limit)),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_district_progress(self, country: str = "") -> List[Dict[str, Any]]:
+        with self._lock:
+            where = "WHERE j.country = ?" if country else ""
+            params = (country.upper(),) if country else ()
+            rows = self._conn.execute(
+                f"""
+                SELECT j.country, j.state,
+                       CASE WHEN j.district != '' THEN j.district ELSE j.state END AS district,
+                       COUNT(DISTINCT j.zone) AS zones_count,
+                       COUNT(*) AS total_jobs,
+                       SUM(CASE WHEN j.status='completed' THEN 1 ELSE 0 END) AS completed_jobs,
+                       SUM(j.leads_found) AS actual_leads
+                FROM scrape_jobs j
+                {where}
+                GROUP BY j.country, j.state, district
+                ORDER BY CASE WHEN j.country = 'IN' THEN 0 ELSE 1 END ASC, actual_leads DESC, zones_count DESC
+                LIMIT 60
+                """,
+                params,
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def save_discovered_taxonomy(self, country: str, category: str, synonyms: List[str], source: str = "web_llm", seeded: int = 0) -> None:
+        cc = str(country or "IN").upper().strip()
+        cat = str(category or "").strip()
+        if not cat:
+            return
+        tid = hashlib.sha1(f"{cc}|{cat.lower()}".encode("utf-8")).hexdigest()[:16]
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO discovered_taxonomies (id, country, category, synonyms_json, source, seeded, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(country, category) DO UPDATE SET
+                    synonyms_json = excluded.synonyms_json,
+                    seeded = MAX(discovered_taxonomies.seeded, excluded.seeded)
+                """,
+                (tid, cc, cat, json.dumps(synonyms, ensure_ascii=False), source, int(seeded), now_epoch()),
+            )
+            self._conn.commit()
+
+    def list_discovered_taxonomies(self, limit: int = 30) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM discovered_taxonomies ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def append_jarvis_message(self, role: str, content: str, session_id: str = "default", meta: Optional[Dict[str, Any]] = None) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO jarvis_messages (session_id, role, content, meta_json, created_at) VALUES (?, ?, ?, ?, ?)",
+                (session_id, role, content, json.dumps(meta or {}, ensure_ascii=False), now_epoch()),
+            )
+            self._conn.execute(
+                "DELETE FROM jarvis_messages WHERE id NOT IN (SELECT id FROM jarvis_messages WHERE session_id = ? ORDER BY id DESC LIMIT 80)",
+                (session_id,),
+            )
+            self._conn.commit()
+
+    def get_jarvis_history(self, session_id: str = "default", limit: int = 24) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT role, content, meta_json, created_at FROM jarvis_messages WHERE session_id = ? ORDER BY id DESC LIMIT ?",
+                (session_id, limit),
+            ).fetchall()
+            return [dict(r) for r in reversed(rows)]
+
     def get_running_jobs(self) -> List[Dict[str, Any]]:
         with self._lock:
             rows = self._conn.execute(
                 "SELECT * FROM scrape_jobs WHERE status = 'running'"
             ).fetchall()
             return [dict(r) for r in rows]
+
+
+    def fetch_leads_since(self, since: float = 0.0, limit: int = 2000) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM leads WHERE updated_at > ? ORDER BY updated_at ASC LIMIT ?",
+                (float(since), int(limit)),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_district_progress(self, country: str = "") -> List[Dict[str, Any]]:
+        with self._lock:
+            where = "WHERE j.country = ?" if country else ""
+            params = (country.upper(),) if country else ()
+            rows = self._conn.execute(
+                f"""
+                SELECT j.country, j.state,
+                       CASE WHEN j.district != '' THEN j.district ELSE j.state END AS district,
+                       COUNT(DISTINCT j.zone) AS zones_count,
+                       COUNT(*) AS total_jobs,
+                       SUM(CASE WHEN j.status='completed' THEN 1 ELSE 0 END) AS completed_jobs,
+                       SUM(j.leads_found) AS actual_leads
+                FROM scrape_jobs j
+                {where}
+                GROUP BY j.country, j.state, district
+                ORDER BY CASE WHEN j.country = 'IN' THEN 0 ELSE 1 END ASC, actual_leads DESC, zones_count DESC
+                LIMIT 60
+                """,
+                params,
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def save_discovered_taxonomy(self, country: str, category: str, synonyms: List[str], source: str = "web_llm", seeded: int = 0) -> None:
+        cc = str(country or "IN").upper().strip()
+        cat = str(category or "").strip()
+        if not cat:
+            return
+        tid = hashlib.sha1(f"{cc}|{cat.lower()}".encode("utf-8")).hexdigest()[:16]
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO discovered_taxonomies (id, country, category, synonyms_json, source, seeded, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(country, category) DO UPDATE SET
+                    synonyms_json = excluded.synonyms_json,
+                    seeded = MAX(discovered_taxonomies.seeded, excluded.seeded)
+                """,
+                (tid, cc, cat, json.dumps(synonyms, ensure_ascii=False), source, int(seeded), now_epoch()),
+            )
+            self._conn.commit()
+
+    def list_discovered_taxonomies(self, limit: int = 30) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM discovered_taxonomies ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def append_jarvis_message(self, role: str, content: str, session_id: str = "default", meta: Optional[Dict[str, Any]] = None) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO jarvis_messages (session_id, role, content, meta_json, created_at) VALUES (?, ?, ?, ?, ?)",
+                (session_id, role, content, json.dumps(meta or {}, ensure_ascii=False), now_epoch()),
+            )
+            self._conn.execute(
+                "DELETE FROM jarvis_messages WHERE id NOT IN (SELECT id FROM jarvis_messages WHERE session_id = ? ORDER BY id DESC LIMIT 80)",
+                (session_id,),
+            )
+            self._conn.commit()
+
+    def get_jarvis_history(self, session_id: str = "default", limit: int = 24) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT role, content, meta_json, created_at FROM jarvis_messages WHERE session_id = ? ORDER BY id DESC LIMIT ?",
+                (session_id, limit),
+            ).fetchall()
+            return [dict(r) for r in reversed(rows)]
 
     def assign_job_to_node(self, job_id: str, node_id: int) -> Optional[Dict[str, Any]]:
         ts = now_epoch()
@@ -412,6 +590,84 @@ class ClusterDB:
             ).fetchall()
             return [dict(r) for r in rows]
 
+
+    def fetch_leads_since(self, since: float = 0.0, limit: int = 2000) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM leads WHERE updated_at > ? ORDER BY updated_at ASC LIMIT ?",
+                (float(since), int(limit)),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_district_progress(self, country: str = "") -> List[Dict[str, Any]]:
+        with self._lock:
+            where = "WHERE j.country = ?" if country else ""
+            params = (country.upper(),) if country else ()
+            rows = self._conn.execute(
+                f"""
+                SELECT j.country, j.state,
+                       CASE WHEN j.district != '' THEN j.district ELSE j.state END AS district,
+                       COUNT(DISTINCT j.zone) AS zones_count,
+                       COUNT(*) AS total_jobs,
+                       SUM(CASE WHEN j.status='completed' THEN 1 ELSE 0 END) AS completed_jobs,
+                       SUM(j.leads_found) AS actual_leads
+                FROM scrape_jobs j
+                {where}
+                GROUP BY j.country, j.state, district
+                ORDER BY CASE WHEN j.country = 'IN' THEN 0 ELSE 1 END ASC, actual_leads DESC, zones_count DESC
+                LIMIT 60
+                """,
+                params,
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def save_discovered_taxonomy(self, country: str, category: str, synonyms: List[str], source: str = "web_llm", seeded: int = 0) -> None:
+        cc = str(country or "IN").upper().strip()
+        cat = str(category or "").strip()
+        if not cat:
+            return
+        tid = hashlib.sha1(f"{cc}|{cat.lower()}".encode("utf-8")).hexdigest()[:16]
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO discovered_taxonomies (id, country, category, synonyms_json, source, seeded, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(country, category) DO UPDATE SET
+                    synonyms_json = excluded.synonyms_json,
+                    seeded = MAX(discovered_taxonomies.seeded, excluded.seeded)
+                """,
+                (tid, cc, cat, json.dumps(synonyms, ensure_ascii=False), source, int(seeded), now_epoch()),
+            )
+            self._conn.commit()
+
+    def list_discovered_taxonomies(self, limit: int = 30) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM discovered_taxonomies ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def append_jarvis_message(self, role: str, content: str, session_id: str = "default", meta: Optional[Dict[str, Any]] = None) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO jarvis_messages (session_id, role, content, meta_json, created_at) VALUES (?, ?, ?, ?, ?)",
+                (session_id, role, content, json.dumps(meta or {}, ensure_ascii=False), now_epoch()),
+            )
+            self._conn.execute(
+                "DELETE FROM jarvis_messages WHERE id NOT IN (SELECT id FROM jarvis_messages WHERE session_id = ? ORDER BY id DESC LIMIT 80)",
+                (session_id,),
+            )
+            self._conn.commit()
+
+    def get_jarvis_history(self, session_id: str = "default", limit: int = 24) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT role, content, meta_json, created_at FROM jarvis_messages WHERE session_id = ? ORDER BY id DESC LIMIT ?",
+                (session_id, limit),
+            ).fetchall()
+            return [dict(r) for r in reversed(rows)]
+
     def retry_failed_jobs(self) -> int:
         ts = now_epoch()
         with self._lock:
@@ -427,32 +683,39 @@ class ClusterDB:
             return cur.rowcount
 
     def _prepare_lead_row(self, raw: Dict[str, Any], job: Dict[str, Any], node_id: int, ts: float) -> Optional[Tuple]:
-        name = str(raw.get("name") or "").strip()
+        cleaned = clean_lead_record(
+            raw,
+            default_country=str(job.get("country") or "IN"),
+            default_state=str(job.get("state") or ""),
+            default_zone=str(job.get("zone") or ""),
+            default_category=str(job.get("category") or ""),
+        )
+        name = cleaned["name"]
         if not name:
             return None
-        country = str(raw.get("country") or job.get("country") or "IN").upper().strip()
-        place_id = str(raw.get("placeId") or raw.get("place_id") or "").strip()
-        phone = str(raw.get("mobilePhone") or raw.get("phone") or "").strip()
-        phone_norm = normalize_phone(raw.get("phone_normalized") or phone)
-        lead_id = str(raw.get("id") or make_lead_id(country, place_id, phone_norm, name, str(job.get("zone") or "")))
+        country = cleaned["country"]
+        place_id = str(cleaned.get("placeId") or cleaned.get("place_id") or "").strip()
+        phone = cleaned["phone"]
+        phone_norm = cleaned["phone_normalized"]
+        lead_id = str(cleaned.get("id") or make_lead_id(country, place_id, phone_norm, name, cleaned["zone"]))
         return (
             lead_id,
-            str(raw.get("job_id") or job.get("id") or ""),
+            str(cleaned.get("job_id") or job.get("id") or ""),
             country,
-            str(raw.get("state") or job.get("state") or ""),
-            str(raw.get("zone") or job.get("zone") or ""),
-            str(raw.get("category") or job.get("category") or ""),
+            cleaned["state"],
+            cleaned["zone"],
+            cleaned["category"],
             place_id,
-            name[:240],
+            name,
             phone[:64],
             phone_norm,
-            str(raw.get("email") or "")[:180],
-            str(raw.get("website") or "")[:300],
-            str(raw.get("address") or "")[:360],
-            str(raw.get("source_engine") or raw.get("source") or "bridge")[:64],
-            int(raw.get("node_id") or node_id),
-            json.dumps(raw, ensure_ascii=False),
-            float(raw.get("updated_at") or ts),
+            cleaned["email"][:180],
+            cleaned["website"][:300],
+            cleaned["address"],
+            str(cleaned.get("source_engine") or cleaned.get("source") or "bridge")[:64],
+            int(cleaned.get("node_id") or node_id),
+            json.dumps(cleaned, ensure_ascii=False),
+            float(cleaned.get("updated_at") or ts),
         )
 
     def flush_batch_and_checkpoint(
@@ -804,6 +1067,84 @@ class ClusterDB:
             ).fetchall()
             return [dict(r) for r in rows]
 
+
+    def fetch_leads_since(self, since: float = 0.0, limit: int = 2000) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM leads WHERE updated_at > ? ORDER BY updated_at ASC LIMIT ?",
+                (float(since), int(limit)),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_district_progress(self, country: str = "") -> List[Dict[str, Any]]:
+        with self._lock:
+            where = "WHERE j.country = ?" if country else ""
+            params = (country.upper(),) if country else ()
+            rows = self._conn.execute(
+                f"""
+                SELECT j.country, j.state,
+                       CASE WHEN j.district != '' THEN j.district ELSE j.state END AS district,
+                       COUNT(DISTINCT j.zone) AS zones_count,
+                       COUNT(*) AS total_jobs,
+                       SUM(CASE WHEN j.status='completed' THEN 1 ELSE 0 END) AS completed_jobs,
+                       SUM(j.leads_found) AS actual_leads
+                FROM scrape_jobs j
+                {where}
+                GROUP BY j.country, j.state, district
+                ORDER BY CASE WHEN j.country = 'IN' THEN 0 ELSE 1 END ASC, actual_leads DESC, zones_count DESC
+                LIMIT 60
+                """,
+                params,
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def save_discovered_taxonomy(self, country: str, category: str, synonyms: List[str], source: str = "web_llm", seeded: int = 0) -> None:
+        cc = str(country or "IN").upper().strip()
+        cat = str(category or "").strip()
+        if not cat:
+            return
+        tid = hashlib.sha1(f"{cc}|{cat.lower()}".encode("utf-8")).hexdigest()[:16]
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO discovered_taxonomies (id, country, category, synonyms_json, source, seeded, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(country, category) DO UPDATE SET
+                    synonyms_json = excluded.synonyms_json,
+                    seeded = MAX(discovered_taxonomies.seeded, excluded.seeded)
+                """,
+                (tid, cc, cat, json.dumps(synonyms, ensure_ascii=False), source, int(seeded), now_epoch()),
+            )
+            self._conn.commit()
+
+    def list_discovered_taxonomies(self, limit: int = 30) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM discovered_taxonomies ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def append_jarvis_message(self, role: str, content: str, session_id: str = "default", meta: Optional[Dict[str, Any]] = None) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO jarvis_messages (session_id, role, content, meta_json, created_at) VALUES (?, ?, ?, ?, ?)",
+                (session_id, role, content, json.dumps(meta or {}, ensure_ascii=False), now_epoch()),
+            )
+            self._conn.execute(
+                "DELETE FROM jarvis_messages WHERE id NOT IN (SELECT id FROM jarvis_messages WHERE session_id = ? ORDER BY id DESC LIMIT 80)",
+                (session_id,),
+            )
+            self._conn.commit()
+
+    def get_jarvis_history(self, session_id: str = "default", limit: int = 24) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT role, content, meta_json, created_at FROM jarvis_messages WHERE session_id = ? ORDER BY id DESC LIMIT ?",
+                (session_id, limit),
+            ).fetchall()
+            return [dict(r) for r in reversed(rows)]
+
     def next_available_node_id(self) -> int:
         with self._lock:
             row = self._conn.execute("SELECT COALESCE(MAX(node_id), 0) AS m FROM cluster_peers").fetchone()
@@ -903,6 +1244,84 @@ class ClusterDB:
             ).fetchall()
             return [dict(r) for r in rows]
 
+
+    def fetch_leads_since(self, since: float = 0.0, limit: int = 2000) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM leads WHERE updated_at > ? ORDER BY updated_at ASC LIMIT ?",
+                (float(since), int(limit)),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_district_progress(self, country: str = "") -> List[Dict[str, Any]]:
+        with self._lock:
+            where = "WHERE j.country = ?" if country else ""
+            params = (country.upper(),) if country else ()
+            rows = self._conn.execute(
+                f"""
+                SELECT j.country, j.state,
+                       CASE WHEN j.district != '' THEN j.district ELSE j.state END AS district,
+                       COUNT(DISTINCT j.zone) AS zones_count,
+                       COUNT(*) AS total_jobs,
+                       SUM(CASE WHEN j.status='completed' THEN 1 ELSE 0 END) AS completed_jobs,
+                       SUM(j.leads_found) AS actual_leads
+                FROM scrape_jobs j
+                {where}
+                GROUP BY j.country, j.state, district
+                ORDER BY CASE WHEN j.country = 'IN' THEN 0 ELSE 1 END ASC, actual_leads DESC, zones_count DESC
+                LIMIT 60
+                """,
+                params,
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def save_discovered_taxonomy(self, country: str, category: str, synonyms: List[str], source: str = "web_llm", seeded: int = 0) -> None:
+        cc = str(country or "IN").upper().strip()
+        cat = str(category or "").strip()
+        if not cat:
+            return
+        tid = hashlib.sha1(f"{cc}|{cat.lower()}".encode("utf-8")).hexdigest()[:16]
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO discovered_taxonomies (id, country, category, synonyms_json, source, seeded, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(country, category) DO UPDATE SET
+                    synonyms_json = excluded.synonyms_json,
+                    seeded = MAX(discovered_taxonomies.seeded, excluded.seeded)
+                """,
+                (tid, cc, cat, json.dumps(synonyms, ensure_ascii=False), source, int(seeded), now_epoch()),
+            )
+            self._conn.commit()
+
+    def list_discovered_taxonomies(self, limit: int = 30) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM discovered_taxonomies ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def append_jarvis_message(self, role: str, content: str, session_id: str = "default", meta: Optional[Dict[str, Any]] = None) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO jarvis_messages (session_id, role, content, meta_json, created_at) VALUES (?, ?, ?, ?, ?)",
+                (session_id, role, content, json.dumps(meta or {}, ensure_ascii=False), now_epoch()),
+            )
+            self._conn.execute(
+                "DELETE FROM jarvis_messages WHERE id NOT IN (SELECT id FROM jarvis_messages WHERE session_id = ? ORDER BY id DESC LIMIT 80)",
+                (session_id,),
+            )
+            self._conn.commit()
+
+    def get_jarvis_history(self, session_id: str = "default", limit: int = 24) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT role, content, meta_json, created_at FROM jarvis_messages WHERE session_id = ? ORDER BY id DESC LIMIT ?",
+                (session_id, limit),
+            ).fetchall()
+            return [dict(r) for r in reversed(rows)]
+
     def record_llm_event(self, node_id: int, kind: str, summary: str, directives: Optional[Dict[str, Any]] = None) -> None:
         with self._lock:
             self._conn.execute(
@@ -922,6 +1341,84 @@ class ClusterDB:
             ).fetchall()
             return [dict(r) for r in rows]
 
+
+    def fetch_leads_since(self, since: float = 0.0, limit: int = 2000) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM leads WHERE updated_at > ? ORDER BY updated_at ASC LIMIT ?",
+                (float(since), int(limit)),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_district_progress(self, country: str = "") -> List[Dict[str, Any]]:
+        with self._lock:
+            where = "WHERE j.country = ?" if country else ""
+            params = (country.upper(),) if country else ()
+            rows = self._conn.execute(
+                f"""
+                SELECT j.country, j.state,
+                       CASE WHEN j.district != '' THEN j.district ELSE j.state END AS district,
+                       COUNT(DISTINCT j.zone) AS zones_count,
+                       COUNT(*) AS total_jobs,
+                       SUM(CASE WHEN j.status='completed' THEN 1 ELSE 0 END) AS completed_jobs,
+                       SUM(j.leads_found) AS actual_leads
+                FROM scrape_jobs j
+                {where}
+                GROUP BY j.country, j.state, district
+                ORDER BY CASE WHEN j.country = 'IN' THEN 0 ELSE 1 END ASC, actual_leads DESC, zones_count DESC
+                LIMIT 60
+                """,
+                params,
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def save_discovered_taxonomy(self, country: str, category: str, synonyms: List[str], source: str = "web_llm", seeded: int = 0) -> None:
+        cc = str(country or "IN").upper().strip()
+        cat = str(category or "").strip()
+        if not cat:
+            return
+        tid = hashlib.sha1(f"{cc}|{cat.lower()}".encode("utf-8")).hexdigest()[:16]
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO discovered_taxonomies (id, country, category, synonyms_json, source, seeded, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(country, category) DO UPDATE SET
+                    synonyms_json = excluded.synonyms_json,
+                    seeded = MAX(discovered_taxonomies.seeded, excluded.seeded)
+                """,
+                (tid, cc, cat, json.dumps(synonyms, ensure_ascii=False), source, int(seeded), now_epoch()),
+            )
+            self._conn.commit()
+
+    def list_discovered_taxonomies(self, limit: int = 30) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM discovered_taxonomies ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def append_jarvis_message(self, role: str, content: str, session_id: str = "default", meta: Optional[Dict[str, Any]] = None) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO jarvis_messages (session_id, role, content, meta_json, created_at) VALUES (?, ?, ?, ?, ?)",
+                (session_id, role, content, json.dumps(meta or {}, ensure_ascii=False), now_epoch()),
+            )
+            self._conn.execute(
+                "DELETE FROM jarvis_messages WHERE id NOT IN (SELECT id FROM jarvis_messages WHERE session_id = ? ORDER BY id DESC LIMIT 80)",
+                (session_id,),
+            )
+            self._conn.commit()
+
+    def get_jarvis_history(self, session_id: str = "default", limit: int = 24) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT role, content, meta_json, created_at FROM jarvis_messages WHERE session_id = ? ORDER BY id DESC LIMIT ?",
+                (session_id, limit),
+            ).fetchall()
+            return [dict(r) for r in reversed(rows)]
+
     def fetch_unindexed_leads(self, limit: int = 200) -> List[Dict[str, Any]]:
         with self._lock:
             rows = self._conn.execute(
@@ -929,6 +1426,84 @@ class ClusterDB:
                 (limit,),
             ).fetchall()
             return [dict(r) for r in rows]
+
+
+    def fetch_leads_since(self, since: float = 0.0, limit: int = 2000) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM leads WHERE updated_at > ? ORDER BY updated_at ASC LIMIT ?",
+                (float(since), int(limit)),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_district_progress(self, country: str = "") -> List[Dict[str, Any]]:
+        with self._lock:
+            where = "WHERE j.country = ?" if country else ""
+            params = (country.upper(),) if country else ()
+            rows = self._conn.execute(
+                f"""
+                SELECT j.country, j.state,
+                       CASE WHEN j.district != '' THEN j.district ELSE j.state END AS district,
+                       COUNT(DISTINCT j.zone) AS zones_count,
+                       COUNT(*) AS total_jobs,
+                       SUM(CASE WHEN j.status='completed' THEN 1 ELSE 0 END) AS completed_jobs,
+                       SUM(j.leads_found) AS actual_leads
+                FROM scrape_jobs j
+                {where}
+                GROUP BY j.country, j.state, district
+                ORDER BY CASE WHEN j.country = 'IN' THEN 0 ELSE 1 END ASC, actual_leads DESC, zones_count DESC
+                LIMIT 60
+                """,
+                params,
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def save_discovered_taxonomy(self, country: str, category: str, synonyms: List[str], source: str = "web_llm", seeded: int = 0) -> None:
+        cc = str(country or "IN").upper().strip()
+        cat = str(category or "").strip()
+        if not cat:
+            return
+        tid = hashlib.sha1(f"{cc}|{cat.lower()}".encode("utf-8")).hexdigest()[:16]
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO discovered_taxonomies (id, country, category, synonyms_json, source, seeded, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(country, category) DO UPDATE SET
+                    synonyms_json = excluded.synonyms_json,
+                    seeded = MAX(discovered_taxonomies.seeded, excluded.seeded)
+                """,
+                (tid, cc, cat, json.dumps(synonyms, ensure_ascii=False), source, int(seeded), now_epoch()),
+            )
+            self._conn.commit()
+
+    def list_discovered_taxonomies(self, limit: int = 30) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM discovered_taxonomies ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def append_jarvis_message(self, role: str, content: str, session_id: str = "default", meta: Optional[Dict[str, Any]] = None) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO jarvis_messages (session_id, role, content, meta_json, created_at) VALUES (?, ?, ?, ?, ?)",
+                (session_id, role, content, json.dumps(meta or {}, ensure_ascii=False), now_epoch()),
+            )
+            self._conn.execute(
+                "DELETE FROM jarvis_messages WHERE id NOT IN (SELECT id FROM jarvis_messages WHERE session_id = ? ORDER BY id DESC LIMIT 80)",
+                (session_id,),
+            )
+            self._conn.commit()
+
+    def get_jarvis_history(self, session_id: str = "default", limit: int = 24) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT role, content, meta_json, created_at FROM jarvis_messages WHERE session_id = ? ORDER BY id DESC LIMIT ?",
+                (session_id, limit),
+            ).fetchall()
+            return [dict(r) for r in reversed(rows)]
 
     def mark_leads_indexed(self, updates: List[Tuple[str, float]]) -> None:
         if not updates:
@@ -960,3 +1535,156 @@ class ClusterDB:
                 (limit,),
             ).fetchall()
             return [dict(r) for r in rows]
+    def fetch_leads_since(self, since: float = 0.0, limit: int = 2000) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM leads WHERE updated_at > ? ORDER BY updated_at ASC LIMIT ?",
+                (float(since), int(limit)),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_district_progress(self, country: str = "") -> List[Dict[str, Any]]:
+        with self._lock:
+            where = "WHERE j.country = ?" if country else ""
+            params = (country.upper(),) if country else ()
+            rows = self._conn.execute(
+                f"""
+                SELECT j.country, j.state,
+                       CASE WHEN j.district != '' THEN j.district ELSE j.state END AS district,
+                       COUNT(DISTINCT j.zone) AS zones_count,
+                       COUNT(*) AS total_jobs,
+                       SUM(CASE WHEN j.status='completed' THEN 1 ELSE 0 END) AS completed_jobs,
+                       SUM(j.leads_found) AS actual_leads
+                FROM scrape_jobs j
+                {where}
+                GROUP BY j.country, j.state, district
+                ORDER BY CASE WHEN j.country = 'IN' THEN 0 ELSE 1 END ASC, actual_leads DESC, zones_count DESC
+                LIMIT 60
+                """,
+                params,
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def save_discovered_taxonomy(self, country: str, category: str, synonyms: List[str], source: str = "web_llm", seeded: int = 0) -> None:
+        cc = str(country or "IN").upper().strip()
+        cat = str(category or "").strip()
+        if not cat:
+            return
+        tid = hashlib.sha1(f"{cc}|{cat.lower()}".encode("utf-8")).hexdigest()[:16]
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO discovered_taxonomies (id, country, category, synonyms_json, source, seeded, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(country, category) DO UPDATE SET
+                    synonyms_json = excluded.synonyms_json,
+                    seeded = MAX(discovered_taxonomies.seeded, excluded.seeded)
+                """,
+                (tid, cc, cat, json.dumps(synonyms, ensure_ascii=False), source, int(seeded), now_epoch()),
+            )
+            self._conn.commit()
+
+    def list_discovered_taxonomies(self, limit: int = 30) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM discovered_taxonomies ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def append_jarvis_message(self, role: str, content: str, session_id: str = "default", meta: Optional[Dict[str, Any]] = None) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO jarvis_messages (session_id, role, content, meta_json, created_at) VALUES (?, ?, ?, ?, ?)",
+                (session_id, role, content, json.dumps(meta or {}, ensure_ascii=False), now_epoch()),
+            )
+            self._conn.execute(
+                "DELETE FROM jarvis_messages WHERE id NOT IN (SELECT id FROM jarvis_messages WHERE session_id = ? ORDER BY id DESC LIMIT 80)",
+                (session_id,),
+            )
+            self._conn.commit()
+
+    def get_jarvis_history(self, session_id: str = "default", limit: int = 24) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT role, content, meta_json, created_at FROM jarvis_messages WHERE session_id = ? ORDER BY id DESC LIMIT ?",
+                (session_id, limit),
+            ).fetchall()
+            return [dict(r) for r in reversed(rows)]
+
+    def fetch_leads_since(self, since: float = 0.0, limit: int = 2000) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM leads WHERE updated_at > ? ORDER BY updated_at ASC LIMIT ?",
+                (float(since), int(limit)),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_district_progress(self, country: str = "") -> List[Dict[str, Any]]:
+        with self._lock:
+            where = "WHERE j.country = ?" if country else ""
+            params = (country.upper(),) if country else ()
+            rows = self._conn.execute(
+                f"""
+                SELECT j.country, j.state,
+                       CASE WHEN j.district != '' THEN j.district ELSE j.state END AS district,
+                       COUNT(DISTINCT j.zone) AS zones_count,
+                       COUNT(*) AS total_jobs,
+                       SUM(CASE WHEN j.status='completed' THEN 1 ELSE 0 END) AS completed_jobs,
+                       SUM(j.leads_found) AS actual_leads
+                FROM scrape_jobs j
+                {where}
+                GROUP BY j.country, j.state, district
+                ORDER BY CASE WHEN j.country = 'IN' THEN 0 ELSE 1 END ASC, actual_leads DESC, zones_count DESC
+                LIMIT 60
+                """,
+                params,
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def save_discovered_taxonomy(self, country: str, category: str, synonyms: List[str], source: str = "web_llm", seeded: int = 0) -> None:
+        cc = str(country or "IN").upper().strip()
+        cat = str(category or "").strip()
+        if not cat:
+            return
+        tid = hashlib.sha1(f"{cc}|{cat.lower()}".encode("utf-8")).hexdigest()[:16]
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO discovered_taxonomies (id, country, category, synonyms_json, source, seeded, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(country, category) DO UPDATE SET
+                    synonyms_json = excluded.synonyms_json,
+                    seeded = MAX(discovered_taxonomies.seeded, excluded.seeded)
+                """,
+                (tid, cc, cat, json.dumps(synonyms, ensure_ascii=False), source, int(seeded), now_epoch()),
+            )
+            self._conn.commit()
+
+    def list_discovered_taxonomies(self, limit: int = 30) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM discovered_taxonomies ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def append_jarvis_message(self, role: str, content: str, session_id: str = "default", meta: Optional[Dict[str, Any]] = None) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO jarvis_messages (session_id, role, content, meta_json, created_at) VALUES (?, ?, ?, ?, ?)",
+                (session_id, role, content, json.dumps(meta or {}, ensure_ascii=False), now_epoch()),
+            )
+            self._conn.execute(
+                "DELETE FROM jarvis_messages WHERE id NOT IN (SELECT id FROM jarvis_messages WHERE session_id = ? ORDER BY id DESC LIMIT 80)",
+                (session_id,),
+            )
+            self._conn.commit()
+
+    def get_jarvis_history(self, session_id: str = "default", limit: int = 24) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT role, content, meta_json, created_at FROM jarvis_messages WHERE session_id = ? ORDER BY id DESC LIMIT ?",
+                (session_id, limit),
+            ).fetchall()
+            return [dict(r) for r in reversed(rows)]
