@@ -3,7 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>J.A.R.V.I.S. · Hollywood Arc-Reactor &amp; Twin-Globe Command HUD</title>
+  <title>J.A.R.V.I.S. // Mark-85 Holographic Command &amp; Scraping HUD</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Orbitron:wght@600;800;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {
       --bg: #020814;
@@ -20,8 +23,34 @@
     html, body {
       margin: 0; height: 100vh; overflow: hidden;
       background: radial-gradient(circle at 50% 48%, #092c4c 0%, #031124 48%, #02060f 100%);
-      color: var(--text); font-family: 'Segoe UI', system-ui, sans-serif;
+      color: var(--text); font-family: 'Rajdhani', 'Segoe UI', system-ui, sans-serif;
     }
+    .top-spine, .wing-hdr, .blade-btn, .kpi b { font-family: 'Orbitron', 'Rajdhani', sans-serif; }
+    .scanlines-overlay {
+      position: fixed; inset: 0; pointer-events: none; z-index: 3;
+      background: repeating-linear-gradient(to bottom, rgba(34,211,238,0.03) 0px, rgba(34,211,238,0.03) 1px, transparent 1px, transparent 3px);
+      opacity: 0.7; transition: opacity .25s;
+    }
+    .scanlines-overlay.hidden-scan { opacity: 0; }
+    .hud-cinematic .wing-col { opacity: 0; transform: scale(0.95); pointer-events: none; transition: all .3s ease; }
+    .wing-col { transition: all .3s ease; }
+    .theme-pills { display:inline-flex; gap:4px; align-items:center; }
+    .theme-dot { width:13px; height:13px; border-radius:50%; cursor:pointer; border:2px solid rgba(255,255,255,.3); }
+    .theme-dot.active { border-color:#fff; box-shadow:0 0 8px currentColor; transform:scale(1.15); }
+    .mk85-modes { position:absolute; top:8px; left:50%; transform:translateX(-50%); z-index:8; display:flex; gap:4px; background:rgba(2,8,20,.78); padding:3px 6px; border-radius:8px; border:1px solid var(--border); }
+    .mk85-mode-btn { background:transparent; border:1px solid transparent; color:var(--muted); font-size:9px; font-weight:800; padding:3px 7px; border-radius:5px; cursor:pointer; font-family:'Orbitron',sans-serif; }
+    .mk85-mode-btn.active { background:var(--cyan); color:#020617; }
+    #holoProjectorFrame { display:none; position:absolute; bottom:10px; left:50%; transform:translateX(-50%); z-index:9; width:430px; max-width:94%; background:rgba(2,10,24,.9); border:1px solid var(--cyan); border-radius:10px; padding:7px 9px; box-shadow:0 0 24px rgba(34,211,238,.28); backdrop-filter:blur(8px); }
+    #holoProjectorFrame.visible { display:block; }
+    .holo-tab-btn { background:rgba(14,116,144,.25); border:1px solid var(--border); color:#cbd5e1; font-size:9px; font-family:'JetBrains Mono',monospace; padding:2px 6px; border-radius:4px; cursor:pointer; }
+    .holo-tab-btn.active { background:var(--cyan); color:#020617; font-weight:700; }
+    #bootOverlay { position:fixed; inset:0; z-index:999; background:radial-gradient(circle, #06172a 0%, #02060d 78%); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; transition:opacity .4s, visibility .4s; }
+    #bootOverlay.fade-out { opacity:0; visibility:hidden; pointer-events:none; }
+    .boot-ring { width:92px; height:92px; border-radius:50%; border:2px solid rgba(34,211,238,.25); border-top-color:var(--cyan); border-right-color:var(--emerald); animation:spin 1s linear infinite; display:flex; align-items:center; justify-content:center; font-family:'Orbitron',sans-serif; font-size:10px; color:var(--cyan); }
+    .boot-log { width:340px; max-width:90vw; background:rgba(0,12,26,.8); border:1px solid var(--border); border-radius:8px; padding:10px; font-family:'JetBrains Mono',monospace; font-size:10.5px; color:var(--cyan); min-height:82px; }
+    .zone-mini-grid { display:grid; grid-template-columns:repeat(4, 1fr); gap:4px; margin-bottom:5px; }
+    .zone-mini-cell { background:rgba(2,10,24,.8); border:1px solid rgba(34,211,238,.25); border-radius:5px; padding:3px 4px; font-size:9px; cursor:pointer; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .zone-mini-cell:hover { border-color:var(--cyan); background:rgba(34,211,238,.14); }
     body::before {
       content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 0;
       background-image: linear-gradient(rgba(34,211,238,.045) 1px, transparent 1px),
@@ -155,7 +184,13 @@
   </style>
 </head>
 <body>
-<div class="shell">
+<div id="scanlines" class="scanlines-overlay"></div>
+<div id="bootOverlay">
+  <div class="boot-ring">MK-85</div>
+  <div class="boot-log" id="bootLog"></div>
+  <button class="btn btn-primary" onclick="finishBoot()">ENTER COMMAND HUD</button>
+</div>
+<div class="shell" id="hudShell">
   <!-- TOP HUD SPINE -->
   <header class="top-spine">
     <div class="spine-left">
@@ -183,6 +218,14 @@
       <button class="btn" id="btnBalanced" onclick="setPerfMode('balanced')">Balanced</button>
       <button class="btn" id="btnTurbo" onclick="setPerfMode('turbo')">Turbo</button>
       <button class="btn" id="pcLockBtn" onclick="togglePcLock()">PC Lock: OFF</button>
+      <div class="theme-pills" title="HUD Theme">
+        <div class="theme-dot active" data-theme="cyan" style="background:#22d3ee;color:#22d3ee;" onclick="HoloStage?.setTheme('cyan')"></div>
+        <div class="theme-dot" data-theme="gold" style="background:#f59e0b;color:#f59e0b;" onclick="HoloStage?.setTheme('gold')"></div>
+        <div class="theme-dot" data-theme="emerald" style="background:#10b981;color:#10b981;" onclick="HoloStage?.setTheme('emerald')"></div>
+      </div>
+      <button class="btn" id="btnScanToggle" onclick="document.getElementById('scanlines').classList.toggle('hidden-scan');this.classList.toggle('active')">SCAN</button>
+      <button class="btn" id="btnCinematic" onclick="toggleCinematicHud()" title="Hide/Show Wings (Hotkey: H)">HUD</button>
+      <button class="btn" id="btnSfxToggle" onclick="if(window.SoundEngine){SoundEngine.enabled=!SoundEngine.enabled;this.textContent='SFX:'+(SoundEngine.enabled?'ON':'OFF')}">SFX:ON</button>
       <button class="btn" onclick="clearRamNow()" title="Unload extra models & keep 1 model cleanly in RAM">Clear RAM</button>
       <button class="btn" style="border-color:var(--rose); color:#fda4af;" onclick="resetFreshNow()" title="Clear stale jobs & old leads and start fresh">Reset Fresh</button>
     </div>
@@ -217,6 +260,8 @@
           </div>
           <div id="stateQueueBox" style="display:flex; gap:3px; flex-wrap:wrap; margin-bottom:4px;"></div>
           <div id="catProgressSummary" style="font-size:10px; color:#6ee7b7; margin-bottom:4px;"></div>
+          <div class="zone-mini-grid" id="zoneMiniGrid"></div>
+          <div id="zoneInspectorBox" style="font-size:9.5px; color:#94a3b8; margin-bottom:4px;">Click any live zone above to inspect jobs &amp; leads.</div>
           <div id="runningJobsBox"><span style="color:var(--muted);">Locked <span id="runCount">0 live</span></span></div>
         </div>
       </section>
@@ -232,7 +277,30 @@
           <circle class="gear-cw" cx="180" cy="180" r="118" fill="none" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="6 14" />
         </svg>
 
+        <div class="mk85-modes">
+          <button class="mk85-mode-btn active" data-mode="CORE" onclick="HoloStage?.setMode('CORE')">NEURAL CORE</button>
+          <button class="mk85-mode-btn" data-mode="GLOBE" onclick="HoloStage?.setMode('GLOBE')">ZONE GLOBE</button>
+          <button class="mk85-mode-btn" data-mode="CLUSTER" onclick="HoloStage?.setMode('CLUSTER')">CLUSTER GRID</button>
+          <button class="mk85-mode-btn" data-mode="HOLOLAB" onclick="HoloStage?.setMode('HOLOLAB')">HOLO LAB</button>
+          <button class="mk85-mode-btn" onclick="HoloStage?.toggleProjector()" style="color:#fcd34d;">PROJECTOR</button>
+        </div>
+
         <canvas id="plasmaCanvas"></canvas>
+        <canvas id="stage3dCanvas" style="position:absolute; inset:0; width:100%; height:100%; display:none;"></canvas>
+
+        <div id="holoProjectorFrame">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+            <span id="holoProjTitle" style="font-size:9.5px; font-weight:800; color:var(--cyan);">HOLO-PROJECTOR // ZONES</span>
+            <div style="display:flex; gap:3px;">
+              <button class="holo-tab-btn active" data-graph="zones" onclick="HoloStage?.setGraph('zones')">ZONES</button>
+              <button class="holo-tab-btn" data-graph="tiers" onclick="HoloStage?.setGraph('tiers')">TIERS</button>
+              <button class="holo-tab-btn" data-graph="velocity" onclick="HoloStage?.setGraph('velocity')">VELOCITY</button>
+              <button class="holo-tab-btn" data-graph="arch" onclick="HoloStage?.setGraph('arch')">ARCH</button>
+              <button class="holo-tab-btn" onclick="HoloStage?.toggleProjector(false)" style="color:#fda4af;">✕</button>
+            </div>
+          </div>
+          <canvas id="holo2dCanvas" width="410" height="150" style="width:100%; height:150px; border-radius:6px; background:rgba(1,6,16,.85); display:block;"></canvas>
+        </div>
 
         <!-- 5 LEFT RADIAL ACTION BLADES -->
         <div class="blades-left">
@@ -289,8 +357,9 @@
         <div class="wing-hdr">
           <span>J.A.R.V.I.S. Voice Core</span>
           <div style="display:flex; gap:3px;">
+            <button class="btn" id="wakeWordBtn" onclick="jarvisUI?.toggleWakeWord()" title="Say 'Jarvis ...'">WAKE: OFF</button>
             <button class="btn" id="jarvisAutoBtn" onclick="jarvisUI?.toggleAutoNarrate()">Auto: OFF</button>
-            <button class="btn" id="jarvisMicBtn" onclick="jarvisUI?.toggleMic()">Mic</button>
+            <button class="btn" id="jarvisMicBtn" onclick="jarvisUI?.toggleMic()" title="Spacebar Push-to-Talk">Mic</button>
             <button class="btn" id="jarvisVoiceBtn" onclick="jarvisUI?.toggleVoiceOut()">Voice: ON</button>
             <button class="btn" onclick="jarvisUI?.clearChat()">Fresh</button>
           </div>
@@ -299,6 +368,7 @@
           <span id="jarvisStateLabel" style="font-size:9.5px; color:var(--cyan); font-weight:700;">CORE ONLINE · STANDBY</span>
           <select id="jarvisVoiceSelect" class="voice-sel"></select>
         </div>
+        <canvas id="audioVizCanvas" width="320" height="18" style="width:100%; height:18px; background:rgba(2,6,23,.85); display:block; border-bottom:1px solid rgba(34,211,238,.12);"></canvas>
         <div class="jarvis-msgs" id="jarvisMessages"></div>
         <div style="display:flex; gap:4px; flex-wrap:wrap; padding:3px 7px; border-top:1px solid rgba(34,211,238,.12);">
           <button class="btn" onclick="jarvisUI?.quickAsk('Train on all our code and engines right now')">Train Code</button>
@@ -331,8 +401,10 @@
 </div>
 
 <script src="/static/vendor/three.min.js"></script>
+<script src="/static/sfx.js"></script>
 <script src="/static/core2d.js"></script>
 <script src="/static/core.js"></script>
+<script src="/static/holo_stage.js"></script>
 <script src="/static/vendor/globe.gl.min.js"></script>
 <script src="/static/globe.js"></script>
 <script src="/static/jarvis.js"></script>
@@ -417,6 +489,14 @@
     }).join('');
     document.getElementById('p2pTalkBox').innerHTML = [...(d.p2p_dialogue || [])].reverse().slice(0, 4).map((m) => `<div style="font-size:10px; margin-bottom:3px;"><b style="color:var(--cyan);">#${esc(m.from_node_id)}→Mesh:</b> ${esc(m.message)}</div>`).join('');
     window._lastClusterData = d;
+    window.HoloStage?.updateTelemetry(d);
+    const zGrid = document.getElementById('zoneMiniGrid');
+    if (zGrid) {
+      const zMap = {};
+      (d.recent_leads || []).forEach((l) => { const zn = l.zone || 'Guntur'; zMap[zn] = (zMap[zn] || 0) + 1; });
+      const entries = Object.entries(zMap).slice(0, 8);
+      zGrid.innerHTML = entries.map(([zn, cnt]) => `<div class="zone-mini-cell" onclick="document.getElementById('zoneInspectorBox').innerHTML='<b style=color:var(--cyan)>${esc(zn)}</b>: <b>${cnt}</b> recent live leads'; SoundEngine?.playLeadPing();">${esc(zn.slice(0,9))} <b>${cnt}</b></div>`).join('') || '';
+    }
     document.getElementById('flowingLeadsBox').innerHTML = (d.recent_leads || []).slice(0, 5).map((l) => `
       <div style="font-size:10px; margin-bottom:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
         <b style="color:#6ee7b7;">${esc(l.name)}</b> · <span style="color:#fcd34d;">${esc(l.category)}</span> · ${esc(l.phone || l.email || 'Enriching')} (${esc(l.zone)}, ${esc(l.source_engine)})
@@ -616,8 +696,40 @@
   async function selectBrainModel(n) { if (n) { await post('/api/ai/select-model', { model_name: n }); refreshAll(); } }
   async function transferKnowledgeNow() { window.plasmaCore?.pulse(1.0); const b = document.getElementById('brainModelSelect')?.value || null; await post('/api/ai/transfer-knowledge', { base_model: b, target_alias: 'jarvis-master-brain' }); await loadLocalModels(); refreshAll(); }
 
+  let _bootDone = false;
+  function finishBoot() {
+    if (_bootDone) return;
+    _bootDone = true;
+    document.getElementById('bootOverlay')?.classList.add('fade-out');
+    window.SoundEngine?.playBoot();
+  }
+  function toggleCinematicHud() {
+    const sh = document.getElementById('hudShell');
+    if (!sh) return;
+    const on = sh.classList.toggle('hud-cinematic');
+    document.getElementById('btnCinematic')?.classList.toggle('active', on);
+  }
+
   window.addEventListener('DOMContentLoaded', () => {
     window.initPlasmaCore('plasmaCanvas');
+    window.HoloStage?.init('stage3dCanvas');
+    window.SoundEngine?.startVisualizer('audioVizCanvas');
+    const bLog = document.getElementById('bootLog');
+    if (location.search.includes('noboot=1')) {
+      finishBoot();
+    } else if (bLog) {
+      ['> STARK-OS MK-85 INITIALIZING...', '> 4-TIER EVENT -> HOSPITAL ENGINE LOCK', '> ABLITERATED SCRAPER-AI + 3D GLOBE READY'].forEach((t, i) => {
+        setTimeout(() => { const d = document.createElement('div'); d.textContent = t; bLog.appendChild(d); }, i * 240);
+      });
+      setTimeout(finishBoot, 1400);
+    } else {
+      finishBoot();
+    }
+    window.addEventListener('keydown', (e) => {
+      if (['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) return;
+      if (e.key === 'h' || e.key === 'H') toggleCinematicHud();
+      if (e.code === 'Space') { e.preventDefault(); window.jarvisUI?.toggleMic(); }
+    });
     try { leftGlobe = window.initCyberGlobe('globeLeftBox'); leftGlobe?.focusCountry(21.0, 78.5, 1.55); } catch (_) {}
     try { rightGlobe = window.initCyberGlobe('globeRightBox'); rightGlobe?.focusCountry(25.0, 20.0, 2.25); } catch (_) {}
     if (window.jarvisUI) window.jarvisUI.onAfterAction = () => refreshAll();

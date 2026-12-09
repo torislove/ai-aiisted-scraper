@@ -1,0 +1,131 @@
+/**
+ * windows-cluster/static/sfx.js
+ * Procedural Web Audio Sci-Fi Sound Engine + Live Audio Frequency Visualizer.
+ * Zero external MP3 assets required; runs cleanly offline on Chrome/Edge.
+ */
+(function () {
+  class StarkSoundEngine {
+    constructor() {
+      this.ctx = null;
+      this.analyser = null;
+      this.freqData = null;
+      this.micStream = null;
+      this.enabled = true;
+    }
+
+    _ensureCtx() {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) this.ctx = new AC();
+      }
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+      return this.ctx;
+    }
+
+    playTone(fStart, fEnd, durSec, wave = 'sine', vol = 0.06) {
+      if (!this.enabled) return;
+      try {
+        const ctx = this._ensureCtx();
+        if (!ctx) return;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = wave;
+        osc.frequency.setValueAtTime(fStart, ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(24, fEnd), ctx.currentTime + durSec);
+        gain.gain.setValueAtTime(vol, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + durSec);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + durSec);
+      } catch (_) {}
+    }
+
+    playBoot() {
+      this.playTone(180, 720, 0.42, 'sine', 0.065);
+      setTimeout(() => this.playTone(540, 1080, 0.32, 'triangle', 0.045), 170);
+    }
+    playModeSwitch() { this.playTone(440, 900, 0.12, 'sine', 0.05); }
+    playScrapeLaunch() {
+      this.playTone(260, 520, 0.11, 'sawtooth', 0.035);
+      setTimeout(() => this.playTone(520, 1040, 0.16, 'sine', 0.055), 95);
+    }
+    playZoneSplit() {
+      this.playTone(760, 480, 0.09, 'triangle', 0.045);
+      setTimeout(() => this.playTone(960, 1280, 0.09, 'sine', 0.035), 65);
+    }
+    playLeadPing() { this.playTone(1120, 1480, 0.05, 'sine', 0.02); }
+    playMicOn() { this.playTone(620, 980, 0.1, 'sine', 0.05); }
+
+    async enableMicAnalyser() {
+      if (this.analyser) return;
+      try {
+        const ctx = this._ensureCtx();
+        if (!ctx || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+        this.micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const src = ctx.createMediaStreamSource(this.micStream);
+        this.analyser = ctx.createAnalyser();
+        this.analyser.fftSize = 64;
+        src.connect(this.analyser);
+        this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
+      } catch (_) {}
+    }
+
+    getReactiveLevel(t) {
+      const j = window.jarvisUI;
+      if (this.analyser && j && j.listening && this.freqData) {
+        this.analyser.getByteFrequencyData(this.freqData);
+        let sum = 0;
+        for (let i = 0; i < this.freqData.length; i++) sum += this.freqData[i];
+        return Math.min(1, (sum / this.freqData.length) / 220);
+      }
+      if (j && j.isSpeaking) {
+        return 0.25 + Math.abs(Math.sin(t * 14)) * 0.45 + Math.abs(Math.cos(t * 23)) * 0.25;
+      }
+      return 0;
+    }
+
+    startVisualizer(canvasId) {
+      const canvas = document.getElementById(canvasId);
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      let phase = 0;
+      const draw = () => {
+        phase += 0.085;
+        const W = canvas.width = Math.max(240, canvas.clientWidth || 520);
+        const H = canvas.height || 22;
+        ctx.clearRect(0, 0, W, H);
+        const bars = 56;
+        const barW = Math.max(2, W / bars - 2);
+        const j = window.jarvisUI;
+        const listening = Boolean(j && j.listening);
+        const speaking = Boolean(j && j.isSpeaking);
+        const pri = getComputedStyle(document.documentElement).getPropertyValue('--cyan').trim() || '#22d3ee';
+
+        if (this.analyser && listening && this.freqData) {
+          this.analyser.getByteFrequencyData(this.freqData);
+        }
+
+        for (let i = 0; i < bars; i++) {
+          let amp = 0.1 + Math.abs(Math.sin(phase + i * 0.28)) * 0.15;
+          if (listening && this.freqData) {
+            amp = Math.max(0.12, this.freqData[i % this.freqData.length] / 235);
+          } else if (speaking) {
+            amp = 0.22 + Math.abs(Math.sin(phase * 2.2 + i * 0.42)) * 0.72;
+          }
+          const h = Math.max(2, amp * (H - 4));
+          ctx.fillStyle = listening ? '#f43f5e' : pri;
+          ctx.globalAlpha = 0.35 + amp * 0.65;
+          ctx.fillRect(i * (barW + 2), (H - h) / 2, barW, h);
+        }
+        ctx.globalAlpha = 1;
+        requestAnimationFrame(draw);
+      };
+      requestAnimationFrame(draw);
+    }
+  }
+
+  window.SoundEngine = new StarkSoundEngine();
+})();

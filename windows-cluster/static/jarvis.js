@@ -13,6 +13,7 @@
       this.autoNarrate = false;
       this.audioUnlocked = false;
       this.liveTalkMode = false;
+      this.wakeWordMode = false;
       this.listening = false;
       this.recognition = null;
       this.sessionId = 'default';
@@ -142,9 +143,9 @@
         this.listening = false;
         const btn = this._el('jarvisMicBtn');
         if (btn) btn.classList.remove('active-mic');
-        if (this.liveTalkMode && !this.isSpeaking) {
+        if ((this.liveTalkMode || this.wakeWordMode) && !this.isSpeaking) {
           setTimeout(() => {
-            if (this.liveTalkMode) {
+            if (this.liveTalkMode || this.wakeWordMode) {
               try { rec.start(); } catch (_) {}
             }
           }, 350);
@@ -157,16 +158,24 @@
         if (!this.isSpeaking) this.setReactorState('idle');
       };
       rec.onresult = (ev) => {
-        const transcript = ev.results?.[0]?.[0]?.transcript || '';
-        if (transcript.trim()) {
-          this.send(transcript.trim());
+        const transcript = (ev.results?.[0]?.[0]?.transcript || '').trim();
+        if (!transcript) return;
+        if (this.wakeWordMode) {
+          if (/\bjarvis\b/i.test(transcript)) {
+            const cmd = transcript.replace(/hey\s*jarvis|jarvis/ig, '').trim() || 'Live Status';
+            this.send(cmd);
+          }
+          return;
         }
+        this.send(transcript);
       };
       this.recognition = rec;
     }
 
     toggleMic() {
       this.unlockAudio(false);
+      window.SoundEngine?.enableMicAnalyser();
+      window.SoundEngine?.playMicOn();
       if (!this.recognition) {
         this.appendBubble('assistant', 'Microphone speech recognition is not supported in this browser; please type below.');
         return;
@@ -178,6 +187,37 @@
           this.recognition.start();
         } catch (_) {}
       }
+    }
+
+    toggleWakeWord() {
+      this.unlockAudio(false);
+      this.wakeWordMode = !this.wakeWordMode;
+      const btn = this._el('wakeWordBtn');
+      if (btn) {
+        btn.textContent = this.wakeWordMode ? 'WAKE: ON' : 'WAKE: OFF';
+        btn.classList.toggle('btn-live-on', this.wakeWordMode);
+      }
+      if (this.wakeWordMode && this.recognition && !this.listening) {
+        window.SoundEngine?.enableMicAnalyser();
+        try { this.recognition.start(); } catch (_) {}
+      } else if (!this.wakeWordMode && this.recognition && this.listening) {
+        this.recognition.stop();
+      }
+    }
+
+    executeHudDirectives(rawText) {
+      const q = String(rawText || '').toLowerCase();
+      if (/\[mode:globe\]|zone globe/.test(q)) window.HoloStage?.setMode('GLOBE');
+      else if (/\[mode:cluster\]|cluster grid/.test(q)) window.HoloStage?.setMode('CLUSTER');
+      else if (/\[mode:hololab\]|holo lab|zone chart|architecture blueprint/.test(q)) window.HoloStage?.setMode('HOLOLAB');
+      else if (/\[mode:core\]|neural core/.test(q)) window.HoloStage?.setMode('CORE');
+      if (/\[graph:zones\]|zone chart|zone density/.test(q)) window.HoloStage?.setGraph('zones');
+      else if (/\[graph:tiers\]|tier wave/.test(q)) window.HoloStage?.setGraph('tiers');
+      else if (/\[graph:velocity\]|velocity/.test(q)) window.HoloStage?.setGraph('velocity');
+      else if (/\[graph:arch\]|architecture/.test(q)) window.HoloStage?.setGraph('arch');
+      if (/mark-85 gold|gold theme|\[theme:gold\]/.test(q)) window.HoloStage?.setTheme('gold');
+      else if (/stealth emerald|emerald theme|\[theme:emerald\]/.test(q)) window.HoloStage?.setTheme('emerald');
+      else if (/arc cyan|cyan theme|\[theme:cyan\]/.test(q)) window.HoloStage?.setTheme('cyan');
     }
 
     toggleLiveTalk() {
@@ -327,6 +367,7 @@
       if (customText === undefined && inp) inp.value = '';
 
       this.appendBubble('user', msg);
+      this.executeHudDirectives(msg);
       this.setReactorState('thinking');
       const liveBubble = this.appendBubble('assistant', '...', { action: 'streaming' });
       const box = this._el('jarvisMessages');

@@ -63,7 +63,12 @@
     _buildCore() {
       const T = this.THREE;
       this.coreMat = new T.ShaderMaterial({
-        uniforms: { uTime: { value: 0 }, uEnergy: { value: 0.3 } },
+        uniforms: {
+          uTime: { value: 0 },
+          uEnergy: { value: 0.3 },
+          uPrimary: { value: new T.Color(0x22d3ee) },
+          uAccent: { value: new T.Color(0xf5c842) },
+        },
         vertexShader: `
           varying vec3 vN; varying vec3 vP; uniform float uTime; uniform float uEnergy;
           void main(){
@@ -74,13 +79,14 @@
           }`,
         fragmentShader: `
           varying vec3 vN; varying vec3 vP; uniform float uTime; uniform float uEnergy;
+          uniform vec3 uPrimary; uniform vec3 uAccent;
           void main(){
             float fres = pow(1.0 - max(dot(vN, vec3(0.0,0.0,1.0)), 0.0), 2.2);
             float plasma = 0.5 + 0.5*sin(vP.x*9.0+uTime*2.4) * sin(vP.y*8.0-uTime*1.9) * sin(vP.z*10.0+uTime*3.1);
-            vec3 cyan = vec3(0.13,0.83,0.93); vec3 gold = vec3(0.96,0.78,0.26); vec3 deep = vec3(0.02,0.18,0.3);
-            vec3 col = mix(deep, cyan, 0.35 + plasma*0.55);
-            col = mix(col, gold, smoothstep(0.78,1.0,plasma)*uEnergy*0.6);
-            col += cyan * fres * (0.9 + uEnergy);
+            vec3 deep = uPrimary * 0.16;
+            vec3 col = mix(deep, uPrimary, 0.35 + plasma*0.55);
+            col = mix(col, uAccent, smoothstep(0.78,1.0,plasma)*uEnergy*0.6);
+            col += uPrimary * fres * (0.9 + uEnergy);
             gl_FragColor = vec4(col, 0.96);
           }`,
         transparent: true,
@@ -231,6 +237,19 @@
       this.target = MODE_ENERGY[this.mode] ?? 0.28;
     }
 
+    setTheme(key) {
+      const map = {
+        cyan: { p: 0x22d3ee, a: 0xf5c842, s: 0x67e8f9 },
+        gold: { p: 0xf59e0b, a: 0xef4444, s: 0xfcd34d },
+        emerald: { p: 0x10b981, a: 0x22d3ee, s: 0x6ee7b7 },
+      };
+      const t = map[key] || map.cyan;
+      if (this.coreMat?.uniforms?.uPrimary) this.coreMat.uniforms.uPrimary.value.setHex(t.p);
+      if (this.coreMat?.uniforms?.uAccent) this.coreMat.uniforms.uAccent.value.setHex(t.a);
+      if (this.points?.material) this.points.material.color.setHex(t.s);
+      if (this.inner?.material) this.inner.material.color.setHex(t.a);
+    }
+
     pulse(a = 0.6) {
       this.boost = Math.min(1.3, this.boost + a);
     }
@@ -239,7 +258,8 @@
       this.t += 0.016;
       this.energy += (this.target - this.energy) * 0.06;
       this.boost *= 0.93;
-      const e = Math.min(1.5, this.energy + this.boost);
+      const audioBoost = window.SoundEngine?.getReactiveLevel ? window.SoundEngine.getReactiveLevel(this.t) * 0.85 : 0;
+      const e = Math.min(1.65, this.energy + this.boost + audioBoost);
 
       this.coreMat.uniforms.uTime.value = this.t;
       this.coreMat.uniforms.uEnergy.value = e;

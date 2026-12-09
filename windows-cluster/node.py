@@ -831,6 +831,22 @@ async def serve_jarvis_js() -> PlainTextResponse:
     )
 
 
+@app.get("/static/sfx.js")
+async def serve_sfx_js() -> PlainTextResponse:
+    return PlainTextResponse(
+        content=(BASE_DIR / "static" / "sfx.js").read_text(encoding="utf-8"),
+        media_type="application/javascript",
+    )
+
+
+@app.get("/static/holo_stage.js")
+async def serve_holo_stage_js() -> PlainTextResponse:
+    return PlainTextResponse(
+        content=(BASE_DIR / "static" / "holo_stage.js").read_text(encoding="utf-8"),
+        media_type="application/javascript",
+    )
+
+
 @app.get("/manifest.json")
 async def pwa_manifest() -> JSONResponse:
     return JSONResponse(
