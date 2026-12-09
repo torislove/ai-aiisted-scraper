@@ -443,6 +443,12 @@
 <script>
   let cyberGlobe = null;
   let liveMetrics = [];
+  const expandedUmbrellas = new Set(['Software & Technology', 'Healthcare & Pharma']);
+
+  function toggleUmbrella(name) {
+    if (expandedUmbrellas.has(name)) expandedUmbrellas.delete(name);
+    else expandedUmbrellas.add(name);
+  }
 
   function esc(str) {
     return String(str ?? '')
@@ -559,8 +565,8 @@
             <span class="badge ${isCoord ? 'badge-em' : 'badge-cy'}">${isCoord ? 'COORDINATOR' : esc(n.status)}</span>
           </div>
           <div class="meta-line">
-            ${esc(hw.cpu_name || '')}<br/>
-            GPU: ${esc(hw.gpu_name || 'CPU')} · RAM ${esc(hw.ram_free_gb || '?')}/${esc(hw.ram_total_gb || '?')} GB<br/>
+            ${esc(hw.hostname || '')} (${esc(hw.cpu_cores_logical || '?')} cores · CPU ${esc(hw.cpu_pct ?? 0)}%)<br/>
+            GPU: ${esc(hw.gpu_name || 'CPU')}${hw.gpu_vram_total_gb ? ` (${esc(hw.gpu_vram_total_gb)}GB)` : ''} · RAM ${esc(hw.ram_avail_gb ?? '?')}/${esc(hw.ram_total_gb || '?')} GB<br/>
             Slots: <b>${esc(n.worker_slots || hw.worker_slots || 1)}</b> · Active: ${esc(n.current_job || 'Idle')}
           </div>
         </div>
@@ -634,18 +640,24 @@
 
   function renderTreeAndRoadmap(data) {
     const tree = data.taxonomy_tree || {};
-    const umbrellas = tree.umbrellas || [];
+    const umbrellas = [...(tree.umbrellas || [])].sort((a, b) => {
+      if (a.umbrella.includes('Software')) return -1;
+      if (b.umbrella.includes('Software')) return 1;
+      return a.umbrella.localeCompare(b.umbrella);
+    });
     document.getElementById('kpiUmb').textContent = `${tree.umbrellas_count || 0}/${tree.sub_categories_count || 0}`;
     document.getElementById('treeCountsLbl').textContent =
       `${tree.umbrellas_count || 0} Umbrellas · ${tree.sub_umbrellas_count || 0} Sub-Umbrellas · ${tree.sub_categories_count || 0} Categories`;
 
-    document.getElementById('umbrellaTreeBox').innerHTML = umbrellas.map((u, idx) => `
+    document.getElementById('umbrellaTreeBox').innerHTML = umbrellas.map((u) => {
+      const isOpen = expandedUmbrellas.has(u.umbrella);
+      return `
       <div class="tree-umbrella">
-        <div class="tree-u-hdr" onclick="this.nextElementSibling.style.display = this.nextElementSibling.style.display === 'none' ? 'block' : 'none'">
+        <div class="tree-u-hdr" data-umb="${esc(u.umbrella)}" onclick="toggleUmbrella(this.dataset.umb); const b=this.nextElementSibling; b.style.display = b.style.display === 'none' ? 'block' : 'none';">
           <span>${esc(u.umbrella)}</span>
           <span class="badge badge-cy">${esc(u.sub_umbrellas_count)} groups · ${esc(u.sub_categories_count)} cats</span>
         </div>
-        <div class="tree-u-body" style="display:${idx < 2 ? 'block' : 'none'};">
+        <div class="tree-u-body" style="display:${isOpen ? 'block' : 'none'};">
           ${(u.sub_umbrellas || []).map((su) => `
             <div class="tree-sub-u">
               <div class="tree-sub-u-title">${esc(su.sub_umbrella)}</div>
@@ -659,8 +671,8 @@
             </div>
           `).join('')}
         </div>
-      </div>
-    `).join('');
+      </div>`;
+    }).join('');
 
     const waves = (data.roadmap && data.roadmap.waves) || [];
     document.getElementById('roadmapBox').innerHTML = waves.map((w) => `
@@ -709,7 +721,7 @@
       const logs = data.terminal_logs || [];
       if (logs.length) {
         const box = document.getElementById('terminalLogs');
-        box.textContent = logs.join('\n');
+        box.textContent = logs.map((l) => (typeof l === 'string' ? l : (l && l.text ? l.text : JSON.stringify(l)))).join('\n');
         box.scrollTop = box.scrollHeight;
       }
     } catch (_) {}

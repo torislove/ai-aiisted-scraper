@@ -611,6 +611,11 @@ async def dashboard_home() -> HTMLResponse:
     return HTMLResponse((BASE_DIR / "static" / "index.html").read_text(encoding="utf-8"))
 
 
+@app.get("/favicon.ico")
+async def favicon_blank() -> Response:
+    return Response(status_code=204)
+
+
 @app.get("/static/globe.js")
 async def serve_globe_js() -> PlainTextResponse:
     return PlainTextResponse(
