@@ -14,6 +14,8 @@ import gc
 import json
 import os
 import signal
+import subprocess
+import sys
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -225,6 +227,18 @@ class OtaUpdateBody(BaseModel):
     bundle_b64: str
     signature: str
     restart: bool = False
+
+
+class ConnectPeerBody(BaseModel):
+    peer_url: str = ""
+    scan_lan: bool = False
+
+
+class AdoptPeerBody(BaseModel):
+    assigned_node_id: int
+    coordinator_url: str
+    peer_url: str = ""
+    peers: List[str] = []
 
 
 class TuneBody(BaseModel):
@@ -1181,6 +1195,164 @@ async def wake_peer(target_node_id: int) -> Dict[str, Any]:
         raise HTTPException(status_code=404, detail="Target peer MAC address not registered yet.")
     sent = send_wake_on_lan(target["mac_addr"])
     return {"ok": sent, "node_id": target_node_id, "mac_addr": target["mac_addr"]}
+
+
+@app.post("/api/p2p/adopt")
+async def adopt_peer_node(body: AdoptPeerBody, x_api_key: Optional[str] = Header(default=None)) -> Dict[str, Any]:
+    """Reconfigures an isolated PC onto its assigned cluster NODE_ID and joins the coordinator cleanly."""
+    verify_api_key(x_api_key)
+    rt = require_rt()
+    new_nid = max(2, int(body.assigned_node_id))
+    coord_url = str(body.coordinator_url or "").strip().rstrip("/")
+    self_url = str(body.peer_url or NODE_URL or "").strip().rstrip("/")
+    if self_url.startswith("http://127.0.0.1") or self_url.startswith("http://localhost"):
+        lan_ip = str(rt.hw.get("lan_ip") or "").strip()
+        if lan_ip and lan_ip != "127.0.0.1":
+            self_url = f"http://{lan_ip}:{PORT}"
+    peer_set = {u.strip().rstrip("/") for u in ([coord_url] + list(body.peers or [])) if u and u.strip() and u.strip().rstrip("/") != self_url}
+
+    env_path = BASE_DIR / ".env"
+    existing_lines = env_path.read_text(encoding="utf-8", errors="ignore").splitlines() if env_path.exists() else []
+    overrides = {
+        "NODE_ID": str(new_nid),
+        "NODE_URL": self_url,
+        "PEERS": ",".join(sorted(peer_set)),
+        "PERF_MODE": "balanced" if rt.hw.get("device_class") != "mobile-android" else "work_safe",
+        "AUTO_SEED_ON_BOOT": "0",
+    }
+    seen_keys = set()
+    new_lines = []
+    for ln in existing_lines:
+        if "=" in ln and not ln.strip().startswith("#"):
+            k = ln.split("=", 1)[0].strip()
+            if k in overrides:
+                new_lines.append(f"{k}={overrides[k]}")
+                seen_keys.add(k)
+                continue
+        new_lines.append(ln)
+    for k, v in overrides.items():
+        if k not in seen_keys:
+            new_lines.append(f"{k}={v}")
+    env_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+
+    rt.election.register_peer_url(coord_url)
+    for u in peer_set:
+        rt.election.register_peer_url(u)
+    rt.emit_stream_event({"type": "log", "text": f"[ADOPT] Adopted into cluster at {coord_url} as PC #{new_nid} — rebooting node cleanly..."})
+
+    if new_nid != NODE_ID and os.getenv("DISABLE_ADOPT_SELF_RESTART", "0") != "1":
+        async def _relaunch_adopted() -> None:
+            await asyncio.sleep(0.9)
+            try:
+                if os.name == "nt":
+                    cmd = f'timeout /t 2 /nobreak >nul && "{sys.executable}" -m uvicorn node:app --host {HOST} --port {PORT}'
+                    flags = getattr(subprocess, "DETACHED_PROCESS", 0x00000008) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+                    subprocess.Popen(["cmd", "/c", cmd], cwd=str(BASE_DIR), creationflags=flags)
+            except Exception:
+                pass
+            os.kill(os.getpid(), signal.SIGTERM)
+
+        asyncio.create_task(_relaunch_adopted())
+    return {"ok": True, "assigned_node_id": new_nid, "coordinator_url": coord_url, "self_url": self_url, "restarting": new_nid != NODE_ID}
+
+
+@app.post("/api/p2p/connect-peer")
+async def connect_peer_live(body: ConnectPeerBody) -> Dict[str, Any]:
+    """Connects (or scans LAN for) another PC running :8000 and adopts it into this live mesh."""
+    rt = require_rt()
+
+    targets: List[str] = []
+    raw_u = str(body.peer_url or "").strip().rstrip("/")
+    if raw_u:
+        if not raw_u.startswith("http://") and not raw_u.startswith("https://"):
+            raw_u = f"http://{raw_u}"
+        if ":" not in raw_u.split("//", 1)[-1]:
+            raw_u = f"{raw_u}:8000"
+        targets.append(raw_u)
+
+    if body.scan_lan or not targets:
+        lan_ip = str(rt.hw.get("lan_ip") or "")
+        parts = lan_ip.split(".")
+        if len(parts) == 4 and parts[0] != "127":
+            prefix = ".".join(parts[:3])
+            cands = [f"http://{prefix}.{i}:8000" for i in range(1, 255) if f"{prefix}.{i}" != lan_ip]
+
+            async def _probe_one(client: httpx.AsyncClient, u: str) -> Optional[str]:
+                try:
+                    r = await client.get(f"{u}/api/health")
+                    if r.status_code == 200 and r.json().get("ok"):
+                        return u
+                except Exception:
+                    return None
+                return None
+
+            async with httpx.AsyncClient(timeout=0.7) as client:
+                resps = await asyncio.gather(*[_probe_one(client, u) for u in cands], return_exceptions=True)
+            for u in resps:
+                if isinstance(u, str) and u not in targets and u != NODE_URL:
+                    targets.append(u)
+
+    linked: List[Dict[str, Any]] = []
+    errors: List[Dict[str, Any]] = []
+    existing_peers = rt.db.list_peers()
+    all_peer_urls = [str(p.get("node_url") or "").rstrip("/") for p in existing_peers if p.get("node_url")]
+
+    async with httpx.AsyncClient(timeout=5.0) as client:
+        for t_url in targets:
+            try:
+                hr = await client.get(f"{t_url}/api/health")
+                if hr.status_code != 200:
+                    errors.append({"url": t_url, "error": f"HTTP {hr.status_code}"})
+                    continue
+                hd = hr.json()
+                hw = hd.get("hardware") or {}
+                cur_nid = int(hd.get("node_id") or 1)
+                mac = str(hw.get("mac_addr") or "").upper()
+                match = next((p for p in rt.db.list_peers() if p.get("node_url") == t_url or (mac and p.get("mac_addr") == mac)), None)
+                if match and int(match["node_id"]) != NODE_ID:
+                    assigned_id = int(match["node_id"])
+                else:
+                    assigned_id = max(rt.db.next_available_node_id(), max(rt.election.peers.keys(), default=1) + 1)
+
+                rt.election.register_peer_url(t_url)
+                rt.db.upsert_peer(
+                    assigned_id,
+                    t_url,
+                    mac,
+                    str(hw.get("device_class") or "desktop-pc"),
+                    str(hw.get("gpu_name") or ""),
+                    str(hw.get("gpu_vendor") or "cpu"),
+                    list(hw.get("capabilities") or []),
+                )
+                rt.election.record_heartbeat({
+                    "node_id": assigned_id,
+                    "node_url": t_url,
+                    "status": "online",
+                    "app_version": str(hd.get("app_version") or ""),
+                    "hardware": hw,
+                })
+                adopt_res = None
+                try:
+                    ar = await client.post(
+                        f"{t_url}/api/p2p/adopt",
+                        json={
+                            "assigned_node_id": assigned_id,
+                            "coordinator_url": NODE_URL,
+                            "peer_url": t_url,
+                            "peers": all_peer_urls,
+                        },
+                        headers={"X-API-Key": API_KEY},
+                    )
+                    if ar.status_code == 200:
+                        adopt_res = ar.json()
+                except Exception as exc:
+                    adopt_res = {"warning": str(exc)}
+                linked.append({"node_id": assigned_id, "url": t_url, "gpu": hw.get("gpu_name"), "adopt": adopt_res})
+                rt.emit_stream_event({"type": "log", "text": f"[LAN LINK] Connected PC #{assigned_id} ({hw.get('gpu_name') or t_url}) cleanly!"})
+            except Exception as exc:
+                errors.append({"url": t_url, "error": str(exc)})
+
+    return {"ok": True, "scanned_targets": len(targets), "linked": linked, "errors": errors}
 
 
 @app.post("/api/p2p/heartbeat")

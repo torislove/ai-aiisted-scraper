@@ -352,7 +352,18 @@ if ($IsAdmin) {
         Register-ScheduledTask -TaskName "ScraperP2PClusterNode" -Action $Action -Trigger @($BootTrigger, $LogonTrigger) -Settings $Settings -Principal $Principal -Force | Out-Null
     }
 } else {
-    Write-Host "[Note] Run once as Administrator if Windows Firewall blocks inbound LAN port $Port." -ForegroundColor Yellow
+    $HasFw = $null -ne (Get-NetFirewallRule -DisplayName "ScraperCluster_UI_$Port" -ErrorAction SilentlyContinue)
+    $FwBat = Join-Path $TargetClusterDir "Allow_Cluster_Firewall.bat"
+    if ((-not $HasFw) -and (-not $UseCurrentDir) -and (Test-Path $FwBat)) {
+        Write-Host "[Firewall] Requesting UAC permission once to open LAN/Wi-Fi ports ($Port, 5003, 49152)..." -ForegroundColor Yellow
+        try {
+            Start-Process -FilePath "cmd.exe" -ArgumentList "/c netsh advfirewall firewall add rule name=ScraperCluster_UI_$Port dir=in action=allow protocol=TCP localport=$Port profile=any & netsh advfirewall firewall add rule name=ScraperCluster_TLS_5003 dir=in action=allow protocol=TCP localport=5003 profile=any & netsh advfirewall firewall add rule name=ScraperCluster_WiFi_49152 dir=in action=allow protocol=UDP localport=49152 profile=any" -Verb RunAs -Wait
+        } catch {
+            Write-Host "[Note] Run $FwBat as Administrator anytime to open LAN port $Port." -ForegroundColor Yellow
+        }
+    } elseif (-not $HasFw) {
+        Write-Host "[Note] Run Allow_Cluster_Firewall.bat as Administrator so Worker PCs can reach port $Port over Wi-Fi." -ForegroundColor Yellow
+    }
 }
 
 # Launch J.A.R.V.I.S. UI IMMEDIATELY first (< 5s), then spawn heavy CUDA QLoRA setup in background on RTX >= 5.5GB!

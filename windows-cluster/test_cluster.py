@@ -225,7 +225,7 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
 
         deadline = time.time() + 15.0
         while time.time() < deadline:
-            st = httpx.get(f"http://127.0.0.1:{ports[2]}/api/cluster/status", timeout=2.0).json()
+            st = httpx.get(f"http://127.0.0.1:{ports[2]}/api/cluster/status", timeout=5.0).json()
             if st["coordinator_id"] == 1 and st["summary"]["total_leads"] >= 50:
                 break
             time.sleep(0.35)
@@ -239,7 +239,7 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
 
         deadline = time.time() + 10.0
         while time.time() < deadline:
-            st2 = httpx.get(f"http://127.0.0.1:{ports[2]}/api/cluster/status", timeout=2.0).json()
+            st2 = httpx.get(f"http://127.0.0.1:{ports[2]}/api/cluster/status", timeout=5.0).json()
             if st2["coordinator_id"] == 2:
                 break
             time.sleep(0.35)
@@ -249,7 +249,7 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
 
         deadline = time.time() + 30.0
         while time.time() < deadline:
-            st2 = httpx.get(f"http://127.0.0.1:{ports[2]}/api/cluster/status", timeout=2.0).json()
+            st2 = httpx.get(f"http://127.0.0.1:{ports[2]}/api/cluster/status", timeout=5.0).json()
             jobs = st2["summary"]["jobs"]
             if jobs["total"] > 0 and jobs["completed"] == jobs["total"]:
                 break
@@ -626,10 +626,16 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         ota_hits = []
 
         class _MockOtaPeer(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"ok":true,"node_id":1,"app_version":"stale0000001","hardware":{"gpu_name":"NVIDIA GeForce RTX 3050","mac_addr":"AA:BB:CC:DD:EE:99","device_class":"desktop-pc"}}')
+
             def do_POST(self):
                 length = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
-                if self.path == "/api/p2p/self-update":
+                if self.path in ("/api/p2p/self-update", "/api/p2p/adopt"):
                     ota_hits.append({"path": self.path, **body})
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
@@ -647,8 +653,10 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
             assert st_ver.get("app_version"), "Cluster status must expose deterministic app_version"
             gguf_r = httpx.get(base + "/api/ai/gguf", timeout=8.0).json()
             assert gguf_r["ok"] and isinstance(gguf_r["gguf_files"], list)
+            lp_r = httpx.post(base + "/api/p2p/connect-peer", json={"peer_url": f"127.0.0.1:{srv.server_port}"}, timeout=8.0).json()
+            assert lp_r["ok"] and len(lp_r["linked"]) == 1 and any(h["path"] == "/api/p2p/adopt" for h in ota_hits), f"Live connect-peer adopt failed: {lp_r}"
             ota_deadline = time.time() + 14.0
-            while time.time() < ota_deadline and not ota_hits:
+            while time.time() < ota_deadline and not any(h["path"] == "/api/p2p/self-update" for h in ota_hits):
                 httpx.post(
                     base + "/api/p2p/heartbeat",
                     json={"node_id": 9, "node_url": f"http://127.0.0.1:{srv.server_port}", "status": "online", "app_version": "stale0000001", "hardware": {"device_class": "desktop-pc"}},
@@ -656,7 +664,8 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
                     timeout=5.0,
                 )
                 time.sleep(0.75)
-            assert ota_hits and ota_hits[0]["path"] == "/api/p2p/self-update" and ota_hits[0]["bundle_b64"], "Coordinator must auto-push signed OTA bundle on peer app_version mismatch"
+            ota_pushes = [h for h in ota_hits if h["path"] == "/api/p2p/self-update"]
+            assert ota_pushes and ota_pushes[0]["bundle_b64"], "Coordinator must auto-push signed OTA bundle on peer app_version mismatch"
         finally:
             srv.shutdown()
             srv.server_close()

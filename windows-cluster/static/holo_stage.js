@@ -86,28 +86,90 @@
 
     _buildCluster(T) {
       const g = this.groups.CLUSTER;
-      this.masterTower = new T.Mesh(new T.CylinderGeometry(0.55, 0.8, 2.4, 6), this._reg(new T.MeshBasicMaterial({ color: 0x22d3ee, wireframe: true, transparent: true, opacity: 0.9 }), 'primary'));
-      this.masterTower.position.set(0, 0.3, 0);
-      g.add(this.masterTower);
-      const workers = [new T.Vector3(3.1, -0.4, 1.5), new T.Vector3(-3.1, -0.4, 1.5), new T.Vector3(0, -0.4, -3.2)];
+      this.clusterDynGroup = new T.Group();
+      g.add(this.clusterDynGroup);
+      this.clusterNodeEntries = [];
       this.packets = [];
-      workers.forEach((wp, i) => {
-        const m = new T.Mesh(new T.BoxGeometry(0.95, 1.6, 0.95), this._reg(new T.MeshBasicMaterial({ color: 0x0ea5e9, wireframe: true, transparent: true, opacity: 0.82 }), 'secondary'));
-        m.position.copy(wp);
-        g.add(m);
-        g.add(new T.Line(new T.BufferGeometry().setFromPoints([wp, this.masterTower.position]), this._reg(new T.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.45 }), 'primary')));
-        const pkt = new T.Mesh(new T.SphereGeometry(0.11, 10, 10), this._reg(new T.MeshBasicMaterial({ color: 0xf59e0b }), 'alert'));
-        g.add(pkt);
-        this.packets.push({ mesh: pkt, from: wp, to: this.masterTower.position, phase: i * 0.33 });
-      });
       this.cubes = [];
       for (let i = 0; i < 12; i++) {
-        const c = new T.Mesh(new T.BoxGeometry(0.28, 0.28, 0.28), new T.MeshBasicMaterial({ color: 0xf59e0b, wireframe: true }));
+        const c = new T.Mesh(new T.BoxGeometry(0.22, 0.22, 0.22), new T.MeshBasicMaterial({ color: 0xf59e0b, wireframe: true }));
         const ang = (i / 12) * Math.PI * 2;
-        c.position.set(Math.cos(ang) * 2.2, 2.0 + (i % 2) * 0.35, Math.sin(ang) * 2.2);
+        c.position.set(Math.cos(ang) * 2.4, 2.05 + (i % 2) * 0.3, Math.sin(ang) * 2.4);
         g.add(c);
         this.cubes.push({ mesh: c, ang, yBase: c.position.y, phase: i * 0.5 });
       }
+      this._syncClusterNodes([{ node_id: 1, is_coordinator: true, online: true, hardware: { gpu_name: 'Main Coordinator' } }]);
+    }
+
+    _syncClusterNodes(nodes) {
+      const T = window.THREE;
+      if (!T || !this.clusterDynGroup) return;
+      const list = Array.isArray(nodes) && nodes.length ? nodes : [{ node_id: 1, is_coordinator: true, online: true }];
+      const sig = list.map((n) => `${n.node_id}:${n.is_coordinator ? 1 : 0}:${n.online ? 1 : 0}:${n.active_slots || 0}`).join('|');
+      if (this._clusterSig === sig) {
+        this.clusterNodeEntries.forEach((ent) => {
+          const fresh = list.find((x) => Number(x.node_id) === Number(ent.node.node_id));
+          if (fresh) ent.node = fresh;
+        });
+        return;
+      }
+      this._clusterSig = sig;
+      while (this.clusterDynGroup.children.length) {
+        this.clusterDynGroup.remove(this.clusterDynGroup.children[0]);
+      }
+      this.clusterNodeEntries = [];
+      this.packets = [];
+
+      const coord = list.find((n) => n.is_coordinator) || list[0];
+      const workers = list.filter((n) => n !== coord);
+      const coordPos = new T.Vector3(0, 0.35, 0);
+
+      const addNodeRig = (node, pos, isCoord) => {
+        const hw = node.hardware || {};
+        const isOnline = Boolean(node.online || node.status === 'online');
+        const isScraping = isOnline && (Number(node.active_slots || 0) > 0 || Boolean(node.current_label));
+        const col = !isOnline ? 0xf43f5e : (isCoord ? 0x22d3ee : (isScraping ? 0x10b981 : 0x38bdf8));
+        const geom = isCoord
+          ? new T.CylinderGeometry(0.55, 0.82, 2.35, 6)
+          : (hw.device_class === 'laptop'
+            ? new T.BoxGeometry(1.15, 0.85, 0.72)
+            : new T.BoxGeometry(0.95, 1.55, 0.95));
+        const mesh = new T.Mesh(geom, new T.MeshBasicMaterial({ color: col, wireframe: true, transparent: true, opacity: isOnline ? 0.92 : 0.45 }));
+        mesh.position.copy(pos);
+        this.clusterDynGroup.add(mesh);
+
+        const ring = new T.Mesh(
+          new T.RingGeometry(isCoord ? 0.95 : 0.7, isCoord ? 1.1 : 0.82, 28),
+          new T.MeshBasicMaterial({ color: isScraping ? 0x10b981 : col, side: T.DoubleSide, transparent: true, opacity: isScraping ? 0.78 : 0.3 })
+        );
+        ring.rotation.x = Math.PI / 2;
+        ring.position.set(pos.x, pos.y - (isCoord ? 1.2 : 0.85), pos.z);
+        this.clusterDynGroup.add(ring);
+
+        if (!isCoord) {
+          this.clusterDynGroup.add(new T.Line(
+            new T.BufferGeometry().setFromPoints([pos, coordPos]),
+            new T.LineBasicMaterial({ color: isScraping ? 0x10b981 : 0x22d3ee, transparent: true, opacity: isOnline ? 0.55 : 0.18 })
+          ));
+          if (isOnline) {
+            const pktCount = isScraping ? 2 : 1;
+            for (let pi = 0; pi < pktCount; pi++) {
+              const pkt = new T.Mesh(new T.SphereGeometry(0.11, 10, 10), new T.MeshBasicMaterial({ color: isScraping ? 0x10b981 : 0xf59e0b }));
+              this.clusterDynGroup.add(pkt);
+              this.packets.push({ mesh: pkt, from: pos, to: coordPos, phase: pi * 0.5 + (Number(node.node_id) * 0.23), speed: isScraping ? 1.15 : 0.5 });
+            }
+          }
+        }
+        this.clusterNodeEntries.push({ node, mesh, ring, pos, isCoord });
+      };
+
+      addNodeRig(coord, coordPos, true);
+      workers.forEach((w, idx) => {
+        const ang = (idx / Math.max(1, workers.length)) * Math.PI * 2 + 0.35;
+        const rad = workers.length <= 3 ? 3.25 : 3.65;
+        const pos = new T.Vector3(Math.cos(ang) * rad, -0.35, Math.sin(ang) * rad);
+        addNodeRig(w, pos, false);
+      });
     }
 
     _buildHoloLab(T) {
@@ -188,15 +250,21 @@
           this.beacons.forEach((b, i) => b.scale.setScalar(1 + Math.sin(t * 4 + i) * 0.22));
         }
         if (this.groups.CLUSTER.visible) {
-          this.masterTower.rotation.y = t * 0.4;
-          this.packets.forEach((p) => p.mesh.position.lerpVectors(p.from, p.to, (t * 0.8 + p.phase) % 1));
+          this.clusterNodeEntries.forEach((ent, idx) => {
+            ent.mesh.rotation.y = t * (ent.isCoord ? 0.35 : 0.22 + idx * 0.04);
+            const active = Boolean(ent.node.online && (ent.node.active_slots || 0) > 0);
+            const sc = active ? 1 + Math.sin(t * 5 + idx) * 0.14 : 1;
+            ent.ring.scale.setScalar(sc);
+          });
+          this.packets.forEach((p) => p.mesh.position.lerpVectors(p.from, p.to, (t * (p.speed || 0.8) + p.phase) % 1));
           this.cubes.forEach((cb) => {
             const a = cb.ang + t * 0.4;
-            cb.mesh.position.set(Math.cos(a) * 2.2, cb.yBase + Math.sin(t * 2 + cb.phase) * 0.16, Math.sin(a) * 2.2);
+            cb.mesh.position.set(Math.cos(a) * 2.4, cb.yBase + Math.sin(t * 2 + cb.phase) * 0.16, Math.sin(a) * 2.4);
             cb.mesh.rotation.y = t;
             const cyc = (t * 0.4 + cb.phase) % 3;
             cb.mesh.material.color.setHex(cyc < 1 ? 0xf59e0b : cyc < 2 ? 0x22d3ee : 0x10b981);
           });
+          this._renderClusterLabels();
         }
         if (this.groups.HOLOLAB.visible && this.labCoreGroup) {
           this.labCoreGroup.rotation.y = t * 0.28;
@@ -209,15 +277,40 @@
       requestAnimationFrame(() => this._loop());
     }
 
+    _renderClusterLabels() {
+      const box = document.getElementById('holoNodeLabels');
+      if (!box || !this.ready3d || this.mode !== 'CLUSTER') return;
+      const w = this.canvas.clientWidth || 640, h = this.canvas.clientHeight || 360;
+      const html = this.clusterNodeEntries.map((ent) => {
+        const v = ent.pos.clone();
+        v.y += ent.isCoord ? 1.35 : 0.95;
+        v.project(this.camera);
+        if (v.z > 1) return '';
+        const sx = (v.x * 0.5 + 0.5) * w;
+        const sy = (-v.y * 0.5 + 0.5) * h;
+        const n = ent.node;
+        const hw = n.hardware || {};
+        const job = n.current_label ? n.current_label.split('·').slice(1, 3).join('·').trim() : (n.online ? 'Standby' : 'Offline');
+        const activeCls = n.online && (n.active_slots || 0) > 0 ? 'active' : '';
+        return `<div class="holo-pc-tag ${activeCls}" style="left:${sx.toFixed(1)}px; top:${sy.toFixed(1)}px;">
+          <b>PC #${n.node_id}</b> ${n.is_coordinator ? '👑' : ''} · ${hw.gpu_name ? hw.gpu_name.replace('NVIDIA GeForce ','').replace('AMD Radeon ','') : 'CPU'}
+          <div style="font-size:8.5px; color:${activeCls ? '#6ee7b7' : '#94a3b8'};">${job.slice(0, 28)} · ${Math.round(n.leads_per_min || 0)}/m</div>
+        </div>`;
+      }).join('');
+      box.innerHTML = html;
+    }
+
     setMode(mode) {
       this.mode = ['CORE', 'GLOBE', 'CLUSTER', 'HOLOLAB'].includes(mode) ? mode : 'CORE';
       const pCanvas = document.getElementById('plasmaCanvas');
       const sCanvas = document.getElementById('stage3dCanvas');
+      const lblBox = document.getElementById('holoNodeLabels');
       const gSvg = document.querySelector('.gear-ring-svg');
       const isCore = this.mode === 'CORE';
       if (pCanvas) pCanvas.style.display = isCore ? 'block' : 'none';
       if (gSvg) gSvg.style.opacity = isCore ? '0.72' : '0.2';
       if (sCanvas) sCanvas.style.display = isCore ? 'none' : 'block';
+      if (lblBox) lblBox.style.display = this.mode === 'CLUSTER' ? 'block' : 'none';
       if (this.groups) Object.keys(this.groups).forEach((k) => { this.groups[k].visible = (k === this.mode); });
       document.querySelectorAll('.mk85-mode-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === this.mode));
       if (this.mode === 'HOLOLAB') this.toggleProjector(true);
@@ -257,6 +350,9 @@
 
     updateTelemetry(statusData) {
       this.latestStatus = statusData;
+      if (Array.isArray(statusData?.nodes)) {
+        this._syncClusterNodes(statusData.nodes);
+      }
       const leads = Number(statusData?.summary?.total_leads || 0);
       const last = this.velocityHist[this.velocityHist.length - 1] || 0;
       if (leads > 0 && Math.abs(leads - last) > 0) {
@@ -330,25 +426,26 @@
         ctx.lineWidth = 2.4;
         ctx.stroke();
       } else if (this.activeGraph === 'arch') {
-        if (ttl) ttl.textContent = 'HOLO-PROJECTOR // MULTI-PC MESH ARCHITECTURE';
+        if (ttl) ttl.textContent = 'HOLO-PROJECTOR // LIVE CONNECTED PCs MESH';
         const nodes = st.nodes || [];
-        ctx.strokeStyle = th.alert;
-        const boxes = nodes.slice(0, 4).map((n, i) => ({
-          lbl: `PC #${n.node_id} ${n.is_coordinator ? '(COORD)' : ''} · ${n.assigned_state || n.gpu_name || 'READY'}`,
-          x: i === 0 ? W / 2 - 110 : 14 + (i - 1) * 140,
-          y: i === 0 ? 16 : 96,
-          w: i === 0 ? 220 : 128,
-          h: 34,
-        }));
-        boxes.slice(1).forEach((b) => { ctx.beginPath(); ctx.moveTo(W / 2, 50); ctx.lineTo(b.x + b.w / 2, b.y); ctx.stroke(); });
-        boxes.forEach((b, i) => {
-          ctx.fillStyle = i === 0 ? `rgba(${th.pRgb}, 0.25)` : 'rgba(9,20,42,0.9)';
-          ctx.fillRect(b.x, b.y, b.w, b.h);
-          ctx.strokeStyle = th.primary;
-          ctx.strokeRect(b.x, b.y, b.w, b.h);
+        const nMap = st.node_state_map || {};
+        if (!nodes.length) { ctx.fillStyle = '#94a3b8'; ctx.font = '11px Consolas'; ctx.fillText('Awaiting cluster nodes...', 18, H / 2); return; }
+        nodes.slice(0, 4).forEach((n, i) => {
+          const hw = n.hardware || {};
+          const y = 12 + i * 33;
+          const isOn = Boolean(n.online || n.status === 'online');
+          ctx.fillStyle = isOn ? 'rgba(9,24,48,0.92)' : 'rgba(30,14,22,0.85)';
+          ctx.fillRect(10, y, W - 20, 27);
+          ctx.strokeStyle = isOn ? (n.active_slots ? th.emerald : th.primary) : '#f43f5e';
+          ctx.strokeRect(10, y, W - 20, 27);
+          const locked = nMap[String(n.node_id)] || '';
+          const jobShort = n.current_label ? n.current_label.split('·').slice(1, 3).join('·').trim() : (isOn ? 'Standby' : 'Offline');
           ctx.fillStyle = '#e2e8f0';
+          ctx.font = 'bold 9.5px Consolas';
+          ctx.fillText(`PC#${n.node_id} ${n.is_coordinator ? 'COORD' : 'WRK'} ${locked ? `[${locked}]` : ''} · ${(hw.gpu_name || 'CPU').slice(0, 14)} · ${Math.round(n.leads_per_min || 0)}/m`, 16, y + 11);
+          ctx.fillStyle = n.active_slots ? '#6ee7b7' : '#94a3b8';
           ctx.font = '9px Consolas';
-          ctx.fillText(b.lbl.slice(0, 22), b.x + 6, b.y + 20);
+          ctx.fillText(`CPU ${Math.round(hw.cpu_pct || 0)}% | RAM ${Number(hw.ram_avail_gb || 0).toFixed(1)}/${Number(hw.ram_total_gb || 0).toFixed(0)}G | ${jobShort.slice(0, 32)}`, 16, y + 22);
         });
       } else if (this.activeGraph === 'ai') {
         if (ttl) ttl.textContent = 'HOLO-PROJECTOR // SCRAPER-AI MODELS & QUANTIZATION';

@@ -170,6 +170,39 @@
     .badge-em { background: rgba(16,185,129,.22); color: #6ee7b7; border: 1px solid rgba(16,185,129,.45); }
     .badge-cy { background: rgba(34,211,238,.18); color: #67e8f9; border: 1px solid rgba(34,211,238,.35); }
     .badge-am { background: rgba(245,158,11,.2); color: #fcd34d; border: 1px solid rgba(245,158,11,.4); }
+    .badge-ro { background: rgba(244,63,94,.2); color: #fda4af; border: 1px solid rgba(244,63,94,.4); }
+
+    @keyframes pulseDot { 0%,100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.45); opacity: .55; } }
+    @keyframes scanBeam { 0% { background-position: -150% 0; } 100% { background-position: 250% 0; } }
+    .pc-card {
+      position: relative; background: rgba(6,16,36,.9); border: 1px solid rgba(34,211,238,.28);
+      border-radius: 7px; padding: 6px 7px; margin-bottom: 6px; font-size: 10px; overflow: hidden;
+      transition: border-color .2s, box-shadow .2s;
+    }
+    .pc-card.scraping {
+      border-color: rgba(16,185,129,.62);
+      box-shadow: 0 0 12px rgba(16,185,129,.14);
+    }
+    .pc-card.scraping::after {
+      content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px;
+      background: linear-gradient(90deg, transparent, #10b981, #22d3ee, transparent);
+      background-size: 50% 100%; animation: scanBeam 2.1s linear infinite;
+    }
+    .pc-card.offline { opacity: .68; border-color: rgba(244,63,94,.4); }
+    .pc-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; background: #10b981; }
+    .pc-dot.live { animation: pulseDot 1.3s ease-in-out infinite; box-shadow: 0 0 8px #10b981; }
+    .pc-dot.off { background: #f43f5e; box-shadow: none; }
+    .pc-meter-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 4px; }
+    .pc-meter-track { height: 5px; background: rgba(15,23,42,.95); border-radius: 4px; overflow: hidden; margin-top: 2px; }
+    .pc-meter-fill { height: 100%; background: linear-gradient(90deg, #22d3ee, #10b981); transition: width .4s ease; }
+    .pc-eng-pill { display: inline-block; padding: 1px 4px; border-radius: 3px; font-size: 8.5px; margin: 1px 2px 0 0; background: rgba(16,185,129,.18); color: #a7f3d0; border: 1px solid rgba(16,185,129,.35); }
+    .holo-pc-tag {
+      position: absolute; transform: translate(-50%, -115%);
+      background: rgba(3,11,26,.88); border: 1px solid rgba(34,211,238,.55); border-radius: 6px;
+      padding: 3px 7px; font-size: 9.5px; color: #e2e8f0; white-space: nowrap;
+      box-shadow: 0 0 12px rgba(34,211,238,.25); backdrop-filter: blur(4px);
+    }
+    .holo-pc-tag.active { border-color: rgba(16,185,129,.8); box-shadow: 0 0 14px rgba(16,185,129,.3); }
 
     /* VOICE & CHAT */
     .voice-sel { background: rgba(2,6,23,.9); color: #a5f3fc; border: 1px solid var(--border); border-radius: 5px; padding: 2px 5px; font-size: 9.5px; max-width: 125px; }
@@ -309,6 +342,7 @@
 
         <canvas id="plasmaCanvas"></canvas>
         <canvas id="stage3dCanvas" style="position:absolute; inset:0; width:100%; height:100%; display:none;"></canvas>
+        <div id="holoNodeLabels" style="position:absolute; inset:0; pointer-events:none; z-index:5; display:none;"></div>
 
         <div id="holoProjectorFrame" style="bottom:44px;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
@@ -341,8 +375,10 @@
       <section class="mesh-bottom-card">
         <div class="wing-hdr">
           <span>Connected PCs &middot; Live Scraping Feed &middot; Flowing Live Leads</span>
-          <div style="display:flex; gap:6px; align-items:center;">
+          <div style="display:flex; gap:5px; align-items:center;">
             <span id="nodesOnlineBadge" class="badge badge-em">1 Online</span>
+            <button class="btn" style="padding:2px 6px; border-color:var(--emerald); color:#6ee7b7;" onclick="scanLanPeersNow()" title="Auto-discover any PC/Laptop on Wi-Fi">Scan Wi-Fi PCs</button>
+            <button class="btn" style="padding:2px 6px;" onclick="connectPeerByIpNow()" title="Enter Worker PC IP (e.g. 192.168.1.14)">+ Link PC</button>
             <button class="btn" style="padding:2px 7px;" onclick="openDrawer('leads')">View All Leads Table &rarr;</button>
           </div>
         </div>
@@ -577,11 +613,54 @@
 
     const nodes = d.nodes || [];
     const nMap = d.node_state_map || {};
-    document.getElementById('nodesOnlineBadge').textContent = `${nodes.filter((n) => n.status==='online').length} Online`;
+    const onlineCnt = nodes.filter((n) => n.online || n.status === 'online').length;
+    document.getElementById('nodesOnlineBadge').textContent = `${onlineCnt}/${nodes.length} Online`;
     document.getElementById('fleetCards').innerHTML = nodes.map((n) => {
       const hw = n.hardware || {};
       const lockedSt = nMap[String(n.node_id)] || nMap[n.node_id] || '';
-      return `<div style="margin-bottom:5px; font-size:10px;"><b>PC #${esc(n.node_id)}</b> (${esc(hw.device_class)}) ${lockedSt ? `<span class="badge badge-em">${esc(lockedSt)}</span>` : ''} · ${esc(hw.gpu_name || 'CPU')} · RAM ${esc(hw.ram_avail_gb)}/${esc(hw.ram_total_gb)}GB · Slots ${esc(n.worker_slots || hw.worker_slots || 1)}</div>`;
+      const isOnline = Boolean(n.online || n.status === 'online');
+      const isScraping = isOnline && Boolean(n.current_label || Number(n.active_slots || 0) > 0);
+      const ramTotal = Math.max(1, Number(hw.ram_total_gb || 1));
+      const ramAvail = Number(hw.ram_avail_gb || 0);
+      const ramUsedPct = Math.min(100, Math.max(4, Number(hw.ram_used_pct || Math.round(((ramTotal - ramAvail) / ramTotal) * 100))));
+      const cpuPct = Math.min(100, Math.max(2, Number(hw.cpu_pct || 0)));
+      const doneEngs = (n.checkpoint?.done_engines || []).slice(-4);
+      const gpuText = `${hw.gpu_name || 'CPU'}${hw.gpu_vram_total_gb ? ` ${hw.gpu_vram_total_gb}G` : ''}`;
+      const backendTag = String(hw.llm_backend || 'cpu').toUpperCase();
+      return `<div class="pc-card ${isScraping ? 'scraping' : (!isOnline ? 'offline' : '')}">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
+          <div style="display:flex; align-items:center; gap:4px; min-width:0;">
+            <span class="pc-dot ${isOnline ? 'live' : 'off'}"></span>
+            <b>PC #${esc(n.node_id)}</b>
+            ${n.is_coordinator ? '<span class="badge badge-am">COORD</span>' : '<span class="badge badge-cy">WORKER</span>'}
+            ${lockedSt ? `<span class="badge badge-em">${esc(lockedSt)}</span>` : ''}
+          </div>
+          <span class="badge ${isScraping ? 'badge-em' : (isOnline ? 'badge-cy' : 'badge-ro')}">${isScraping ? `${esc(Math.round(n.leads_per_min || 0))}/m LIVE` : (isOnline ? 'STANDBY' : 'OFFLINE')}</span>
+        </div>
+        <div style="font-size:9px; color:#94a3b8; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+          ${esc(hw.cpu_model || hw.device_class || 'PC')} · <span style="color:#67e8f9;">${esc(gpuText)}</span> · <b>${esc(backendTag)}</b>${hw.gpu_temp_c ? ` ${esc(hw.gpu_temp_c)}°C` : ''}
+        </div>
+        <div class="pc-meter-row">
+          <div>
+            <div style="display:flex; justify-content:space-between; font-size:8.5px; color:#cbd5e1;"><span>CPU ${cpuPct.toFixed(0)}%</span><span>Slots ${esc(n.active_slots || 0)}/${esc(hw.worker_slots || 1)}</span></div>
+            <div class="pc-meter-track"><div class="pc-meter-fill" style="width:${cpuPct}%;"></div></div>
+          </div>
+          <div>
+            <div style="display:flex; justify-content:space-between; font-size:8.5px; color:#cbd5e1;"><span>RAM ${ramAvail.toFixed(1)}G free</span><span>/${ramTotal.toFixed(0)}G</span></div>
+            <div class="pc-meter-track"><div class="pc-meter-fill" style="width:${ramUsedPct}%; background:linear-gradient(90deg,#10b981,#f59e0b);"></div></div>
+          </div>
+        </div>
+        <div style="margin-top:4px; font-size:9.5px; color:${isScraping ? '#6ee7b7' : '#94a3b8'}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+          ${isScraping ? `⚡ ${esc(n.current_label)}` : (isOnline ? `Ready · ${esc(n.node_url || '')}` : `Disconnected · ${esc(n.node_url || '')}`)}
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:3px;">
+          <div>${doneEngs.map((e) => `<span class="pc-eng-pill">✓ ${esc(e)}</span>`).join('') || `<span style="font-size:8.5px; color:#64748b;">${esc(hw.lan_ip || '')}</span>`}</div>
+          <div style="display:flex; gap:4px;">
+            ${n.app_version ? `<span style="font-size:8.5px; color:#64748b;">v${esc(String(n.app_version).slice(0, 7))}</span>` : ''}
+            ${!isOnline && hw.mac_addr ? `<button class="btn" style="padding:1px 5px; font-size:8.5px;" onclick="post('/api/p2p/wake/${Number(n.node_id)}').then(()=>refreshAll())">Wake LAN</button>` : ''}
+          </div>
+        </div>
+      </div>`;
     }).join('');
     document.getElementById('p2pTalkBox').innerHTML = [...(d.p2p_dialogue || [])].reverse().slice(0, 3).map((m) => `<div style="font-size:9.5px; margin-bottom:2px;"><b style="color:var(--cyan);">#${esc(m.from_node_id)}→Mesh:</b> ${esc(m.message)}</div>`).join('');
     const logBox = document.getElementById('liveActivityBox');
@@ -895,6 +974,22 @@
   async function startSelectedStateSweep() { const st = document.getElementById('stateCampaignSelect')?.value || 'Andhra Pradesh'; await post('/api/campaign/start-state', { country: 'IN', state_name: st, include_all_google_categories: true, max_zones: 20, max_categories: 0 }); refreshAll(); }
   async function setStateLockMode(mode) { await post('/api/campaign/state-lock-mode', { mode }); refreshAll(); }
   async function clearRamNow() { window.plasmaCore?.pulse(0.8); await post('/api/cluster/clear-ram'); refreshAll(); }
+  async function scanLanPeersNow() {
+    window.plasmaCore?.pulse(1.0);
+    const d = await (await post('/api/p2p/connect-peer', { scan_lan: true })).json();
+    const n = (d.linked || []).length;
+    window.jarvisUI?.appendMsg('J.A.R.V.I.S.', n ? `Discovered and linked ${n} computer(s) over Wi-Fi/LAN! Syncing data & jobs now.` : `Scanned Wi-Fi subnet (${d.scanned_targets || 0} reachable PCs). If PC #2 didn't reply, run Allow_Cluster_Firewall.bat as Administrator on both PCs.`);
+    refreshAll();
+  }
+  async function connectPeerByIpNow() {
+    const ip = window.prompt('Enter your other PC Wi-Fi IP address (e.g. 192.168.1.14):', '');
+    if (!ip || !ip.trim()) return;
+    window.plasmaCore?.pulse(1.0);
+    const d = await (await post('/api/p2p/connect-peer', { peer_url: ip.trim(), scan_lan: false })).json();
+    const n = (d.linked || []).length;
+    window.jarvisUI?.appendMsg('J.A.R.V.I.S.', n ? `Connected ${ip.trim()} as PC #${d.linked[0].node_id} (${d.linked[0].gpu || 'PC'}) cleanly!` : `Could not reach ${ip.trim()}:8000 (${(d.errors?.[0]?.error || 'Firewall/port blocked')}).`);
+    refreshAll();
+  }
   async function pushOtaAllNow() {
     window.plasmaCore?.pulse(1.0);
     const d = await (await post('/api/cluster/update-all')).json();
