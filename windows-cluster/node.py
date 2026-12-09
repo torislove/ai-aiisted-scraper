@@ -102,6 +102,7 @@ class HeartbeatBody(BaseModel):
     total_leads: int = 0
     uptime_sec: float = 0.0
     sync_floor_ts: float = 0.0
+    app_version: str = ""
     hardware: Dict[str, Any] = {}
 
 
@@ -113,6 +114,7 @@ class JoinBody(BaseModel):
     gpu_name: str = ""
     gpu_vendor: str = "cpu"
     sync_floor_ts: float = 0.0
+    app_version: str = ""
     capabilities: List[str] = []
 
 
@@ -273,6 +275,11 @@ class ClusterRuntime:
         self.sse_queues: set[asyncio.Queue] = set()
         self.terminal_logs: List[Dict[str, Any]] = []
         self.bg_tasks: List[asyncio.Task] = []
+        self._ota_pushed_at: Dict[str, float] = {}
+        try:
+            self.app_version: str = build_signed_bundle(BASE_DIR, API_KEY)[1]
+        except Exception:
+            self.app_version = "dev"
 
         self.discovery = WifiAutoDiscovery(NODE_ID, NODE_URL, API_KEY, self._on_wifi_peer_discovered)
 
@@ -357,6 +364,7 @@ class ClusterRuntime:
             "uptime_sec": round(time.time() - self.election.started_at, 1),
             "sidecar_healthy": self.sidecar.healthy,
             "sync_floor_ts": float(self.db.get_meta("sync_floor_ts", "0") or 0.0),
+            "app_version": self.app_version,
             "hardware": self.hw,
         }
 
@@ -381,6 +389,7 @@ async def _register_with_seed_peers(rt: ClusterRuntime) -> None:
         "gpu_name": rt.hw.get("gpu_name", ""),
         "gpu_vendor": rt.hw.get("gpu_vendor", "cpu"),
         "sync_floor_ts": float(rt.db.get_meta("sync_floor_ts", "0") or 0.0),
+        "app_version": rt.app_version,
         "capabilities": rt.hw.get("capabilities", []),
     }
     async with httpx.AsyncClient(timeout=3.0) as client:
@@ -438,6 +447,40 @@ async def coordinator_loop(rt: ClusterRuntime) -> None:
     while not rt.shutting_down.is_set():
         try:
             if rt.election.am_i_coordinator():
+                # Automatic Wi-Fi OTA Version Sync FIRST (before assigning new jobs, 90s cooldown per peer)
+                if rt.app_version and os.getenv("DISABLE_AUTO_WIFI_OTA", "0") != "1":
+                    now_ota = time.time()
+                    mismatched = [
+                        p
+                        for p in rt.election.get_online_nodes()
+                        if int(p.get("node_id") or 0) != NODE_ID
+                        and str(p.get("app_version") or "").strip()
+                        and str(p.get("app_version") or "").strip() != rt.app_version
+                        and str(p.get("node_url") or "").strip()
+                        and (now_ota - rt._ota_pushed_at.get(str(p.get("node_url") or "").strip().rstrip("/"), 0.0)) >= 90.0
+                    ]
+                    if mismatched:
+                        blob, ver, sig = await asyncio.to_thread(build_signed_bundle, BASE_DIR, API_KEY)
+                        b64 = base64.b64encode(blob).decode("ascii")
+                        should_restart = os.getenv("DISABLE_OTA_SELF_RESTART", "0") != "1"
+                        async with httpx.AsyncClient(timeout=12.0) as client:
+                            for p in mismatched:
+                                p_url = str(p.get("node_url") or "").strip().rstrip("/")
+                                p_ver = str(p.get("app_version") or "").strip()
+                                rt._ota_pushed_at[p_url] = now_ota
+                                try:
+                                    resp = await client.post(
+                                        f"{p_url}/api/p2p/self-update",
+                                        json={"bundle_b64": b64, "signature": sig, "restart": should_restart},
+                                        headers={"X-API-Key": API_KEY},
+                                    )
+                                    if resp.status_code == 200:
+                                        rt.emit_stream_event(
+                                            {"type": "log", "text": f"[WIFI OTA AUTO-SYNC] Updated PC #{p.get('node_id')} ({p_ver} -> {ver})"}
+                                        )
+                                except Exception:
+                                    pass
+
                 adv = check_and_advance_state_campaign(rt.db, "IN")
                 if adv.get("advanced"):
                     rt.narrate_proactively(
@@ -969,6 +1012,7 @@ async def health_check() -> Dict[str, Any]:
         "coordinator_id": rt.election.get_active_coordinator_id(),
         "sidecar_healthy": rt.sidecar.healthy,
         "wifi_discovered_beacons": rt.discovery.discovered_count,
+        "app_version": rt.app_version,
         "hardware": rt.hw,
     }
 
@@ -982,6 +1026,7 @@ async def cluster_status() -> Dict[str, Any]:
         "self_node_id": NODE_ID,
         "coordinator_id": rt.election.get_active_coordinator_id(),
         "perf_mode": rt.perf_mode,
+        "app_version": rt.app_version,
         "nodes": rt.election.get_all_nodes_snapshot(rt.db.list_peers()),
         "summary": rt.db.get_summary(),
         "engine_matrix": rt.db.get_engine_matrix(),
@@ -1086,6 +1131,7 @@ async def join_cluster(body: JoinBody, x_api_key: Optional[str] = Header(default
             "node_id": assigned_id,
             "node_url": body.node_url,
             "status": "online",
+            "app_version": body.app_version,
             "hardware": {
                 "mac_addr": body.mac_addr,
                 "device_class": body.device_class,
@@ -1490,7 +1536,13 @@ async def cluster_reset_fresh(propagate: bool = Query(default=True)) -> Dict[str
         for t in list(rt.active_tasks.values()):
             t.cancel()
         if rt.active_tasks:
-            await asyncio.gather(*list(rt.active_tasks.values()), return_exceptions=True)
+            try:
+                await asyncio.wait_for(
+                    asyncio.gather(*list(rt.active_tasks.values()), return_exceptions=True),
+                    timeout=4.0,
+                )
+            except asyncio.TimeoutError:
+                pass
         rt.active_tasks.clear()
         rt.active_jobs.clear()
         rt.active_checkpoints.clear()
@@ -1506,7 +1558,10 @@ async def cluster_reset_fresh(propagate: bool = Query(default=True)) -> Dict[str
 
         wiped = await asyncio.to_thread(rt.db.reset_fresh_workspace)
         keep = get_selected_brain_model(rt.db, rt.hw)
-        ollama_res = (await enforce_single_ollama_model(keep)) if propagate else {"unloaded": []}
+        try:
+            ollama_res = (await asyncio.wait_for(enforce_single_ollama_model(keep), timeout=6.0)) if propagate else {"unloaded": []}
+        except asyncio.TimeoutError:
+            ollama_res = {"unloaded": []}
         rt.perf_mode = "work_safe"
         rt.override_slots = 1
         rt.hw = rt.sample_hw()
@@ -1840,11 +1895,13 @@ async def ai_models_visual() -> Dict[str, Any]:
 
     nodes = rt.election.get_all_nodes_snapshot(rt.db.list_peers())
     topo = get_cluster_training_topology(nodes, rt.hw)
-    audit = await asyncio.to_thread(audit_training_dataset, rt.db, rt.storage.cold_dir, Path(TRAIN_DIR), 45.0)
-    env_info = check_ml_environment(rt.storage.cold_dir)
     selected = get_selected_brain_model(rt.db, rt.hw)
-    installed = await list_local_ollama_models()
-    loaded_ps = await get_loaded_ollama_models()
+    audit, env_info, installed, loaded_ps = await asyncio.gather(
+        asyncio.to_thread(audit_training_dataset, rt.db, rt.storage.cold_dir, Path(TRAIN_DIR), 45.0),
+        asyncio.to_thread(check_ml_environment, rt.storage.cold_dir),
+        list_local_ollama_models(),
+        get_loaded_ollama_models(),
+    )
     hot_names = {str(m.get("name") or m.get("model") or "").lower() for m in loaded_ps}
 
     inventory: List[Dict[str, Any]] = []
@@ -2088,7 +2145,7 @@ async def discover_taxonomies_route(body: DiscoverTaxonomyBody) -> Dict[str, Any
 @app.post("/api/storage/archive-now")
 async def archive_now() -> Dict[str, Any]:
     rt = require_rt()
-    res = await asyncio.to_thread(rt.storage.archive_incremental_to_vault, 5000)
+    res = await asyncio.to_thread(rt.storage.archive_incremental_to_vault, 20000)
     rt.emit_stream_event({"type": "log", "text": f"[VAULT ARCHIVE] Synced {res.get('archived_now', 0)} leads -> {res.get('cold_archive_dir')}"})
     return {"ok": True, **res}
 
@@ -2110,6 +2167,33 @@ async def get_ota_bundle(x_api_key: Optional[str] = Header(default=None)) -> Res
     )
 
 
+@app.get("/api/ai/gguf")
+async def list_compiled_gguf() -> Dict[str, Any]:
+    rt = require_rt()
+    models_dir = rt.storage.cold_dir / "models"
+    items = []
+    if models_dir.exists():
+        for gf in sorted(models_dir.glob("*.gguf")):
+            items.append({
+                "filename": gf.name,
+                "size_mb": round(gf.stat().st_size / (1024 ** 2), 2),
+                "download_url": f"/api/ai/gguf/{gf.name}",
+            })
+    return {"ok": True, "models_dir": str(models_dir), "gguf_files": items}
+
+
+@app.get("/api/ai/gguf/{filename}")
+async def download_compiled_gguf(filename: str) -> FileResponse:
+    rt = require_rt()
+    safe_name = Path(filename).name
+    if safe_name != filename or not safe_name.lower().endswith(".gguf"):
+        raise HTTPException(status_code=400, detail="Only .gguf weight filenames allowed")
+    target = rt.storage.cold_dir / "models" / safe_name
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail=f"GGUF model '{safe_name}' not compiled yet")
+    return FileResponse(path=str(target), filename=safe_name, media_type="application/octet-stream")
+
+
 @app.post("/api/p2p/self-update")
 async def receive_self_update(body: OtaUpdateBody, x_api_key: Optional[str] = Header(default=None)) -> Dict[str, Any]:
     verify_api_key(x_api_key)
@@ -2119,6 +2203,7 @@ async def receive_self_update(body: OtaUpdateBody, x_api_key: Optional[str] = He
         res = verify_and_apply_bundle(blob, body.signature, API_KEY, BASE_DIR)
     except ValueError as exc:
         raise HTTPException(status_code=403, detail=str(exc))
+    rt.app_version = str(res.get("version") or rt.app_version)
     rt.db.wal_checkpoint("FULL")
     rt.emit_stream_event({"type": "log", "text": f"[OTA UPDATE] Applied bundle v{res['version']} ({res['updated_files']} files)"})
     if body.restart:

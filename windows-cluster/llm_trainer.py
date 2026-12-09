@@ -238,7 +238,7 @@ class LocalVectorTrainer:
                         json={
                             "model": model,
                             "stream": False,
-                            "keep_alive": "2m",
+                            "keep_alive": "30m",
                             "options": {"num_ctx": 2048, "temperature": 0.2, "num_predict": 220},
                             "messages": [
                                 {

@@ -7,6 +7,7 @@ and streams clean deduplicated leads cleanly into Country/State Vault shards wit
 
 from __future__ import annotations
 
+import csv
 import json
 import os
 import platform
@@ -141,8 +142,11 @@ class TieredStorageManager:
                     )
                     """
                 )
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_vault_zone_cat ON vault_leads(zone, category);")
+                touched_zones: set[str] = set()
                 for r in rows:
-                    cur = conn.execute(
+                    ex_row = conn.execute("SELECT 1 FROM vault_leads WHERE id = ?", (r["id"],)).fetchone()
+                    conn.execute(
                         """
                         INSERT OR REPLACE INTO vault_leads (
                             id, country, state, zone, category, name, phone, phone_normalized,
@@ -156,36 +160,57 @@ class TieredStorageManager:
                             float(r.get("quality_score") or 0.0), float(r.get("updated_at") or 0.0),
                         ),
                     )
-                    if cur.rowcount > 0:
+                    zn_raw = str(r.get("zone") or st or "general").strip()
+                    touched_zones.add(zn_raw)
+                    if not ex_row:
                         written += 1
-                    lfh.write(
-                        json.dumps(
-                            {
-                                "id": r["id"], "country": r["country"], "state": r["state"],
-                                "zone": r["zone"], "category": r["category"], "name": r["name"],
-                                "phone": r["phone"], "email": r["email"], "website": r["website"],
-                                "quality_score": float(r.get("quality_score") or 0.0),
-                            },
-                            ensure_ascii=False,
-                        ) + "\n"
-                    )
-                    # Segregated Clean Data folder: Country / State / Category.jsonl
-                    cat_safe = re_safe(str(r.get("category") or "general"))
-                    seg_file = self.cold_dir / "segregated" / cc / st / f"{cat_safe}.jsonl"
-                    seg_file.parent.mkdir(parents=True, exist_ok=True)
-                    with seg_file.open("a", encoding="utf-8") as sfh:
-                        sfh.write(
+                        lfh.write(
                             json.dumps(
                                 {
-                                    "name": r["name"], "phone": r["phone"], "email": r["email"],
-                                    "website": r["website"], "zone": r["zone"], "state": r["state"],
-                                    "category": r["category"], "source_engine": r["source_engine"],
+                                    "id": r["id"], "country": r["country"], "state": r["state"],
+                                    "zone": zn_raw, "category": r["category"], "name": r["name"],
+                                    "phone": r["phone"], "email": r["email"], "website": r["website"],
                                     "quality_score": float(r.get("quality_score") or 0.0),
                                 },
                                 ensure_ascii=False,
                             ) + "\n"
                         )
                 conn.commit()
+                # Rewrite touched Zone/Category JSONL + Verified Zone CSV cleanly from vault_leads (zero duplicate appends)
+                for zn_raw in touched_zones:
+                    zn_safe = re_safe(zn_raw)
+                    z_rows = conn.execute(
+                        "SELECT id, country, state, zone, category, name, phone, email, website, address, source_engine, quality_score FROM vault_leads WHERE zone = ? ORDER BY quality_score DESC, name ASC",
+                        (zn_raw,),
+                    ).fetchall()
+                    by_cat: Dict[str, List[Any]] = {}
+                    for zr in z_rows:
+                        by_cat.setdefault(str(zr[4] or "general"), []).append(zr)
+                    for cat_raw, cat_rows in by_cat.items():
+                        cat_safe = re_safe(cat_raw)
+                        seg_file = self.cold_dir / "segregated" / cc / st / zn_safe / f"{cat_safe}.jsonl"
+                        seg_file.parent.mkdir(parents=True, exist_ok=True)
+                        with seg_file.open("w", encoding="utf-8") as sfh:
+                            for zr in cat_rows:
+                                sfh.write(
+                                    json.dumps(
+                                        {
+                                            "id": zr[0], "name": zr[5], "phone": zr[6], "email": zr[7],
+                                            "website": zr[8], "address": zr[9], "zone": zr[3], "state": zr[2],
+                                            "category": zr[4], "source_engine": zr[10], "quality_score": float(zr[11] or 0.0),
+                                        },
+                                        ensure_ascii=False,
+                                    ) + "\n"
+                                )
+                    ver_rows = [zr for zr in z_rows if float(zr[11] or 0.0) >= 45.0]
+                    if ver_rows:
+                        csv_out = self.cold_dir / "exports" / cc / st / f"{zn_safe}_verified.csv"
+                        csv_out.parent.mkdir(parents=True, exist_ok=True)
+                        with csv_out.open("w", encoding="utf-8-sig", newline="") as cfh:
+                            w = csv.writer(cfh)
+                            w.writerow(["Name", "Category", "Phone", "Email", "Website", "Address", "Zone", "State", "Source", "Quality Score"])
+                            for zr in ver_rows:
+                                w.writerow([zr[5], zr[4], zr[6], zr[7], zr[8], zr[9], zr[3], zr[2], zr[10], zr[11]])
                 conn.close()
 
         self.db.set_meta("vault_last_archived_ts", f"{max_ts:.6f}")

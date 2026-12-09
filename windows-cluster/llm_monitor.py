@@ -111,7 +111,7 @@ class LocalMonitorLLM:
                             "model": chosen_model,
                             "format": "json",
                             "stream": False,
-                            "keep_alive": "2m",
+                            "keep_alive": "30m",
                             "options": {"num_ctx": 2048, "temperature": 0.1, "num_predict": 180},
                             "messages": [{"role": "user", "content": compact_prompt}],
                         },

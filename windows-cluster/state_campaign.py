@@ -118,8 +118,8 @@ def _load_zones_for_state(db: ClusterDB, country: str, state_name: str, max_zone
                 (cc, state_name, max_zones * 2),
             ).fetchall()
         for r in rows:
-            zname = (r["mandal"] or r["district"] or state_name).strip()
-            if zname.lower() in seen:
+            zname = (r["mandal"] or r["district"] or "").strip()
+            if not zname or zname.lower() == state_name.lower() or zname.lower() in seen:
                 continue
             seen.add(zname.lower())
             out.append(
@@ -146,7 +146,7 @@ def _load_zones_for_state(db: ClusterDB, country: str, state_name: str, max_zone
                 if state_name.lower() not in st.lower():
                     continue
                 zn = str(item.get("name") or item.get("zone") or "").strip()
-                if not zn or zn.lower() in seen:
+                if not zn or zn.lower() == state_name.lower() or zn.lower() in seen:
                     continue
                 seen.add(zn.lower())
                 out.append(

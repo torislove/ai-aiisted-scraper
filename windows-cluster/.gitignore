@@ -9,4 +9,8 @@ __pycache__/
 *.db-wal
 *.db-shm
 *.ota_tmp
+models_voice/
+.ml_venv/
+logs/
+node_modules/
 

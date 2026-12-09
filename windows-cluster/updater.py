@@ -17,7 +17,8 @@ from typing import Dict, Tuple
 
 
 INCLUDE_EXTENSIONS = {".py", ".js", ".html", ".bat", ".ps1", ".sh", ".txt", ".md", ".example"}
-EXCLUDE_DIRS = {"__pycache__", "data", "vector_store", "training_data", "archive_vault", "dist", ".git"}
+EXCLUDE_DIRS = {"__pycache__", "data", "vector_store", "training_data", "archive_vault", "dist", ".git", ".ml_venv", "models_voice", "node_modules", "logs"}
+SAFE_DATA_FILES = {"data/india_pincodes_full.csv.gz"}
 
 
 def build_signed_bundle(app_dir: Path, api_key: str) -> Tuple[bytes, str, str]:
@@ -27,11 +28,13 @@ def build_signed_bundle(app_dir: Path, api_key: str) -> Tuple[bytes, str, str]:
             if path.is_dir():
                 continue
             rel = path.relative_to(app_dir)
-            if any(part in EXCLUDE_DIRS for part in rel.parts):
-                continue
-            if rel.name == ".env" or path.suffix.lower() not in INCLUDE_EXTENSIONS:
-                continue
-            tf.add(path, arcname=rel.as_posix())
+            rel_pos = rel.as_posix()
+            if rel_pos not in SAFE_DATA_FILES:
+                if any(part in EXCLUDE_DIRS for part in rel.parts):
+                    continue
+                if rel.name == ".env" or path.suffix.lower() not in INCLUDE_EXTENSIONS:
+                    continue
+            tf.add(path, arcname=rel_pos)
     blob = buf.getvalue()
     bundle_sha = hashlib.sha256(blob).hexdigest()
     sig = hmac.new(api_key.encode("utf-8"), blob, hashlib.sha256).hexdigest()

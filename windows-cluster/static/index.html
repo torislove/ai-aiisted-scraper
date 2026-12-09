@@ -242,9 +242,11 @@
         <button class="btn" id="btnSfxToggle" onclick="if(window.SoundEngine){SoundEngine.enabled=!SoundEngine.enabled;this.textContent='SFX:'+(SoundEngine.enabled?'ON':'OFF')}">SFX:ON</button>
         <button class="btn" id="pcLockBtn" onclick="togglePcLock()">PC Lock: OFF</button>
       </div>
-      <div style="display:flex; gap:6px; border-top:1px solid rgba(34,211,238,.2); padding-top:8px;">
+      <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; border-top:1px solid rgba(34,211,238,.2); padding-top:8px;">
+        <button class="btn" style="border-color:var(--emerald); color:#6ee7b7;" onclick="pushOtaAllNow()">Push Wi-Fi OTA to All PCs</button>
         <button class="btn" onclick="clearRamNow()">Clear RAM (1 Model)</button>
         <button class="btn" style="border-color:var(--rose); color:#fda4af;" onclick="resetFreshNow()">Reset Fresh DB</button>
+        <span style="margin-left:auto; font-size:9.5px; color:var(--muted);">App v<b id="hudAppVer">--</b></span>
       </div>
     </div>
   </header>
@@ -468,6 +470,7 @@
 
     const tree = d.taxonomy_tree || {};
     document.getElementById('kpiUmb').textContent = `${tree.umbrellas_count || 0}/${tree.sub_categories_count || 0}`;
+    const verEl = document.getElementById('hudAppVer'); if (verEl && d.app_version) verEl.textContent = d.app_version;
 
     document.getElementById('engineMatrixBox').innerHTML = (d.engine_matrix || []).slice(0, 12).map((e) => `
       <span class="eng-chip ${e.failures > 0 ? 'eng-err' : ''}">${esc(e.country)}:${esc(e.engine)} <b>${esc(e.leads_total || 0)}</b>${e.failures > 0 ? ` ⚠${esc(e.failures)}` : ''}</span>
@@ -544,10 +547,11 @@
     if (tsBox) {
       const stages = d.training_stages || [];
       tsBox.innerHTML = stages.slice(0, 5).map((s) => {
-        const pct = Math.max(0, Math.min(100, Math.round(Number(s.progress_pct || 0))));
-        const col = s.status === 'completed' || pct >= 100 ? '#10b981' : (s.status === 'running' ? '#f59e0b' : '#22d3ee');
+        const pct = Math.max(0, Math.min(100, Math.round(Number(s.pct ?? s.progress_pct ?? 0))));
+        const lbl = s.title || s.stage_label || s.stage_name || s.stage_key || s.stage || 'Stage';
+        const col = s.status === 'completed' || pct >= 100 ? '#10b981' : (s.status === 'running' || s.status === 'active' ? '#f59e0b' : '#22d3ee');
         return `<div style="font-size:9px;">
-          <div style="display:flex; justify-content:space-between; color:#cbd5e1;"><span>${esc(s.stage_label || s.stage_name || s.stage)}</span><b style="color:${col};">${pct}%</b></div>
+          <div style="display:flex; justify-content:space-between; color:#cbd5e1;"><span>${esc(lbl)}</span><b style="color:${col};">${pct}%</b></div>
           <div style="height:4px; background:rgba(15,23,42,.95); border-radius:4px; overflow:hidden; margin-top:1px;"><div style="width:${Math.max(4, pct)}%; height:100%; background:${col}; transition:width .35s;"></div></div>
         </div>`;
       }).join('');
@@ -891,6 +895,12 @@
   async function startSelectedStateSweep() { const st = document.getElementById('stateCampaignSelect')?.value || 'Andhra Pradesh'; await post('/api/campaign/start-state', { country: 'IN', state_name: st, include_all_google_categories: true, max_zones: 20, max_categories: 0 }); refreshAll(); }
   async function setStateLockMode(mode) { await post('/api/campaign/state-lock-mode', { mode }); refreshAll(); }
   async function clearRamNow() { window.plasmaCore?.pulse(0.8); await post('/api/cluster/clear-ram'); refreshAll(); }
+  async function pushOtaAllNow() {
+    window.plasmaCore?.pulse(1.0);
+    const d = await (await post('/api/cluster/update-all')).json();
+    window.jarvisUI?.appendMsg('J.A.R.V.I.S.', `Wi-Fi OTA v${d.version || '--'} pushed to ${(d.peers_updated || []).length} connected PC(s).`);
+    refreshAll();
+  }
   async function resetFreshNow() { window.plasmaCore?.pulse(1.2); await post('/api/cluster/reset-fresh'); refreshAll(); }
   async function togglePauseCluster() {
     await post(window._clusterPaused ? '/api/cluster/resume' : '/api/cluster/pause');

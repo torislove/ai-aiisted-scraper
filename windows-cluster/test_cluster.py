@@ -12,6 +12,7 @@ Comprehensive Verification Suite for Unlimited Multi-PC/Mobile Dual-LLM P2P Clus
 from __future__ import annotations
 
 import base64
+import json
 import os
 import shutil
 import sqlite3
@@ -48,6 +49,7 @@ def start_node_process(node_id: int, port: int, peers: list[str], db_path: Path,
             "DB_PATH": str(db_path),
             "VECTOR_DIR": str(tmp / f"vec_{node_id}"),
             "TRAIN_DIR": str(tmp / f"train_{node_id}"),
+            "ARCHIVE_HDD_DIR": str(tmp / "test_vault"),
             "SCRAPER_BRIDGE_MODE": "mock",
             "ENABLE_TLS_SIDECAR": "0",
             "ENABLE_PRETRAIN_BOOT": "0",
@@ -465,6 +467,14 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         merged_rows = dedup_db.get_recent_structured_leads(limit=5)
         assert len(merged_rows) >= 1 and any(r.get("email") == "sales@kodadmotors.in" for r in merged_rows)
         assert dedup_db._conn.execute("SELECT COUNT(*) FROM india_pincodes").fetchone()[0] >= 18000, "Must load full India Post >=18,000 6-digit pincode dataset"
+        # Verify Zone-by-Zone + Category tiered HDD segregation + deduplicated Zone CSV export
+        from storage_tier import TieredStorageManager
+        st_mgr = TieredStorageManager(dedup_db, tmp, archive_override=str(tmp / "zone_vault_check"))
+        ar1 = st_mgr.archive_incremental_to_vault(50)
+        assert ar1["archived_now"] >= 1
+        seg_jsonl = tmp / "zone_vault_check" / "segregated" / "IN" / "Telangana" / "Kodad" / "Automotive.jsonl"
+        ver_csv = tmp / "zone_vault_check" / "exports" / "IN" / "Telangana" / "Kodad_verified.csv"
+        assert seg_jsonl.exists() and ver_csv.exists(), f"Missing Zone->Category vault files: {seg_jsonl} / {ver_csv}"
         dedup_db.close()
 
         # Verify Speech Sanitizer, HUD/Mic Stream Fixes, 3-Row Center Grid Layout & 8x Query Bridge
@@ -595,13 +605,54 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
             timeout=10.0,
         ).json()
         assert dry_r["ok"] and dry_r["dry_run"] and dry_r["abliterated"] and Path(dry_r["modelfile"]).exists()
-        mv_r = httpx.get(base + "/api/ai/models-visual", timeout=10.0).json()
+        mv_r = httpx.get(base + "/api/ai/models-visual", timeout=20.0).json()
         assert mv_r["ok"] and len(mv_r["models_inventory"]) >= 3 and len(mv_r["quantization_pipeline"]) == 6
         assert mv_r["corpus_mix"]["leads_pct"] == 40 and mv_r["corpus_mix"]["code_curriculum_pct"] == 40 and mv_r["corpus_mix"]["general_replay_pct"] == 20
         mf_txt = Path(dry_r["modelfile"]).read_text(encoding="utf-8")
         assert 'TEMPLATE """' in mf_txt and "<tool_call>" in mf_txt and "<|im_start|>" in mf_txt
 
-        rf_r = httpx.post(base + "/api/cluster/reset-fresh", timeout=25.0).json()
+        # Verify Wi-Fi OTA version stamp + Coordinator automatic version-mismatch push + /api/ai/gguf listing
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import threading
+        ota_hits = []
+
+        class _MockOtaPeer(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+                if self.path == "/api/p2p/self-update":
+                    ota_hits.append({"path": self.path, **body})
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"ok":true,"version":"synced"}')
+
+            def log_message(self, fmt, *args):
+                return
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), _MockOtaPeer)
+        srv_thread = threading.Thread(target=srv.serve_forever, daemon=True)
+        srv_thread.start()
+        try:
+            st_ver = httpx.get(base + "/api/cluster/status", timeout=8.0).json()
+            assert st_ver.get("app_version"), "Cluster status must expose deterministic app_version"
+            gguf_r = httpx.get(base + "/api/ai/gguf", timeout=8.0).json()
+            assert gguf_r["ok"] and isinstance(gguf_r["gguf_files"], list)
+            ota_deadline = time.time() + 14.0
+            while time.time() < ota_deadline and not ota_hits:
+                httpx.post(
+                    base + "/api/p2p/heartbeat",
+                    json={"node_id": 9, "node_url": f"http://127.0.0.1:{srv.server_port}", "status": "online", "app_version": "stale0000001", "hardware": {"device_class": "desktop-pc"}},
+                    headers={"X-API-Key": "test-cluster-secret"},
+                    timeout=5.0,
+                )
+                time.sleep(0.75)
+            assert ota_hits and ota_hits[0]["path"] == "/api/p2p/self-update" and ota_hits[0]["bundle_b64"], "Coordinator must auto-push signed OTA bundle on peer app_version mismatch"
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+        rf_r = httpx.post(base + "/api/cluster/reset-fresh", timeout=35.0).json()
         assert rf_r["ok"] and "sync_floor_ts" in rf_r
         post_rf = httpx.get(base + "/api/cluster/status", timeout=5.0).json()
         assert post_rf["summary"]["total_leads"] == 0 and post_rf["summary"]["jobs"]["total"] == 0, f"Unexpected post-reset summary: {post_rf['summary']}"
