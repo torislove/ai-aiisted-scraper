@@ -84,7 +84,7 @@ class PeerMeshComms:
         gpu_name = hw.get("gpu_name") or "CPU"
         ram_avail = hw.get("ram_avail_gb", "?")
         ram_total = hw.get("ram_total_gb", "?")
-        llm_model = hw.get("llm_model") or "qwen2.5:1.5b"
+        llm_model = hw.get("jarvis_model") or hw.get("llm_model") or "qwen2.5:7b"
 
         if peers_other:
             target = peers_other[0]
