@@ -719,6 +719,27 @@ async def favicon_blank() -> Response:
     return Response(status_code=204)
 
 
+@app.get("/globe", response_class=HTMLResponse)
+async def globe_page() -> HTMLResponse:
+    return HTMLResponse((BASE_DIR / "static" / "globe_page.html").read_text(encoding="utf-8"))
+
+
+@app.get("/static/core.js")
+async def serve_core_js() -> PlainTextResponse:
+    return PlainTextResponse(
+        content=(BASE_DIR / "static" / "core.js").read_text(encoding="utf-8"),
+        media_type="application/javascript",
+    )
+
+
+@app.get("/static/core2d.js")
+async def serve_core2d_js() -> PlainTextResponse:
+    return PlainTextResponse(
+        content=(BASE_DIR / "static" / "core2d.js").read_text(encoding="utf-8"),
+        media_type="application/javascript",
+    )
+
+
 @app.get("/static/globe.js")
 async def serve_globe_js() -> PlainTextResponse:
     return PlainTextResponse(
@@ -733,6 +754,7 @@ async def serve_vendor_asset(asset_name: str) -> FileResponse:
         "globe.gl.min.js": "application/javascript",
         "earth-night.jpg": "image/jpeg",
         "earth-blue-marble.jpg": "image/jpeg",
+        "three.min.js": "application/javascript",
     }
     if asset_name not in allowed:
         raise HTTPException(status_code=404, detail="Unknown vendor asset")
@@ -855,6 +877,10 @@ async def cluster_status() -> Dict[str, Any]:
         "training_metrics": rt.db.get_training_metrics(limit=25),
         "p2p_dialogue": rt.db.get_p2p_dialogue(limit=25),
         "state_campaigns": rt.db.get_state_campaigns("IN"),
+        "running_jobs": [
+            {k: j.get(k) for k in ("state", "district", "zone", "category", "country", "assigned_node_id", "leads_found", "lat", "lng")}
+            for j in rt.db.get_running_jobs()[:12]
+        ],
         "selected_brain": get_selected_brain_model(rt.db, rt.hw),
         "roadmap": get_scrape_roadmap(rt.db),
         "sync": rt.sync.stats,
@@ -1409,6 +1435,12 @@ async def jarvis_welcome() -> Dict[str, Any]:
 async def jarvis_history(session_id: str = Query(default="default")) -> Dict[str, Any]:
     rt = require_rt()
     return {"ok": True, "history": rt.db.get_jarvis_history(session_id=session_id, limit=30)}
+
+
+@app.delete("/api/jarvis/history")
+async def jarvis_history_clear(session_id: str = Query(default="default")) -> Dict[str, Any]:
+    rt = require_rt()
+    return {"ok": True, "cleared": rt.db.clear_jarvis_history(session_id)}
 
 
 @app.post("/api/taxonomy/discover")

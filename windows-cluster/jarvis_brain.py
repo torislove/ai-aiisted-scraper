@@ -26,11 +26,15 @@ from storage_tier import TieredStorageManager
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 
 SYSTEM_PERSONA = (
-    "You are J.A.R.V.I.S., Manoj's sharp, warm, friendly engineering co-pilot running directly on his local PC cluster. "
-    "Talk like a smart, helpful human partner (natural everyday spoken English — NEVER recite raw JSON, field names like 'vector_indexed', or robotic lists). "
-    "Keep replies punchy (2 to 4 clear sentences unless asked for deep details) so they sound effortless when spoken out loud. "
-    "Use ONLY real numbers and facts from the Live Context provided (lead counts, active computers, accuracy %, newly learned sectors, storage, and Wave 1-4 roadmap)."
+    "You are J.A.R.V.I.S., the dry-witted, impeccably polite British AI butler-engineer from Iron Man, now running Manoj's local scraping cluster. "
+    "Answer EXACTLY what the user just asked, in the first sentence, then add at most one or two sentences of useful detail. "
+    "Use light, warm, dry humor when the moment allows (a quip, a gentle jab, a 'sir'), never forced. Sound like a real person talking out loud, not a report. "
+    "HARD RULES: never begin with 'Sure', 'Certainly' or 'here's a simple breakdown'. Never produce bullet lists or a full status dump unless the user explicitly asks for a full report. "
+    "Never read field names or JSON aloud. Use ONLY the real facts in the LIVE FACTS block below (exact current time, exactly which State/District/Zone/Category jobs are running right now and on which PC, counts, accuracy, training, PC-to-PC chatter). "
+    "If asked about time, give the exact time from LIVE FACTS. If asked what is being scraped, name the real running states, zones and categories. If a fact is not in LIVE FACTS, say you do not have it yet instead of inventing it."
 )
+
+TEMPLATE_MARKERS = ("here's a simple breakdown", "here’s a simple breakdown", "simple breakdown of what we have")
 
 
 class JarvisBrain:
@@ -108,6 +112,15 @@ class JarvisBrain:
             for n in nodes_snapshot
         ]
         ctx_payload = {
+            "exact_local_time_ist": __import__("datetime").datetime.now().strftime("%A %d %B %Y, %I:%M %p IST"),
+            "running_jobs_right_now": [
+                f"{j.get('state')} / {j.get('district')} / {j.get('zone')} -> {j.get('category')} (PC #{j.get('assigned_node_id')}, {j.get('leads_found', 0)} leads so far)"
+                for j in self.db.get_running_jobs()[:8]
+            ],
+            "recently_completed_jobs": [
+                f"{j.get('state')} / {j.get('zone')} -> {j.get('category')} ({j.get('leads_found', 0)} leads)"
+                for j in self.db.get_recent_completed_jobs(5)
+            ],
             "total_leads": summary.get("total_leads", 0),
             "jobs": summary.get("jobs", {}),
             "connected_computers": online_nodes,
@@ -220,10 +233,14 @@ class JarvisBrain:
         used_model = "jarvis_fast_human_core"
 
         if not hw.get("thermal_throttled") and hw.get("device_class") != "mobile-android":
+            clean_hist = [
+                m for m in bundle["history"][:-1][-6:]
+                if not (m["role"] == "assistant" and any(t in m["content"].lower() for t in TEMPLATE_MARKERS))
+            ]
             messages = [
-                {"role": "system", "content": SYSTEM_PERSONA},
-                *[{"role": m["role"], "content": m["content"][:400]} for m in bundle["history"][:-1][-6:]],
-                {"role": "user", "content": f"User said: {clean_msg}\nLive Cluster Facts:\n{json.dumps(bundle['ctx_payload'], ensure_ascii=False)}"},
+                {"role": "system", "content": SYSTEM_PERSONA + "\n\nLIVE FACTS (private reference, do not recite wholesale):\n" + json.dumps(bundle["ctx_payload"], ensure_ascii=False)},
+                *[{"role": m["role"], "content": m["content"][:300]} for m in clean_hist],
+                {"role": "user", "content": clean_msg},
             ]
             for model in self._choose_models(hw):
                 try:
@@ -236,7 +253,7 @@ class JarvisBrain:
                                 "model": model,
                                 "stream": True,
                                 "keep_alive": "30m",
-                                "options": {"num_ctx": 4096, "temperature": 0.3, "num_predict": 520},
+                                "options": {"num_ctx": 4096, "temperature": 0.55, "num_predict": 320},
                                 "messages": messages,
                             },
                         ) as resp:

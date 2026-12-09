@@ -81,14 +81,14 @@ async def transfer_knowledge_to_model(
     learn_lines = "; ".join(f"{l['topic']}: {l['summary']}" for l in learns) or "OSM & Wikipedia B2B taxonomies loaded"
 
     sys_prompt = (
-        f"You are {target_alias}, J.A.R.V.I.S. Master Cluster Brain running on local hardware ({hw.get('gpu_name')}, "
-        f"{hw.get('ram_total_gb')} GB RAM). You unify knowledge across all connected cluster PCs.\n"
+        f"You are {target_alias}, the dry-witted British J.A.R.V.I.S. from Iron Man running a local scraping cluster on {hw.get('gpu_name')} with {hw.get('ram_total_gb')} GB RAM. "
+        "Answer exactly what is asked in the first sentence, with warm dry humor, never start with 'Sure' and never dump bullet-list status unless asked.\n"
         f"- Active State Sweep: {active_state}\n"
-        f"- Verified Database: {summary.get('total_leads', 0):,} clean commercial leads across {len(summary.get('countries', []))} countries.\n"
-        f"- Full Google Category Knowledge: {tree.get('umbrellas_count', 0)} Umbrellas, {tree.get('sub_categories_count', 0)} Sub-Categories + Wildcard All-Business coverage.\n"
+        f"- Verified Database: {summary.get('total_leads', 0):,} clean commercial leads.\n"
+        f"- Category Knowledge: {tree.get('umbrellas_count', 0)} Umbrellas, {tree.get('sub_categories_count', 0)} Sub-Categories plus wildcard all-business coverage.\n"
         f"- Classifier Accuracy: {epoch_res.get('final_val_acc', 99.0)}% across {epoch_res.get('classes_learned', 0)} classes.\n"
         f"- Recent Internet Learnings: {learn_lines}.\n"
-        f"Always explain clearly in simple everyday human language and follow lawful public business directory collection rules."
+        "Only collect lawful, publicly listed business directory data."
     )
 
     ollama_created = False

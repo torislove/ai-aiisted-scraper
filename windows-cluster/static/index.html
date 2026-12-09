@@ -3,408 +3,204 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>J.A.R.V.I.S. Single-Screen All-Master P2P Command Cockpit</title>
+  <title>J.A.R.V.I.S. Core · All-Master P2P Command</title>
   <style>
-    :root {
-      --bg: #030712;
-      --panel: rgba(9, 17, 34, 0.90);
-      --border: rgba(34, 211, 238, 0.24);
-      --cyan: #22d3ee;
-      --emerald: #10b981;
-      --amber: #f59e0b;
-      --rose: #f43f5e;
-      --text: #e2e8f0;
-      --muted: #94a3b8;
-    }
+    :root { --panel: rgba(9,17,34,0.9); --border: rgba(34,211,238,0.24); --cyan:#22d3ee; --emerald:#10b981; --amber:#f59e0b; --rose:#f43f5e; --text:#e2e8f0; --muted:#94a3b8; }
     * { box-sizing: border-box; }
-    html, body {
-      margin: 0; padding: 0;
-      background: radial-gradient(circle at 50% 0%, #07192f 0%, #030712 68%);
-      color: var(--text);
-      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-      height: 100vh; overflow: hidden;
-    }
-    .app-shell {
-      display: grid;
-      grid-template-rows: auto 1fr;
-      height: 100vh;
-      gap: 8px;
-      padding: 8px 10px;
-    }
+    html, body { margin:0; height:100vh; overflow:hidden; background: radial-gradient(circle at 50% 0%, #07192f 0%, #030712 68%); color:var(--text); font-family:'Segoe UI', system-ui, sans-serif; }
+    body::before { content:''; position:fixed; inset:0; pointer-events:none; z-index:0; background-image:linear-gradient(rgba(34,211,238,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(34,211,238,.045) 1px, transparent 1px); background-size:44px 44px; mask-image:radial-gradient(circle at 50% 40%, #000 20%, transparent 80%); }
+    body::after { content:''; position:fixed; inset:0; pointer-events:none; z-index:50; background:repeating-linear-gradient(0deg, rgba(255,255,255,.015) 0, rgba(255,255,255,.015) 1px, transparent 1px, transparent 3px); }
+    .app-shell { position:relative; z-index:1; }
+    .panel, .orbit-card, .topbar { backdrop-filter: blur(10px); transition: border-color .25s, box-shadow .25s; }
+    .panel:hover, .orbit-card:hover { border-color: rgba(34,211,238,.55); box-shadow: 0 0 22px rgba(34,211,238,.12); }
+    .btn { transition: transform .12s, box-shadow .2s, background .2s; }
+    .btn:hover { transform: translateY(-1px); box-shadow: 0 0 12px rgba(34,211,238,.35); }
+    .btn:active { transform: translateY(0) scale(.97); }
+    .run-row, .learn-card, .node-card { animation: slideIn .35s ease both; }
+    @keyframes slideIn { from { opacity:0; transform: translateY(5px);} to { opacity:1; transform:none;} }
+    ::-webkit-scrollbar { width:6px; } ::-webkit-scrollbar-thumb { background: rgba(34,211,238,.3); border-radius:6px; }
+    .app-shell { display:grid; grid-template-rows:auto 1fr; height:100vh; gap:8px; padding:8px 10px; }
+    .topbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; background:var(--panel); border:1px solid var(--border); border-radius:11px; padding:6px 12px; }
+    .brand { display:flex; align-items:center; gap:9px; }
+    .pulse-dot { width:9px; height:9px; border-radius:50%; background:var(--emerald); box-shadow:0 0 10px var(--emerald); animation:pulse 1.8s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1;transform:scale(1);} 50%{opacity:.45;transform:scale(1.25);} }
+    .brand-title { font-weight:700; letter-spacing:.07em; font-size:13px; color:var(--cyan); }
+    .brand-sub { font-size:10.5px; color:var(--muted); }
+    .view-switch { display:flex; gap:4px; background:rgba(2,6,23,.7); padding:3px; border-radius:9px; border:1px solid rgba(148,163,184,.16); }
+    .view-switch a { text-decoration:none; color:var(--muted); font-size:11.5px; font-weight:700; padding:5px 12px; border-radius:7px; }
+    .view-switch a.active { background:linear-gradient(135deg, rgba(16,185,129,.25), rgba(34,211,238,.25)); color:#ecfeff; border:1px solid var(--cyan); }
+    .top-kpis { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+    .kpi-pill { background:rgba(15,23,42,.92); border:1px solid rgba(148,163,184,.22); border-radius:7px; padding:3px 8px; font-size:11px; }
+    .kpi-pill b { color:var(--cyan); }
+    .btn { background:rgba(15,23,42,.95); color:var(--text); border:1px solid var(--border); border-radius:7px; padding:5px 9px; font-size:10.5px; font-weight:600; cursor:pointer; }
+    .btn:hover { border-color:var(--cyan); background:rgba(34,211,238,.14); }
+    .btn-primary { background:linear-gradient(135deg,#0ea5e9,#10b981); color:#020617; border:none; font-weight:700; }
+    .btn-voice-cta { background:linear-gradient(135deg,#f59e0b,#10b981); color:#020617; border:none; font-weight:800; box-shadow:0 0 14px rgba(16,185,129,.35); }
+    .btn-emerald { background:rgba(16,185,129,.18); border-color:var(--emerald); color:#6ee7b7; }
+    .btn-amber { background:rgba(245,158,11,.16); border-color:var(--amber); color:#fcd34d; }
+    .btn.mode-active, .btn-live-on { border-color:var(--emerald)!important; background:rgba(16,185,129,.24)!important; color:#6ee7b7!important; }
+    .active-mic { border-color:var(--rose)!important; color:#fda4af!important; }
 
-    /* TOP COMMAND BAR */
-    .topbar {
-      display: flex; align-items: center; justify-content: space-between;
-      flex-wrap: wrap; gap: 8px;
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 11px;
-      padding: 6px 12px;
-      box-shadow: 0 0 22px rgba(34, 211, 238, 0.08);
-    }
-    .brand { display: flex; align-items: center; gap: 9px; }
-    .pulse-dot {
-      width: 9px; height: 9px; border-radius: 50%;
-      background: var(--emerald); box-shadow: 0 0 10px var(--emerald);
-      animation: pulse 1.8s infinite;
-    }
-    @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(1.25); } }
-    .brand-title { font-weight: 700; letter-spacing: 0.07em; font-size: 13px; color: var(--cyan); }
-    .brand-sub { font-size: 10.5px; color: var(--muted); }
+    .hud-grid { display:grid; grid-template-columns:280px 1fr 350px; gap:8px; min-height:0; }
+    @media (max-width:1240px){ html,body{overflow:auto;height:auto;} .app-shell{height:auto;} .hud-grid{grid-template-columns:1fr;} }
+    .panel { background:var(--panel); border:1px solid var(--border); border-radius:11px; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+    .panel-hdr { padding:7px 10px; border-bottom:1px solid rgba(148,163,184,.14); display:flex; align-items:center; justify-content:space-between; gap:6px; font-size:10.5px; font-weight:700; letter-spacing:.07em; color:var(--cyan); text-transform:uppercase; }
+    .panel-body { padding:8px 10px; overflow-y:auto; flex:1; min-height:0; }
+    .node-card { background:rgba(15,23,42,.76); border:1px solid rgba(34,211,238,.2); border-radius:9px; padding:7px 9px; margin-bottom:6px; }
+    .node-card.coord { border-color:var(--emerald); }
+    .node-row { display:flex; justify-content:space-between; align-items:center; font-size:11.5px; }
+    .badge { padding:1.5px 6px; border-radius:5px; font-size:9.5px; font-weight:700; }
+    .badge-em { background:rgba(16,185,129,.2); color:#6ee7b7; border:1px solid rgba(16,185,129,.4); }
+    .badge-cy { background:rgba(34,211,238,.18); color:#67e8f9; border:1px solid rgba(34,211,238,.35); }
+    .badge-am { background:rgba(245,158,11,.2); color:#fcd34d; border:1px solid rgba(245,158,11,.4); }
+    .meta-line { font-size:10.5px; color:var(--muted); margin-top:3px; line-height:1.38; }
+    .vault-box { background:rgba(2,6,23,.7); border:1px solid rgba(16,185,129,.25); border-radius:8px; padding:6px 8px; margin-top:7px; font-size:10.5px; }
+    .eng-chip { display:inline-block; margin:2px 3px 2px 0; padding:2px 5px; border-radius:4px; font-size:9.5px; background:rgba(15,23,42,.9); border:1px solid rgba(34,211,238,.22); }
 
-    .top-kpis { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .kpi-pill {
-      background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(148, 163, 184, 0.22);
-      border-radius: 7px; padding: 3px 8px; font-size: 11px;
-    }
-    .kpi-pill b { color: var(--cyan); font-size: 11.5px; }
-    .kpi-pill.ok b { color: var(--emerald); }
+    /* CENTER: orbital cards around the plasma core */
+    .core-stage { display:grid; grid-template-columns:1fr 1fr; grid-template-rows:minmax(150px,1fr) minmax(200px,1.15fr) minmax(150px,1fr); gap:8px; min-height:0; }
+    .core-canvas-wrap { grid-column:1 / 3; position:relative; background:radial-gradient(circle at center, rgba(14,116,144,.14), rgba(2,6,23,.55) 70%); border:1px solid var(--border); border-radius:11px; overflow:hidden; min-height:0; }
+    .core-canvas-wrap canvas { position:absolute; inset:0; }
+    .orbit-card { background:var(--panel); border:1px solid var(--border); border-radius:11px; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+    .orbit-card .panel-body { font-size:11px; }
+    .run-row { background:rgba(15,23,42,.8); border-left:3px solid var(--emerald); border-radius:5px; padding:4px 7px; margin-bottom:4px; font-size:10.5px; line-height:1.35; }
+    .learn-card { background:rgba(15,23,42,.84); border-left:3px solid var(--amber); border-radius:5px; padding:4px 7px; margin-bottom:4px; font-size:10.5px; line-height:1.35; }
+    .p2p-item { padding:3px 0; border-bottom:1px dashed rgba(148,163,184,.12); font-size:10.5px; line-height:1.35; }
+    #trainChart { width:100%; height:70px; display:block; background:rgba(2,6,23,.72); border-radius:7px; border:1px solid rgba(34,211,238,.16); margin-bottom:4px; }
+    .umb-pills { display:flex; flex-wrap:wrap; gap:4px; margin:5px 0; }
+    .umb-btn { font-size:10px; padding:2px 7px; border-radius:99px; cursor:pointer; background:rgba(15,23,42,.92); border:1px solid rgba(34,211,238,.25); color:var(--text); }
+    .umb-btn.active { border-color:var(--emerald); background:rgba(16,185,129,.24); color:#6ee7b7; font-weight:700; }
+    .cat-launch-pill { display:inline-block; margin:2px 3px 2px 0; padding:3px 7px; border-radius:6px; font-size:10px; cursor:pointer; background:rgba(2,6,23,.9); border:1px solid rgba(34,211,238,.28); color:#cffafe; }
+    .cat-launch-pill:hover { border-color:var(--emerald); background:rgba(16,185,129,.22); }
+    .voice-select { background:rgba(15,23,42,.95); color:#a5f3fc; border:1px solid var(--border); border-radius:6px; padding:2px 6px; font-size:10px; max-width:150px; }
 
-    .btn {
-      background: rgba(15, 23, 42, 0.95); color: var(--text);
-      border: 1px solid var(--border); border-radius: 7px;
-      padding: 5px 9px; font-size: 10.5px; font-weight: 600; cursor: pointer;
-      transition: all 0.15s;
-    }
-    .btn:hover { border-color: var(--cyan); color: #fff; background: rgba(34, 211, 238, 0.14); }
-    .btn-primary { background: linear-gradient(135deg, #0ea5e9, #10b981); color: #020617; border: none; font-weight: 700; }
-    .btn-voice-cta {
-      background: linear-gradient(135deg, #f59e0b, #10b981);
-      color: #020617; border: none; font-weight: 800; letter-spacing: 0.03em;
-      box-shadow: 0 0 14px rgba(16, 185, 129, 0.35);
-    }
-    .btn-emerald { background: rgba(16, 185, 129, 0.18); border-color: var(--emerald); color: #6ee7b7; }
-    .btn-amber { background: rgba(245, 158, 11, 0.16); border-color: var(--amber); color: #fcd34d; }
-    .btn.mode-active, .btn-live-on {
-      border-color: var(--emerald) !important; background: rgba(16, 185, 129, 0.24) !important; color: #6ee7b7 !important;
-    }
-    .active-mic { border-color: var(--rose) !important; color: #fda4af !important; box-shadow: 0 0 10px rgba(244, 63, 94, 0.45); }
-
-    /* MAIN 3-COLUMN SINGLE SCREEN LAYOUT */
-    .hud-grid {
-      display: grid;
-      grid-template-columns: 295px 1fr 355px;
-      gap: 8px;
-      min-height: 0;
-    }
-    @media (max-width: 1240px) {
-      html, body { overflow: auto; height: auto; }
-      .app-shell { height: auto; }
-      .hud-grid { grid-template-columns: 1fr; }
-    }
-    .panel {
-      background: var(--panel); border: 1px solid var(--border);
-      border-radius: 11px; display: flex; flex-direction: column;
-      min-height: 0; overflow: hidden;
-    }
-    .panel-hdr {
-      padding: 7px 10px;
-      border-bottom: 1px solid rgba(148, 163, 184, 0.14);
-      display: flex; align-items: center; justify-content: space-between; gap: 6px;
-      font-size: 10.5px; font-weight: 700; letter-spacing: 0.07em; color: var(--cyan);
-      text-transform: uppercase;
-    }
-    .panel-body { padding: 8px 10px; overflow-y: auto; flex: 1; min-height: 0; }
-
-    /* LEFT COLUMN: FLEET + PC-TO-PC TALK + STORAGE */
-    .node-card {
-      background: rgba(15, 23, 42, 0.76); border: 1px solid rgba(34, 211, 238, 0.2);
-      border-radius: 9px; padding: 7px 9px; margin-bottom: 6px;
-    }
-    .node-card.coord { border-color: var(--emerald); box-shadow: inset 0 0 10px rgba(16, 185, 129, 0.1); }
-    .node-row { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; }
-    .badge { padding: 1.5px 6px; border-radius: 5px; font-size: 9.5px; font-weight: 700; }
-    .badge-em { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.4); }
-    .badge-cy { background: rgba(34, 211, 238, 0.18); color: #67e8f9; border: 1px solid rgba(34, 211, 238, 0.35); }
-    .badge-am { background: rgba(245, 158, 11, 0.2); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.4); }
-    .meta-line { font-size: 10.5px; color: var(--muted); margin-top: 3px; line-height: 1.38; }
-
-    .p2p-feed {
-      background: rgba(2, 6, 23, 0.78); border: 1px solid rgba(34, 211, 238, 0.2);
-      border-radius: 8px; padding: 6px 8px; max-height: 155px; overflow-y: auto;
-      font-size: 10.5px; line-height: 1.38; margin-top: 4px;
-    }
-    .p2p-item { padding: 4px 0; border-bottom: 1px dashed rgba(148, 163, 184, 0.12); }
-    .p2p-item:last-child { border-bottom: none; }
-
-    .vault-box {
-      background: rgba(2, 6, 23, 0.7); border: 1px solid rgba(16, 185, 129, 0.25);
-      border-radius: 8px; padding: 6px 8px; margin-top: 7px; font-size: 10.5px;
-    }
-    .eng-chip {
-      display: inline-block; margin: 2px 3px 2px 0; padding: 2px 5px;
-      border-radius: 4px; font-size: 9.5px; background: rgba(15, 23, 42, 0.9);
-      border: 1px solid rgba(34, 211, 238, 0.22);
-    }
-
-    /* CENTER STAGE: TOP GLOBE + BOTTOM 3 INTERACTIVE CARDS ON SAME SCREEN */
-    .center-col {
-      display: grid;
-      grid-template-rows: minmax(255px, 49%) minmax(245px, 1fr);
-      gap: 8px;
-      min-height: 0;
-    }
-    .globe-wrap {
-      position: relative; background: var(--panel); border: 1px solid var(--border);
-      border-radius: 11px; overflow: hidden; display: flex; flex-direction: column; min-height: 0;
-    }
-    #globeBox { flex: 1; width: 100%; min-height: 205px; }
-    .globe-overlay-top {
-      position: absolute; top: 8px; left: 10px; right: 10px; z-index: 5;
-      display: flex; justify-content: space-between; align-items: center; pointer-events: none;
-    }
-    .globe-overlay-top > * { pointer-events: auto; }
-    .globe-overlay-bottom {
-      position: absolute; bottom: 32px; left: 10px; right: 10px; z-index: 5;
-      display: flex; gap: 5px; flex-wrap: wrap; justify-content: space-between; align-items: center;
-      pointer-events: none;
-    }
-    .globe-overlay-bottom > * { pointer-events: auto; }
-    .ticker-bar {
-      height: 24px; background: #020617; border-top: 1px solid rgba(34, 211, 238, 0.2);
-      padding: 3px 10px; font-family: Consolas, monospace; font-size: 10.5px; color: #a5f3fc;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    }
-
-    /* BOTTOM 3 INTERACTIVE CARDS */
-    .bento-3 {
-      display: grid;
-      grid-template-columns: 1.05fr 0.95fr 1.1fr;
-      gap: 8px;
-      min-height: 0;
-    }
-    @media (max-width: 1100px) { .bento-3 { grid-template-columns: 1fr; } }
-    .bento-card {
-      background: var(--panel); border: 1px solid var(--border); border-radius: 11px;
-      display: flex; flex-direction: column; min-height: 0; overflow: hidden;
-    }
-    #trainChart { width: 100%; height: 112px; display: block; background: rgba(2, 6, 23, 0.72); border-radius: 7px; border: 1px solid rgba(34, 211, 238, 0.16); }
-
-    .mini-stats { display: flex; justify-content: space-between; gap: 4px; margin: 5px 0; font-size: 10.5px; }
-    .mini-stats span b { color: var(--emerald); }
-
-    .learn-card {
-      background: rgba(15, 23, 42, 0.84); border-left: 3px solid var(--emerald);
-      border-radius: 5px; padding: 5px 7px; margin-bottom: 5px; font-size: 10.5px; line-height: 1.35;
-    }
-    .umb-pills { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
-    .umb-btn {
-      font-size: 10px; padding: 3px 7px; border-radius: 99px; cursor: pointer;
-      background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(34, 211, 238, 0.25); color: var(--text);
-    }
-    .umb-btn.active { border-color: var(--emerald); background: rgba(16, 185, 129, 0.24); color: #6ee7b7; font-weight: 700; }
-    .cat-launch-pill {
-      display: inline-flex; align-items: center; gap: 4px; margin: 2px 3px 2px 0; padding: 3px 7px;
-      border-radius: 6px; font-size: 10px; cursor: pointer;
-      background: rgba(2, 6, 23, 0.9); border: 1px solid rgba(34, 211, 238, 0.28); color: #cffafe;
-    }
-    .cat-launch-pill:hover { border-color: var(--emerald); background: rgba(16, 185, 129, 0.22); }
-    .wave-mini {
-      background: rgba(2, 6, 23, 0.7); border: 1px solid rgba(148, 163, 184, 0.18);
-      border-radius: 6px; padding: 4px 6px; margin-top: 4px; font-size: 10px;
-    }
-
-    /* RIGHT RAIL: J.A.R.V.I.S. STREAMING VOICE CORE */
-    .reactor-box {
-      display: flex; align-items: center; gap: 10px;
-      padding: 7px 10px; border-bottom: 1px solid rgba(148, 163, 184, 0.14);
-      background: rgba(2, 6, 23, 0.65);
-    }
-    .reactor-svg { width: 46px; height: 46px; flex-shrink: 0; }
-    .reactor-svg .ring-outer { stroke: var(--cyan); stroke-dasharray: 18 8; transform-origin: 50% 50%; animation: spin 10s linear infinite; }
-    .reactor-svg .ring-inner { stroke: var(--emerald); stroke-dasharray: 10 6; transform-origin: 50% 50%; animation: spin-rev 6s linear infinite; }
-    .reactor-svg .core-dot { fill: var(--cyan); transition: all 0.2s; }
-    #jarvisReactor.state-listening .ring-outer,
-    #jarvisReactor.state-listening .ring-inner { stroke: var(--emerald); animation-duration: 2.0s; }
-    #jarvisReactor.state-listening .core-dot { fill: var(--emerald); }
-    #jarvisReactor.state-thinking .ring-outer { stroke: var(--amber); animation-duration: 1.2s; }
-    #jarvisReactor.state-thinking .core-dot { fill: var(--amber); }
-    #jarvisReactor.state-speaking .core-dot { fill: #67e8f9; animation: pulse 0.45s infinite; }
-    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-    @keyframes spin-rev { from { transform: rotate(360deg); } to { transform: rotate(0deg); } }
-
-    .voice-select {
-      background: rgba(15, 23, 42, 0.95); color: #a5f3fc; border: 1px solid var(--border);
-      border-radius: 6px; padding: 2px 6px; font-size: 10px; max-width: 150px;
-    }
-    .jarvis-msgs { flex: 1; overflow-y: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 7px; min-height: 0; }
-    .j-msg { border-radius: 9px; padding: 7px 9px; font-size: 11.5px; line-height: 1.42; }
-    .j-user { background: rgba(14, 116, 144, 0.25); border: 1px solid rgba(34, 211, 238, 0.35); align-self: flex-end; max-width: 92%; }
-    .j-bot { background: rgba(15, 23, 42, 0.94); border: 1px solid rgba(16, 185, 129, 0.32); align-self: flex-start; max-width: 96%; }
-    .j-head { font-size: 9.5px; font-weight: 700; color: var(--cyan); margin-bottom: 2px; }
-    .j-user .j-head { color: #a5f3fc; }
-    .jarvis-chips { display: flex; gap: 4px; flex-wrap: wrap; padding: 5px 8px; border-top: 1px solid rgba(148, 163, 184, 0.12); }
-    .chip-btn {
-      font-size: 10px; padding: 3px 7px; border-radius: 99px; cursor: pointer;
-      background: rgba(15, 23, 42, 0.92); color: #a5f3fc; border: 1px solid rgba(34, 211, 238, 0.28);
-    }
-    .chip-btn:hover { background: rgba(34, 211, 238, 0.16); }
-    .jarvis-input-row { display: flex; gap: 6px; padding: 7px 9px; border-top: 1px solid rgba(148, 163, 184, 0.16); background: rgba(2, 6, 23, 0.8); }
-    .jarvis-input-row input {
-      flex: 1; background: rgba(15, 23, 42, 0.96); border: 1px solid var(--border);
-      color: var(--text); border-radius: 7px; padding: 6px 9px; font-size: 11.5px; outline: none;
-    }
-    .jarvis-input-row input:focus { border-color: var(--cyan); }
+    .reactor-box { display:flex; align-items:center; gap:10px; padding:7px 10px; border-bottom:1px solid rgba(148,163,184,.14); background:rgba(2,6,23,.65); }
+    .reactor-svg { width:40px; height:40px; flex-shrink:0; }
+    .reactor-svg .ring-outer { stroke:var(--cyan); stroke-dasharray:18 8; transform-origin:50% 50%; animation:spin 10s linear infinite; }
+    .reactor-svg .ring-inner { stroke:var(--emerald); stroke-dasharray:10 6; transform-origin:50% 50%; animation:spin-rev 6s linear infinite; }
+    .reactor-svg .core-dot { fill:var(--cyan); }
+    #jarvisReactor.state-listening .core-dot { fill:var(--emerald); }
+    #jarvisReactor.state-thinking .core-dot { fill:var(--amber); }
+    #jarvisReactor.state-speaking .core-dot { fill:#67e8f9; animation:pulse .45s infinite; }
+    @keyframes spin { to { transform:rotate(360deg);} }
+    @keyframes spin-rev { to { transform:rotate(-360deg);} }
+    .jarvis-msgs { flex:1; overflow-y:auto; padding:8px 10px; display:flex; flex-direction:column; gap:7px; min-height:0; }
+    .j-msg { border-radius:9px; padding:7px 9px; font-size:11.5px; line-height:1.42; }
+    .j-user { background:rgba(14,116,144,.25); border:1px solid rgba(34,211,238,.35); align-self:flex-end; max-width:92%; }
+    .j-bot { background:rgba(15,23,42,.94); border:1px solid rgba(16,185,129,.32); align-self:flex-start; max-width:96%; }
+    .j-head { font-size:9.5px; font-weight:700; color:var(--cyan); margin-bottom:2px; }
+    .jarvis-chips { display:flex; gap:4px; flex-wrap:wrap; padding:5px 8px; border-top:1px solid rgba(148,163,184,.12); }
+    .chip-btn { font-size:10px; padding:3px 7px; border-radius:99px; cursor:pointer; background:rgba(15,23,42,.92); color:#a5f3fc; border:1px solid rgba(34,211,238,.28); }
+    .jarvis-input-row { display:flex; gap:6px; padding:7px 9px; border-top:1px solid rgba(148,163,184,.16); background:rgba(2,6,23,.8); }
+    .jarvis-input-row input { flex:1; background:rgba(15,23,42,.96); border:1px solid var(--border); color:var(--text); border-radius:7px; padding:6px 9px; font-size:11.5px; outline:none; }
   </style>
 </head>
 <body>
 <div class="app-shell">
-  <!-- TOP SINGLE-SCREEN COMMAND BAR -->
   <header class="topbar">
     <div class="brand">
       <div class="pulse-dot"></div>
       <div>
-        <div class="brand-title">J.A.R.V.I.S. SINGLE-SCREEN P2P COMMAND</div>
-        <div class="brand-sub" id="coordSub">All-Master Hardware Mesh · Initializing...</div>
+        <div class="brand-title">J.A.R.V.I.S. CORE</div>
+        <div class="brand-sub" id="coordSub">Booting mesh...</div>
       </div>
     </div>
-
+    <nav class="view-switch">
+      <a href="/" class="active">J.A.R.V.I.S. Core</a>
+      <a href="/globe">3D Earth Globe</a>
+    </nav>
     <div class="top-kpis">
-      <button class="btn btn-voice-cta" id="voiceUnlockBtn" onclick="jarvisUI?.unlockAudio(true)">ENABLE LIVE VOICE BRIEFING</button>
-      <div class="kpi-pill ok">Leads <b id="kpiLeads">0</b></div>
+      <button class="btn btn-voice-cta" id="voiceUnlockBtn" onclick="jarvisUI?.unlockAudio(true)">ENABLE LIVE VOICE</button>
+      <div class="kpi-pill">Leads <b id="kpiLeads">0</b></div>
       <div class="kpi-pill">Jobs <b id="kpiJobs">0/0</b></div>
-      <div class="kpi-pill">Model Acc <b id="kpiAcc">--%</b></div>
-      <div class="kpi-pill">Brain <b id="kpiBrain">qwen2.5:7b</b></div>
-      <div class="kpi-pill">Umbrellas <b id="kpiUmb">--</b></div>
+      <div class="kpi-pill">Acc <b id="kpiAcc">--%</b></div>
+      <div class="kpi-pill">Brain <b id="kpiBrain">--</b></div>
+      <div class="kpi-pill">Umb <b id="kpiUmb">--</b></div>
       <button class="btn" id="btnWorkSafe" onclick="setPerfMode('work_safe')">Work-Safe</button>
       <button class="btn" id="btnBalanced" onclick="setPerfMode('balanced')">Balanced</button>
-      <button class="btn" id="btnTurbo" onclick="setPerfMode('turbo')">Turbo Peak</button>
+      <button class="btn" id="btnTurbo" onclick="setPerfMode('turbo')">Turbo</button>
       <button class="btn btn-primary" onclick="seedAllCountries()">Seed India+4</button>
-      <button class="btn" onclick="triggerOtaAll()">OTA Push</button>
     </div>
   </header>
 
-  <!-- ALL-ON-ONE-SCREEN 3-COLUMN HUD -->
   <div class="hud-grid">
-    <!-- LEFT RAIL: CONNECTED PCS + BACKGROUND PC-TO-PC TALK + VAULT -->
+    <!-- LEFT: fleet -->
     <aside class="panel">
-      <div class="panel-hdr">
-        <span>Connected Computers &amp; Mesh Talk</span>
-        <span id="nodesOnlineBadge" class="badge badge-em">1 Online</span>
-      </div>
+      <div class="panel-hdr"><span>Connected Computers</span><span id="nodesOnlineBadge" class="badge badge-em">1 Online</span></div>
       <div class="panel-body">
         <div id="fleetCards"></div>
-
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px;">
-          <span style="font-size:10px; font-weight:700; color:var(--cyan); text-transform:uppercase;">Live PC-to-PC Background Talk</span>
-          <button class="btn" style="padding:2px 6px; font-size:9.5px;" onclick="document.getElementById('joinBox').style.display = document.getElementById('joinBox').style.display === 'none' ? 'block' : 'none'">+ Add PC / Phone</button>
-        </div>
-        <div id="joinBox" style="display:none; background:rgba(15,23,42,0.9); border:1px solid var(--border); border-radius:7px; padding:6px 8px; margin-top:4px; font-size:10px;">
-          Run on Windows PC #2/#3/Laptop:<br/>
-          <code style="color:#6ee7b7;">join_cluster.bat</code> or copy <code>ScraperCyberCommand_Portable.zip</code><br/>
-          Android Termux joins automatically on Wi-Fi UDP!
-        </div>
-        <div class="p2p-feed" id="p2pTalkBox">Listening for peer node handshake...</div>
-
-        <div class="vault-box" id="vaultBox">Storage initializing...</div>
+        <div class="vault-box" id="vaultBox">Storage...</div>
         <div style="margin-top:7px;">
-          <div style="font-size:9.5px; color:var(--cyan); font-weight:700; margin-bottom:3px; text-transform:uppercase;">12-Engine Peak Telemetry</div>
+          <div style="font-size:9.5px; color:var(--cyan); font-weight:700; margin-bottom:3px; text-transform:uppercase;">Engine Telemetry</div>
           <div id="engineMatrixBox"></div>
         </div>
       </div>
     </aside>
 
-    <!-- CENTER STAGE: 3D NASA GLOBE ON TOP + LIVE TRAINING / INTERNET LEARNING / SECTOR LAUNCHER BELOW -->
-    <main class="center-col">
-      <!-- TOP HERO: 3D NASA EARTH GLOBE -->
-      <section class="globe-wrap">
-        <div class="globe-overlay-top">
-          <span class="badge badge-cy">NASA SATELLITE 3D EARTH · LIVE INDIA-FIRST OPS</span>
-          <div style="display:flex; gap:5px;">
-            <button class="btn mode-active" id="btnNight" onclick="setGlobeTheme('night')">Night Lights</button>
-            <button class="btn" id="btnDay" onclick="setGlobeTheme('day')">Day Satellite</button>
+    <!-- CENTER: plasma core with 4 orbital cards -->
+    <main class="core-stage">
+      <section class="orbit-card" style="grid-column:1; grid-row:1;">
+        <div class="panel-hdr"><span>Where We Are Scraping</span><span class="badge badge-em" id="runCount">0 live</span></div>
+        <div class="panel-body">
+          <div id="stateQueueBox" style="display:flex; gap:4px; flex-wrap:wrap; margin-bottom:5px;"></div>
+          <div id="runningJobsBox"></div>
+        </div>
+      </section>
+      <section class="orbit-card" style="grid-column:2; grid-row:1;">
+        <div class="panel-hdr">
+          <span>How I'm Thinking &amp; Training</span>
+          <div style="display:flex; gap:4px;">
+            <button class="btn btn-primary" style="padding:2px 7px;" onclick="runLiveEpochs()">Train 5 Epochs</button>
+            <button class="btn btn-emerald" style="padding:2px 7px;" onclick="runInternetResearch()">Learn Online</button>
           </div>
         </div>
-        <div id="globeBox"></div>
-        <div class="globe-overlay-bottom">
-          <div style="display:flex; gap:4px; flex-wrap:wrap;">
-            <button class="btn" onclick="focusHub(21.0, 78.5, 1.55)">India</button>
-            <button class="btn" onclick="focusHub(36.0, -96.0, 1.65)">USA</button>
-            <button class="btn" onclick="focusHub(53.5, -2.0, 1.45)">UK</button>
-            <button class="btn" onclick="focusHub(-26.0, 134.0, 1.65)">Australia</button>
-            <button class="btn" onclick="focusHub(24.5, 54.5, 1.45)">UAE</button>
-            <button class="btn" onclick="focusHub(20.0, 35.0, 2.35)">World</button>
-          </div>
-          <div id="districtStrip" style="display:flex; gap:4px; flex-wrap:wrap;"></div>
+        <div class="panel-body">
+          <canvas id="trainChart" width="300" height="70"></canvas>
+          <div class="meta-line" id="mBackendLabel">Acc <b id="mValAcc">--%</b> · Loss <b id="mLoss">--</b> · <b id="mSpeed">--/s</b></div>
+          <div id="onlineLearningsBox" style="margin-top:4px;"></div>
+          <div id="llmEventsBox"></div>
         </div>
-        <div class="ticker-bar" id="terminalLogs">Ready: live harvest &amp; training telemetry stream online...</div>
       </section>
 
-      <!-- BOTTOM DECK: ALL 3 INTELLIGENCE CARDS ALWAYS VISIBLE ON ONE SCREEN -->
-      <section class="bento-3">
-        <!-- CARD 1: LIVE TRAINING & ACCURACY CHART -->
-        <div class="bento-card">
-          <div class="panel-hdr">
-            <span>Live Neural Training</span>
-            <div style="display:flex; gap:4px;">
-              <button class="btn btn-primary" style="padding:2px 7px;" onclick="runLiveEpochs()">Train 5 Epochs</button>
-              <button class="btn" style="padding:2px 6px;" onclick="runFullPretrain()">Pre-Train Geo</button>
-            </div>
-          </div>
-          <div class="panel-body">
-            <div style="display:flex; gap:4px; align-items:center; margin-bottom:6px;">
-              <select id="brainModelSelect" class="voice-select" style="flex:1;" onchange="selectBrainModel(this.value)" title="Choose active local Ollama LLM brain"></select>
-              <button class="btn btn-emerald" style="padding:3px 7px;" onclick="transferKnowledgeNow()" title="Distill all 4 PCs' scraped leads & Google Categories into selected brain">Transfer Knowledge</button>
-            </div>
-            <canvas id="trainChart" width="320" height="112"></canvas>
-            <div class="mini-stats">
-              <span>Acc: <b id="mValAcc">--%</b></span>
-              <span>Loss: <b id="mLoss" style="color:var(--amber);">--</b></span>
-              <span>Speed: <b id="mSpeed">--/s</b></span>
-            </div>
-            <div class="meta-line" id="mBackendLabel">Auto-refreshes every 100 new leads across nodes</div>
-            <div id="trainingStagesBox" style="margin-top:6px;"></div>
-          </div>
-        </div>
+      <section class="core-canvas-wrap"><canvas id="plasmaCanvas"></canvas></section>
 
-        <!-- CARD 2: WHAT I LEARNED ONLINE + AUTONOMOUS DECISIONS -->
-        <div class="bento-card">
-          <div class="panel-hdr">
-            <span>Learned Online &amp; Decisions</span>
-            <button class="btn btn-emerald" style="padding:2px 7px;" onclick="runInternetResearch()">Learn Online Now</button>
+      <section class="orbit-card" style="grid-column:1; grid-row:3;">
+        <div class="panel-hdr"><span>Computers Talking</span></div>
+        <div class="panel-body"><div id="p2pTalkBox"><span class="meta-line">Listening for peers...</span></div></div>
+      </section>
+      <section class="orbit-card" style="grid-column:2; grid-row:3;">
+        <div class="panel-hdr"><span>Command Deck</span></div>
+        <div class="panel-body">
+          <div style="display:flex; gap:4px; margin-bottom:4px;">
+            <select id="stateCampaignSelect" class="voice-select" style="flex:1;"></select>
+            <button class="btn btn-primary" style="padding:3px 7px;" onclick="startSelectedStateSweep()">Sweep State</button>
           </div>
-          <div class="panel-body">
-            <div id="onlineLearningsBox"></div>
-            <div style="font-size:9.5px; font-weight:700; color:var(--cyan); margin:6px 0 3px; text-transform:uppercase;">AI Autonomous Monitor</div>
-            <div id="llmEventsBox"></div>
+          <div style="display:flex; gap:4px; margin-bottom:4px;">
+            <select id="brainModelSelect" class="voice-select" style="flex:1;" onchange="selectBrainModel(this.value)"></select>
+            <button class="btn btn-emerald" style="padding:3px 7px;" onclick="transferKnowledgeNow()">Transfer Knowledge</button>
           </div>
-        </div>
-
-        <!-- CARD 3: INTERACTIVE SECTOR LAUNCHER & ROADMAP -->
-        <div class="bento-card">
-          <div class="panel-hdr">
-            <span>Click Any Sector to Scrape</span>
-            <button class="btn btn-amber" style="padding:2px 7px;" onclick="prioritizeSoftwareWave()">Start India Tech</button>
-          </div>
-          <div class="panel-body">
-            <div style="display:flex; gap:4px; align-items:center; margin-bottom:5px;">
-              <select id="stateCampaignSelect" class="voice-select" style="flex:1;"></select>
-              <button class="btn btn-primary" style="padding:3px 7px;" onclick="startSelectedStateSweep()">Sweep State (All Biz)</button>
-            </div>
-            <div id="stateQueueBox" style="display:flex; gap:4px; flex-wrap:wrap; margin-bottom:5px;"></div>
-            <div class="umb-pills" id="umbrellaPills"></div>
-            <div id="subCatLaunchBox" style="margin-bottom:6px;"></div>
-            <div style="display:flex; justify-content:space-between; align-items:center; margin:5px 0 3px;">
-              <span style="font-size:9.5px; font-weight:700; color:var(--emerald); text-transform:uppercase;">Waves 1-4 Execution Plan</span>
-              <button class="btn" style="padding:2px 6px; font-size:9.5px;" onclick="seedMandals()">+6,500 Mandals</button>
-            </div>
-            <div id="roadmapBox"></div>
+          <div class="umb-pills" id="umbrellaPills"></div>
+          <div id="subCatLaunchBox"></div>
+          <div style="margin-top:4px; display:flex; gap:4px;">
+            <button class="btn btn-amber" onclick="prioritizeSoftwareWave()">Start India Tech</button>
+            <button class="btn" onclick="seedMandals()">+6,500 Mandals</button>
+            <button class="btn" onclick="archiveNow()">Sync HDD</button>
           </div>
         </div>
       </section>
     </main>
 
-    <!-- RIGHT RAIL: REAL PROACTIVE TALKING J.A.R.V.I.S. -->
+    <!-- RIGHT: J.A.R.V.I.S. -->
     <aside class="panel">
       <div class="panel-hdr">
-        <span>Real J.A.R.V.I.S. Voice Core</span>
+        <span>J.A.R.V.I.S.</span>
         <div style="display:flex; gap:4px;">
-          <button class="btn btn-live-on" id="jarvisAutoBtn" onclick="jarvisUI?.toggleAutoNarrate()">Auto-Narrate: ON</button>
+          <button class="btn btn-live-on" id="jarvisAutoBtn" onclick="jarvisUI?.toggleAutoNarrate()">Auto: ON</button>
           <button class="btn" id="jarvisMicBtn" onclick="jarvisUI?.toggleMic()">Mic</button>
           <button class="btn" id="jarvisLiveBtn" onclick="jarvisUI?.toggleLiveTalk()">Talk Live</button>
+          <button class="btn" onclick="jarvisUI?.clearChat()" title="Wipe chat memory">Fresh</button>
         </div>
       </div>
-
       <div class="reactor-box">
         <div id="jarvisReactor" class="state-idle">
           <svg class="reactor-svg" viewBox="0 0 100 100">
@@ -416,401 +212,132 @@
         <div style="flex:1; min-width:0;">
           <div style="font-size:10.5px; font-weight:700; color:var(--cyan);" id="jarvisStateLabel">CORE ONLINE · STANDBY</div>
           <div style="display:flex; gap:4px; align-items:center; margin-top:4px;">
-            <select id="jarvisVoiceSelect" class="voice-select" title="Select J.A.R.V.I.S. human voice"></select>
+            <select id="jarvisVoiceSelect" class="voice-select"></select>
             <button class="btn" style="padding:2px 6px; font-size:9.5px;" id="jarvisVoiceBtn" onclick="jarvisUI?.toggleVoiceOut()">Voice: ON</button>
           </div>
         </div>
       </div>
-
       <div class="jarvis-msgs" id="jarvisMessages"></div>
-
       <div class="jarvis-chips">
-        <button class="chip-btn" onclick="jarvisUI?.quickAsk('Explain everything we have right now in simple words')">Explain Everything</button>
-        <button class="chip-btn" onclick="jarvisUI?.quickAsk('What are my connected PCs doing right now?')">PC Mesh Status</button>
-        <button class="chip-btn" onclick="jarvisUI?.quickAsk('Run live 5-epoch neural training')">Train 5 Epochs</button>
-        <button class="chip-btn" onclick="jarvisUI?.quickAsk('Prioritize Software & Technology companies in India')">Start Software</button>
+        <button class="chip-btn" onclick="jarvisUI?.quickAsk('What time is it, and what exactly are we scraping right now?')">What's running?</button>
+        <button class="chip-btn" onclick="jarvisUI?.quickAsk('What are my PCs saying to each other?')">PC chatter</button>
+        <button class="chip-btn" onclick="jarvisUI?.quickAsk('Run live 5-epoch neural training')">Train</button>
+        <button class="chip-btn" onclick="jarvisUI?.quickAsk('Tell me a joke about web scraping')">Joke</button>
       </div>
-
       <form class="jarvis-input-row" onsubmit="event.preventDefault(); jarvisUI?.send();">
-        <input id="jarvisInput" type="text" placeholder="Talk or ask J.A.R.V.I.S. anything..." />
+        <input id="jarvisInput" type="text" placeholder="Talk to J.A.R.V.I.S...." />
         <button class="btn btn-primary" type="submit">Send</button>
       </form>
     </aside>
   </div>
 </div>
 
-<script src="/static/vendor/globe.gl.min.js"></script>
-<script src="/static/globe.js"></script>
+<script src="/static/vendor/three.min.js"></script>
+<script src="/static/core2d.js"></script>
+<script src="/static/core.js"></script>
 <script src="/static/jarvis.js"></script>
 <script>
-  let cyberGlobe = null;
   let liveMetrics = [];
   let selectedUmbrella = 'Software & Technology';
-
-  function esc(str) {
-    return String(str ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
-
-  function setGlobeTheme(mode) {
-    cyberGlobe?.setTheme(mode);
-    document.getElementById('btnNight').classList.toggle('mode-active', mode === 'night');
-    document.getElementById('btnDay').classList.toggle('mode-active', mode === 'day');
-  }
-
-  function focusHub(lat, lng, alt) {
-    cyberGlobe?.focusCountry(lat, lng, alt);
-  }
+  function esc(s) { return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
   function drawTrainingChart(metrics) {
     const canvas = document.getElementById('trainChart');
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
-    const w = canvas.width = Math.max(260, canvas.parentElement.clientWidth - 20);
-    const h = canvas.height = 112;
+    const w = canvas.width = Math.max(200, canvas.parentElement.clientWidth - 20);
+    const h = canvas.height = 70;
     ctx.clearRect(0, 0, w, h);
-
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
-    ctx.lineWidth = 1;
-    for (let y = 16; y <= h - 18; y += 26) {
-      ctx.beginPath(); ctx.moveTo(26, y); ctx.lineTo(w - 10, y); ctx.stroke();
-    }
-
-    if (!Array.isArray(metrics) || metrics.length === 0) {
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '11px Segoe UI, sans-serif';
-      ctx.fillText('Click "Train 5 Epochs" to run live gradient training.', 32, h / 2);
-      return;
-    }
-
+    if (!metrics || !metrics.length) { ctx.fillStyle = '#94a3b8'; ctx.font = '10px Segoe UI'; ctx.fillText('Train 5 Epochs to see the curve', 10, h / 2); return; }
     const pts = metrics.slice(-5);
-    const padL = 28, padR = 16, padT = 14, padB = 18;
-    const plotW = w - padL - padR;
-    const plotH = h - padT - padB;
-    const stepX = pts.length > 1 ? plotW / (pts.length - 1) : plotW;
-
-    ctx.strokeStyle = '#10b981';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    pts.forEach((m, i) => {
-      const x = padL + i * stepX;
-      const acc = Math.min(100, Math.max(0, Number(m.val_acc || 0)));
-      const y = padT + plotH * (1 - acc / 100);
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    });
+    const step = pts.length > 1 ? (w - 40) / (pts.length - 1) : 0;
+    ctx.strokeStyle = '#10b981'; ctx.lineWidth = 2; ctx.beginPath();
+    pts.forEach((m, i) => { const x = 20 + i * step, y = 8 + (h - 24) * (1 - Math.min(100, m.val_acc) / 100); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
     ctx.stroke();
-
-    const maxLoss = Math.max(1.5, ...pts.map((m) => Number(m.loss || 0)));
-    ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    pts.forEach((m, i) => {
-      const x = padL + i * stepX;
-      const ls = Math.max(0, Number(m.loss || 0));
-      const y = padT + plotH * (1 - ls / maxLoss);
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    });
-    ctx.stroke();
-
-    pts.forEach((m, i) => {
-      const x = padL + i * stepX;
-      const acc = Math.min(100, Math.max(0, Number(m.val_acc || 0)));
-      const yA = padT + plotH * (1 - acc / 100);
-      ctx.fillStyle = '#10b981';
-      ctx.beginPath(); ctx.arc(x, yA, 3.2, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#e2e8f0';
-      ctx.font = '9.5px Consolas, monospace';
-      ctx.fillText(`E${m.epoch}:${acc.toFixed(0)}%`, Math.max(4, x - 16), Math.max(11, yA - 6));
-    });
+    ctx.fillStyle = '#e2e8f0'; ctx.font = '9px Consolas';
+    pts.forEach((m, i) => ctx.fillText(`E${m.epoch}:${Number(m.val_acc).toFixed(0)}%`, 8 + i * step, h - 4));
   }
 
-  function renderFleetAndMesh(data) {
+  function renderAll(data) {
+    const jobs = data.summary?.jobs || {};
+    const selfNode = (data.nodes || []).find((n) => n.node_id === data.self_node_id);
+    document.getElementById('kpiLeads').textContent = Number(data.summary?.total_leads || 0).toLocaleString();
+    document.getElementById('kpiJobs').textContent = `${jobs.completed || 0}/${jobs.total || 0}`;
+    document.getElementById('kpiBrain').textContent = data.selected_brain || selfNode?.hardware?.jarvis_model || '--';
+    document.getElementById('coordSub').textContent = `Coordinator Node #${data.coordinator_id} · ${data.perf_mode}`;
+    ['work_safe','balanced','turbo'].forEach((m) => { const b = document.getElementById(m==='work_safe'?'btnWorkSafe':m==='balanced'?'btnBalanced':'btnTurbo'); if (b) b.classList.toggle('mode-active', data.perf_mode === m); });
+
     const nodes = data.nodes || [];
-    const coordId = data.coordinator_id;
     document.getElementById('nodesOnlineBadge').textContent = `${nodes.filter((n) => n.status === 'online').length} Online`;
     document.getElementById('fleetCards').innerHTML = nodes.map((n) => {
-      const hw = n.hardware || {};
-      const isCoord = n.node_id === coordId;
-      return `
-        <div class="node-card ${isCoord ? 'coord' : ''}">
-          <div class="node-row">
-            <b>Node #${esc(n.node_id)} · ${esc(hw.device_class || 'desktop')}</b>
-            <span class="badge ${isCoord ? 'badge-em' : 'badge-cy'}">${isCoord ? 'COORDINATOR' : esc(n.status)}</span>
-          </div>
-          <div class="meta-line">
-            ${esc(hw.hostname || '')} (${esc(hw.cpu_cores_logical || '?')} cores · CPU ${esc(hw.cpu_pct ?? 0)}%)<br/>
-            GPU: ${esc(hw.gpu_name || 'CPU')}${hw.gpu_vram_total_gb ? ` (${esc(hw.gpu_vram_total_gb)}GB)` : ''} · RAM ${esc(hw.ram_avail_gb ?? '?')}/${esc(hw.ram_total_gb || '?')} GB<br/>
-            Brain: <b>${esc(hw.jarvis_model || hw.llm_model || 'qwen2.5:7b')}</b> · Slots: ${esc(n.worker_slots || hw.worker_slots || 1)}
-          </div>
-        </div>
-      `;
+      const hw = n.hardware || {}; const isC = n.node_id === data.coordinator_id;
+      return `<div class="node-card ${isC ? 'coord' : ''}"><div class="node-row"><b>Node #${esc(n.node_id)} · ${esc(hw.device_class || 'desktop')}</b><span class="badge ${isC ? 'badge-em' : 'badge-cy'}">${isC ? 'COORDINATOR' : esc(n.status)}</span></div><div class="meta-line">${esc(hw.hostname || '')} (${esc(hw.cpu_cores_logical || '?')} cores · CPU ${esc(hw.cpu_pct ?? 0)}%)<br/>GPU: ${esc(hw.gpu_name || 'CPU')}${hw.gpu_vram_total_gb ? ` (${esc(hw.gpu_vram_total_gb)}GB)` : ''} · RAM ${esc(hw.ram_avail_gb ?? '?')}/${esc(hw.ram_total_gb || '?')} GB<br/>Brain: <b>${esc(hw.jarvis_model || hw.llm_model || '--')}</b> · Slots ${esc(n.worker_slots || hw.worker_slots || 1)}</div></div>`;
     }).join('');
-
-    const talk = data.p2p_dialogue || [];
-    document.getElementById('p2pTalkBox').innerHTML = talk.length
-      ? [...talk].reverse().map((d) => `
-          <div class="p2p-item">
-            <b style="color:var(--cyan);">Node #${esc(d.from_node_id)}${d.to_node_id ? ` -> #${esc(d.to_node_id)}` : ' -> Mesh'}</b>:
-            <span style="color:var(--text);">${esc(d.message)}</span>
-          </div>
-        `).join('')
-      : '<span class="meta-line">Peers syncing background mesh messages...</span>';
-
     const st = data.storage || {};
-    document.getElementById('vaultBox').innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <b style="color:var(--emerald);">SSD + HDD VAULT</b>
-        <button class="btn" style="padding:1.5px 6px; font-size:9.5px;" onclick="archiveNow()">Sync HDD</button>
-      </div>
-      <div class="meta-line">Vault: <b>${esc(st.cold_archive_dir || 'Pending')}</b> (${esc(st.archived_total || 0)} leads archived)</div>
-    `;
+    document.getElementById('vaultBox').innerHTML = `<b style="color:var(--emerald);">SSD + HDD VAULT</b><div class="meta-line">${esc(st.cold_archive_dir || 'Pending')} (${esc(st.archived_total || 0)} archived)</div>`;
+    document.getElementById('engineMatrixBox').innerHTML = (data.engine_matrix || []).slice(0, 8).map((e) => `<span class="eng-chip">${esc(e.country)}:${esc(e.engine)} (${esc(e.leads_total || 0)})</span>`).join('') || '<span class="meta-line">Engines standing by</span>';
 
-    const matrix = data.engine_matrix || [];
-    document.getElementById('engineMatrixBox').innerHTML = matrix.slice(0, 8).map((e) => `
-      <span class="eng-chip">${esc(e.country)}:${esc(e.engine)} (${esc(e.leads_total || 0)})</span>
-    `).join('') || '<span class="meta-line">All 12 engines standing by</span>';
-  }
-
-  function renderTrainingAndLearnings(data) {
-    liveMetrics = data.training_metrics || [];
-    const last = liveMetrics.length ? liveMetrics[liveMetrics.length - 1] : null;
-    document.getElementById('kpiAcc').textContent = last ? `${Number(last.val_acc).toFixed(1)}%` : '--%';
-    document.getElementById('mValAcc').textContent = last ? `${Number(last.val_acc).toFixed(1)}%` : '--%';
-    document.getElementById('mLoss').textContent = last ? Number(last.loss).toFixed(3) : '--';
-    document.getElementById('mSpeed').textContent = last ? `${Math.round(last.samples_per_sec || 0)}/s` : '--/s';
-    document.getElementById('mBackendLabel').textContent = last ? `${last.backend} · ${last.samples_count} samples` : 'Ready for 5-epoch run';
-    drawTrainingChart(liveMetrics);
-
-    const stages = data.training_stages || [];
-    document.getElementById('trainingStagesBox').innerHTML = stages.slice(0, 4).map((s) => `
-      <div style="font-size:10px; margin-bottom:2px; color:var(--muted);">
-        <b style="color:#6ee7b7;">✓</b> ${esc(s.title)}
-      </div>
-    `).join('');
-
-    const learns = data.online_learnings || [];
-    document.getElementById('onlineLearningsBox').innerHTML = learns.length
-      ? learns.slice(0, 5).map((l) => `
-          <div class="learn-card">
-            <b style="color:#fcd34d;">${esc(l.topic)}</b> (+${esc(l.items_added)})<br/>
-            <span>${esc(l.summary)}</span>
-          </div>
-        `).join('')
-      : '<div class="meta-line">Click "Learn Online Now" to extract live OSM Taginfo &amp; Wikipedia B2B categories.</div>';
-
-    const evs = data.llm_events || [];
-    document.getElementById('llmEventsBox').innerHTML = evs.slice(0, 3).map((ev) => `
-      <div style="font-size:10px; padding:3px 5px; background:rgba(15,23,42,0.75); border-radius:5px; margin-bottom:3px;">
-        <b style="color:var(--cyan);">${esc(ev.kind)}</b>: ${esc(ev.summary)}
-      </div>
-    `).join('');
-  }
-
-  function renderSectorLauncherAndRoadmap(data) {
-    const tree = data.taxonomy_tree || {};
-    const umbrellas = [...(tree.umbrellas || [])].sort((a, b) => {
-      if (a.umbrella.includes('Software')) return -1;
-      if (b.umbrella.includes('Software')) return 1;
-      return a.umbrella.localeCompare(b.umbrella);
-    });
-    document.getElementById('kpiUmb').textContent = `${tree.umbrellas_count || 0}/${tree.sub_categories_count || 0}`;
-
-    document.getElementById('umbrellaPills').innerHTML = umbrellas.map((u) => `
-      <button class="umb-btn ${u.umbrella === selectedUmbrella ? 'active' : ''}" data-umb="${esc(u.umbrella)}" onclick="selectedUmbrella=this.dataset.umb; refreshAll();">
-        ${esc(u.umbrella)} (${esc(u.sub_categories_count)})
-      </button>
-    `).join('');
-
-    const activeU = umbrellas.find((u) => u.umbrella === selectedUmbrella) || umbrellas[0];
-    if (activeU) {
-      const items = [];
-      (activeU.sub_umbrellas || []).forEach((su) => {
-        (su.items || []).forEach((it) => items.push({ ...it, sub_umbrella: su.sub_umbrella }));
-      });
-      document.getElementById('subCatLaunchBox').innerHTML = items.slice(0, 12).map((it) => `
-        <button class="cat-launch-pill" data-cat="${esc(it.sub_category)}" onclick="quickScrapeCategory(this.dataset.cat)" title="Click to scrape ${esc(it.sub_category)} in India hubs immediately">
-          ▶ ${esc(it.sub_category)}
-        </button>
-      `).join('');
-    }
-
-    const waves = (data.roadmap && data.roadmap.waves) || [];
-    document.getElementById('roadmapBox').innerHTML = waves.map((w) => `
-      <div class="wave-mini">
-        <div style="display:flex; justify-content:space-between;">
-          <b style="color:var(--cyan);">W${esc(w.wave)}: ${esc(w.name.slice(0, 34))}</b>
-          <span style="color:#6ee7b7;">${esc(w.status)}</span>
-        </div>
-        <div style="color:var(--muted);">${esc(w.progress)}</div>
-      </div>
-    `).join('');
-
+    const run = data.running_jobs || [];
+    document.getElementById('runCount').textContent = `${run.length} live`;
+    document.getElementById('runningJobsBox').innerHTML = run.map((j) => `<div class="run-row"><b style="color:#6ee7b7;">${esc(j.state)}</b> › ${esc(j.district)} › ${esc(j.zone)}<br/><span style="color:#fcd34d;">${esc(j.category)}</span> · PC #${esc(j.assigned_node_id)} · ${esc(j.leads_found || 0)} leads</div>`).join('') || '<span class="meta-line">No zone running at this instant.</span>';
     const states = data.state_campaigns || [];
+    document.getElementById('stateQueueBox').innerHTML = states.slice(0, 6).map((s) => `<span class="badge ${s.status === 'active' ? 'badge-em' : s.status === 'completed' ? 'badge-am' : 'badge-cy'}">${esc(s.state_name)} ${esc(s.completeness_pct || 0)}%</span>`).join('');
     const stSel = document.getElementById('stateCampaignSelect');
-    if (stSel && stSel.options.length === 0 && states.length > 0) {
-      states.forEach((s) => {
-        const opt = document.createElement('option');
-        opt.value = s.state_name;
-        opt.textContent = s.state_name;
-        if (s.status === 'active') opt.selected = true;
-        stSel.appendChild(opt);
-      });
-    }
-    document.getElementById('stateQueueBox').innerHTML = states.slice(0, 6).map((s) => `
-      <span class="badge ${s.status === 'active' ? 'badge-em' : s.status === 'completed' ? 'badge-am' : 'badge-cy'}">
-        ${esc(s.state_name)} ${esc(s.completeness_pct || 0)}%
-      </span>
-    `).join('');
+    if (stSel && !stSel.options.length) states.forEach((s) => { const o = document.createElement('option'); o.value = s.state_name; o.textContent = s.state_name; if (s.status === 'active') o.selected = true; stSel.appendChild(o); });
+
+    liveMetrics = data.training_metrics || [];
+    const last = liveMetrics[liveMetrics.length - 1];
+    document.getElementById('kpiAcc').textContent = last ? `${Number(last.val_acc).toFixed(1)}%` : '--%';
+    document.getElementById('mBackendLabel').innerHTML = last ? `Acc <b id="mValAcc">${Number(last.val_acc).toFixed(1)}%</b> · Loss <b id="mLoss">${Number(last.loss).toFixed(3)}</b> · <b id="mSpeed">${Math.round(last.samples_per_sec || 0)}/s</b> · ${esc(last.backend)}` : 'No training run yet';
+    drawTrainingChart(liveMetrics);
+    document.getElementById('onlineLearningsBox').innerHTML = (data.online_learnings || []).slice(0, 3).map((l) => `<div class="learn-card"><b style="color:#fcd34d;">${esc(l.topic)}</b><br/>${esc(l.summary)}</div>`).join('');
+    document.getElementById('llmEventsBox').innerHTML = (data.llm_events || []).slice(0, 2).map((ev) => `<div class="p2p-item"><b style="color:var(--cyan);">${esc(ev.kind)}</b>: ${esc(ev.summary)}</div>`).join('');
+    document.getElementById('p2pTalkBox').innerHTML = [...(data.p2p_dialogue || [])].reverse().slice(0, 8).map((d) => `<div class="p2p-item"><b style="color:var(--cyan);">#${esc(d.from_node_id)}${d.to_node_id ? ' → #' + esc(d.to_node_id) : ' → Mesh'}</b> ${esc(d.message)}</div>`).join('') || '<span class="meta-line">Peers syncing...</span>';
+
+    const tree = data.taxonomy_tree || {};
+    const umbs = [...(tree.umbrellas || [])].sort((a, b) => a.umbrella.includes('Software') ? -1 : b.umbrella.includes('Software') ? 1 : a.umbrella.localeCompare(b.umbrella));
+    document.getElementById('kpiUmb').textContent = `${tree.umbrellas_count || 0}/${tree.sub_categories_count || 0}`;
+    document.getElementById('umbrellaPills').innerHTML = umbs.slice(0, 8).map((u) => `<button class="umb-btn ${u.umbrella === selectedUmbrella ? 'active' : ''}" data-umb="${esc(u.umbrella)}" onclick="selectedUmbrella=this.dataset.umb; refreshAll();">${esc(u.umbrella)}</button>`).join('');
+    const au = umbs.find((u) => u.umbrella === selectedUmbrella) || umbs[0];
+    const items = []; (au?.sub_umbrellas || []).forEach((su) => (su.items || []).forEach((it) => items.push(it)));
+    document.getElementById('subCatLaunchBox').innerHTML = items.slice(0, 10).map((it) => `<button class="cat-launch-pill" data-cat="${esc(it.sub_category)}" onclick="quickScrapeCategory(this.dataset.cat)">▶ ${esc(it.sub_category)}</button>`).join('');
   }
 
   async function refreshAll() {
-    try {
-      const res = await fetch('/api/cluster/status');
-      const data = await res.json();
-      if (!data.ok) return;
-
-      const jobs = data.summary?.jobs || {};
-      const selfNode = (data.nodes || []).find((n) => n.node_id === data.self_node_id);
-      const brainName = data.selected_brain || selfNode?.hardware?.jarvis_model || selfNode?.hardware?.llm_model || 'qwen2.5:7b';
-
-      document.getElementById('kpiLeads').textContent = Number(data.summary?.total_leads || 0).toLocaleString();
-      document.getElementById('kpiJobs').textContent = `${jobs.completed || 0}/${jobs.total || 0}`;
-      document.getElementById('kpiBrain').textContent = brainName;
-      document.getElementById('coordSub').textContent = `Coordinator Node #${data.coordinator_id} · Mode: ${data.perf_mode}`;
-
-      ['work_safe', 'balanced', 'turbo'].forEach((m) => {
-        const b = document.getElementById(m === 'work_safe' ? 'btnWorkSafe' : m === 'balanced' ? 'btnBalanced' : 'btnTurbo');
-        if (b) b.classList.toggle('mode-active', data.perf_mode === m);
-      });
-
-      renderFleetAndMesh(data);
-      renderTrainingAndLearnings(data);
-      renderSectorLauncherAndRoadmap(data);
-
-      const dists = data.district_estimates || [];
-      document.getElementById('districtStrip').innerHTML = dists.slice(0, 4).map((d) => `
-        <div class="kpi-pill">${esc(d.district || d.state)} <b>${esc(d.completeness_pct || 0)}%</b> (${esc(d.actual_leads || 0)})</div>
-      `).join('');
-
-      const logs = data.terminal_logs || [];
-      if (logs.length) {
-        const lastLog = logs[logs.length - 1];
-        document.getElementById('terminalLogs').textContent = typeof lastLog === 'string' ? lastLog : (lastLog?.text || '');
-      }
-    } catch (_) {}
+    try { const d = await (await fetch('/api/cluster/status')).json(); if (d.ok) renderAll(d); } catch (_) {}
   }
-
-  async function setPerfMode(mode) {
-    await fetch('/api/cluster/tune', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ perf_mode: mode, propagate: true }) });
-    refreshAll();
-  }
-  async function seedAllCountries() {
-    await fetch('/api/cluster/seed', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ countries: ['IN', 'US', 'GB', 'AU', 'AE'], max_zones_per_country: 35 }) });
-    refreshAll();
-  }
-  async function seedMandals() {
-    await fetch('/api/cluster/seed-mandals', { method: 'POST' });
-    refreshAll();
-  }
-  async function prioritizeSoftwareWave() {
-    await fetch('/api/planner/prioritize', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ umbrella: 'Software & Technology', country: 'IN', max_cities: 12 }) });
-    refreshAll();
-  }
-  async function quickScrapeCategory(cat) {
-    await fetch('/api/planner/quick-scrape', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ category: cat, umbrella: selectedUmbrella, country: 'IN', max_cities: 8 }) });
-    refreshAll();
-  }
-  async function runLiveEpochs() {
-    const res = await fetch('/api/ai/run-epoch-training', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ epochs: 5 }) });
-    const data = await res.json();
-    if (data.history) {
-      liveMetrics = data.history;
-      drawTrainingChart(liveMetrics);
-    }
-    refreshAll();
-  }
-  async function runInternetResearch() {
-    await fetch('/api/taxonomy/discover', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ country: 'IN', max_zones: 15 }) });
-    refreshAll();
-  }
-  async function runFullPretrain() {
-    await fetch('/api/ai/pretrain-now', { method: 'POST' });
-    refreshAll();
-  }
-  async function archiveNow() {
-    await fetch('/api/storage/archive-now', { method: 'POST' });
-    refreshAll();
-  }
-  async function triggerOtaAll() {
-    await fetch('/api/ota/push-all', { method: 'POST' });
-    refreshAll();
-  }
+  const post = (u, b) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined });
+  async function setPerfMode(m) { await post('/api/cluster/tune', { perf_mode: m, propagate: true }); refreshAll(); }
+  async function seedAllCountries() { await post('/api/cluster/seed', { countries: ['IN','US','GB','AU','AE'], max_zones_per_country: 35 }); refreshAll(); }
+  async function seedMandals() { await post('/api/cluster/seed-mandals'); refreshAll(); }
+  async function prioritizeSoftwareWave() { await post('/api/planner/prioritize', { umbrella: 'Software & Technology', country: 'IN', max_cities: 12 }); refreshAll(); }
+  async function quickScrapeCategory(c) { await post('/api/planner/quick-scrape', { category: c, umbrella: selectedUmbrella, country: 'IN', max_cities: 8 }); refreshAll(); }
+  async function runLiveEpochs() { window.plasmaCore?.pulse(1); const r = await (await post('/api/ai/run-epoch-training', { epochs: 5 })).json(); if (r.history) { liveMetrics = r.history; drawTrainingChart(liveMetrics); } refreshAll(); }
+  async function runInternetResearch() { await post('/api/taxonomy/discover', { country: 'IN', max_zones: 15 }); refreshAll(); }
+  async function archiveNow() { await post('/api/storage/archive-now'); refreshAll(); }
+  async function startSelectedStateSweep() { const st = document.getElementById('stateCampaignSelect')?.value || 'Andhra Pradesh'; await post('/api/campaign/start-state', { country: 'IN', state_name: st, include_all_google_categories: true, max_zones: 20, max_categories: 12 }); refreshAll(); }
   async function loadLocalModels() {
     try {
-      const res = await fetch('/api/ai/models');
-      const data = await res.json();
-      const sel = document.getElementById('brainModelSelect');
-      if (!sel || !data.ok) return;
-      sel.innerHTML = '';
-      (data.models || []).forEach((m) => {
-        const opt = document.createElement('option');
-        opt.value = m.name;
-        opt.textContent = `${m.name} (${m.size_gb} GB)`;
-        if (m.name === data.selected) opt.selected = true;
-        sel.appendChild(opt);
-      });
+      const d = await (await fetch('/api/ai/models')).json(); const sel = document.getElementById('brainModelSelect'); if (!sel || !d.ok) return;
+      sel.innerHTML = ''; (d.models || []).forEach((m) => { const o = document.createElement('option'); o.value = m.name; o.textContent = `${m.name} (${m.size_gb} GB)`; if (m.name === d.selected) o.selected = true; sel.appendChild(o); });
     } catch (_) {}
   }
-  async function selectBrainModel(name) {
-    if (!name) return;
-    await fetch('/api/ai/select-model', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model_name: name }) });
-    refreshAll();
-  }
-  async function transferKnowledgeNow() {
-    const sel = document.getElementById('brainModelSelect');
-    const base = sel ? sel.value : null;
-    await fetch('/api/ai/transfer-knowledge', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ base_model: base || null, target_alias: 'jarvis-master-brain' }) });
-    await loadLocalModels();
-    refreshAll();
-  }
-  async function startSelectedStateSweep() {
-    const st = document.getElementById('stateCampaignSelect')?.value || 'Andhra Pradesh';
-    await fetch('/api/campaign/start-state', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ country: 'IN', state_name: st, include_all_google_categories: true, max_zones: 20, max_categories: 12 }) });
-    refreshAll();
-  }
+  async function selectBrainModel(n) { if (n) { await post('/api/ai/select-model', { model_name: n }); refreshAll(); } }
+  async function transferKnowledgeNow() { window.plasmaCore?.pulse(1); const b = document.getElementById('brainModelSelect')?.value || null; await post('/api/ai/transfer-knowledge', { base_model: b, target_alias: 'jarvis-master-brain' }); await loadLocalModels(); refreshAll(); }
 
   window.addEventListener('DOMContentLoaded', () => {
-    cyberGlobe = window.initCyberGlobe('globeBox');
+    window.initPlasmaCore('plasmaCanvas');
     if (window.jarvisUI) window.jarvisUI.onAfterAction = () => refreshAll();
-    loadLocalModels();
-    refreshAll();
-    setInterval(refreshAll, 4500);
-
+    loadLocalModels(); refreshAll(); setInterval(refreshAll, 4500);
     try {
       const es = new EventSource('/api/stream');
       es.onmessage = (ev) => {
         try {
-          const msg = JSON.parse(ev.data);
-          if (msg.type === 'lead_pulse' && msg.lat && msg.lng) {
-            cyberGlobe?.firePulse(Number(msg.lat), Number(msg.lng), msg.sample || msg.zone || '');
-          } else if (msg.type === 'training_tick') {
-            liveMetrics = [...liveMetrics.filter((x) => x.epoch !== msg.epoch), msg].sort((a, b) => a.epoch - b.epoch);
-            document.getElementById('mValAcc').textContent = `${Number(msg.val_acc).toFixed(1)}%`;
-            document.getElementById('kpiAcc').textContent = `${Number(msg.val_acc).toFixed(1)}%`;
-            document.getElementById('mLoss').textContent = Number(msg.loss).toFixed(3);
-            document.getElementById('mSpeed').textContent = `${Math.round(msg.samples_per_sec || 0)}/s`;
-            drawTrainingChart(liveMetrics);
-          } else if (msg.type === 'p2p_msg' || msg.type === 'jarvis_speak') {
-            if (msg.type === 'jarvis_speak' && msg.text) {
-              window.jarvisUI?.narrateProactive(msg.text);
-            }
-            if (msg.type === 'p2p_msg') refreshAll();
-          } else if (msg.type === 'log' && msg.text) {
-            document.getElementById('terminalLogs').textContent = msg.text;
-          }
+          const m = JSON.parse(ev.data);
+          if (m.type === 'lead_pulse') window.plasmaCore?.pulse(0.35);
+          else if (m.type === 'training_tick') { window.plasmaCore?.pulse(0.7); liveMetrics = [...liveMetrics.filter((x) => x.epoch !== m.epoch), m].sort((a, b) => a.epoch - b.epoch); drawTrainingChart(liveMetrics); }
+          else if (m.type === 'p2p_msg') { window.plasmaCore?.pulse(0.4); refreshAll(); }
+          else if (m.type === 'jarvis_speak' && m.text) window.jarvisUI?.narrateProactive(m.text);
         } catch (_) {}
       };
     } catch (_) {}

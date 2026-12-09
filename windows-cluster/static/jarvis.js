@@ -122,6 +122,7 @@
       if (label) {
         label.textContent = map[state] || map.idle;
       }
+      if (window.plasmaCore) window.plasmaCore.setMode(state || 'idle');
     }
 
     _initSpeechRecognition() {
@@ -403,6 +404,15 @@
 
     quickAsk(prompt) {
       return this.send(prompt);
+    }
+
+    async clearChat() {
+      try {
+        await fetch('/api/jarvis/history?session_id=' + encodeURIComponent(this.sessionId), { method: 'DELETE' });
+      } catch (_) {}
+      const box = this._el('jarvisMessages');
+      if (box) box.innerHTML = '';
+      this.appendBubble('assistant', 'Memory wiped, sir. Fresh slate. What shall we conquer?');
     }
   }
 

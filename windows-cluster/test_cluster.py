@@ -367,6 +367,14 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
             stream_body = "".join(sresp.iter_text())
             assert '"type": "done"' in stream_body
 
+        base = f"http://127.0.0.1:{ports[1]}"
+        for asset in ("/globe", "/static/core.js", "/static/core2d.js", "/static/vendor/three.min.js"):
+            assert httpx.get(base + asset, timeout=5.0).status_code == 200, asset
+        st_live = httpx.get(base + "/api/cluster/status", timeout=5.0).json()
+        assert "running_jobs" in st_live
+        hist_clear = httpx.delete(base + "/api/jarvis/history?session_id=test_stream", timeout=5.0).json()
+        assert hist_clear["ok"]
+
         j1 = httpx.post(
             f"http://127.0.0.1:{ports[1]}/api/jarvis/chat",
             json={"message": "Give me district estimates and archive to 2TB vault", "session_id": "test_sess"},

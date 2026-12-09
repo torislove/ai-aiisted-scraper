@@ -580,6 +580,20 @@ class ClusterDB:
             ).fetchall()
             return [dict(r) for r in rows]
 
+    def clear_jarvis_history(self, session_id: str = "default") -> int:
+        with self._lock:
+            cur = self._conn.execute("DELETE FROM jarvis_messages WHERE session_id = ?", (session_id,))
+            self._conn.commit()
+            return int(cur.rowcount or 0)
+
+    def get_recent_completed_jobs(self, limit: int = 5) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT state, district, zone, category, leads_found, assigned_node_id FROM scrape_jobs WHERE status = 'completed' ORDER BY updated_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
 
 
 
