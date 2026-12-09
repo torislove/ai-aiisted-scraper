@@ -73,47 +73,49 @@ def _probe_windows_static_gpu() -> Dict[str, Any]:
     }
     if platform.system() == "Windows":
         try:
-            ps_cmd = (
-                "Get-CimInstance Win32_VideoController | "
-                "Select-Object Name,AdapterRAM | ConvertTo-Json -Compress"
-            )
-            res = subprocess.run(
-                ["powershell", "-NoProfile", "-Command", ps_cmd],
-                capture_output=True,
-                text=True,
-                timeout=3.0,
-            )
-            if res.returncode == 0 and res.stdout.strip():
-                import json
+            import winreg
 
-                raw = json.loads(res.stdout)
-                items = raw if isinstance(raw, list) else [raw]
+            key_path = r"SYSTEM\ControlSet001\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+            items: List[Dict[str, Any]] = []
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key_path) as k:
+                for i in range(16):
+                    try:
+                        sub = winreg.EnumKey(k, i)
+                        with winreg.OpenKey(k, sub) as sk:
+                            desc, _ = winreg.QueryValueEx(sk, "DriverDesc")
+                            mem_bytes, _ = winreg.QueryValueEx(sk, "HardwareInformation.qwMemorySize")
+                            items.append({"Name": str(desc), "VRAM_Bytes": int(mem_bytes)})
+                    except OSError:
+                        pass
 
-                def score(it: Dict[str, Any]) -> int:
-                    nm = str(it.get("Name") or "").lower()
-                    if "nvidia" in nm or "geforce" in nm or "rtx" in nm or "gtx" in nm:
-                        return 3
-                    if "radeon" in nm or "amd" in nm or "rx " in nm:
-                        return 2
-                    if "microsoft basic" in nm or "virtual" in nm:
-                        return 0
-                    return 1
+            def score(it: Dict[str, Any]) -> int:
+                nm = str(it.get("Name") or "").lower()
+                if "nvidia" in nm or "geforce" in nm or "rtx" in nm or "gtx" in nm:
+                    return 4
+                if "radeon" in nm or "amd" in nm or "rx " in nm:
+                    return 3
+                if "microsoft basic" in nm or "virtual" in nm:
+                    return 0
+                return 1
 
+            if items:
                 items.sort(key=score, reverse=True)
-                best = items[0] if items else {}
-                name = str(best.get("Name") or "").strip()
-                ram_bytes = max(0, int(best.get("AdapterRAM") or 0))
+                best = items[0]
+                name = best["Name"].strip()
+                vram_gb = round(max(0, best["VRAM_Bytes"]) / (1024 ** 3), 2)
                 low = name.lower()
                 if "radeon" in low or "amd" in low or "rx " in low:
                     info["gpu_vendor"] = "amd"
                     info["gpu_name"] = name
-                    info["gpu_vram_total_gb"] = round(max(ram_bytes / (1024 ** 3), 8.0 if "580" in low else 4.0), 1)
+                    info["gpu_vram_total_gb"] = vram_gb
                 elif "nvidia" in low or "rtx" in low or "gtx" in low:
                     info["gpu_vendor"] = "nvidia"
                     info["gpu_name"] = name
+                    info["gpu_vram_total_gb"] = vram_gb
                     info["cuda_supported"] = True
                 elif name:
                     info["gpu_name"] = name
+                    info["gpu_vram_total_gb"] = vram_gb
         except Exception:
             pass
 
@@ -196,7 +198,9 @@ def get_hardware_telemetry(
     on_ups_battery = bool(has_battery and not power_plugged)
     should_emergency_drain = bool(on_ups_battery and battery_pct <= int(ups_min_battery_pct))
 
-    # Small cool LLM routing
+    # Small cool LLM & Model Training routing
+    can_train_models = False
+    train_backend = "none"
     if device_class == "mobile-android":
         llm_model, llm_backend, can_cuda_train, can_vector_host = "none", "none", False, False
         capabilities = ["osm_poi", "serp", "practo", "nppes", "contact_enrich"]
@@ -206,22 +210,39 @@ def get_hardware_telemetry(
         can_cuda_train = False
         can_vector_host = False
         capabilities = ["gosom", "gmap_direct", "directories", "osm_poi", "serp", "contact_enrich", "llm_lite"]
-    elif gpu_vendor == "nvidia" and gpu_vram >= 5.5:
-        llm_model = os.getenv("OLLAMA_MONITOR_MODEL", "qwen2.5:1.5b")
-        llm_backend = "cuda"
-        can_cuda_train = True
-        can_vector_host = True
-        capabilities = ["gosom", "gmap_direct", "directories", "osm_poi", "serp", "contact_enrich", "llm_monitor", "cuda_qlora_trainer"]
-    elif gpu_vendor == "amd":
+    elif gpu_vendor == "amd" and (gpu_vram >= 12.0 or total_ram_gb >= 24.0):
+        # e.g. Primary PC: Core Ultra 5 + AMD Radeon RX 7600 XT 16 GB VRAM + 31.3 GB RAM
         llm_model = os.getenv("OLLAMA_MONITOR_MODEL", "qwen2.5:1.5b")
         llm_backend = "vulkan"
         can_cuda_train = False
+        can_train_models = True
+        train_backend = "directml_and_classifier"
+        can_vector_host = True
+        capabilities = ["gosom", "gmap_direct", "directories", "osm_poi", "serp", "contact_enrich", "llm_vulkan", "directml_trainer", "vector_db_host"]
+    elif gpu_vendor == "nvidia" and gpu_vram >= 5.5:
+        # e.g. i7-7700 + RTX 3050 6 GB -> CUDA QLoRA + Fast Inference
+        llm_model = os.getenv("OLLAMA_MONITOR_MODEL", "qwen2.5:1.5b")
+        llm_backend = "cuda"
+        can_cuda_train = True
+        can_train_models = True
+        train_backend = "cuda_qlora"
+        can_vector_host = True
+        capabilities = ["gosom", "gmap_direct", "directories", "osm_poi", "serp", "contact_enrich", "llm_monitor", "cuda_qlora_trainer"]
+    elif gpu_vendor == "amd":
+        # e.g. i5-9500 + RX 580 8 GB -> Ollama Vulkan + Multi-Engine Scraping
+        llm_model = os.getenv("OLLAMA_MONITOR_MODEL", "qwen2.5:1.5b")
+        llm_backend = "vulkan"
+        can_cuda_train = False
+        can_train_models = total_ram_gb >= 15.0
+        train_backend = "directml_and_classifier"
         can_vector_host = True
         capabilities = ["gosom", "gmap_direct", "directories", "osm_poi", "serp", "contact_enrich", "llm_vulkan"]
     elif total_ram_gb >= 24.0:
         llm_model = os.getenv("OLLAMA_MONITOR_MODEL", "qwen2.5:1.5b")
         llm_backend = "cpu"
         can_cuda_train = False
+        can_train_models = True
+        train_backend = "cpu_fast_classifier"
         can_vector_host = True
         capabilities = ["gosom", "gmap_direct", "directories", "osm_poi", "serp", "contact_enrich", "llm_monitor", "vector_db_host"]
     else:
@@ -298,6 +319,8 @@ def get_hardware_telemetry(
         "llm_model": llm_model,
         "llm_backend": llm_backend,
         "can_cuda_train": can_cuda_train,
+        "can_train_models": can_train_models,
+        "train_backend": train_backend,
         "can_vector_host": can_vector_host,
         "capabilities": capabilities,
         "has_battery_sensor": has_battery,

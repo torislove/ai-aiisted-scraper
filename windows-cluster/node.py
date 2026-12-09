@@ -30,14 +30,16 @@ from election import ClusterElectionState, send_wake_on_lan
 from estimator import estimate_district_completeness
 from hardware import get_hardware_telemetry
 from jarvis_brain import JarvisBrain
+from knowledge_trainer import CurriculumKnowledgeTrainer
 from llm_monitor import LocalMonitorLLM
 from llm_trainer import LocalVectorTrainer
 from scraper_hook import run_scraper_engine
-from seed_jobs import seed_cluster_jobs
+from seed_jobs import seed_cluster_jobs, seed_indian_mandal_jobs
 from sidecar_supervisor import TlsSidecarSupervisor
 from storage_tier import TieredStorageManager
 from sync import PeerSyncManager
 from taxonomy_explorer import discover_and_seed_new_taxonomies
+from trainer_gpu import train_fast_local_category_model
 from updater import build_signed_bundle, verify_and_apply_bundle
 
 
@@ -158,7 +160,8 @@ class ClusterRuntime:
         self.monitor_llm = LocalMonitorLLM(self.db, NODE_ID)
         self.vector_trainer = LocalVectorTrainer(self.db, VECTOR_DIR, TRAIN_DIR)
         self.storage = TieredStorageManager(self.db, BASE_DIR, archive_override=os.getenv("ARCHIVE_HDD_DIR", ""))
-        self.jarvis = JarvisBrain(self.db, self.vector_trainer, self.storage, NODE_ID)
+        self.knowledge = CurriculumKnowledgeTrainer(self.db, VECTOR_DIR, TRAIN_DIR)
+        self.jarvis = JarvisBrain(self.db, self.vector_trainer, self.storage, NODE_ID, knowledge=self.knowledge)
 
         self.shutting_down = asyncio.Event()
         self.worker_stop_event = asyncio.Event()
@@ -552,6 +555,16 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(llm_monitor_and_vector_loop(rt)),
         asyncio.create_task(periodic_maintenance_loop(rt)),
     ]
+    if os.getenv("ENABLE_PRETRAIN_BOOT", "1") == "1" and (rt.hw.get("can_vector_host") or NODE_ID == 1):
+        if not rt.db.get_training_stages():
+            rt.bg_tasks.append(
+                asyncio.create_task(
+                    rt.knowledge.run_full_pretraining(
+                        llm_model=rt.hw.get("llm_model") or "qwen2.5:1.5b",
+                        log_cb=lambda m: rt.emit_stream_event({"type": "log", "text": m}),
+                    )
+                )
+            )
     if ENABLE_WIFI_DISCOVERY:
         rt.bg_tasks.append(asyncio.create_task(rt.discovery.broadcast_loop(rt.shutting_down, lambda: rt.hw)))
         rt.bg_tasks.append(asyncio.create_task(rt.discovery.listen_loop(rt.shutting_down)))
@@ -695,6 +708,8 @@ async def cluster_status() -> Dict[str, Any]:
         "llm_monitor": rt.monitor_llm.last_status,
         "llm_events": rt.db.get_recent_llm_events(limit=8),
         "vector_trainer": rt.vector_trainer.get_stats(),
+        "training_stages": rt.db.get_training_stages(),
+        "geo_universe": rt.db.get_geo_universe_summary(),
         "storage": rt.storage.get_status(),
         "district_estimates": estimate_district_completeness(rt.db)[:14],
         "discovered_taxonomies": rt.db.list_discovered_taxonomies(limit=15),
@@ -898,11 +913,48 @@ async def ai_ask_vectors(body: AiAskBody) -> Dict[str, Any]:
 @app.post("/api/ai/train-now")
 async def ai_train_now() -> Dict[str, Any]:
     rt = require_rt()
+    pre_res = await rt.knowledge.run_full_pretraining(
+        llm_model=rt.hw.get("llm_model") or "qwen2.5:1.5b",
+        log_cb=lambda m: rt.emit_stream_event({"type": "log", "text": m}),
+    )
     idx_res = await rt.vector_trainer.index_pending_leads_and_train(limit=500)
+    clf_res = await asyncio.to_thread(train_fast_local_category_model, Path(TRAIN_DIR), 5)
     mon_res = await rt.monitor_llm.evaluate_cluster(
         rt.election.get_all_nodes_snapshot(rt.db.list_peers()), rt.db.get_summary(), rt.hw
     )
-    return {"ok": True, "vector_trainer": idx_res, "monitor": mon_res}
+    return {"ok": True, "pretrain": pre_res, "vector_trainer": idx_res, "classifier_model": clf_res, "monitor": mon_res}
+
+
+@app.post("/api/ai/pretrain-now")
+async def ai_pretrain_now() -> Dict[str, Any]:
+    rt = require_rt()
+    return await rt.knowledge.run_full_pretraining(
+        llm_model=rt.hw.get("llm_model") or "qwen2.5:1.5b",
+        log_cb=lambda m: rt.emit_stream_event({"type": "log", "text": m}),
+    )
+
+
+@app.get("/api/ai/training-status")
+async def ai_training_status() -> Dict[str, Any]:
+    rt = require_rt()
+    return {
+        "ok": True,
+        "stages": rt.db.get_training_stages(),
+        "geo_universe": rt.db.get_geo_universe_summary(),
+        "vectors": rt.vector_trainer.get_stats(),
+    }
+
+
+@app.post("/api/cluster/seed-mandals")
+async def seed_mandals_route(state: str = Query(default=""), max_mandals: int = Query(default=120)) -> Dict[str, Any]:
+    rt = require_rt()
+    if rt.db.get_geo_universe_summary()["total_hubs"] == 0:
+        await rt.knowledge.run_full_pretraining(llm_model=rt.hw.get("llm_model") or "qwen2.5:1.5b")
+    res = await asyncio.to_thread(seed_indian_mandal_jobs, rt.db, state, max_mandals)
+    deltas = rt.db.get_deltas_since(now_epoch() - 20.0, limit=1000)
+    asyncio.create_task(rt.sync.push_delta_to_peers(rt.election.get_online_peer_urls(), deltas["jobs"], []))
+    rt.emit_stream_event({"type": "log", "text": f"[MANDALS & VILLAGES] Queued {res.get('inserted_new_jobs', 0)} jobs covering {res.get('mandals_queued', 0)} rural hubs!"})
+    return res
 
 
 @app.get("/api/leads/export.csv")
@@ -919,6 +971,16 @@ async def export_csv(country: str = Query(default="")) -> PlainTextResponse:
 
 async def _run_jarvis_action(rt: ClusterRuntime, intent: Dict[str, Any]) -> Dict[str, Any]:
     act = intent.get("action")
+    if act == "train_curriculum":
+        return await rt.knowledge.run_full_pretraining(
+            llm_model=rt.hw.get("llm_model") or "qwen2.5:1.5b",
+            log_cb=lambda m: rt.emit_stream_event({"type": "log", "text": m}),
+        )
+    if act == "seed_mandals":
+        res = await asyncio.to_thread(seed_indian_mandal_jobs, rt.db, "", 120)
+        deltas = rt.db.get_deltas_since(now_epoch() - 10.0, limit=500)
+        asyncio.create_task(rt.sync.push_delta_to_peers(rt.election.get_online_peer_urls(), deltas["jobs"], []))
+        return res
     if act == "tune_mode":
         return await tune_cluster(TuneBody(perf_mode=intent.get("perf_mode", "balanced"), propagate=True))
     if act == "discover_taxonomies":

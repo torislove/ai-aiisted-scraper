@@ -49,6 +49,7 @@ def start_node_process(node_id: int, port: int, peers: list[str], db_path: Path,
             "TRAIN_DIR": str(tmp / f"train_{node_id}"),
             "SCRAPER_BRIDGE_MODE": "mock",
             "ENABLE_TLS_SIDECAR": "0",
+            "ENABLE_PRETRAIN_BOOT": "0",
             "MOCK_PAGES_PER_JOB": "4",
             "MOCK_LEADS_PER_PAGE": "25",
             "MOCK_PAGE_DELAY_SEC": "0.45",
@@ -105,6 +106,7 @@ def test_wal_india_first_and_hardware(tmp: Path) -> None:
 
     hw_turbo = get_hardware_telemetry(forced_role="desktop-server", perf_mode="turbo")
     assert hw_turbo["worker_slots"] >= 3 and hw_turbo["node_heap_mb"] >= 6144, f"Expected unbottlenecked desktop RAM, got {hw_turbo}"
+    assert hw_turbo["gpu_vendor"] == "amd" and hw_turbo["gpu_vram_total_gb"] >= 15.0 and hw_turbo["can_train_models"] is True, f"Expected RX 7600 XT 16GB trainer detection, got {hw_turbo}"
 
     ip, mac = detect_lan_ip_and_mac()
     disc = WifiAutoDiscovery(1, f"http://{ip}:8000", "test-cluster-secret", lambda _p: None)
@@ -254,8 +256,18 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         else:
             raise AssertionError("Rebooted Node 1 did not sync missed leads cleanly")
 
-        train_r = httpx.post(f"http://127.0.0.1:{ports[1]}/api/ai/train-now", timeout=20.0).json()
+        train_r = httpx.post(f"http://127.0.0.1:{ports[1]}/api/ai/train-now", timeout=60.0).json()
         assert train_r["ok"] and train_r["vector_trainer"]["vectors_count"] > 0
+        assert train_r["pretrain"]["india_villages_indexed"] > 500000, f"Expected 555k Indian villages pre-trained, got {train_r['pretrain']}"
+        assert train_r["pretrain"]["categories_learned"] >= 30 and train_r["pretrain"]["knowledge_vectors"] >= 40
+        assert train_r["classifier_model"]["ok"] and train_r["classifier_model"]["classes_learned"] >= 10
+
+        mandal_r = httpx.post(f"http://127.0.0.1:{ports[1]}/api/cluster/seed-mandals?max_mandals=5", timeout=15.0).json()
+        assert mandal_r["ok"] and mandal_r["inserted_new_jobs"] > 0
+
+        st_train = httpx.get(f"http://127.0.0.1:{ports[1]}/api/ai/training-status", timeout=5.0).json()
+        assert st_train["ok"] and len(st_train["stages"]) == 4
+
         assert train_r["vector_trainer"]["training_samples"] > 0
         assert Path(train_r["vector_trainer"]["jsonl_path"]).exists()
 

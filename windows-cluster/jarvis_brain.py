@@ -1,21 +1,21 @@
 """
 windows-cluster/jarvis_brain.py
 J.A.R.V.I.S. Long-Context Multi-Turn AI Co-Pilot + Live Tool Dispatcher.
-Reads persistent chat history, Skills context, SSD/HDD telemetry, District estimates,
-12-engine health, and Vector DB semantic matches — answering via Voice & Text locally.
+Searches BOTH Pre-Trained Curriculum Knowledge (Villages, Mandals, States, Taxonomies,
+Buyer Psychology, 12 Engines) AND Live Scraped Business Leads Vector Store.
 """
 
 from __future__ import annotations
 
 import json
 import os
-import re
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 import httpx
 
 from db import ClusterDB
 from estimator import estimate_district_completeness
+from knowledge_trainer import CurriculumKnowledgeTrainer
 from llm_trainer import LocalVectorTrainer
 from storage_tier import TieredStorageManager
 
@@ -30,14 +30,21 @@ class JarvisBrain:
         trainer: LocalVectorTrainer,
         storage: TieredStorageManager,
         node_id: int,
+        knowledge: Optional[CurriculumKnowledgeTrainer] = None,
     ):
         self.db = db
         self.trainer = trainer
         self.storage = storage
         self.node_id = int(node_id)
+        self.knowledge = knowledge
 
     def _detect_action_intent(self, text: str) -> Dict[str, Any]:
         low = str(text or "").lower()
+        if any(k in low for k in ("pretrain", "pre-train", "train first", "train curriculum", "learn taxonom")):
+            return {"action": "train_curriculum"}
+        if any(k in low for k in ("mandal", "village")):
+            if any(k in low for k in ("seed", "start", "queue", "scrape", "run")):
+                return {"action": "seed_mandals"}
         if any(k in low for k in ("work safe", "work-safe", "slow down main pc", "quiet mode")):
             return {"action": "tune_mode", "perf_mode": "work_safe"}
         if any(k in low for k in ("turbo", "full speed", "max ram", "full potential")):
@@ -70,7 +77,6 @@ class JarvisBrain:
 
         self.db.append_jarvis_message("user", clean_msg, session_id=session_id)
 
-        # 1. Execute safe tool intent if requested
         intent = self._detect_action_intent(clean_msg)
         action_result: Optional[Dict[str, Any]] = None
         if intent["action"] != "none" and action_runner is not None:
@@ -79,10 +85,12 @@ class JarvisBrain:
             except Exception as exc:
                 action_result = {"ok": False, "error": str(exc)}
 
-        # 2. Gather grounded live telemetry + vector RAG hits + district completeness
         summary = self.db.get_summary()
-        vec_matches = await self.trainer.semantic_search(clean_msg, top_k=6)
-        dist_estimates = estimate_district_completeness(self.db)[:8]
+        vec_matches = await self.trainer.semantic_search(clean_msg, top_k=5)
+        know_matches = self.knowledge.search_knowledge(clean_msg, top_k=5) if self.knowledge else []
+        training_stages = self.db.get_training_stages()
+        geo_sum = self.db.get_geo_universe_summary()
+        dist_estimates = estimate_district_completeness(self.db)[:6]
         storage_st = self.storage.get_status()
         history = self.db.get_jarvis_history(session_id=session_id, limit=14)
 
@@ -97,14 +105,12 @@ class JarvisBrain:
                 "countries": summary.get("countries", []),
                 "nodes": online_nodes,
             },
-            "storage": {
-                "hot_dir": storage_st.get("hot_dir"),
-                "cold_archive_dir": storage_st.get("cold_archive_dir"),
-                "cold_media": storage_st.get("cold_media"),
-                "drives": storage_st.get("drives"),
-            },
+            "training_stages_plain": [f"{s['title']}: {s['plain_summary']}" for s in training_stages],
+            "geo_universe": {"total_hubs": geo_sum["total_hubs"], "places_covered": geo_sum["total_places_covered"]},
+            "knowledge_facts": [k.get("text") for k in know_matches],
+            "storage": {"hot_dir": storage_st.get("hot_dir"), "cold_archive_dir": storage_st.get("cold_archive_dir")},
             "district_estimates_top": dist_estimates,
-            "vector_matches": [m.get("doc") for m in vec_matches],
+            "lead_matches": [m.get("doc") for m in vec_matches],
             "action_executed": action_result,
         }
 
@@ -117,16 +123,14 @@ class JarvisBrain:
                 {
                     "role": "system",
                     "content": (
-                        "You are J.A.R.V.I.S., the local cyber-operations AI commanding a multi-PC scraping cluster. "
-                        "Use ONLY numbers, node statuses, district estimates, and business leads from Context. "
-                        "Keep responses crisp, structured, and executive-ready (suitable for voice readout)."
+                        "You are J.A.R.V.I.S., speaking directly to the user in simple, plain everyday English. "
+                        "Explain what the AI has trained on (villages, mandals, states, taxonomies, and 12 engines) "
+                        "and how it schedules scraping jobs cleanly across all PCs, laptops, and phones. "
+                        "Use ONLY facts from Live Context JSON."
                     ),
                 },
                 *[{"role": m["role"], "content": m["content"][:500]} for m in history[:-1][-8:]],
-                {
-                    "role": "user",
-                    "content": f"User: {clean_msg}\nLive Context JSON:\n{json.dumps(ctx_payload, ensure_ascii=False)}",
-                },
+                {"role": "user", "content": f"User: {clean_msg}\nLive Context JSON:\n{json.dumps(ctx_payload, ensure_ascii=False)}"},
             ]
             try:
                 async with httpx.AsyncClient(timeout=18.0) as client:
@@ -149,19 +153,18 @@ class JarvisBrain:
         if not reply:
             jobs = summary.get("jobs") or {}
             lead_cnt = summary.get("total_leads") or 0
-            online_cnt = sum(1 for n in nodes_snapshot if n.get("online"))
             parts = [
-                f"Cluster status: {online_cnt}/{len(nodes_snapshot)} nodes online, {lead_cnt} verified leads stored ({jobs.get('completed', 0)}/{jobs.get('total', 0)} jobs complete)."
+                f"Training & Cluster Ready: {geo_sum['total_places_covered']:,} places & villages mapped into {geo_sum['total_hubs']:,} hubs."
             ]
+            if training_stages:
+                parts.append(training_stages[-1]["plain_summary"])
+            parts.append(f"Live Harvest: {lead_cnt} verified leads across {jobs.get('completed', 0)}/{jobs.get('total', 0)} jobs.")
             if action_result:
-                parts.append(f"Executed action '{intent['action']}': {json.dumps(action_result, ensure_ascii=False)[:180]}.")
-            if dist_estimates:
-                top_d = dist_estimates[0]
-                parts.append(
-                    f"Top district {top_d['district']} ({top_d['country']}): {top_d['actual_leads']} / ~{top_d['estimated_leads']} estimated ({top_d['completeness_pct']}% complete)."
-                )
+                parts.append(f"Executed '{intent['action']}': {json.dumps(action_result, ensure_ascii=False)[:160]}.")
+            elif know_matches:
+                parts.append(f"Knowledge Recall: {know_matches[0].get('text', '')[:180]}")
             if vec_matches:
-                parts.append(f"Vector RAG found {len(vec_matches)} relevant businesses led by: {vec_matches[0].get('name', '')} ({vec_matches[0].get('zone', '')}).")
+                parts.append(f"Top matching business: {vec_matches[0].get('name', '')} ({vec_matches[0].get('zone', '')}).")
             reply = " ".join(parts)
 
         self.db.append_jarvis_message("assistant", reply, session_id=session_id, meta={"model": used_model, "action": intent["action"]})
@@ -172,5 +175,6 @@ class JarvisBrain:
             "action": intent["action"],
             "action_result": action_result,
             "matches": vec_matches,
+            "knowledge_matches": know_matches,
             "history": self.db.get_jarvis_history(session_id=session_id, limit=20),
         }

@@ -1,16 +1,18 @@
 /**
  * static/jarvis.js
- * J.A.R.V.I.S. Real-Time Two-Way Voice & Long-Context Chat Controller.
- * Uses native Web Speech Recognition (mic input) + SpeechSynthesis (voice readout).
+ * J.A.R.V.I.S. Real-Time Hands-Free Two-Way Voice & Long-Context Chat Controller.
+ * Supports Push-to-Talk ("MIC VOICE") + Continuous Conversation Loop ("LIVE TALK").
  */
 (function () {
   class JarvisClient {
-    constructor({ threadEl, inputEl, micBtnEl, voiceToggleEl }) {
+    constructor({ threadEl, inputEl, micBtnEl, liveBtnEl, voiceToggleEl }) {
       this.threadEl = threadEl;
       this.inputEl = inputEl;
       this.micBtnEl = micBtnEl;
+      this.liveBtnEl = liveBtnEl;
       this.voiceToggleEl = voiceToggleEl;
       this.voiceEnabled = true;
+      this.continuous = false;
       this.listening = false;
       this.sessionId = 'main_command';
       this.recog = null;
@@ -46,24 +48,56 @@
     }
 
     _syncMicUi() {
-      if (!this.micBtnEl) return;
-      this.micBtnEl.textContent = this.listening ? 'LISTENING...' : 'MIC VOICE';
-      this.micBtnEl.className = this.listening ? 'active' : '';
+      if (this.micBtnEl) {
+        this.micBtnEl.textContent = this.listening ? 'LISTENING...' : 'MIC VOICE';
+        this.micBtnEl.className = this.listening ? 'active' : '';
+      }
+      if (this.liveBtnEl) {
+        this.liveBtnEl.textContent = this.continuous ? 'LIVE TALK: ON' : 'LIVE TALK';
+        this.liveBtnEl.className = this.continuous ? 'active' : '';
+      }
+    }
+
+    startMic() {
+      if (!this.recog || this.listening) return;
+      try {
+        this.listening = true;
+        this.recog.start();
+        this._syncMicUi();
+      } catch (_) {
+        this.listening = false;
+      }
     }
 
     toggleMic() {
       if (!this.recog) {
-        this.appendBubble('assistant', 'Voice microphone is unavailable in this browser; please type commands below.');
+        this.appendBubble('assistant', 'Voice microphone is unavailable in this browser; type your question below.');
         return;
       }
       if (this.listening) {
+        this.continuous = false;
         this.recog.stop();
         this.listening = false;
+        this._syncMicUi();
       } else {
-        this.listening = true;
-        this.recog.start();
+        this.startMic();
       }
+    }
+
+    toggleLiveTalk() {
+      if (!this.recog) {
+        this.appendBubble('assistant', 'Live continuous voice requires Chrome or Edge.');
+        return;
+      }
+      this.continuous = !this.continuous;
+      this.voiceEnabled = true;
       this._syncMicUi();
+      if (this.continuous) {
+        this.appendBubble('assistant', 'Continuous voice conversation enabled. Speak now, Sir.');
+        this.speak('Continuous voice conversation enabled. I am listening.', () => this.startMic());
+      } else if (this.listening) {
+        this.recog.stop();
+      }
     }
 
     toggleVoiceOut() {
@@ -72,20 +106,27 @@
         this.voiceToggleEl.textContent = this.voiceEnabled ? 'VOICE ON' : 'VOICE MUTE';
         this.voiceToggleEl.className = this.voiceEnabled ? 'active' : '';
       }
-      if (!this.voiceEnabled && window.speechSynthesis) {
-        window.speechSynthesis.cancel();
-      }
+      if (!this.voiceEnabled && window.speechSynthesis) window.speechSynthesis.cancel();
     }
 
-    speak(text) {
-      if (!this.voiceEnabled || !window.speechSynthesis || !text) return;
+    speak(text, onDone = null) {
+      if (!this.voiceEnabled || !window.speechSynthesis || !text) {
+        if (onDone) onDone();
+        return;
+      }
       try {
         window.speechSynthesis.cancel();
-        const utt = new SpeechSynthesisUtterance(String(text).slice(0, 320));
+        const utt = new SpeechSynthesisUtterance(String(text).slice(0, 360));
         utt.rate = 1.04;
         utt.pitch = 0.94;
+        utt.onend = () => {
+          if (onDone) onDone();
+          else if (this.continuous) setTimeout(() => this.startMic(), 250);
+        };
         window.speechSynthesis.speak(utt);
-      } catch (_) {}
+      } catch (_) {
+        if (onDone) onDone();
+      }
     }
 
     appendBubble(role, text) {
@@ -103,11 +144,9 @@
       try {
         const d = await (await fetch(`/api/jarvis/history?session_id=${encodeURIComponent(this.sessionId)}`)).json();
         this.threadEl.innerHTML = '';
-        for (const m of d.history || []) {
-          this.appendBubble(m.role, m.content);
-        }
+        for (const m of d.history || []) this.appendBubble(m.role, m.content);
         if (!(d.history || []).length) {
-          this.appendBubble('assistant', 'All systems online, Sir. Ask for district estimates, switch to Work-Safe or Turbo, discover new India taxonomies, or query extracted business leads.');
+          this.appendBubble('assistant', 'Pre-training ready, Sir. Click LIVE TALK to speak hands-free about villages, mandals, states, categories, or cluster status.');
         }
       } catch (_) {}
     }
@@ -127,7 +166,7 @@
         const reply = d.reply || 'Command processed.';
         this.appendBubble('assistant', reply);
         this.speak(reply);
-      } catch (err) {
+      } catch (_) {
         this.appendBubble('assistant', 'Local J.A.R.V.I.S. core busy — retrying cleanly.');
       }
     }

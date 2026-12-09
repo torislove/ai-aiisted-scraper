@@ -200,6 +200,55 @@ def seed_cluster_jobs(
     }
 
 
+MANDAL_RURAL_ESSENTIALS = [
+    ("Hospitals & Nursing Homes", ["Hospital", "Nursing Home", "Polyclinic", "Medical Hall"]),
+    ("Clinics & Doctors", ["Doctor Clinic", "General Physician", "Dental Clinic"]),
+    ("Pharmacies & Chemists", ["Medical Store", "Chemist", "Surgical Store"]),
+    ("Contractors & Hardware", ["Hardware Store", "Sanitaryware & Tiles", "Borewell Contractor", "Cement & Steel"]),
+    ("Grocery & Kirana Stores", ["Kirana & Provision Store", "Supermarket", "Dairy"]),
+    ("Schools & Colleges", ["High School", "Junior College", "CBSE School"]),
+    ("Agriculture & Veterinary", ["Fertilizer & Seeds", "Tractor Showroom", "Veterinary Clinic", "Rice Mill"]),
+]
+
+
+def seed_indian_mandal_jobs(
+    db: ClusterDB,
+    state: str = "",
+    max_mandals: int = 120,
+    chunk_size: int = 2000,
+) -> Dict[str, Any]:
+    """Queues Mandal/Village Hub envelopes from geo_universe across every Indian State."""
+    hubs = db.fetch_geo_mandals(country="IN", state=state, limit=max_mandals)
+    if not hubs:
+        return {"ok": False, "inserted_new_jobs": 0, "mandals_queued": 0, "note": "Run Pre-Train AI first to populate geo_universe."}
+
+    batch: List[Dict[str, Any]] = []
+    inserted = 0
+    for m_idx, hub in enumerate(hubs):
+        for c_idx, (cat_name, subs) in enumerate(MANDAL_RURAL_ESSENTIALS):
+            batch.append(
+                {
+                    "id": make_job_id("IN", hub["state"], hub["mandal"], cat_name),
+                    "country": "IN",
+                    "state": hub["state"],
+                    "district": hub["district"],
+                    "zone": hub["mandal"],
+                    "lat": hub["lat"],
+                    "lng": hub["lng"],
+                    "radius_km": hub.get("radius_km") or 9.0,
+                    "category": cat_name,
+                    "subcategories": subs,
+                    "priority": 35 + (m_idx % 25) + c_idx,
+                }
+            )
+            if len(batch) >= chunk_size:
+                inserted += db.seed_jobs_bulk(batch)
+                batch.clear()
+    if batch:
+        inserted += db.seed_jobs_bulk(batch)
+    return {"ok": True, "state_filter": state or "ALL_INDIA", "mandals_queued": len(hubs), "inserted_new_jobs": inserted}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Seed deterministic Country -> State -> Zone -> Category jobs.")
     parser.add_argument("--db", default=os.getenv("DB_PATH", "data/cluster_node_1.db"))
@@ -207,6 +256,7 @@ def main() -> None:
     parser.add_argument("--max-zones", type=int, default=120, help="Zones per country (0 = ALL zones in atlas)")
     parser.add_argument("--max-categories", type=int, default=0, help="Categories per country (0 = ALL umbrellas)")
     parser.add_argument("--scope", default="all", choices=["all", "city", "district"])
+    parser.add_argument("--include-mandals", action="store_true", help="Also seed Indian rural Mandal/Village hubs")
     args = parser.parse_args()
 
     if args.countries.strip().upper() == "ALL":
@@ -223,6 +273,8 @@ def main() -> None:
             max_categories=args.max_categories,
             scope=args.scope,
         )
+        if args.include_mandals:
+            result["mandals"] = seed_indian_mandal_jobs(db, max_mandals=args.max_zones or 250)
         print(json.dumps(result, indent=2))
     finally:
         db.close()

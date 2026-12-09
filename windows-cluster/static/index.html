@@ -84,11 +84,13 @@
         <button id="btnTurbo" onclick="setMode('turbo')">Turbo RAM</button>
         <button class="primary" onclick="post('/api/cluster/resume')">Resume</button>
         <button class="warn" onclick="post('/api/cluster/pause')">Pause</button>
+        <button onclick="post('/api/ai/pretrain-now')">Pre-Train AI</button>
         <button onclick="seedWave('IN,US,GB,AU,AE', 40)">Seed IN+5</button>
-        <button onclick="post('/api/taxonomy/discover', {country:'IN', max_zones:20})">+Discover Taxonomies</button>
-        <button onclick="post('/api/storage/archive-now')">Archive Vault</button>
-        <button onclick="post('/api/cluster/update-all')">Instant Update Fleet</button>
-        <button onclick="openAndroidModal()">+ Add PC / Phone</button>
+        <button onclick="post('/api/cluster/seed-mandals?max_mandals=120')">Seed Villages/Mandals</button>
+        <button onclick="post('/api/taxonomy/discover', {country:'IN', max_zones:20})">+Taxonomies</button>
+        <button onclick="post('/api/storage/archive-now')">Vault</button>
+        <button onclick="post('/api/cluster/update-all')">OTA Update</button>
+        <button onclick="openAndroidModal()">+ Add PC/Phone</button>
         <button onclick="window.location='/api/leads/export.csv'">CSV</button>
       </div>
     </header>
@@ -142,10 +144,11 @@
       <aside class="col">
         <div class="glass scroll-box" style="flex:1.15; display:flex; flex-direction:column;">
           <div class="sec-hdr">
-            <span>J.A.R.V.I.S. Voice &amp; Long-Context Co-Pilot</span>
-            <span style="display:flex; gap:4px;">
-              <button id="micBtn" onclick="jarvis.toggleMic()">MIC VOICE</button>
-              <button id="voiceOutBtn" class="active" onclick="jarvis.toggleVoiceOut()">VOICE ON</button>
+            <span>J.A.R.V.I.S. Real-Time Voice Agent</span>
+            <span style="display:flex; gap:3px;">
+              <button id="liveBtn" onclick="jarvis.toggleLiveTalk()">LIVE TALK</button>
+              <button id="micBtn" onclick="jarvis.toggleMic()">MIC</button>
+              <button id="voiceOutBtn" class="active" onclick="jarvis.toggleVoiceOut()">VOICE</button>
             </span>
           </div>
           <div id="jarvisThread" style="flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:5px; margin-bottom:6px; padding-right:2px;"></div>
@@ -157,11 +160,15 @@
 
         <div class="glass scroll-box" style="flex:0.95;">
           <div class="tabs">
-            <button id="tEng" class="active" onclick="switchTab('eng')">12 Engines</button>
-            <button id="tEst" onclick="switchTab('est')">District Estimates</button>
+            <button id="tTrain" class="active" onclick="switchTab('train')">AI Training</button>
+            <button id="tEng" onclick="switchTab('eng')">12 Engines</button>
+            <button id="tEst" onclick="switchTab('est')">Districts</button>
             <button id="tCc" onclick="switchTab('cc')">Countries</button>
           </div>
-          <div id="paneEng" class="tab-pane active">
+          <div id="paneTrain" class="tab-pane active">
+            <div id="trainStagesBox" style="display:flex; flex-direction:column; gap:5px; font-size:10.5px;"></div>
+          </div>
+          <div id="paneEng" class="tab-pane">
             <table><thead><tr><th>Node</th><th>CC</th><th>Engine</th><th>Status</th><th>Leads</th></tr></thead><tbody id="engBody"></tbody></table>
           </div>
           <div id="paneEst" class="tab-pane">
@@ -195,6 +202,7 @@
       threadEl: document.getElementById('jarvisThread'),
       inputEl: document.getElementById('jarvisIn'),
       micBtnEl: document.getElementById('micBtn'),
+      liveBtnEl: document.getElementById('liveBtn'),
       voiceToggleEl: document.getElementById('voiceOutBtn')
     });
     let currentPerfMode = 'balanced';
@@ -212,7 +220,7 @@
     async function wakeNode(nid) { await fetch(`/api/p2p/wake/${nid}`, { method: 'POST' }); }
 
     function switchTab(which) {
-      ['eng', 'est', 'cc'].forEach((k) => {
+      ['train', 'eng', 'est', 'cc'].forEach((k) => {
         document.getElementById('pane' + k[0].toUpperCase() + k.slice(1)).className = 'tab-pane' + (which === k ? ' active' : '');
         document.getElementById('t' + k[0].toUpperCase() + k.slice(1)).className = which === k ? 'active' : '';
       });
@@ -322,6 +330,17 @@
         document.getElementById('ccBody').innerHTML = (sum.countries || []).map((c) => `
           <tr><td><strong>${c.country}</strong></td><td>${c.completed_jobs} / ${c.total_jobs}</td><td>${c.running_jobs}</td><td><strong>${c.job_leads || 0}</strong></td></tr>
         `).join('') || '<tr><td colspan="4" style="color:var(--muted);">No countries seeded yet.</td></tr>';
+
+        const stages = d.training_stages || [];
+        document.getElementById('trainStagesBox').innerHTML = stages.map((st) => `
+          <div style="background:#070e1d; border:1px solid var(--border); border-radius:8px; padding:6px 8px;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong style="color:var(--emerald);">${st.title}</strong>
+              <span class="badge ${st.status === 'completed' || st.status === 'active' ? 'ok' : 'running'}">${Math.round(st.pct || 0)}%</span>
+            </div>
+            <div style="color:var(--text); margin-top:3px; line-height:1.35;">${st.plain_summary}</div>
+          </div>
+        `).join('') || '<div style="color:var(--muted);">Click "Pre-Train AI" to learn all 555k villages, mandals, taxonomies, and engines.</div>';
       } catch (_) {}
     }
 
