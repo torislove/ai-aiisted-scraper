@@ -438,6 +438,20 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         est_r = httpx.get(f"http://127.0.0.1:{ports[1]}/api/cluster/estimates", timeout=5.0).json()
         assert est_r["ok"] and len(est_r["estimates"]) >= 1
 
+        # Verify Custom Quantized Model Dataset Rules, Gold Corpus Build (85/10/5), & QLoRA Dry-Run
+        da_r = httpx.get(base + "/api/ai/dataset-audit?min_quality=10", timeout=10.0).json()
+        assert da_r["ok"] and da_r["audit"]["total_live_leads"] >= 600 and "ml_env" in da_r
+        bg_r = httpx.post(base + "/api/ai/build-gold-dataset", json={"min_quality": 10, "max_per_category": 200}, timeout=20.0).json()
+        assert bg_r["ok"] and bg_r["splits"]["train"] >= 50
+        gold_dir = Path(bg_r["gold_dir"])
+        assert (gold_dir / "train.jsonl").exists() and (gold_dir / "val.jsonl").exists() and (gold_dir / "test.jsonl").exists()
+        dry_r = httpx.post(
+            base + "/api/ai/train-own-model",
+            json={"base_model": "Qwen/Qwen2.5-3B-Instruct", "quant_type": "Q4_K_M", "dry_run": True},
+            timeout=10.0,
+        ).json()
+        assert dry_r["ok"] and dry_r["dry_run"] and dry_r["quant_type"] == "Q4_K_M"
+
         rf_r = httpx.post(base + "/api/cluster/reset-fresh", timeout=10.0).json()
         assert rf_r["ok"]
         post_rf = httpx.get(base + "/api/cluster/status", timeout=5.0).json()

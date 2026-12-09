@@ -27,6 +27,7 @@ from pydantic import BaseModel
 
 from db import ClusterDB, now_epoch
 from code_trainer import run_full_code_and_repo_training
+from dataset_builder import audit_training_dataset, build_gold_training_corpus
 from discovery import WifiAutoDiscovery
 from election import ClusterElectionState, send_wake_on_lan
 from estimator import estimate_district_completeness
@@ -60,6 +61,7 @@ from sidecar_supervisor import TlsSidecarSupervisor
 from storage_tier import TieredStorageManager
 from sync import PeerSyncManager
 from taxonomy_explorer import discover_and_seed_new_taxonomies, sync_structured_taxonomy_tree
+from train_own_llm import check_ml_environment, launch_custom_model_training
 from trainer_gpu import run_live_multi_epoch_training, train_fast_local_category_model
 from updater import build_signed_bundle, verify_and_apply_bundle
 
@@ -193,6 +195,19 @@ class StateLockModeBody(BaseModel):
 class PcLockBody(BaseModel):
     enabled: bool = True
     allowed_macs: Optional[List[str]] = None
+
+
+class BuildGoldBody(BaseModel):
+    min_quality: float = 45.0
+    max_per_category: int = 300
+
+
+class TrainOwnModelBody(BaseModel):
+    base_model: str = "Qwen/Qwen2.5-3B-Instruct"
+    quant_type: str = "Q4_K_M"
+    epochs: int = 2
+    max_steps: int = 0
+    dry_run: bool = False
 
 
 class OtaUpdateBody(BaseModel):
@@ -1617,6 +1632,54 @@ async def ai_transfer_knowledge_route(body: Optional[TransferKnowledgeBody] = No
         f"Knowledge distillation finished. Transferred {res['categories_transferred']} Google categories and {res['vectors_indexed']} vectors into {res['target_model']}.",
         force=True,
     )
+    return res
+
+
+@app.get("/api/ai/dataset-audit")
+async def ai_dataset_audit_route(min_quality: float = Query(default=45.0)) -> Dict[str, Any]:
+    rt = require_rt()
+    audit = await asyncio.to_thread(audit_training_dataset, rt.db, rt.storage.cold_dir, Path(TRAIN_DIR), min_quality)
+    env = await asyncio.to_thread(check_ml_environment, rt.storage.cold_dir)
+    return {"ok": True, "audit": audit, "ml_env": env}
+
+
+@app.post("/api/ai/build-gold-dataset")
+async def ai_build_gold_dataset_route(body: Optional[BuildGoldBody] = None) -> Dict[str, Any]:
+    rt = require_rt()
+    b = body or BuildGoldBody()
+    res = await asyncio.to_thread(
+        build_gold_training_corpus,
+        rt.db,
+        rt.storage.cold_dir,
+        Path(TRAIN_DIR),
+        b.min_quality,
+        b.max_per_category,
+    )
+    rt.db.record_online_learning(
+        topic="Gold Corpus Built (85/10/5)",
+        summary=f"Audited & balanced {res['qualified_leads_used']} clean leads into {res['total_training_examples']} multi-task examples across {res['categories_balanced']} categories.",
+        source_url=str(res["gold_dir"]),
+        items_added=int(res["total_training_examples"]),
+    )
+    rt.emit_stream_event({"type": "log", "text": f"[GOLD DATASET] Built {res['total_training_examples']} clean rows -> {res['gold_dir']}"})
+    return res
+
+
+@app.post("/api/ai/train-own-model")
+async def ai_train_own_model_route(body: Optional[TrainOwnModelBody] = None) -> Dict[str, Any]:
+    rt = require_rt()
+    b = body or TrainOwnModelBody()
+    res = await asyncio.to_thread(
+        launch_custom_model_training,
+        rt.storage.cold_dir,
+        b.base_model,
+        b.quant_type,
+        b.epochs,
+        b.max_steps,
+        b.dry_run,
+    )
+    if res.get("ok") and not b.dry_run:
+        rt.emit_stream_event({"type": "log", "text": f"[OWN AI MODEL] Finished QLoRA/GGUF step ({b.base_model} {b.quant_type})"})
     return res
 
 
