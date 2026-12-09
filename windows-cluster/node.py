@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional
 import httpx
 from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 from db import ClusterDB, now_epoch
@@ -33,13 +33,14 @@ from jarvis_brain import JarvisBrain
 from knowledge_trainer import CurriculumKnowledgeTrainer
 from llm_monitor import LocalMonitorLLM
 from llm_trainer import LocalVectorTrainer
+from planner import get_scrape_roadmap, prioritize_umbrella_wave
 from scraper_hook import run_scraper_engine
 from seed_jobs import seed_cluster_jobs, seed_indian_mandal_jobs
 from sidecar_supervisor import TlsSidecarSupervisor
 from storage_tier import TieredStorageManager
 from sync import PeerSyncManager
-from taxonomy_explorer import discover_and_seed_new_taxonomies
-from trainer_gpu import train_fast_local_category_model
+from taxonomy_explorer import discover_and_seed_new_taxonomies, sync_structured_taxonomy_tree
+from trainer_gpu import run_live_multi_epoch_training, train_fast_local_category_model
 from updater import build_signed_bundle, verify_and_apply_bundle
 
 
@@ -119,6 +120,16 @@ class JarvisChatBody(BaseModel):
 class DiscoverTaxonomyBody(BaseModel):
     country: str = "IN"
     max_zones: int = 20
+
+
+class PrioritizeWaveBody(BaseModel):
+    umbrella: str = "Software & Technology"
+    country: str = "IN"
+    max_cities: int = 12
+
+
+class EpochTrainBody(BaseModel):
+    epochs: int = 5
 
 
 class OtaUpdateBody(BaseModel):
@@ -530,6 +541,9 @@ async def lifespan(app: FastAPI):
     )
     rt.election.update_self(rt.build_self_status())
 
+    if rt.db.get_structured_taxonomy_tree().get("umbrellas_count", 0) == 0:
+        sync_structured_taxonomy_tree(rt.db)
+
     if os.getenv("AUTO_SEED_ON_BOOT", "0") == "1" and NODE_ID == 1 and rt.db.get_summary()["jobs"]["total"] == 0:
         seed_cluster_jobs(rt.db, countries=["IN", "US", "GB", "AU", "AE"], max_zones_per_country=25, max_categories=5)
 
@@ -603,6 +617,21 @@ async def serve_globe_js() -> PlainTextResponse:
         content=(BASE_DIR / "static" / "globe.js").read_text(encoding="utf-8"),
         media_type="application/javascript",
     )
+
+
+@app.get("/static/vendor/{asset_name}")
+async def serve_vendor_asset(asset_name: str) -> FileResponse:
+    allowed = {
+        "globe.gl.min.js": "application/javascript",
+        "earth-night.jpg": "image/jpeg",
+        "earth-blue-marble.jpg": "image/jpeg",
+    }
+    if asset_name not in allowed:
+        raise HTTPException(status_code=404, detail="Unknown vendor asset")
+    asset_path = BASE_DIR / "static" / "vendor" / asset_name
+    if not asset_path.exists():
+        raise HTTPException(status_code=404, detail="Vendor asset missing on disk")
+    return FileResponse(path=str(asset_path), media_type=allowed[asset_name])
 
 
 @app.get("/static/jarvis.js")
@@ -713,6 +742,10 @@ async def cluster_status() -> Dict[str, Any]:
         "storage": rt.storage.get_status(),
         "district_estimates": estimate_district_completeness(rt.db)[:14],
         "discovered_taxonomies": rt.db.list_discovered_taxonomies(limit=15),
+        "taxonomy_tree": rt.db.get_structured_taxonomy_tree(),
+        "online_learnings": rt.db.get_online_learnings(limit=12),
+        "training_metrics": rt.db.get_training_metrics(limit=25),
+        "roadmap": get_scrape_roadmap(rt.db),
         "sync": rt.sync.stats,
         "terminal_logs": rt.terminal_logs[-20:],
     }
@@ -918,11 +951,79 @@ async def ai_train_now() -> Dict[str, Any]:
         log_cb=lambda m: rt.emit_stream_event({"type": "log", "text": m}),
     )
     idx_res = await rt.vector_trainer.index_pending_leads_and_train(limit=500)
+    epoch_res = await run_live_multi_epoch_training(
+        rt.db,
+        Path(TRAIN_DIR),
+        epochs=5,
+        on_epoch_cb=lambda t: rt.emit_stream_event({"type": "training_tick", **t}),
+        hw=rt.hw,
+    )
     clf_res = await asyncio.to_thread(train_fast_local_category_model, Path(TRAIN_DIR), 5)
     mon_res = await rt.monitor_llm.evaluate_cluster(
         rt.election.get_all_nodes_snapshot(rt.db.list_peers()), rt.db.get_summary(), rt.hw
     )
-    return {"ok": True, "pretrain": pre_res, "vector_trainer": idx_res, "classifier_model": clf_res, "monitor": mon_res}
+    return {
+        "ok": True,
+        "pretrain": pre_res,
+        "vector_trainer": idx_res,
+        "epoch_training": epoch_res,
+        "classifier_model": clf_res,
+        "monitor": mon_res,
+    }
+
+
+@app.post("/api/ai/run-epoch-training")
+async def ai_run_epoch_training(body: Optional[EpochTrainBody] = None) -> Dict[str, Any]:
+    rt = require_rt()
+    ep_count = body.epochs if body else 5
+    res = await run_live_multi_epoch_training(
+        rt.db,
+        Path(TRAIN_DIR),
+        epochs=max(1, min(12, ep_count)),
+        on_epoch_cb=lambda t: rt.emit_stream_event(
+            {"type": "training_tick", **t}
+        ),
+        hw=rt.hw,
+    )
+    if res.get("ok"):
+        rt.emit_stream_event(
+            {
+                "type": "log",
+                "text": f"[LIVE TRAINING] Finished {res['epochs_completed']} epochs -> Val Accuracy {res['final_val_acc']}% (Loss {res['final_loss']}) on {res['backend']}",
+            }
+        )
+    return res
+
+
+@app.get("/api/taxonomy/tree")
+async def get_taxonomy_tree_route() -> Dict[str, Any]:
+    rt = require_rt()
+    if rt.db.get_structured_taxonomy_tree().get("umbrellas_count", 0) == 0:
+        sync_structured_taxonomy_tree(rt.db)
+    return {"ok": True, **rt.db.get_structured_taxonomy_tree()}
+
+
+@app.get("/api/planner/roadmap")
+async def planner_roadmap_route() -> Dict[str, Any]:
+    rt = require_rt()
+    return get_scrape_roadmap(rt.db)
+
+
+@app.post("/api/planner/prioritize")
+async def planner_prioritize_route(body: PrioritizeWaveBody) -> Dict[str, Any]:
+    rt = require_rt()
+    if rt.db.get_structured_taxonomy_tree().get("umbrellas_count", 0) == 0:
+        sync_structured_taxonomy_tree(rt.db)
+    res = await asyncio.to_thread(prioritize_umbrella_wave, rt.db, body.umbrella, body.country, body.max_cities)
+    deltas = rt.db.get_deltas_since(now_epoch() - 20.0, limit=500)
+    asyncio.create_task(rt.sync.push_delta_to_peers(rt.election.get_online_peer_urls(), deltas["jobs"], []))
+    rt.emit_stream_event(
+        {
+            "type": "log",
+            "text": f"[ROADMAP PRIORITY] Queued {res.get('inserted_priority_jobs', 0)} jobs for Umbrella '{body.umbrella}' across {body.country} priority hubs!",
+        }
+    )
+    return res
 
 
 @app.post("/api/ai/pretrain-now")
@@ -998,6 +1099,16 @@ async def _run_jarvis_action(rt: ClusterRuntime, intent: Dict[str, Any]) -> Dict
         return await trigger_seed(SeedRequestBody(countries=["IN", "US", "GB", "AU", "AE"], max_zones_per_country=40))
     if act == "push_ota_update":
         return await trigger_ota_update_all()
+    if act == "run_epoch_training":
+        return await run_live_multi_epoch_training(
+            rt.db,
+            Path(TRAIN_DIR),
+            epochs=5,
+            on_epoch_cb=lambda t: rt.emit_stream_event({"type": "training_tick", **t}),
+            hw=rt.hw,
+        )
+    if act == "prioritize_software":
+        return await planner_prioritize_route(PrioritizeWaveBody(umbrella="Software & Technology", country="IN", max_cities=12))
     return {"ok": False}
 
 

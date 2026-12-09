@@ -287,14 +287,34 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         ).json()
         assert ask_r["ok"] and len(ask_r["matches"]) > 0
 
-        # Verify JARVIS long-context multi-turn chat, District estimates, Vault archiving, & Taxonomy Discovery
+        # Verify 3D Earth satellite vendor assets, live 5-epoch training, 3-tier Umbrella Tree & Roadmap
         assert httpx.get(f"http://127.0.0.1:{ports[1]}/static/jarvis.js", timeout=3.0).status_code == 200
+        assert httpx.get(f"http://127.0.0.1:{ports[1]}/static/vendor/globe.gl.min.js", timeout=3.0).status_code == 200
+        assert httpx.get(f"http://127.0.0.1:{ports[1]}/static/vendor/earth-night.jpg", timeout=3.0).status_code == 200
+
+        ep_r = httpx.post(f"http://127.0.0.1:{ports[1]}/api/ai/run-epoch-training", json={"epochs": 5}, timeout=20.0).json()
+        assert ep_r["ok"] and ep_r["epochs_completed"] == 5 and len(ep_r["history"]) == 5
+
         tax_r = httpx.post(
             f"http://127.0.0.1:{ports[1]}/api/taxonomy/discover",
             json={"country": "IN", "max_zones": 2},
             timeout=15.0,
         ).json()
         assert tax_r["ok"] and len(tax_r["discovered_now"]) >= 1
+
+        tree_r = httpx.get(f"http://127.0.0.1:{ports[1]}/api/taxonomy/tree", timeout=5.0).json()
+        assert tree_r["ok"] and tree_r["umbrellas_count"] >= 6
+        assert any("Software & Technology" in u["umbrella"] for u in tree_r["umbrellas"])
+
+        road_r = httpx.get(f"http://127.0.0.1:{ports[1]}/api/planner/roadmap", timeout=5.0).json()
+        assert road_r["ok"] and len(road_r["waves"]) == 4
+
+        prio_r = httpx.post(
+            f"http://127.0.0.1:{ports[1]}/api/planner/prioritize",
+            json={"umbrella": "Software & Technology", "country": "IN", "max_cities": 4},
+            timeout=10.0,
+        ).json()
+        assert prio_r["ok"] and prio_r["inserted_priority_jobs"] >= 1
 
         j1 = httpx.post(
             f"http://127.0.0.1:{ports[1]}/api/jarvis/chat",
@@ -309,7 +329,7 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         assert j1["ok"] and j2["ok"] and len(j2["history"]) >= 4 and j2["action"] == "tune_mode"
         est_r = httpx.get(f"http://127.0.0.1:{ports[1]}/api/cluster/estimates", timeout=5.0).json()
         assert est_r["ok"] and len(est_r["estimates"]) >= 1
-        print(f"[PASS] JARVIS multi-turn voice/text chat, {len(tax_r['discovered_now'])} discovered taxonomies, District Estimates, & Vault Archive verified")
+        print(f"[PASS] 3D Earth assets, 5-Epoch Training (Acc={ep_r['final_val_acc']}%), 3-Tier Umbrella Tree, Roadmap, & JARVIS verified")
     finally:
         for p in procs.values():
             try:

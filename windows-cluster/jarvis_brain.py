@@ -40,6 +40,10 @@ class JarvisBrain:
 
     def _detect_action_intent(self, text: str) -> Dict[str, Any]:
         low = str(text or "").lower()
+        if any(k in low for k in ("run live training", "5 epochs", "train neural", "epoch training", "improve accuracy")):
+            return {"action": "run_epoch_training"}
+        if any(k in low for k in ("software companies", "prioritize tech", "it companies", "start software")):
+            return {"action": "prioritize_software"}
         if any(k in low for k in ("pretrain", "pre-train", "train first", "train curriculum", "learn taxonom")):
             return {"action": "train_curriculum"}
         if any(k in low for k in ("mandal", "village")):
@@ -93,6 +97,9 @@ class JarvisBrain:
         dist_estimates = estimate_district_completeness(self.db)[:6]
         storage_st = self.storage.get_status()
         history = self.db.get_jarvis_history(session_id=session_id, limit=14)
+        tree_stats = self.db.get_structured_taxonomy_tree()
+        online_learnings = self.db.get_online_learnings(limit=5)
+        train_metrics = self.db.get_training_metrics(limit=6)
 
         online_nodes = [
             f"Node #{n.get('node_id')} ({(n.get('hardware') or {}).get('device_class')}, GPU={(n.get('hardware') or {}).get('gpu_name')}, {n.get('status')})"
@@ -106,6 +113,17 @@ class JarvisBrain:
                 "nodes": online_nodes,
             },
             "training_stages_plain": [f"{s['title']}: {s['plain_summary']}" for s in training_stages],
+            "live_model_epochs": [
+                f"Epoch {m['epoch']}/{m['total_epochs']}: acc={m['val_acc']}%, loss={m['loss']} ({m['backend']})"
+                for m in train_metrics[-3:]
+            ],
+            "online_learnings": [f"{l['topic']}: {l['summary']}" for l in online_learnings],
+            "umbrella_tree": {
+                "umbrellas": tree_stats.get("umbrellas_count", 0),
+                "sub_umbrellas": tree_stats.get("sub_umbrellas_count", 0),
+                "sub_categories": tree_stats.get("sub_categories_count", 0),
+                "names": [u["umbrella"] for u in (tree_stats.get("umbrellas") or [])],
+            },
             "geo_universe": {"total_hubs": geo_sum["total_hubs"], "places_covered": geo_sum["total_places_covered"]},
             "job_routing_strategy": (
                 "1) India-First Priority: Cities/Districts -> 6,500+ Mandal Hubs covering 555,734 Indian villages -> US/GB/AU/AE -> Global 11. "

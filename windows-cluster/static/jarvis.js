@@ -1,176 +1,222 @@
 /**
  * static/jarvis.js
- * J.A.R.V.I.S. Real-Time Hands-Free Two-Way Voice & Long-Context Chat Controller.
- * Supports Push-to-Talk ("MIC VOICE") + Continuous Conversation Loop ("LIVE TALK").
+ * Holographic J.A.R.V.I.S. Animated Voice & Decision Client:
+ * - Animated Arc-Reactor state machine (idle / listening / thinking / speaking)
+ * - Continuous Web Speech API Dictation + Neural TTS Voice Output
+ * - Persistent SQLite conversation log via /api/jarvis/chat & /api/jarvis/history
  */
 (function () {
   class JarvisClient {
-    constructor({ threadEl, inputEl, micBtnEl, liveBtnEl, voiceToggleEl }) {
-      this.threadEl = threadEl;
-      this.inputEl = inputEl;
-      this.micBtnEl = micBtnEl;
-      this.liveBtnEl = liveBtnEl;
-      this.voiceToggleEl = voiceToggleEl;
+    constructor() {
       this.voiceEnabled = true;
-      this.continuous = false;
+      this.liveTalkMode = false;
       this.listening = false;
-      this.sessionId = 'main_command';
-      this.recog = null;
+      this.recognition = null;
+      this.sessionId = 'default';
+      this.onAfterAction = null;
       this._initSpeech();
-      this.loadHistory();
+    }
+
+    _el(id) {
+      return document.getElementById(id);
+    }
+
+    setReactorState(state) {
+      const reactor = this._el('jarvisReactor');
+      const label = this._el('jarvisStateLabel');
+      const map = {
+        idle: 'CORE ONLINE · STANDBY',
+        listening: 'VOICE RECEPTOR ACTIVE',
+        thinking: 'REASONING OVER VECTOR BRAIN...',
+        speaking: 'TRANSMITTING VOICE BRIEF',
+      };
+      if (reactor) {
+        reactor.classList.remove('state-idle', 'state-listening', 'state-thinking', 'state-speaking');
+        reactor.classList.add('state-' + (state || 'idle'));
+      }
+      if (label) {
+        label.textContent = map[state] || map.idle;
+      }
     }
 
     _initSpeech() {
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR || !this.micBtnEl) {
-        if (this.micBtnEl) this.micBtnEl.title = 'Voice mic requires Chrome or Edge';
-        return;
-      }
-      this.recog = new SR();
-      this.recog.lang = 'en-IN';
-      this.recog.interimResults = false;
-      this.recog.maxAlternatives = 1;
-      this.recog.onresult = (e) => {
-        const transcript = e.results?.[0]?.[0]?.transcript || '';
-        if (transcript) {
-          this.inputEl.value = transcript;
-          this.send();
+      if (!SR) return;
+      const rec = new SR();
+      rec.continuous = false;
+      rec.interimResults = false;
+      rec.lang = 'en-IN';
+      rec.onstart = () => {
+        this.listening = true;
+        this.setReactorState('listening');
+        const btn = this._el('jarvisMicBtn');
+        if (btn) btn.classList.add('active-mic');
+      };
+      rec.onend = () => {
+        this.listening = false;
+        const btn = this._el('jarvisMicBtn');
+        if (btn) btn.classList.remove('active-mic');
+        if (this.liveTalkMode && !window.speechSynthesis?.speaking) {
+          setTimeout(() => {
+            if (this.liveTalkMode) {
+              try { rec.start(); } catch (_) {}
+            }
+          }, 350);
+        } else {
+          this.setReactorState('idle');
         }
       };
-      this.recog.onend = () => {
+      rec.onerror = () => {
         this.listening = false;
-        this._syncMicUi();
+        this.setReactorState('idle');
       };
-      this.recog.onerror = () => {
-        this.listening = false;
-        this._syncMicUi();
+      rec.onresult = (ev) => {
+        const transcript = ev.results?.[0]?.[0]?.transcript || '';
+        if (transcript.trim()) {
+          this.send(transcript.trim());
+        }
       };
-    }
-
-    _syncMicUi() {
-      if (this.micBtnEl) {
-        this.micBtnEl.textContent = this.listening ? 'LISTENING...' : 'MIC VOICE';
-        this.micBtnEl.className = this.listening ? 'active' : '';
-      }
-      if (this.liveBtnEl) {
-        this.liveBtnEl.textContent = this.continuous ? 'LIVE TALK: ON' : 'LIVE TALK';
-        this.liveBtnEl.className = this.continuous ? 'active' : '';
-      }
-    }
-
-    startMic() {
-      if (!this.recog || this.listening) return;
-      try {
-        this.listening = true;
-        this.recog.start();
-        this._syncMicUi();
-      } catch (_) {
-        this.listening = false;
-      }
+      this.recognition = rec;
     }
 
     toggleMic() {
-      if (!this.recog) {
-        this.appendBubble('assistant', 'Voice microphone is unavailable in this browser; type your question below.');
+      if (!this.recognition) {
+        this.appendBubble('assistant', 'Microphone speech recognition is not supported in this browser; please type below.');
         return;
       }
       if (this.listening) {
-        this.continuous = false;
-        this.recog.stop();
-        this.listening = false;
-        this._syncMicUi();
+        this.recognition.stop();
       } else {
-        this.startMic();
+        try {
+          this.recognition.start();
+        } catch (_) {}
       }
     }
 
     toggleLiveTalk() {
-      if (!this.recog) {
-        this.appendBubble('assistant', 'Live continuous voice requires Chrome or Edge.');
-        return;
+      this.liveTalkMode = !this.liveTalkMode;
+      const btn = this._el('jarvisLiveBtn');
+      if (btn) {
+        btn.textContent = this.liveTalkMode ? 'Live Talk: ON' : 'Talk Live';
+        btn.classList.toggle('btn-live-on', this.liveTalkMode);
       }
-      this.continuous = !this.continuous;
-      this.voiceEnabled = true;
-      this._syncMicUi();
-      if (this.continuous) {
-        this.appendBubble('assistant', 'Continuous voice conversation enabled. Speak now, Sir.');
-        this.speak('Continuous voice conversation enabled. I am listening.', () => this.startMic());
-      } else if (this.listening) {
-        this.recog.stop();
+      if (this.liveTalkMode && this.recognition && !this.listening) {
+        try { this.recognition.start(); } catch (_) {}
+      } else if (!this.liveTalkMode && this.recognition && this.listening) {
+        this.recognition.stop();
       }
     }
 
     toggleVoiceOut() {
       this.voiceEnabled = !this.voiceEnabled;
-      if (this.voiceToggleEl) {
-        this.voiceToggleEl.textContent = this.voiceEnabled ? 'VOICE ON' : 'VOICE MUTE';
-        this.voiceToggleEl.className = this.voiceEnabled ? 'active' : '';
+      const btn = this._el('jarvisVoiceBtn');
+      if (btn) btn.textContent = this.voiceEnabled ? 'Voice: ON' : 'Voice: OFF';
+      if (!this.voiceEnabled && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+        this.setReactorState('idle');
       }
-      if (!this.voiceEnabled && window.speechSynthesis) window.speechSynthesis.cancel();
     }
 
-    speak(text, onDone = null) {
-      if (!this.voiceEnabled || !window.speechSynthesis || !text) {
-        if (onDone) onDone();
-        return;
-      }
+    speak(text) {
+      if (!this.voiceEnabled || !window.speechSynthesis || !text) return;
       try {
         window.speechSynthesis.cancel();
-        const utt = new SpeechSynthesisUtterance(String(text).slice(0, 360));
-        utt.rate = 1.04;
-        utt.pitch = 0.94;
-        utt.onend = () => {
-          if (onDone) onDone();
-          else if (this.continuous) setTimeout(() => this.startMic(), 250);
+        const clean = String(text).replace(/[`*#_{}[\]]/g, ' ').slice(0, 460);
+        const utter = new SpeechSynthesisUtterance(clean);
+        utter.rate = 1.04;
+        utter.pitch = 0.96;
+        utter.onstart = () => this.setReactorState('speaking');
+        utter.onend = () => {
+          this.setReactorState('idle');
+          if (this.liveTalkMode && this.recognition && !this.listening) {
+            setTimeout(() => {
+              try { this.recognition.start(); } catch (_) {}
+            }, 250);
+          }
         };
-        window.speechSynthesis.speak(utt);
-      } catch (_) {
-        if (onDone) onDone();
-      }
+        window.speechSynthesis.speak(utter);
+      } catch (_) {}
     }
 
-    appendBubble(role, text) {
+    appendBubble(role, text, meta) {
+      const box = this._el('jarvisMessages');
+      if (!box) return;
       const div = document.createElement('div');
-      div.style.cssText = role === 'user'
-        ? 'align-self:flex-end; background:#0f2942; border:1px solid #1e4b75; padding:6px 9px; border-radius:9px; font-size:11px; max-width:92%; color:#e0f2fe;'
-        : 'align-self:flex-start; background:#061621; border:1px solid #10b98144; padding:6px 9px; border-radius:9px; font-size:11px; max-width:96%; color:#d1fae5; line-height:1.45;';
-      div.textContent = role === 'user' ? `YOU: ${text}` : `J.A.R.V.I.S.: ${text}`;
-      this.threadEl.appendChild(div);
-      while (this.threadEl.children.length > 36) this.threadEl.removeChild(this.threadEl.firstChild);
-      this.threadEl.scrollTop = this.threadEl.scrollHeight;
+      div.className = 'j-msg ' + (role === 'user' ? 'j-user' : 'j-bot');
+
+      const head = document.createElement('div');
+      head.className = 'j-head';
+      const who = role === 'user' ? 'COMMANDER' : 'J.A.R.V.I.S.';
+      const tag = meta?.action && meta.action !== 'none' ? ` · ACTION: ${meta.action}` : '';
+      head.textContent = who + tag;
+
+      const body = document.createElement('div');
+      body.className = 'j-body';
+      body.textContent = String(text || '');
+
+      div.appendChild(head);
+      div.appendChild(body);
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
     }
 
     async loadHistory() {
       try {
-        const d = await (await fetch(`/api/jarvis/history?session_id=${encodeURIComponent(this.sessionId)}`)).json();
-        this.threadEl.innerHTML = '';
-        for (const m of d.history || []) this.appendBubble(m.role, m.content);
-        if (!(d.history || []).length) {
-          this.appendBubble('assistant', 'Pre-training ready, Sir. Click LIVE TALK to speak hands-free about villages, mandals, states, categories, or cluster status.');
+        const res = await fetch('/api/jarvis/history?session_id=' + encodeURIComponent(this.sessionId));
+        const data = await res.json();
+        const box = this._el('jarvisMessages');
+        if (!box) return;
+        box.innerHTML = '';
+        const hist = Array.isArray(data.history) ? data.history : [];
+        if (hist.length === 0) {
+          this.appendBubble(
+            'assistant',
+            'J.A.R.V.I.S. online. All 3-tier business umbrellas (including Software & Technology), live 5-epoch trainer, and India-first P2P nodes are standing by. Ask me anything or say "Run live 5-epoch training".'
+          );
+          return;
         }
+        hist.forEach((m) => this.appendBubble(m.role, m.content, m.meta));
       } catch (_) {}
     }
 
-    async send() {
-      const msg = (this.inputEl.value || '').trim();
+    async send(customText) {
+      const inp = this._el('jarvisInput');
+      const msg = (customText !== undefined ? String(customText) : (inp ? inp.value : '')).trim();
       if (!msg) return;
-      this.inputEl.value = '';
+      if (customText === undefined && inp) inp.value = '';
+
       this.appendBubble('user', msg);
+      this.setReactorState('thinking');
+
       try {
         const res = await fetch('/api/jarvis/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: msg, session_id: this.sessionId })
+          body: JSON.stringify({ message: msg, session_id: this.sessionId }),
         });
-        const d = await res.json();
-        const reply = d.reply || 'Command processed.';
-        this.appendBubble('assistant', reply);
+        const data = await res.json();
+        const reply = data.reply || 'Command executed.';
+        this.appendBubble('assistant', reply, { action: data.action });
         this.speak(reply);
-      } catch (_) {
-        this.appendBubble('assistant', 'Local J.A.R.V.I.S. core busy — retrying cleanly.');
+        if (!this.voiceEnabled || !window.speechSynthesis) {
+          this.setReactorState('idle');
+        }
+        if (typeof this.onAfterAction === 'function') {
+          this.onAfterAction(data);
+        }
+      } catch (err) {
+        this.appendBubble('assistant', 'Connection hiccup contacting cluster brain: ' + err.message);
+        this.setReactorState('idle');
       }
+    }
+
+    quickAsk(prompt) {
+      return this.send(prompt);
     }
   }
 
-  window.initJarvisClient = (opts) => new JarvisClient(opts);
+  window.addEventListener('DOMContentLoaded', () => {
+    window.jarvisUI = new JarvisClient();
+    window.jarvisUI.loadHistory();
+  });
 })();

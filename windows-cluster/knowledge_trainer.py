@@ -322,6 +322,11 @@ class CurriculumKnowledgeTrainer:
         # --- STAGE 2: Full Taxonomies, Sub-Categories & Country Buyer Words ---
         self.db.set_training_stage("taxonomies", 2, "2. Learning Categories, Sub-Categories & Local Buyer Words", "running", 25.0, 0, "Extracting all commercial umbrellas, NAICS, commodities & dialects...")
         emit_plain("[AI TRAIN 2/4] Training AI on all commercial categories, subcategories & country buyer words...")
+        try:
+            from taxonomy_explorer import sync_structured_taxonomy_tree
+            sync_structured_taxonomy_tree(self.db)
+        except Exception:
+            pass
         tax_data = await asyncio.to_thread(extract_all_repo_taxonomies)
         cats = tax_data.get("categories") or []
         for item in cats:
@@ -397,6 +402,12 @@ class CurriculumKnowledgeTrainer:
                         online_notes = [str(t) for t in data[1] if t]
                         for topic in online_notes:
                             docs.append({"kind": "online_knowledge", "text": f"Online B2B research signal: {topic}."})
+                            self.db.record_online_learning(
+                                topic=f"Wikipedia Signal: {topic}",
+                                summary=f"Discovered B2B market entity '{topic}' during Stage 4 autonomous pre-training sweep.",
+                                source_url="https://en.wikipedia.org",
+                                items_added=1,
+                            )
         except Exception:
             pass
         if online_notes:

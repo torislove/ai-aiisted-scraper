@@ -217,6 +217,40 @@ class ClusterDB:
                     plain_summary TEXT NOT NULL DEFAULT '',
                     updated_at REAL NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS taxonomy_tree (
+                    id TEXT PRIMARY KEY,
+                    umbrella TEXT NOT NULL,
+                    sub_umbrella TEXT NOT NULL,
+                    sub_category TEXT NOT NULL,
+                    synonyms_json TEXT NOT NULL DEFAULT '[]',
+                    countries_json TEXT NOT NULL DEFAULT '["IN","US","GB","AU","AE"]',
+                    source TEXT NOT NULL DEFAULT 'repo',
+                    created_at REAL NOT NULL,
+                    UNIQUE(umbrella, sub_umbrella, sub_category)
+                );
+
+                CREATE TABLE IF NOT EXISTS online_learning_log (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    topic TEXT NOT NULL,
+                    source_url TEXT NOT NULL DEFAULT '',
+                    summary TEXT NOT NULL,
+                    items_added INTEGER NOT NULL DEFAULT 0,
+                    created_at REAL NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS training_metrics (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    epoch INTEGER NOT NULL,
+                    total_epochs INTEGER NOT NULL,
+                    loss REAL NOT NULL,
+                    val_acc REAL NOT NULL,
+                    samples_count INTEGER NOT NULL DEFAULT 0,
+                    samples_per_sec REAL NOT NULL DEFAULT 0.0,
+                    backend TEXT NOT NULL DEFAULT 'local',
+                    note TEXT NOT NULL DEFAULT '',
+                    created_at REAL NOT NULL
+                );
                 """
             )
             for col_sql in (
@@ -1252,6 +1286,119 @@ class ClusterDB:
                 (limit,),
             ).fetchall()
             return [dict(r) for r in rows]
+
+    def upsert_taxonomy_tree_bulk(self, rows: List[Dict[str, Any]]) -> int:
+        if not rows:
+            return 0
+        ts = now_epoch()
+        tuples = []
+        for r in rows:
+            u = str(r.get("umbrella") or "").strip()
+            su = str(r.get("sub_umbrella") or u).strip()
+            sc = str(r.get("sub_category") or su).strip()
+            if not u or not sc:
+                continue
+            tid = hashlib.sha1(f"{u.lower()}|{su.lower()}|{sc.lower()}".encode("utf-8")).hexdigest()[:16]
+            tuples.append(
+                (
+                    tid,
+                    u,
+                    su,
+                    sc,
+                    json.dumps(r.get("synonyms") or [], ensure_ascii=False),
+                    json.dumps(r.get("countries") or ["IN", "US", "GB", "AU", "AE"], ensure_ascii=False),
+                    str(r.get("source") or "repo"),
+                    ts,
+                )
+            )
+        with self._lock:
+            before = self._conn.total_changes
+            self._conn.executemany(
+                """
+                INSERT OR IGNORE INTO taxonomy_tree (
+                    id, umbrella, sub_umbrella, sub_category, synonyms_json, countries_json, source, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                tuples,
+            )
+            self._conn.commit()
+            return self._conn.total_changes - before
+
+    def get_structured_taxonomy_tree(self) -> Dict[str, Any]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT umbrella, sub_umbrella, sub_category, synonyms_json, countries_json, source FROM taxonomy_tree ORDER BY CASE WHEN source='internet_learned' THEN 0 ELSE 1 END, umbrella ASC, sub_umbrella ASC, sub_category ASC"
+            ).fetchall()
+        tree: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
+        for r in rows:
+            u = r["umbrella"]
+            su = r["sub_umbrella"]
+            tree.setdefault(u, {}).setdefault(su, []).append(
+                {
+                    "sub_category": r["sub_category"],
+                    "synonyms": json.loads(r["synonyms_json"] or "[]"),
+                    "countries": json.loads(r["countries_json"] or "[]"),
+                    "source": r["source"],
+                }
+            )
+        umbrellas = []
+        for u, subs in tree.items():
+            sub_list = [{"sub_umbrella": su, "items": items} for su, items in subs.items()]
+            umbrellas.append(
+                {
+                    "umbrella": u,
+                    "sub_umbrellas_count": len(sub_list),
+                    "sub_categories_count": sum(len(x["items"]) for x in sub_list),
+                    "sub_umbrellas": sub_list,
+                }
+            )
+        return {
+            "umbrellas_count": len(umbrellas),
+            "sub_umbrellas_count": sum(u["sub_umbrellas_count"] for u in umbrellas),
+            "sub_categories_count": len(rows),
+            "umbrellas": umbrellas,
+        }
+
+    def record_online_learning(self, topic: str, summary: str, source_url: str = "", items_added: int = 0) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO online_learning_log (topic, source_url, summary, items_added, created_at) VALUES (?, ?, ?, ?, ?)",
+                (topic[:120], source_url[:240], summary[:450], int(items_added), now_epoch()),
+            )
+            self._conn.execute("DELETE FROM online_learning_log WHERE id NOT IN (SELECT id FROM online_learning_log ORDER BY id DESC LIMIT 40)")
+            self._conn.commit()
+
+    def get_online_learnings(self, limit: int = 12) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute("SELECT * FROM online_learning_log ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+            return [dict(r) for r in rows]
+
+    def record_training_metric(
+        self,
+        epoch: int,
+        total_epochs: int,
+        loss: float,
+        val_acc: float,
+        samples_count: int,
+        samples_per_sec: float,
+        backend: str,
+        note: str = "",
+    ) -> None:
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO training_metrics (epoch, total_epochs, loss, val_acc, samples_count, samples_per_sec, backend, note, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (int(epoch), int(total_epochs), float(loss), float(val_acc), int(samples_count), float(samples_per_sec), backend, note[:240], now_epoch()),
+            )
+            self._conn.execute("DELETE FROM training_metrics WHERE id NOT IN (SELECT id FROM training_metrics ORDER BY id DESC LIMIT 60)")
+            self._conn.commit()
+
+    def get_training_metrics(self, limit: int = 20) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute("SELECT * FROM training_metrics ORDER BY id ASC").fetchall()
+            return [dict(r) for r in rows[-limit:]]
 
 
 
