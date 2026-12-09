@@ -1490,25 +1490,46 @@ class ClusterDB:
                 else:
                     quarantined += 1
                 cleaned.pop("raw_json", None)
-                self._conn.execute(
-                    """
-                    UPDATE leads
-                    SET state = ?, zone = ?, phone = ?, phone_normalized = ?, email = ?, website = ?,
-                        quality_score = ?, raw_json = ?
-                    WHERE id = ?
-                    """,
-                    (
-                        cleaned["state"],
-                        cleaned["zone"],
-                        cleaned["phone"][:64],
-                        cleaned["phone_normalized"],
-                        cleaned["email"][:180],
-                        cleaned["website"][:300],
-                        float(cleaned["quality_score"]),
-                        json.dumps(cleaned, ensure_ascii=False),
-                        r["id"],
-                    ),
-                )
+                try:
+                    self._conn.execute(
+                        """
+                        UPDATE leads
+                        SET state = ?, zone = ?, phone = ?, phone_normalized = ?, email = ?, website = ?,
+                            quality_score = ?, raw_json = ?
+                        WHERE id = ?
+                        """,
+                        (
+                            cleaned["state"],
+                            cleaned["zone"],
+                            cleaned["phone"][:64],
+                            cleaned["phone_normalized"],
+                            cleaned["email"][:180],
+                            cleaned["website"][:300],
+                            float(cleaned["quality_score"]),
+                            json.dumps(cleaned, ensure_ascii=False),
+                            r["id"],
+                        ),
+                    )
+                except sqlite3.IntegrityError:
+                    # Another lead already holds this normalized phone; keep record cleanly without colliding index
+                    self._conn.execute(
+                        """
+                        UPDATE leads
+                        SET state = ?, zone = ?, phone = ?, phone_normalized = '', email = ?, website = ?,
+                            quality_score = ?, raw_json = ?
+                        WHERE id = ?
+                        """,
+                        (
+                            cleaned["state"],
+                            cleaned["zone"],
+                            cleaned["phone"][:64],
+                            cleaned["email"][:180],
+                            cleaned["website"][:300],
+                            float(cleaned["quality_score"]),
+                            json.dumps(cleaned, ensure_ascii=False),
+                            r["id"],
+                        ),
+                    )
             self._conn.commit()
         return {"ok": True, "total_rescored": total, "verified_genuine": genuine, "quarantined_stubs": quarantined, "zones_repaired": zone_fixed}
 
