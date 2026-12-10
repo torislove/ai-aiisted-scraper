@@ -105,12 +105,9 @@ k8s/secrets.yaml
 *.safetensors
 *.npz
 release-artifacts/
-windows-cluster/data/
-!windows-cluster/data/india_pincodes_full.csv.gz
-windows-cluster/models/
-windows-cluster/checkpoints/
-windows-cluster/dist/
-windows-cluster/models_voice/
-windows-cluster/static/swarm_ui/
+trainer/outputs/
+trainer/checkpoints/
+*.sqlite-wal
+*.sqlite-shm
 
 

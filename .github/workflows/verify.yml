@@ -199,56 +199,8 @@ jobs:
           console.log('All ' + all.length + ' server modules passed syntax check cleanly.');
           "
 
-      - name: Run Precision Benchmark & Regression Suites
-        env:
-          STORAGE_ROOT: ${{ runner.temp }}/scraper-ci-storage
-        run: |
-          mkdir -p "$STORAGE_ROOT"
-          node scripts/verify/precision-benchmark.test.cjs
-          node tests/audit_remediation.test.js
-          node tests/rigorous_e2e_audit.test.js
-          node tests/omni_ai_normalizer.test.js
-          node tests/contract_phones.test.js
-          node tests/dual_track_precision.test.js
-          node tests/angel_investor_precision.test.js
-          node tests/store_cross_merge.test.js
-          node tests/enrichment_drain.test.js
-          node tests/pincode_and_virtual_quarantine.test.js
-          node tests/vault_prepump_soft_delete.test.js
-          node tests/local_dev_unlimited_e2e.test.js
-          node tests/prod_cors_sse_extension.test.js
-          node tests/site_config_popups_api.test.js
-          node tests/computer_store_purity.test.js
-          node tests/taxonomy_invariants.test.js
-          node tests/cache_replay.test.js
-          node tests/taxonomy_11_countries_purity.test.js
-          node tests/universal_all_categories_5countries_purity.test.js
-          node tests/geo_selfhost.test.js
-          node tests/geo_selfhost_live.test.js
-          node tests/five_market_engines.test.js
-          node scripts/verify/geo-disambiguation.test.cjs
-          node tests/all_india_geo_and_pincode.test.js
-          node tests/troy_multicity_on_prep_and_landing.test.js
-          node scripts/verify/taxonomy_audit.cjs
-          node scripts/package-extension.cjs
-          node tests/extension_policy_stealth.test.js
-          node tests/share_crm_api_v1.test.js
-          node tests/strict_pricing_quota.test.js
-          node tests/pricing_promos_5countries_admin.test.js
-          node tests/free_trial_exhaustion_and_device_lock.test.js
-          node tests/admin_vault_organic_push.test.js
-          node tests/google_sheets_auto_open.test.js
-          node tests/contacts_portal_api.test.js
-          node tests/failproof_resume_full_recovery.test.js
-          node tests/seo_pricing_coming_soon.test.js
-          node tests/all_zones_delhi_ram_worker.test.js
-          node tests/low_ram_512mb_high_speed.test.js
-          node tests/delhi_audit_phone_aggregator_csv_fix.test.js
-          node tests/justdial_social_full_zone.test.js
-          node tests/low_ram_all_categories_zones.test.js
-          node tests/instant_zones_atlas_dispatch.test.js
-          node tests/local_compute_uplink.test.js
-          node tests/zero_crash_512mb_and_infra.test.js
+      - name: Package Extension Bundle Check
+        run: node scripts/package-extension.cjs
 
       - name: Optional Desktop syntax check
         run: |

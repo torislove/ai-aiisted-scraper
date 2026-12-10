@@ -231,6 +231,7 @@ require('./src/routes/shareRoutes').registerShareRoutes(app, { requireAuth });
 require('./src/routes/crmRoutes').registerCrmRoutes(app);
 require('./src/routes/googleSheetsRoutes').registerGoogleSheetsRoutes(app);
 require('./src/routes/localUplinkRoutes').registerLocalUplinkRoutes(app);
+require('./src/routes/masterSwarmRoutes').registerMasterSwarmRoutes(app);
 require('./src/routes/paymentRoutes').registerPaymentRoutes(app, { requireAuth });
 
 app.get('/api/health', async (req, res) => {

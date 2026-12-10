@@ -233,6 +233,12 @@ async function main() {
     console.warn('[dev.js] Backend health check timed out after 35s; starting frontends anyway...');
   }
 
+  const masterWorkerEntry = path.join(root, 'local-engine', 'worker.js');
+  if (fs.existsSync(masterWorkerEntry) && !process.argv.includes('--no-worker')) {
+    console.log('[dev.js] Starting PC #1 Master Swarm Worker (--is-master)...');
+    startNode('worker', root, [`--max-old-space-size=${Math.min(4096, safeHeapMb)}`, masterWorkerEntry, '--is-master', '--master=http://127.0.0.1:5002'], true);
+  }
+
   const clientVite = path.join(root, 'client', 'node_modules', 'vite', 'bin', 'vite.js');
   const masterVite = path.join(root, 'master', 'node_modules', 'vite', 'bin', 'vite.js');
   const adminVite = path.join(root, 'admin', 'node_modules', 'vite', 'bin', 'vite.js');

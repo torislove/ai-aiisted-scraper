@@ -25,9 +25,6 @@ const WhyUsPage = lazyRetry(() => import('@shared/pages/WhyUsPage'));
 const ExtensionsPage = lazyRetry(() => import('@shared/pages/ExtensionsPage'));
 const ApiDocsPage = lazyRetry(() => import('@shared/pages/DeveloperApiPortal'));
 const CommandCenter = lazyRetry(() => import('./v2/CommandCenter'));
-const SwarmCommandPage = import.meta.env.VITE_CLUSTER_SWARM_UI === '1'
-  ? lazyRetry(() => import('./v2/swarm/SwarmCommandPage'))
-  : null;
 const FoldersVaultPage = lazyRetry(() => import('@shared/pages/FoldersVaultPage'));
 const ShareHubPage = lazyRetry(() => import('@shared/pages/ShareHubPage'));
 const CrmIntegrationsPage = lazyRetry(() => import('@shared/pages/CRMStudio'));
@@ -273,18 +270,14 @@ export default function App() {
           <GoogleSheetsToastHost />
           <PublishContactsModal />
           <Routes>
-            {SwarmCommandPage ? (
-              <Route path="/" element={<SwarmCommandPage />} />
-            ) : (
-              <Route path="/" element={IS_CONTACTS_PORTAL ? <ContactsPortalHome /> : <LandingLayout />}>
-                {!IS_CONTACTS_PORTAL && <Route index element={<LandingHome />} />}
-                <Route path="solutions" element={<Navigate to="/#how-it-works" replace />} />
-                <Route path="architecture" element={<Navigate to="/#how-it-works" replace />} />
-                <Route path="global-coverage" element={<Navigate to="/#markets" replace />} />
-                <Route path="hardware" element={<Navigate to="/#how-it-works" replace />} />
-                <Route path="story" element={<Navigate to="/#compliance" replace />} />
-              </Route>
-            )}
+            <Route path="/" element={IS_CONTACTS_PORTAL ? <ContactsPortalHome /> : <LandingLayout />}>
+              {!IS_CONTACTS_PORTAL && <Route index element={<LandingHome />} />}
+              <Route path="solutions" element={<Navigate to="/#how-it-works" replace />} />
+              <Route path="architecture" element={<Navigate to="/#how-it-works" replace />} />
+              <Route path="global-coverage" element={<Navigate to="/#markets" replace />} />
+              <Route path="hardware" element={<Navigate to="/#how-it-works" replace />} />
+              <Route path="story" element={<Navigate to="/#compliance" replace />} />
+            </Route>
             <Route path="/why-us" element={<WhyUsPage />} />
             <Route path="/pricing" element={<PricingPage />} />
             <Route path="/extensions" element={<ExtensionsPage />} />
