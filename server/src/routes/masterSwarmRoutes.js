@@ -17,6 +17,7 @@ const folderStore = require('../folderStore');
 const sse = require('../sse');
 const { computeQualityScore } = require('../services/goldenMerger');
 const { resolveMasterTerritoryAsync } = require('../master/masterGeoEngine');
+const { UMBRELLA_REGISTRY, resolveUmbrella } = require('../taxonomy/umbrellas');
 const inTaxonomy = require('../taxonomy/international/in');
 
 let BetterSqlite3 = null;
@@ -45,22 +46,44 @@ function isLocalSwarmEnabled() {
   return !process.env.RAILWAY_ENVIRONMENT && process.env.NODE_ENV !== 'production';
 }
 
+const PRIORITY_1_KEYS = new Set(['banquet_halls', 'events', 'tent_house', 'catering', 'photography', 'salons', 'hotels']);
+const PRIORITY_2_KEYS = new Set(['hospitals', 'clinics', 'dental', 'diagnostics', 'pharmacies', 'veterinary']);
+
 function getAllInCategories() {
   const out = [];
   const seen = new Set();
-  const sectors = inTaxonomy?.sectors || {};
-  for (const sectorObj of Object.values(sectors)) {
-    for (const list of Object.values(sectorObj || {})) {
-      if (!Array.isArray(list)) continue;
-      for (const item of list) {
-        const clean = String(item || '').trim();
-        if (clean && !seen.has(clean.toLowerCase())) {
-          seen.add(clean.toLowerCase());
-          out.push(clean);
-        }
-      }
+  const pushCat = (name, priority) => {
+    const clean = String(name || '').trim();
+    const low = clean.toLowerCase();
+    if (clean && !seen.has(low)) {
+      seen.add(low);
+      out.push({ category: clean, priority });
+    }
+  };
+  for (const prioSet of [PRIORITY_1_KEYS, PRIORITY_2_KEYS]) {
+    const pNum = prioSet === PRIORITY_1_KEYS ? 1 : 2;
+    for (const u of UMBRELLA_REGISTRY || []) {
+      if (!prioSet.has(u.key)) continue;
+      const res = resolveUmbrella(u.key, 'IN');
+      for (const s of res?.subvectors || []) pushCat(s, pNum);
+      pushCat(u.label, pNum);
     }
   }
+  for (const u of UMBRELLA_REGISTRY || []) {
+    if (PRIORITY_1_KEYS.has(u.key) || PRIORITY_2_KEYS.has(u.key)) continue;
+    const res = resolveUmbrella(u.key, 'IN');
+    for (const s of res?.subvectors || []) pushCat(s, 3);
+    pushCat(u.label, 3);
+  }
+  const sectors = inTaxonomy?.sectors || {};
+  for (const [secName, sectorObj] of Object.entries(sectors)) {
+    const pNum = /food|hospitality/i.test(secName) ? 1 : (/healthcare|medical/i.test(secName) ? 2 : 3);
+    for (const list of Object.values(sectorObj || {})) {
+      if (!Array.isArray(list)) continue;
+      for (const item of list) pushCat(item, pNum);
+    }
+  }
+  out.sort((a, b) => a.priority - b.priority);
   return out;
 }
 
@@ -96,6 +119,7 @@ function ensureSwarmDb() {
         lng REAL DEFAULT 0,
         radius_km REAL DEFAULT 6,
         category TEXT NOT NULL,
+        priority INTEGER NOT NULL DEFAULT 3,
         status TEXT NOT NULL DEFAULT 'pending',
         assigned_pc TEXT DEFAULT '',
         leads_found INTEGER DEFAULT 0,
@@ -105,6 +129,8 @@ function ensureSwarmDb() {
       CREATE INDEX IF NOT EXISTS idx_swarm_jobs_status ON swarm_jobs(status, state, zone);
       UPDATE swarm_jobs SET status='pending', assigned_pc='' WHERE status='running';
     `);
+    try { swarmDb.exec('ALTER TABLE swarm_jobs ADD COLUMN priority INTEGER NOT NULL DEFAULT 3;'); } catch (_) {}
+    swarmDb.exec('CREATE INDEX IF NOT EXISTS idx_swarm_jobs_lease ON swarm_jobs(status, priority, state);');
     return swarmDb;
   } catch (err) {
     console.warn('[MasterSwarm] SQLite init skipped:', err.message);
@@ -112,29 +138,34 @@ function ensureSwarmDb() {
   }
 }
 
-async function seedStateQueue(stateName) {
+async function seedStateQueue(stateName, { forceExpand = false } = {}) {
   const db = ensureSwarmDb();
   if (!db || seedingLock) return 0;
   seedingLock = true;
   try {
-    const existing = db.prepare("SELECT COUNT(*) AS c FROM swarm_jobs WHERE state = ? AND status IN ('pending','running')").get(stateName)?.c || 0;
-    if (existing > 0) return existing;
+    if (!forceExpand) {
+      const existingTier1 = db.prepare("SELECT COUNT(*) AS c FROM swarm_jobs WHERE state = ? AND priority = 1 AND status IN ('pending','running')").get(stateName)?.c || 0;
+      if (existingTier1 > 0) return db.prepare("SELECT COUNT(*) AS c FROM swarm_jobs WHERE state = ? AND status IN ('pending','running')").get(stateName)?.c || existingTier1;
+    }
     const territory = await resolveMasterTerritoryAsync(stateName, 'IN', { instantStateFast: true }).catch(() => null);
     const zones = Array.isArray(territory?.zones) && territory.zones.length ? territory.zones : [{ name: stateName, lat: 16.3, lng: 80.4, radiusKm: 15 }];
     const categories = getAllInCategories();
     const stmt = db.prepare(`
-      INSERT OR IGNORE INTO swarm_jobs (id, state, district, zone, lat, lng, radius_km, category, status, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+      INSERT INTO swarm_jobs (id, state, district, zone, lat, lng, radius_km, category, priority, status, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+      ON CONFLICT(id) DO UPDATE SET priority = excluded.priority
     `);
     const now = Date.now() / 1000;
     const insertMany = db.transaction(() => {
       let inserted = 0;
-      for (const z of zones) {
-        const zName = String(z.name || '').trim();
-        if (!zName) continue;
-        for (const cat of categories) {
+      for (const item of categories) {
+        const cat = item.category;
+        const prio = item.priority;
+        for (const z of zones) {
+          const zName = String(z.name || '').trim();
+          if (!zName) continue;
           const jid = crypto.createHash('sha1').update(`${stateName}|${zName}|${cat}`).digest('hex').slice(0, 16);
-          const info = stmt.run(jid, stateName, String(z.districtName || ''), zName, Number(z.lat) || 0, Number(z.lng) || 0, Number(z.radiusKm) || 6, cat, now);
+          const info = stmt.run(jid, stateName, String(z.districtName || ''), zName, Number(z.lat) || 0, Number(z.lng) || 0, Number(z.radiusKm) || 6, cat, prio, now);
           inserted += info.changes || 0;
         }
       }
@@ -153,6 +184,7 @@ function registerMasterSwarmRoutes(app) {
   }
 
   ensureSwarmDb();
+  setTimeout(() => { seedStateQueue('Andhra Pradesh').catch(() => {}); }, 1500).unref();
 
   app.get('/api/master-swarm/status', (_req, res) => {
     const db = ensureSwarmDb();
@@ -237,15 +269,15 @@ function registerMasterSwarmRoutes(app) {
     const db = ensureSwarmDb();
     if (!db) return res.status(503).json({ ok: false, error: 'SQLite unavailable' });
     const pcId = String(req.body?.pcId || req.ip || 'pc_worker').slice(0, 64);
-    let job = db.prepare("SELECT * FROM swarm_jobs WHERE status='pending' ORDER BY rowid ASC LIMIT 1").get();
+    let job = db.prepare("SELECT * FROM swarm_jobs WHERE status='pending' ORDER BY CASE WHEN state='Andhra Pradesh' THEN 0 ELSE 1 END ASC, priority ASC, rowid ASC LIMIT 1").get();
     if (!job) {
       const stName = ORDERED_INDIAN_STATES[activeStateIdx % ORDERED_INDIAN_STATES.length];
       await seedStateQueue(stName);
-      job = db.prepare("SELECT * FROM swarm_jobs WHERE status='pending' ORDER BY rowid ASC LIMIT 1").get();
+      job = db.prepare("SELECT * FROM swarm_jobs WHERE status='pending' ORDER BY CASE WHEN state='Andhra Pradesh' THEN 0 ELSE 1 END ASC, priority ASC, rowid ASC LIMIT 1").get();
       if (!job) {
         activeStateIdx = (activeStateIdx + 1) % ORDERED_INDIAN_STATES.length;
         await seedStateQueue(ORDERED_INDIAN_STATES[activeStateIdx]);
-        job = db.prepare("SELECT * FROM swarm_jobs WHERE status='pending' ORDER BY rowid ASC LIMIT 1").get();
+        job = db.prepare("SELECT * FROM swarm_jobs WHERE status='pending' ORDER BY CASE WHEN state='Andhra Pradesh' THEN 0 ELSE 1 END ASC, priority ASC, rowid ASC LIMIT 1").get();
       }
     }
     if (job) {
