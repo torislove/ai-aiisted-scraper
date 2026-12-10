@@ -131,6 +131,7 @@ function ensureSwarmDb() {
     `);
     try { swarmDb.exec('ALTER TABLE swarm_jobs ADD COLUMN priority INTEGER NOT NULL DEFAULT 3;'); } catch (_) {}
     swarmDb.exec('CREATE INDEX IF NOT EXISTS idx_swarm_jobs_lease ON swarm_jobs(status, priority, state);');
+    swarmDb.exec('CREATE INDEX IF NOT EXISTS idx_swarm_jobs_stat ON swarm_jobs(status);');
     return swarmDb;
   } catch (err) {
     console.warn('[MasterSwarm] SQLite init skipped:', err.message);
@@ -151,27 +152,29 @@ async function seedStateQueue(stateName, { forceExpand = false } = {}) {
     const zones = Array.isArray(territory?.zones) && territory.zones.length ? territory.zones : [{ name: stateName, lat: 16.3, lng: 80.4, radiusKm: 15 }];
     const categories = getAllInCategories();
     const stmt = db.prepare(`
-      INSERT INTO swarm_jobs (id, state, district, zone, lat, lng, radius_km, category, priority, status, updated_at)
+      INSERT OR IGNORE INTO swarm_jobs (id, state, district, zone, lat, lng, radius_km, category, priority, status, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
-      ON CONFLICT(id) DO UPDATE SET priority = excluded.priority
     `);
     const now = Date.now() / 1000;
-    const insertMany = db.transaction(() => {
-      let inserted = 0;
-      for (const item of categories) {
-        const cat = item.category;
-        const prio = item.priority;
-        for (const z of zones) {
-          const zName = String(z.name || '').trim();
-          if (!zName) continue;
-          const jid = crypto.createHash('sha1').update(`${stateName}|${zName}|${cat}`).digest('hex').slice(0, 16);
-          const info = stmt.run(jid, stateName, String(z.districtName || ''), zName, Number(z.lat) || 0, Number(z.lng) || 0, Number(z.radiusKm) || 6, cat, prio, now);
-          inserted += info.changes || 0;
-        }
+    const insertChunk = db.transaction((itemsChunk, prio, cat) => {
+      let n = 0;
+      for (const z of itemsChunk) {
+        const zName = String(z.name || '').trim();
+        if (!zName) continue;
+        const jid = crypto.createHash('sha1').update(`${stateName}|${zName}|${cat}`).digest('hex').slice(0, 16);
+        const info = stmt.run(jid, stateName, String(z.districtName || ''), zName, Number(z.lat) || 0, Number(z.lng) || 0, Number(z.radiusKm) || 6, cat, prio, now);
+        n += info.changes || 0;
       }
-      return inserted;
+      return n;
     });
-    return insertMany();
+    let totalInserted = 0;
+    for (const item of categories) {
+      for (let i = 0; i < zones.length; i += 2500) {
+        totalInserted += insertChunk(zones.slice(i, i + 2500), item.priority, item.category);
+        await new Promise((r) => setImmediate(r));
+      }
+    }
+    return totalInserted;
   } finally {
     seedingLock = false;
   }
