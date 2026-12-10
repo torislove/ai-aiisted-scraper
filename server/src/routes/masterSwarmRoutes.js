@@ -103,6 +103,7 @@ function ensureSwarmDb() {
         updated_at REAL DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS idx_swarm_jobs_status ON swarm_jobs(status, state, zone);
+      UPDATE swarm_jobs SET status='pending', assigned_pc='' WHERE status='running';
     `);
     return swarmDb;
   } catch (err) {
@@ -298,13 +299,12 @@ function registerMasterSwarmRoutes(app) {
         const pid = String(raw.placeId || raw.place_id || '').trim();
         const zone = String(raw.zone || meta.zone || '').trim();
         const dk = pid ? `pid:${pid}` : (phN.length >= 10 ? `ph:${phN}` : `nz:${raw.name.toLowerCase().replace(/[^a-z0-9]+/g, '')}_${zone.toLowerCase().replace(/[^a-z0-9]+/g, '')}`);
-        const lid = String(raw.id || `lead_${crypto.createHash('sha1').update(dk).digest('hex').slice(0, 16)}`);
+        const lid = `lead_${crypto.createHash('sha1').update(dk).digest('hex').slice(0, 16)}`;
         const qScore = Number(raw.qualityScore || computeQualityScore?.(raw) || 0);
         const enriched = { ...raw, id: lid, state: raw.state || meta.state || '', district: raw.district || meta.district || '', zone, category: raw.category || meta.category || 'Commercial', country: 'IN', sessionId: sid };
         const resSave = store.saveVendor(enriched, sid);
         if (resSave?.lead) {
           savedCount += 1;
-          folderStore.recordLeadAdded(sid, resSave.lead);
         }
         insertLead.run(
           lid, dk, enriched.state, enriched.district, enriched.zone, enriched.category,
@@ -320,6 +320,9 @@ function registerMasterSwarmRoutes(app) {
     }) : null;
 
     if (tx) tx();
+    if (savedCount > 0) {
+      folderStore.updateFolderProgress(sid, { status: 'running' });
+    }
     const p = peers.get(pcId);
     if (p) {
       p.leadsContributed = Number(p.leadsContributed || 0) + leads.length;
