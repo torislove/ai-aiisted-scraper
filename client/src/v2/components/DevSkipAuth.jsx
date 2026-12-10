@@ -5,7 +5,7 @@ import { enableDevAuthSkip } from '../devAuth';
 
 export default function DevSkipAuth({ nextPath = '/command' }) {
   const navigate = useNavigate();
-  if (!import.meta.env.DEV) return null;
+  if (!import.meta.env.DEV || import.meta.env.PROD) return null;
 
   const skip = () => {
     enableDevAuthSkip();

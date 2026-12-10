@@ -33,6 +33,18 @@ function Resolve-RealPython {
     return @("", "")
 }
 
+function Resolve-OllamaExe {
+    $cmd = Get-Command ollama -ErrorAction SilentlyContinue
+    if ($null -ne $cmd -and $cmd.Source) { return $cmd.Source }
+    foreach ($cand in @(
+        (Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama.exe"),
+        (Join-Path $env:ProgramFiles "Ollama\ollama.exe")
+    )) {
+        if (Test-Path $cand) { return $cand }
+    }
+    return ""
+}
+
 $env:PYTHONUTF8 = "1"
 
 # Respect .env PERF_MODE if present; only fall back cleanly
@@ -63,6 +75,11 @@ try {
 } catch {}
 
 if (-not $ServerAlive) {
+    # Clean up any orphaned TLS sidecar (:5003) left behind by an unclean previous shutdown
+    try {
+        $orphan5003 = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'tls_engine\.py\s+5003' }
+        foreach ($op in $orphan5003) { Stop-Process -Id $op.ProcessId -Force -ErrorAction SilentlyContinue }
+    } catch {}
     $PyInfo = Resolve-RealPython
     $PyExe = $PyInfo[0]
     $PyPrefix = $PyInfo[1]
@@ -77,9 +94,10 @@ if (-not $ServerAlive) {
         $null = Invoke-RestMethod -Uri "http://127.0.0.1:11434/api/tags" -TimeoutSec 2
         $OllamaUp = $true
     } catch {}
-    if (-not $OllamaUp -and ($null -ne (Get-Command ollama -ErrorAction SilentlyContinue))) {
+    $OllamaExe = Resolve-OllamaExe
+    if (-not $OllamaUp -and $OllamaExe) {
         Write-Host "[1/2] Starting Ollama AI runtime ($(if ($HasNvidia) {'NVIDIA CUDA'} else {'Vulkan/CPU'}))..." -ForegroundColor Cyan
-        Start-Process -FilePath "ollama" -ArgumentList "serve" -WindowStyle Hidden
+        Start-Process -FilePath $OllamaExe -ArgumentList "serve" -WindowStyle Hidden
         Start-Sleep -Seconds 2
     }
 

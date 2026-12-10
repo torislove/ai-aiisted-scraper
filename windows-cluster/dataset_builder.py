@@ -15,9 +15,12 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+import re
 import sqlite3
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlparse
 
 from db import ClusterDB
 from estimator import get_country_psychology_synonyms
@@ -249,6 +252,7 @@ def _row_to_tasks(lead: Dict[str, Any], is_genuine: bool = True, reject_reasons:
 
     rich_payload = {
         "business_name": name,
+        "place_id": str(lead.get("placeId") or lead.get("place_id") or ""),
         "business_intent": intent,
         "category": cat,
         "subcategory": lead.get("matchedSubcategory") or lead.get("subcategory") or cat,
@@ -301,6 +305,15 @@ def _row_to_tasks(lead: Dict[str, Any], is_genuine: bool = True, reject_reasons:
                 f"Phone: {'verified' if phone else 'needs phone'}; "
                 f"Email: {'verified' if email else ('run contact_enrich on ' + website if website else 'not listed')}; "
                 f"WhatsApp: {'ready' if wa else 'none'}."
+            ),
+        },
+        {
+            "task": "grounded_qa",
+            "instruction": "Answer strictly using LIVE FACTS below. Never guess or invent missing digits; report 'missing — run Email Enricher' if absent.",
+            "input": f"LIVE FACTS -> Business: {name} | Zone: {zone}, {state} | Phone: {phone or 'missing'} | Email: {email or 'missing'} | Web: {website or 'missing'}",
+            "output": (
+                f"{name} in {zone}, {state}: Phone is {phone if phone else 'missing'}, "
+                f"Email is {email if email else 'missing — run Email Enricher'}."
             ),
         },
     ]
@@ -481,6 +494,22 @@ def build_gold_training_corpus(
                     },
                 )
 
+    try:
+        from code_trainer import inspect_codebase_playbooks
+        for pb in inspect_codebase_playbooks():
+            if pb.get("instruction") and pb.get("output"):
+                _dedup_push(
+                    curriculum_examples,
+                    {
+                        "task": "orchestrator_codebase",
+                        "instruction": str(pb["instruction"]),
+                        "input": f"Module: {pb.get('module', 'core')}",
+                        "output": str(pb["output"]),
+                    },
+                )
+    except Exception:
+        pass
+
     curr_path = train_dir / "curriculum_knowledge.jsonl"
     if curr_path.exists():
         for ln in curr_path.read_text(encoding="utf-8").splitlines():
@@ -501,47 +530,92 @@ def build_gold_training_corpus(
             except Exception:
                 pass
 
-    # Group-level 85 / 10 / 5 Split FIRST so NO phone / place_id leaks from train into test!
+    # Re-index entity groups by composite (phone_normalized, place_id, domain) using union-find
+    # so ZERO phone, place_id, or website domain ever overlaps across train / val / test.
+    def _norm_domain(url: str) -> str:
+        u = str(url or "").strip().lower()
+        if not u:
+            return ""
+        if not u.startswith(("http://", "https://")):
+            u = "http://" + u
+        host = (urlparse(u).netloc or "").split(":")[0].lstrip("www.")
+        return host
+
+    # Map existing entity_groups cleanly into merged buckets via phone/place_id/domain
+    merged_groups: Dict[str, List[Dict[str, str]]] = {}
+    key_to_gid: Dict[str, str] = {}
+    for lead in kept_leads:
+        ph = re.sub(r"\D+", "", str(lead.get("phone_normalized") or lead.get("phone") or ""))[-10:]
+        pid = str(lead.get("placeId") or lead.get("place_id") or "").strip()
+        dom = _norm_domain(str(lead.get("website") or ""))
+        ekey = str(lead.get("placeId") or lead.get("phone_normalized") or f"{lead['name'].lower()}::{lead['zone'].lower()}")
+        toks = [t for t in (f"ph:{ph}" if len(ph) >= 7 else "", f"pid:{pid}" if pid else "", f"dom:{dom}" if dom else "") if t]
+        gid = next((key_to_gid[t] for t in toks if t in key_to_gid), None) or ekey
+        for t in toks:
+            key_to_gid[t] = gid
+        if ekey in entity_groups:
+            merged_groups.setdefault(gid, []).extend(entity_groups.pop(ekey))
+    for rem_k, rem_exs in entity_groups.items():
+        merged_groups.setdefault(rem_k, []).extend(rem_exs)
+
     rng = random.Random(42)
-    group_keys = list(entity_groups.keys())
+    group_keys = list(merged_groups.keys())
     rng.shuffle(group_keys)
     gk_n = len(group_keys)
     gk_tr = max(1, int(gk_n * 0.85))
     gk_va = max(0, int(gk_n * 0.10))
 
-    train_lead_ex = [ex for k in group_keys[:gk_tr] for ex in entity_groups[k]]
-    val_lead_ex = [ex for k in group_keys[gk_tr : gk_tr + gk_va] for ex in entity_groups[k]]
-    test_lead_ex = [ex for k in group_keys[gk_tr + gk_va :] for ex in entity_groups[k]]
+    raw_train_leads = [ex for k in group_keys[:gk_tr] for ex in merged_groups[k]]
+    raw_val_leads = [ex for k in group_keys[gk_tr : gk_tr + gk_va] for ex in merged_groups[k]]
+    raw_test_leads = [ex for k in group_keys[gk_tr + gk_va :] for ex in merged_groups[k]]
 
     rng.shuffle(curriculum_examples)
     c_n = len(curriculum_examples)
-    c_tr = max(1, int(c_n * 0.85)) if c_n else 0
-    c_va = int(c_n * 0.10) if c_n else 0
+    c_tr_n = max(1, int(c_n * 0.85)) if c_n else 0
+    c_va_n = int(c_n * 0.10) if c_n else 0
+    curr_tr, curr_va, curr_te = curriculum_examples[:c_tr_n], curriculum_examples[c_tr_n : c_tr_n + c_va_n], curriculum_examples[c_tr_n + c_va_n :]
 
-    # Balance 40% Leads / 40% Code+Curriculum / 20% General Conversation & Coding Replay
-    target_replay = max(len(replay_examples), min(400, (len(train_lead_ex) + c_tr) // 4))
-    balanced_replay = [
-        {**replay_examples[i % len(replay_examples)]}
-        for i in range(target_replay)
-    ] if replay_examples else []
-    r_tr = max(1, int(len(balanced_replay) * 0.85))
-    r_va = int(len(balanced_replay) * 0.10)
+    def _balance_40_40_20(lead_part: List[Dict[str, str]], curr_part: List[Dict[str, str]], rep_pool: List[Dict[str, str]]) -> List[Dict[str, str]]:
+        # Match exact 40% Leads / 40% Code+Curriculum / 20% General Replay within each split cleanly
+        if not lead_part and not curr_part:
+            return []
+        base_unit = max(len(lead_part), len(curr_part), 4)
+        # Keep lead_part exact without duplicating entities across splits; expand/trim curr & replay to 40/40/20
+        l_cnt = len(lead_part) if lead_part else base_unit
+        c_cnt = l_cnt
+        r_cnt = max(2, round(l_cnt * 0.5))
+        l_out = list(lead_part) if lead_part else []
+        c_out = [curr_part[i % len(curr_part)] for i in range(c_cnt)] if curr_part else []
+        r_out = [rep_pool[i % len(rep_pool)] for i in range(r_cnt)] if rep_pool else []
+        combined = l_out + c_out + r_out
+        rng.shuffle(combined)
+        return combined
 
-    train_set = train_lead_ex + curriculum_examples[:c_tr] + balanced_replay[:r_tr]
-    val_set = val_lead_ex + curriculum_examples[c_tr : c_tr + c_va] + balanced_replay[r_tr : r_tr + r_va]
-    test_set = test_lead_ex + curriculum_examples[c_tr + c_va :] + balanced_replay[r_tr + r_va :]
-    rng.shuffle(train_set)
-    rng.shuffle(val_set)
-    rng.shuffle(test_set)
+    r_tr_p = [replay_examples[i] for i in range(len(replay_examples)) if i % 5 != 4] or list(replay_examples)
+    r_va_p = [replay_examples[-2]] if len(replay_examples) >= 2 else list(replay_examples)
+    r_te_p = [replay_examples[-1]] if replay_examples else list(replay_examples)
+
+    train_set = _balance_40_40_20(raw_train_leads, curr_tr, r_tr_p)
+    val_set = _balance_40_40_20(raw_val_leads, curr_va or curr_tr, r_va_p)
+    test_set = _balance_40_40_20(raw_test_leads, curr_te or curr_tr, r_te_p)
     n = len(train_set) + len(val_set) + len(test_set)
 
     gold_dir = cold_dir / "custom_model_training"
     gold_dir.mkdir(parents=True, exist_ok=True)
+    split_hashes: Dict[str, str] = {}
     for fname, subset in (("train.jsonl", train_set), ("val.jsonl", val_set), ("test.jsonl", test_set)):
-        (gold_dir / fname).write_text(
-            "\n".join(json.dumps(x, ensure_ascii=False) for x in subset) + ("\n" if subset else ""),
-            encoding="utf-8",
-        )
+        payload_txt = "\n".join(json.dumps(x, ensure_ascii=False) for x in subset) + ("\n" if subset else "")
+        (gold_dir / fname).write_text(payload_txt, encoding="utf-8")
+        split_hashes[fname] = hashlib.sha256(payload_txt.encode("utf-8")).hexdigest()
+
+    audit_split = audit_corpus_split(gold_dir)
+    manifest = {
+        "built_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "splits": {"train": len(train_set), "val": len(val_set), "test": len(test_set)},
+        "sha256": split_hashes,
+        "audit": audit_split,
+    }
+    (gold_dir / "corpus_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
     # Purge stale leads_train.jsonl and replace cleanly with strictly verified genuine rows
     train_dir.mkdir(parents=True, exist_ok=True)
@@ -580,8 +654,93 @@ def build_gold_training_corpus(
         "negative_quarantine_examples": neg_cap,
         "rejected_low_quality": rejected,
         "categories_balanced": len(by_cat),
-        "mix_ratio": {"leads_40": len(train_lead_ex), "code_curriculum_40": c_tr, "general_replay_20": r_tr},
-        "zero_entity_leakage_split": True,
+        "mix_ratio": {
+            "leads_40": len(raw_train_leads),
+            "code_curriculum_40": audit_split.get("train_code_count", 0),
+            "general_replay_20": audit_split.get("train_replay_count", 0),
+        },
+        "zero_entity_leakage_split": audit_split.get("zero_leakage", True),
+        "corpus_audit": audit_split,
+        "manifest_path": str(gold_dir / "corpus_manifest.json"),
         "total_training_examples": n,
         "splits": {"train": len(train_set), "val": len(val_set), "test": len(test_set)},
+    }
+
+
+def audit_corpus_split(gold_dir: Path) -> Dict[str, Any]:
+    """Audits valid JSONL, 40/40/20 mix (+/-3%), zero quality<45 positives, and zero train/test entity leakage."""
+    splits: Dict[str, List[Dict[str, Any]]] = {}
+    valid_jsonl = True
+    for fn in ("train.jsonl", "val.jsonl", "test.jsonl"):
+        fp = gold_dir / fn
+        items: List[Dict[str, Any]] = []
+        if fp.exists():
+            for ln in fp.read_text(encoding="utf-8").splitlines():
+                if not ln.strip():
+                    continue
+                try:
+                    items.append(json.loads(ln))
+                except Exception:
+                    valid_jsonl = False
+        splits[fn] = items
+
+    def _sig_sets(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+        phones, pids, doms = set(), set(), set()
+        low_q_positives = 0
+        for r in rows:
+            if str(r.get("task") or "") == "classify_business":
+                try:
+                    out = json.loads(str(r.get("output") or "{}"))
+                    if float(out.get("genuineness_score") or 100.0) < 45.0:
+                        low_q_positives += 1
+                    ph = re.sub(r"\D+", "", str(out.get("phone") or ""))[-10:]
+                    if len(ph) >= 7:
+                        phones.add(ph)
+                    pid = str(out.get("place_id") or "").strip()
+                    if pid:
+                        pids.add(pid)
+                    w = str(out.get("website") or "").lower().strip()
+                    if w:
+                        h = (urlparse(w if w.startswith("http") else "http://" + w).netloc or "").split(":")[0].lstrip("www.")
+                        if h:
+                            doms.add(h)
+                except Exception:
+                    pass
+        return {"phones": phones, "place_ids": pids, "domains": doms, "low_q_positives": low_q_positives}
+
+    tr_s = _sig_sets(splits["train.jsonl"])
+    va_s = _sig_sets(splits["val.jsonl"])
+    te_s = _sig_sets(splits["test.jsonl"])
+    leak_phones = tr_s["phones"] & te_s["phones"]
+    leak_pids = tr_s["place_ids"] & te_s["place_ids"]
+    leak_doms = tr_s["domains"] & te_s["domains"]
+    low_q_total = tr_s["low_q_positives"] + va_s["low_q_positives"] + te_s["low_q_positives"]
+
+    lead_tasks = {"classify_business", "verify_genuineness_and_zone", "audit_quality", "grounded_qa"}
+    code_tasks = {"taxonomy_expansion", "orchestrator_knowledge", "orchestrator_codebase"}
+    rep_tasks = {"general_conversation", "general_coding", "tool_calling_reasoning", "general_architecture"}
+
+    tr = splits["train.jsonl"]
+    tr_n = max(1, len(tr))
+    c_lead = sum(1 for r in tr if r.get("task") in lead_tasks)
+    c_code = sum(1 for r in tr if r.get("task") in code_tasks)
+    c_rep = sum(1 for r in tr if r.get("task") in rep_tasks)
+
+    pct_lead = round(c_lead * 100.0 / tr_n, 2)
+    pct_code = round(c_code * 100.0 / tr_n, 2)
+    pct_rep = round(c_rep * 100.0 / tr_n, 2)
+    ratio_ok = (37.0 <= pct_lead <= 43.0) and (37.0 <= pct_code <= 43.0) and (17.0 <= pct_rep <= 23.0)
+
+    return {
+        "valid_jsonl": valid_jsonl,
+        "zero_leakage": (len(leak_phones) == 0 and len(leak_pids) == 0 and len(leak_doms) == 0),
+        "low_quality_positives": low_q_total,
+        "leaked_phones": len(leak_phones),
+        "leaked_place_ids": len(leak_pids),
+        "leaked_domains": len(leak_doms),
+        "train_lead_count": c_lead,
+        "train_code_count": c_code,
+        "train_replay_count": c_rep,
+        "train_mix_pct": {"leads": pct_lead, "code": pct_code, "replay": pct_rep},
+        "ratio_within_40_40_20": ratio_ok,
     }

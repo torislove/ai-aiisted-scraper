@@ -167,77 +167,81 @@ class JarvisBrain:
         nodes_snapshot: List[Dict[str, Any]],
         action_result: Optional[Dict[str, Any]],
     ) -> Dict[str, Any]:
-        summary = self.db.get_summary()
+        import asyncio
         vec_matches = await self.trainer.semantic_search(clean_msg, top_k=4)
-        know_matches = self.knowledge.search_knowledge(clean_msg, top_k=4) if self.knowledge else []
-        training_stages = self.db.get_training_stages()
-        geo_sum = self.db.get_geo_universe_summary()
-        dist_estimates = estimate_district_completeness(self.db)[:5]
-        storage_st = self.storage.get_status()
-        history = self.db.get_jarvis_history(session_id=session_id, limit=12)
-        tree_stats = self.db.get_structured_taxonomy_tree()
-        online_learnings = self.db.get_online_learnings(limit=4)
-        train_metrics = self.db.get_training_metrics(limit=5)
-        dialogue = self.db.get_p2p_dialogue(limit=4)
-        campaigns = self.db.get_state_campaigns("IN")
-        active_state = next((c["state_name"] for c in campaigns if c["status"] == "active"), "All-India Queue")
 
-        online_nodes = [
-            f"PC #{n.get('node_id')} ({(n.get('hardware') or {}).get('device_class')}, GPU={(n.get('hardware') or {}).get('gpu_name')}, {n.get('status')}, job={n.get('current_job') or 'Idle'})"
-            for n in nodes_snapshot
-        ]
-        ctx_payload = {
-            "exact_local_time_ist": __import__("datetime").datetime.now().strftime("%A %d %B %Y, %I:%M %p IST"),
-            "live_zone_story": self.db.get_natural_zone_story(ttl_sec=5.0).get("story_text", ""),
-            "running_jobs_right_now": [
-                f"{j.get('state')} / {j.get('district')} / {j.get('zone')} -> {j.get('category')} (PC #{j.get('assigned_node_id')}, {j.get('leads_found', 0)} leads so far)"
-                for j in self.db.get_running_jobs()[:8]
-            ],
-            "recently_completed_jobs": [
-                f"{j.get('state')} / {j.get('zone')} -> {j.get('category')} ({j.get('leads_found', 0)} leads)"
-                for j in self.db.get_recent_completed_jobs(5)
-            ],
-            "total_leads": summary.get("total_leads", 0),
-            "jobs": summary.get("jobs", {}),
-            "connected_computers": online_nodes,
-            "recent_pc_to_pc_talk": [d.get("message") for d in dialogue],
-            "latest_training_epoch": (
-                f"Epoch {train_metrics[-1]['epoch']}/{train_metrics[-1]['total_epochs']}: "
-                f"{train_metrics[-1]['val_acc']}% accuracy, loss {train_metrics[-1]['loss']} on {train_metrics[-1]['backend']}"
-                if train_metrics
-                else "Waiting for next 5-epoch refresh"
-            ),
-            "online_discoveries": [f"{l['topic']}: {l['summary']}" for l in online_learnings],
-            "umbrellas": f"{tree_stats.get('umbrellas_count', 0)} umbrellas, {tree_stats.get('sub_categories_count', 0)} subcategories",
-            "active_indian_state": active_state,
-            "state_sweep_queue": [f"State={c['state_name']} ({c['status']}, {c['completeness_pct']}%, {c['live_leads']} leads)" for c in campaigns[:4]],
-            "engine_health_scoreboard": [
-                f"{e['country']}:{e['engine']}={e['leads_total']} leads (status={e['status']}, errs={e['failures']})"
-                for e in self.db.get_engine_matrix()[:10]
-            ],
-            "orchestration_pipeline": (
-                "6 Stages: 1) Umbrella->SubCategory+BuyerSynonyms -> 2) Strict State-Lock Dispatch (1-PC-1-State) -> "
-                "3) All 12 Engines Parallel -> 4) 4-Quad Micro-Grid Zoom (>=45 hits) -> 5) Website Email/MX Enrich -> 6) Golden Dedup + SQLite WAL"
-            ),
-            "geo_coverage": f"{geo_sum['total_places_covered']:,} places and Indian villages mapped across {geo_sum['total_hubs']:,} hubs",
-            "top_cities": [f"{d.get('district')}: {d.get('actual_leads')} leads ({d.get('completeness_pct')}%)" for d in dist_estimates[:4]],
-            "storage_vault": f"SSD + {storage_st.get('cold_archive_dir')}",
-            "knowledge_facts": [k.get("text") for k in know_matches[:2]],
-            "sample_leads": [f"{m.get('name')} ({m.get('zone')})" for m in vec_matches[:3]],
-            "action_done": action_result,
-        }
-        return {
-            "ctx_payload": ctx_payload,
-            "summary": summary,
-            "geo_sum": geo_sum,
-            "train_metrics": train_metrics,
-            "dist_estimates": dist_estimates,
-            "history": history,
-            "know_matches": know_matches,
-            "vec_matches": vec_matches,
-            "training_stages": training_stages,
-            "online_nodes": online_nodes,
-        }
+        def _collect_sync() -> Dict[str, Any]:
+            summary = self.db.get_summary()
+            know_matches = self.knowledge.search_knowledge(clean_msg, top_k=4) if self.knowledge else []
+            training_stages = self.db.get_training_stages()
+            geo_sum = self.db.get_geo_universe_summary()
+            dist_estimates = estimate_district_completeness(self.db)[:5]
+            storage_st = self.storage.get_status()
+            history = self.db.get_jarvis_history(session_id=session_id, limit=12)
+            tree_stats = self.db.get_structured_taxonomy_tree()
+            online_learnings = self.db.get_online_learnings(limit=4)
+            train_metrics = self.db.get_training_metrics(limit=5)
+            dialogue = self.db.get_p2p_dialogue(limit=4)
+            campaigns = self.db.get_state_campaigns("IN")
+            active_state = next((c["state_name"] for c in campaigns if c["status"] == "active"), "All-India Queue")
+            online_nodes = [
+                f"PC #{n.get('node_id')} ({(n.get('hardware') or {}).get('device_class')}, GPU={(n.get('hardware') or {}).get('gpu_name')}, {n.get('status')}, job={n.get('current_job') or 'Idle'})"
+                for n in nodes_snapshot
+            ]
+            ctx_payload = {
+                "exact_local_time_ist": __import__("datetime").datetime.now().strftime("%A %d %B %Y, %I:%M %p IST"),
+                "live_zone_story": self.db.get_natural_zone_story(ttl_sec=5.0).get("story_text", ""),
+                "running_jobs_right_now": [
+                    f"{j.get('state')} / {j.get('district')} / {j.get('zone')} -> {j.get('category')} (PC #{j.get('assigned_node_id')}, {j.get('leads_found', 0)} leads so far)"
+                    for j in self.db.get_running_jobs()[:8]
+                ],
+                "recently_completed_jobs": [
+                    f"{j.get('state')} / {j.get('zone')} -> {j.get('category')} ({j.get('leads_found', 0)} leads)"
+                    for j in self.db.get_recent_completed_jobs(5)
+                ],
+                "total_leads": summary.get("total_leads", 0),
+                "jobs": summary.get("jobs", {}),
+                "connected_computers": online_nodes,
+                "recent_pc_to_pc_talk": [d.get("message") for d in dialogue],
+                "latest_training_epoch": (
+                    f"Epoch {train_metrics[-1]['epoch']}/{train_metrics[-1]['total_epochs']}: "
+                    f"{train_metrics[-1]['val_acc']}% accuracy, loss {train_metrics[-1]['loss']} on {train_metrics[-1]['backend']}"
+                    if train_metrics
+                    else "Waiting for next 5-epoch refresh"
+                ),
+                "online_discoveries": [f"{l['topic']}: {l['summary']}" for l in online_learnings],
+                "umbrellas": f"{tree_stats.get('umbrellas_count', 0)} umbrellas, {tree_stats.get('sub_categories_count', 0)} subcategories",
+                "active_indian_state": active_state,
+                "state_sweep_queue": [f"State={c['state_name']} ({c['status']}, {c['completeness_pct']}%, {c['live_leads']} leads)" for c in campaigns[:4]],
+                "engine_health_scoreboard": [
+                    f"{e['country']}:{e['engine']}={e['leads_total']} leads (status={e['status']}, errs={e['failures']})"
+                    for e in self.db.get_engine_matrix()[:10]
+                ],
+                "orchestration_pipeline": (
+                    "6 Stages: 1) Umbrella->SubCategory+BuyerSynonyms -> 2) Strict State-Lock Dispatch (1-PC-1-State) -> "
+                    "3) All 12 Engines Parallel -> 4) 4-Quad Micro-Grid Zoom (>=45 hits) -> 5) Website Email/MX Enrich -> 6) Golden Dedup + SQLite WAL"
+                ),
+                "geo_coverage": f"{geo_sum['total_places_covered']:,} places and Indian villages mapped across {geo_sum['total_hubs']:,} hubs",
+                "top_cities": [f"{d.get('district')}: {d.get('actual_leads')} leads ({d.get('completeness_pct')}%)" for d in dist_estimates[:4]],
+                "storage_vault": f"SSD + {storage_st.get('cold_archive_dir')}",
+                "knowledge_facts": [k.get("text") for k in know_matches[:2]],
+                "sample_leads": [f"{m.get('name')} ({m.get('zone')})" for m in vec_matches[:3]],
+                "action_done": action_result,
+            }
+            return {
+                "ctx_payload": ctx_payload,
+                "summary": summary,
+                "geo_sum": geo_sum,
+                "train_metrics": train_metrics,
+                "dist_estimates": dist_estimates,
+                "history": history,
+                "know_matches": know_matches,
+                "vec_matches": vec_matches,
+                "training_stages": training_stages,
+                "online_nodes": online_nodes,
+            }
+
+        return await asyncio.to_thread(_collect_sync)
 
     def _human_fallback(self, bundle: Dict[str, Any], intent: Dict[str, Any], action_result: Optional[Dict[str, Any]]) -> str:
         summary = bundle["summary"]
@@ -285,16 +289,6 @@ class JarvisBrain:
             )
         return f"Cluster steady at {leads:,} leads across {len(nodes_snapshot)} computer(s). Ready whenever you want to launch the next wave."
 
-    def _needs_cluster_tools(self, clean_msg: str) -> bool:
-        low = str(clean_msg or "").lower()
-        tool_cues = (
-            "lead", "leads", "count", "how many", "zone", "zones", "guntur", "brodipet", "arundelpet",
-            "vijayawada", "undi", "tenali", "kodad", "status", "progress", "cluster", "engine", "engines",
-            "scrape", "sweep", "enrich", "email", "switch to", "open globe", "open core", "hololab", "theme",
-            "cyan", "gold", "emerald", "p2p", "node", "pc #", "report", "tiers", "tier", "jobs", "mandal",
-        )
-        return any(cue in low for cue in tool_cues)
-
     def _choose_models(self, hw: Dict[str, Any]) -> List[str]:
         candidates = []
         try:
@@ -308,9 +302,9 @@ class JarvisBrain:
             m = str(hw.get(key) or "").strip()
             if m and m != "none" and m not in candidates:
                 candidates.append(m)
-        if "qwen2.5:7b" not in candidates and float(hw.get("gpu_vram_total_gb") or 0) >= 8.0:
-            candidates.append("qwen2.5:7b")
-        return candidates[:2] or ["qwen2.5:1.5b"]
+        if "qwen2.5:1.5b" not in candidates:
+            candidates.append("qwen2.5:1.5b")
+        return candidates
 
     async def _run_native_tool(
         self,
@@ -346,71 +340,6 @@ class JarvisBrain:
             return res, {"mode": "GLOBE"}
         return {"ok": False, "error": f"Unknown tool: {name}"}, hud_action
 
-    async def _discover_local_models(self, hw: Dict[str, Any]) -> List[str]:
-        """Resolves installed local Ollama tags first so Worker PCs never fail calling a Coordinator-only model name."""
-        preferred = self._choose_models(hw)
-        try:
-            async with httpx.AsyncClient(timeout=1.2) as client:
-                r = await client.get(f"{OLLAMA_URL}/api/tags")
-                if r.status_code == 200:
-                    installed = [
-                        str(m.get("name") or "")
-                        for m in ((r.json() or {}).get("models") or [])
-                        if m.get("name") and "embed" not in str(m.get("name") or "").lower()
-                    ]
-                    if not installed:
-                        return []
-                    inst_low = {n.lower(): n for n in installed}
-                    ordered: List[str] = []
-                    for cand in [*preferred, "jarvis-master-brain:latest", "jarvis-scraper-brain:latest", "qwen2.5:7b", "qwen2.5:3b", "qwen2.5:1.5b", "qwen2.5:0.5b"]:
-                        exact = inst_low.get(cand.lower()) or next((n for n in installed if n.lower().startswith(cand.lower() + ":")), None)
-                        if exact and exact not in ordered:
-                            ordered.append(exact)
-                    for n in installed:
-                        if n not in ordered:
-                            ordered.append(n)
-                    return ordered[:2]
-        except Exception:
-            pass
-        return preferred
-
-    async def _try_coordinator_relay(
-        self,
-        clean_msg: str,
-        session_id: str,
-        nodes_snapshot: List[Dict[str, Any]],
-    ) -> Optional[Dict[str, Any]]:
-        """When a Worker PC / Laptop has no local Ollama brain ready, delegates cleanly to Coordinator PC #1 over Wi-Fi."""
-        if self.node_id == 1:
-            return None
-        targets: List[tuple[int, str]] = []
-        for n in nodes_snapshot or []:
-            nid = int(n.get("node_id") or 0)
-            url = str(n.get("node_url") or "").strip().rstrip("/")
-            if nid != self.node_id and url.startswith("http") and (n.get("is_coordinator") or nid == 1):
-                targets.append((nid, url))
-        if not targets:
-            for p in self.db.list_peers():
-                nid = int(p.get("node_id") or 0)
-                url = str(p.get("node_url") or "").strip().rstrip("/")
-                if nid == 1 and url.startswith("http"):
-                    targets.append((nid, url))
-        for coord_nid, coord_url in targets[:2]:
-            try:
-                async with httpx.AsyncClient(timeout=25.0) as client:
-                    r = await client.post(
-                        f"{coord_url}/api/jarvis/chat",
-                        json={"message": clean_msg, "session_id": f"{session_id}_pc{self.node_id}"},
-                        headers={"X-Jarvis-Relay": "1"},
-                    )
-                    if r.status_code == 200:
-                        d = r.json() or {}
-                        if d.get("ok") and d.get("reply") and "jarvis_fast_human_core" not in str(d.get("model") or ""):
-                            return {"coord_id": coord_nid, **d}
-            except Exception:
-                continue
-        return None
-
     async def stream_chat(
         self,
         message: str,
@@ -418,7 +347,7 @@ class JarvisBrain:
         nodes_snapshot: List[Dict[str, Any]],
         hw: Dict[str, Any],
         action_runner: Optional[Callable[[Dict[str, Any]], Awaitable[Dict[str, Any]]]] = None,
-        allow_relay: bool = True,
+        peer_urls: Optional[List[str]] = None,
     ) -> AsyncIterator[Dict[str, Any]]:
         clean_msg = str(message or "").strip()
         if not clean_msg:
@@ -442,46 +371,50 @@ class JarvisBrain:
         full_reply = ""
         used_model = "jarvis_fast_human_core"
         hud_action: Optional[Dict[str, Any]] = None
+        tool_trace: List[Dict[str, Any]] = []
 
         if not hw.get("thermal_throttled") and hw.get("device_class") != "mobile-android":
             clean_hist = [
-                m for m in bundle["history"][:-1][-8:]
-                if not (
-                    m["role"] == "assistant"
-                    and (
-                        any(t in m["content"].lower() for t in TEMPLATE_MARKERS)
-                        or "errno 1094995529" in m["content"].lower()
-                        or "invalid data found when processing input" in m["content"].lower()
-                    )
-                )
+                m for m in bundle["history"][:-1][-6:]
+                if not (m["role"] == "assistant" and any(t in m["content"].lower() for t in TEMPLATE_MARKERS))
             ]
-            use_tools = self._needs_cluster_tools(clean_msg)
-            compact_ctx = {
-                "time_ist": bundle["ctx_payload"]["exact_local_time_ist"],
-                "active_state": bundle["ctx_payload"]["active_indian_state"],
-                "total_leads": bundle["ctx_payload"]["total_leads"],
-                "jobs": bundle["ctx_payload"]["jobs"],
-                "connected_computers": bundle["ctx_payload"]["connected_computers"],
-                "running_jobs": bundle["ctx_payload"]["running_jobs_right_now"][:4],
-                "live_zone_story": bundle["ctx_payload"]["live_zone_story"][:360],
-                "latest_training_epoch": bundle["ctx_payload"]["latest_training_epoch"],
-                "action_done": action_result,
-            }
-            if use_tools:
-                compact_ctx["top_cities"] = bundle["ctx_payload"]["top_cities"]
-                compact_ctx["engine_health"] = bundle["ctx_payload"]["engine_health_scoreboard"][:8]
             messages: List[Dict[str, Any]] = [
-                {"role": "system", "content": SYSTEM_PERSONA + "\n\nLIVE FACTS (ground-truth telemetry):\n" + json.dumps(compact_ctx, ensure_ascii=False)},
-                *[{"role": m["role"], "content": m["content"][:600]} for m in clean_hist],
+                {"role": "system", "content": SYSTEM_PERSONA + "\n\nLIVE FACTS (ground-truth telemetry):\n" + json.dumps(bundle["ctx_payload"], ensure_ascii=False)},
+                *[{"role": m["role"], "content": m["content"][:400]} for m in clean_hist],
                 {"role": "user", "content": clean_msg},
             ]
-            ollama_timeout = httpx.Timeout(40.0, connect=2.5, read=30.0)
-            candidate_models = await self._discover_local_models(hw)
-            for model in candidate_models:
+            raw_cands = self._choose_models(hw)
+            # Try selected primary model first, then fast lightweight 1.5b fallback (never swap two 4.7GB models back-to-back)
+            ordered_cands = [raw_cands[0]] if raw_cands else []
+            for fb in raw_cands[1:]:
+                if "1.5b" in fb or "2b" in fb or "3b" in fb:
+                    ordered_cands.append(fb)
+                    break
+            if not ordered_cands:
+                ordered_cands = ["qwen2.5:1.5b"]
+            import time as _time
+            chat_deadline = _time.monotonic() + 38.0
+            for idx_m, model in enumerate(ordered_cands):
+                rem_sec = chat_deadline - _time.monotonic()
+                if rem_sec < 4.0:
+                    break
+                step_timeout = min(24.0 if idx_m == 0 else 12.0, rem_sec)
                 try:
-                    async with httpx.AsyncClient(timeout=ollama_timeout) as client:
-                        if not use_tools:
-                            # Fast human-like streaming conversation directly on warm GPU num_ctx=2048
+                    # Step 1: Tool probe (with bounded cold-load timeout) and automatic no-tools fallback
+                    async with httpx.AsyncClient(timeout=httpx.Timeout(step_timeout, connect=2.5)) as client:
+                        r1 = await client.post(
+                            f"{OLLAMA_URL}/api/chat",
+                            json={
+                                "model": model,
+                                "stream": False,
+                                "keep_alive": "30m",
+                                "tools": JARVIS_OLLAMA_TOOLS,
+                                "options": {"num_ctx": 4096, "temperature": 0.65, "num_predict": 640},
+                                "messages": messages,
+                            },
+                        )
+                        if r1.status_code != 200:
+                            # Some local models (e.g. gemma2, sarvam-1) reject native `tools` -> stream directly without tools
                             async with client.stream(
                                 "POST",
                                 f"{OLLAMA_URL}/api/chat",
@@ -489,14 +422,62 @@ class JarvisBrain:
                                     "model": model,
                                     "stream": True,
                                     "keep_alive": "30m",
-                                    "options": {"num_ctx": 2048, "temperature": 0.72, "num_predict": 640},
+                                    "options": {"num_ctx": 4096, "temperature": 0.65, "num_predict": 640},
                                     "messages": messages,
                                 },
-                            ) as r_chat:
-                                if r_chat.status_code != 200:
+                            ) as r_plain:
+                                if r_plain.status_code != 200:
                                     continue
                                 chunks: List[str] = []
-                                async for raw_line in r_chat.aiter_lines():
+                                async for raw_line in r_plain.aiter_lines():
+                                    if not raw_line.strip():
+                                        continue
+                                    try:
+                                        pkt = json.loads(raw_line)
+                                        tok = (pkt.get("message") or {}).get("content") or ""
+                                        if tok:
+                                            chunks.append(tok)
+                                            yield {"type": "token", "text": tok}
+                                        if pkt.get("done"):
+                                            break
+                                    except Exception:
+                                        continue
+                                full_reply = "".join(chunks).strip()
+                            if full_reply:
+                                used_model = f"ollama:{model}"
+                                break
+                            continue
+                        d1 = r1.json() or {}
+                        msg1 = d1.get("message") or {}
+                        tcalls = msg1.get("tool_calls") or []
+                        if tcalls:
+                            messages.append(msg1)
+                            for tc in tcalls[:3]:
+                                fn = (tc.get("function") or {}).get("name") or ""
+                                fargs = (tc.get("function") or {}).get("arguments") or {}
+                                if isinstance(fargs, str):
+                                    try:
+                                        fargs = json.loads(fargs)
+                                    except Exception:
+                                        fargs = {}
+                                tres, h_act = await self._run_native_tool(fn, fargs, nodes_snapshot, action_runner)
+                                tool_trace.append({"tool": fn, "arguments": fargs, "ok": bool((tres or {}).get("ok", True))})
+                                if h_act:
+                                    hud_action = {**(hud_action or {}), **h_act}
+                                messages.append({"role": "tool", "content": json.dumps(tres, ensure_ascii=False)})
+                            async with client.stream(
+                                "POST",
+                                f"{OLLAMA_URL}/api/chat",
+                                json={
+                                    "model": model,
+                                    "stream": True,
+                                    "keep_alive": "30m",
+                                    "options": {"num_ctx": 4096, "temperature": 0.65, "num_predict": 640},
+                                    "messages": messages,
+                                },
+                            ) as r2:
+                                chunks = []
+                                async for raw_line in r2.aiter_lines():
                                     if not raw_line.strip():
                                         continue
                                     try:
@@ -511,87 +492,48 @@ class JarvisBrain:
                                         continue
                                 full_reply = "".join(chunks).strip()
                         else:
-                            # Native tool-call pass for live DB / HUD / scrape actions (matching warm num_ctx=2048)
-                            r1 = await client.post(
-                                f"{OLLAMA_URL}/api/chat",
-                                json={
-                                    "model": model,
-                                    "stream": False,
-                                    "keep_alive": "30m",
-                                    "tools": JARVIS_OLLAMA_TOOLS,
-                                    "options": {"num_ctx": 2048, "temperature": 0.65, "num_predict": 512},
-                                    "messages": messages,
-                                },
-                            )
-                            if r1.status_code != 200:
-                                continue
-                            d1 = r1.json() or {}
-                            msg1 = d1.get("message") or {}
-                            tcalls = msg1.get("tool_calls") or []
-                            if tcalls:
-                                messages.append(msg1)
-                                for tc in tcalls[:3]:
-                                    fn = (tc.get("function") or {}).get("name") or ""
-                                    fargs = (tc.get("function") or {}).get("arguments") or {}
-                                    if isinstance(fargs, str):
-                                        try:
-                                            fargs = json.loads(fargs)
-                                        except Exception:
-                                            fargs = {}
-                                    tres, h_act = await self._run_native_tool(fn, fargs, nodes_snapshot, action_runner)
-                                    if h_act:
-                                        hud_action = {**(hud_action or {}), **h_act}
-                                    messages.append({"role": "tool", "content": json.dumps(tres, ensure_ascii=False)})
-                                async with client.stream(
-                                    "POST",
-                                    f"{OLLAMA_URL}/api/chat",
-                                    json={
-                                        "model": model,
-                                        "stream": True,
-                                        "keep_alive": "30m",
-                                        "options": {"num_ctx": 2048, "temperature": 0.68, "num_predict": 640},
-                                        "messages": messages,
-                                    },
-                                ) as r2:
-                                    chunks = []
-                                    async for raw_line in r2.aiter_lines():
-                                        if not raw_line.strip():
-                                            continue
-                                        try:
-                                            pkt = json.loads(raw_line)
-                                            tok = (pkt.get("message") or {}).get("content") or ""
-                                            if tok:
-                                                chunks.append(tok)
-                                                yield {"type": "token", "text": tok}
-                                            if pkt.get("done"):
-                                                break
-                                        except Exception:
-                                            continue
-                                    full_reply = "".join(chunks).strip()
-                            else:
-                                raw_c = str(msg1.get("content") or "").strip()
-                                if "<tool_call>" in raw_c:
-                                    import re as _re
-                                    raw_c = _re.sub(r"<tool_call>[\s\S]*?</tool_call>", "", raw_c).strip()
-                                full_reply = raw_c
-                                if full_reply:
-                                    yield {"type": "token", "text": full_reply}
+                            raw_c = str(msg1.get("content") or "").strip()
+                            # Guard: never emit raw <tool_call> XML blocks to UI or TTS even if model falls back to text tool formatting
+                            if "<tool_call>" in raw_c:
+                                import re as _re
+                                raw_c = _re.sub(r"<tool_call>[\s\S]*?</tool_call>", "", raw_c).strip()
+                            full_reply = raw_c
+                            if full_reply:
+                                yield {"type": "token", "text": full_reply}
                     if full_reply:
                         used_model = f"ollama:{model}"
                         break
+                except httpx.ConnectError:
+                    # Local Ollama daemon is not listening -> skip remaining local models immediately
+                    break
                 except httpx.TimeoutException:
                     continue
                 except Exception:
                     continue
 
-        if not full_reply and allow_relay and self.node_id != 1:
-            relayed = await self._try_coordinator_relay(clean_msg, session_id, nodes_snapshot)
-            if relayed and relayed.get("reply"):
-                full_reply = str(relayed["reply"]).strip()
-                used_model = f"mesh-relay:pc{relayed.get('coord_id', 1)} ({relayed.get('model', 'coordinator')})"
-                if relayed.get("hud_action"):
-                    hud_action = relayed["hud_action"]
-                yield {"type": "token", "text": full_reply}
+        # Peer-Brain Fallback: if local Ollama is offline/unavailable on this node, relay once (no cascade)
+        if not full_reply and peer_urls and not str(session_id).startswith("relay_"):
+            for p_url in peer_urls[:2]:
+                pu = str(p_url or "").strip().rstrip("/")
+                if not pu:
+                    continue
+                try:
+                    async with httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=1.5)) as client:
+                        rp = await client.post(
+                            f"{pu}/api/jarvis/chat",
+                            json={"message": clean_msg, "session_id": f"relay_{session_id}"},
+                        )
+                        if rp.status_code == 200:
+                            pdata = rp.json() or {}
+                            preply = str(pdata.get("reply") or "").strip()
+                            if preply and str(pdata.get("model") or "").startswith("ollama:"):
+                                full_reply = preply
+                                used_model = f"peer:{pdata.get('model')}"
+                                hud_action = hud_action or pdata.get("hud_action")
+                                yield {"type": "token", "text": full_reply}
+                                break
+                except Exception:
+                    continue
 
         if not full_reply:
             full_reply = self._human_fallback(bundle, intent, action_result)
@@ -599,7 +541,7 @@ class JarvisBrain:
 
         spoken_text = sanitize_for_speech(full_reply)
         self.db.append_jarvis_message("assistant", full_reply, session_id=session_id, meta={"model": used_model, "action": intent["action"], "hud_action": hud_action})
-        yield {"type": "done", "reply": full_reply, "spoken_text": spoken_text, "hud_action": hud_action, "model": used_model, "action": intent["action"], "action_result": action_result}
+        yield {"type": "done", "reply": full_reply, "display_markdown": full_reply, "spoken_text": spoken_text, "hud_action": hud_action, "tool_trace": tool_trace, "model": used_model, "action": intent["action"], "action_result": action_result}
 
     async def chat(
         self,
@@ -608,11 +550,11 @@ class JarvisBrain:
         nodes_snapshot: List[Dict[str, Any]],
         hw: Dict[str, Any],
         action_runner: Optional[Callable[[Dict[str, Any]], Awaitable[Dict[str, Any]]]] = None,
-        allow_relay: bool = True,
+        peer_urls: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         done_pkt: Dict[str, Any] = {}
         tokens: List[str] = []
-        async for ev in self.stream_chat(message, session_id, nodes_snapshot, hw, action_runner, allow_relay=allow_relay):
+        async for ev in self.stream_chat(message, session_id, nodes_snapshot, hw, action_runner, peer_urls=peer_urls):
             if ev.get("type") == "token":
                 tokens.append(ev.get("text", ""))
             elif ev.get("type") == "done":
@@ -621,8 +563,10 @@ class JarvisBrain:
         return {
             "ok": True,
             "reply": reply,
+            "display_markdown": done_pkt.get("display_markdown") or reply,
             "spoken_text": done_pkt.get("spoken_text") or sanitize_for_speech(reply),
             "hud_action": done_pkt.get("hud_action"),
+            "tool_trace": done_pkt.get("tool_trace") or [],
             "model": done_pkt.get("model", "jarvis_fast_human_core"),
             "action": done_pkt.get("action", "none"),
             "action_result": done_pkt.get("action_result"),

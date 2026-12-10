@@ -298,13 +298,19 @@ def start_state_sweep(
     else:
         queries = get_universal_sweep_queries(include_wildcard=True, max_categories=8)
 
-    # Tier-First -> Sequential Zone-by-Zone ordering across ALL PCs:
-    # Tier 1 (ALL Events) finishes across Zone 0..N before Tier 2 (Hospitals), then Tier 3, then Tier 4.
+    # Tier-First -> Sequential Zone-by-Zone + Adaptive Hub Density Pruning across ALL PCs:
+    from adaptive_dispatch import classify_hub_density, should_dispatch_category
+
     db.set_meta(f"state_zone_cursor::{cc}::{state_name}", str(len(zones)))
     batch: List[Dict[str, Any]] = []
+    pruned_skipped = 0
     for z_idx, z in enumerate(zones):
+        hub_tier = classify_hub_density(z["zone"], district=z.get("district", ""))
         for q_idx, q in enumerate(queries):
             tier = int(q.get("tier") or classify_category_tier(q["category"]))
+            if not should_dispatch_category(hub_tier, q["category"], priority=tier):
+                pruned_skipped += 1
+                continue
             batch.append(
                 {
                     "id": make_job_id(cc, z["state"], z["zone"], q["category"]),
@@ -328,6 +334,7 @@ def start_state_sweep(
         "active_state": state_name,
         "zones_targeted": len(zones),
         "categories_per_zone": len(queries),
+        "pruned_empty_categories": pruned_skipped,
         "inserted_jobs": inserted,
         "deferred_other_state_jobs": deferred,
         "campaigns": db.get_state_campaigns(cc),
@@ -376,16 +383,21 @@ def ensure_state_next_batch(
     all_zones = _load_zones_for_state(db, cc, state_name, max_zones=5000)
     cursor_key = f"state_zone_cursor::{cc}::{state_name}"
     cursor = int(db.get_meta(cursor_key, "0") or 0)
-    if cursor >= len(all_zones):
+    if cursor <= 0 or cursor >= len(all_zones):
         return 0
+
+    from adaptive_dispatch import classify_hub_density, should_dispatch_category
 
     nxt_zones = all_zones[cursor : cursor + max(1, int(batch_zones))]
     queries = _collect_all_tree_sweep_queries(db, max_categories=0, country=cc)
     batch: List[Dict[str, Any]] = []
     for offset, z in enumerate(nxt_zones):
         z_idx = cursor + offset
+        hub_tier = classify_hub_density(z["zone"], district=z.get("district", ""))
         for q_idx, q in enumerate(queries):
             tier = int(q.get("tier") or classify_category_tier(q["category"]))
+            if not should_dispatch_category(hub_tier, q["category"], priority=tier):
+                continue
             batch.append(
                 {
                     "id": make_job_id(cc, z["state"], z["zone"], q["category"]),

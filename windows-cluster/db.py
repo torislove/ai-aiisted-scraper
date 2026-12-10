@@ -16,6 +16,7 @@ import re
 import sqlite3
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -55,15 +56,36 @@ class ClusterDB:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        self.ops_counters: Dict[str, int] = {
+            "golden_merged": 0,
+            "oob_routed": 0,
+            "quarantined_stubs": 0,
+            "work_steals": 0,
+            "wal_checkpoints": 0,
+        }
+        self._hot_cache_limit: int = 100_000
+        self._hot_place_ids: set[Tuple[str, str]] = set()
+        self._hot_phones: set[Tuple[str, str]] = set()
+        self._hot_sigs: set[Tuple[str, str, str]] = set()
+        self.last_flush_stats: Dict[str, Any] = {
+            "raw": 0,
+            "new": 0,
+            "merged": 0,
+            "oob": 0,
+            "oob_zones": [],
+            "quarantined": 0,
+        }
+        self._xray_cache_ts: float = 0.0
+        self._xray_cache_data: Optional[Dict[str, Any]] = None
         self._conn = self._open_conn()
         self._init_schema()
 
     def _open_conn(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self.db_path), timeout=15.0, check_same_thread=False)
+        conn = sqlite3.connect(str(self.db_path), timeout=30.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout=15000;")
         conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute("PRAGMA synchronous=FULL;")
-        conn.execute("PRAGMA busy_timeout=15000;")
         conn.execute("PRAGMA temp_store=MEMORY;")
         conn.execute("PRAGMA foreign_keys=ON;")
         return conn
@@ -131,11 +153,35 @@ class ClusterDB:
                     ON leads(country, place_id) WHERE place_id != '';
                 CREATE UNIQUE INDEX IF NOT EXISTS idx_leads_dedup_phone
                     ON leads(country, phone_normalized) WHERE phone_normalized != '';
+                CREATE INDEX IF NOT EXISTS idx_leads_dedup_country_zone_name
+                    ON leads(country, LOWER(zone), LOWER(name));
 
                 CREATE TABLE IF NOT EXISTS cluster_meta (
                     key TEXT PRIMARY KEY,
                     value TEXT NOT NULL,
                     updated_at REAL NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS cluster_locks (
+                    lock_name TEXT PRIMARY KEY,
+                    owner_node TEXT NOT NULL,
+                    acquired_at REAL NOT NULL,
+                    expires_at REAL NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS sync_batch_acks (
+                    batch_id TEXT PRIMARY KEY,
+                    node_id INTEGER NOT NULL,
+                    local_seq INTEGER NOT NULL,
+                    acked_at REAL NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS cluster_directives (
+                    id TEXT PRIMARY KEY,
+                    directive_type TEXT NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    issued_at REAL NOT NULL,
+                    expires_at REAL NOT NULL
                 );
 
                 CREATE TABLE IF NOT EXISTS cluster_peers (
@@ -295,11 +341,31 @@ class ClusterDB:
                 "ALTER TABLE leads ADD COLUMN quality_score REAL NOT NULL DEFAULT 0.0",
                 "ALTER TABLE leads ADD COLUMN enrich_attempts INTEGER NOT NULL DEFAULT 0",
                 "ALTER TABLE leads ADD COLUMN last_enriched_at REAL NOT NULL DEFAULT 0.0",
+                "ALTER TABLE leads ADD COLUMN enrich_status TEXT NOT NULL DEFAULT 'pending'",
+                "ALTER TABLE scrape_jobs ADD COLUMN lease_token TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE scrape_jobs ADD COLUMN lease_expires_at REAL NOT NULL DEFAULT 0.0",
+                "ALTER TABLE scrape_jobs ADD COLUMN quadrant_depth INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE scrape_jobs ADD COLUMN parent_job_id TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE scrape_jobs ADD COLUMN quadrant_tag TEXT NOT NULL DEFAULT ''",
             ):
                 try:
                     self._conn.execute(col_sql)
                 except sqlite3.OperationalError:
                     pass
+            try:
+                for row_h in self._conn.execute(
+                    "SELECT country, place_id, phone_normalized, name, zone FROM leads ORDER BY updated_at DESC LIMIT ?",
+                    (self._hot_cache_limit,),
+                ).fetchall():
+                    cc_h = str(row_h["country"] or "IN")
+                    if row_h["place_id"]:
+                        self._hot_place_ids.add((cc_h, str(row_h["place_id"])))
+                    if row_h["phone_normalized"]:
+                        self._hot_phones.add((cc_h, str(row_h["phone_normalized"])))
+                    if row_h["name"] and row_h["zone"]:
+                        self._hot_sigs.add((cc_h, str(row_h["zone"]).lower(), str(row_h["name"]).lower()))
+            except Exception:
+                pass
             pin_cnt = int(self._conn.execute("SELECT COUNT(*) FROM india_pincodes").fetchone()[0] or 0)
             if pin_cnt < 1000:
                 pin_gz = Path(__file__).resolve().parent / "data" / "india_pincodes_full.csv.gz"
@@ -330,6 +396,9 @@ class ClusterDB:
             self._conn.execute("INSERT OR REPLACE INTO india_pincodes (pincode, state, district, taluk, lat, lng) VALUES ('522007', 'Andhra Pradesh', 'Guntur', 'Lakshmipuram', 16.315, 80.428)")
             self._conn.execute("INSERT OR REPLACE INTO india_pincodes (pincode, state, district, taluk, lat, lng) VALUES ('520010', 'Andhra Pradesh', 'NTR Vijayawada', 'Benz Circle', 16.498, 80.654)")
             self._conn.execute("INSERT OR REPLACE INTO india_pincodes (pincode, state, district, taluk, lat, lng) VALUES ('500081', 'Telangana', 'Hyderabad', 'Madhapur', 17.448, 78.391)")
+            ts_init = now_epoch()
+            self._conn.execute("INSERT OR IGNORE INTO cluster_meta (key, value, updated_at) VALUES ('cluster_epoch', '1', ?)", (ts_init,))
+            self._conn.execute("INSERT OR IGNORE INTO cluster_meta (key, value, updated_at) VALUES ('pc_lock_enabled', '0', ?)", (ts_init,))
             self._conn.commit()
 
     def bulk_upsert_pincodes(self, rows: List[Tuple[str, str, str, str, float, float]]) -> int:
@@ -445,6 +514,9 @@ class ClusterDB:
                     0,
                     0,
                     "",
+                    int(j.get("quadrant_depth") or 0),
+                    str(j.get("parent_job_id") or ""),
+                    str(j.get("quadrant_tag") or ""),
                     ts,
                 )
             )
@@ -455,8 +527,9 @@ class ClusterDB:
                 INSERT OR IGNORE INTO scrape_jobs (
                     id, country, state, district, zone, lat, lng, radius_km,
                     category, subcategories_json, priority, status, assigned_node_id,
-                    checkpoint_json, leads_found, attempts, last_error, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    checkpoint_json, leads_found, attempts, last_error,
+                    quadrant_depth, parent_job_id, quadrant_tag, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 rows,
             )
@@ -692,19 +765,23 @@ class ClusterDB:
 
 
 
-    def assign_job_to_node(self, job_id: str, node_id: int) -> Optional[Dict[str, Any]]:
+    def assign_job_to_node(self, job_id: str, node_id: int, lease_sec: float = 180.0) -> Optional[Dict[str, Any]]:
         ts = now_epoch()
+        lease_tok = uuid.uuid4().hex[:12]
+        lease_exp = ts + max(30.0, float(lease_sec))
         with self._lock:
             cur = self._conn.execute(
                 """
                 UPDATE scrape_jobs
                 SET status = 'running',
                     assigned_node_id = ?,
+                    lease_token = ?,
+                    lease_expires_at = ?,
                     attempts = attempts + 1,
                     updated_at = ?
                 WHERE id = ? AND (status = 'pending' OR (status = 'running' AND assigned_node_id = ?))
                 """,
-                (node_id, ts, job_id, node_id),
+                (node_id, lease_tok, lease_exp, ts, job_id, node_id),
             )
             self._conn.commit()
             if cur.rowcount == 0:
@@ -716,6 +793,8 @@ class ClusterDB:
         ts = now_epoch()
         jid = str(job_payload["id"])
         remote_ts = float(job_payload.get("updated_at") or ts)
+        lease_tok = str(job_payload.get("lease_token") or uuid.uuid4().hex[:12])
+        lease_exp = float(job_payload.get("lease_expires_at") or (ts + 180.0))
         with self._lock:
             floor_ts = float(self.get_meta("sync_floor_ts", "0") or 0.0)
             if floor_ts > 0.0 and remote_ts < floor_ts:
@@ -727,8 +806,8 @@ class ClusterDB:
                     INSERT INTO scrape_jobs (
                         id, country, state, district, zone, lat, lng, radius_km,
                         category, subcategories_json, priority, status, assigned_node_id,
-                        checkpoint_json, leads_found, attempts, last_error, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, '', ?)
+                        checkpoint_json, leads_found, attempts, last_error, lease_token, lease_expires_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, '', ?, ?, ?)
                     """,
                     (
                         jid,
@@ -746,6 +825,8 @@ class ClusterDB:
                         job_payload.get("checkpoint_json") or "{}",
                         int(job_payload.get("leads_found") or 0),
                         int(job_payload.get("attempts") or 1),
+                        lease_tok,
+                        lease_exp,
                         ts,
                     ),
                 )
@@ -759,13 +840,99 @@ class ClusterDB:
                     SET status = 'running',
                         assigned_node_id = ?,
                         checkpoint_json = ?,
+                        lease_token = ?,
+                        lease_expires_at = ?,
                         updated_at = ?
                     WHERE id = ? AND status != 'completed'
                     """,
-                    (node_id, ckpt, ts, jid),
+                    (node_id, ckpt, lease_tok, lease_exp, ts, jid),
                 )
             self._conn.commit()
             return self.get_job(jid) or job_payload
+
+    def reap_expired_leases(self, now_ts: Optional[float] = None) -> List[Dict[str, Any]]:
+        """Reclaim running jobs whose lease_expires_at elapsed without heartbeat renewal."""
+        ts = float(now_ts if now_ts is not None else now_epoch())
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id FROM scrape_jobs WHERE status = 'running' AND lease_expires_at > 0.0 AND lease_expires_at < ?",
+                (ts,),
+            ).fetchall()
+            ids = [r["id"] for r in rows]
+            if not ids:
+                return []
+            self._conn.execute(
+                """
+                UPDATE scrape_jobs
+                SET status = 'pending',
+                    assigned_node_id = NULL,
+                    lease_token = '',
+                    lease_expires_at = 0.0,
+                    updated_at = ?
+                WHERE status = 'running' AND lease_expires_at > 0.0 AND lease_expires_at < ?
+                """,
+                (ts, ts),
+            )
+            self._conn.commit()
+            id_ph = ",".join("?" for _ in ids)
+            updated = self._conn.execute(f"SELECT * FROM scrape_jobs WHERE id IN ({id_ph})", tuple(ids)).fetchall()
+            return [dict(r) for r in updated]
+
+    def check_and_record_sync_batch(self, batch_id: str, node_id: int, local_seq: int) -> bool:
+        """Returns True if batch is fresh (not already applied); False if duplicate replay."""
+        bid = str(batch_id or "").strip()
+        if not bid:
+            return True
+        ts = now_epoch()
+        with self._lock:
+            seen = self._conn.execute("SELECT 1 FROM sync_batch_acks WHERE batch_id = ?", (bid,)).fetchone()
+            if seen:
+                return False
+            self._conn.execute(
+                "INSERT OR IGNORE INTO sync_batch_acks (batch_id, node_id, local_seq, acked_at) VALUES (?, ?, ?, ?)",
+                (bid, int(node_id or 0), int(local_seq or 0), ts),
+            )
+            self._conn.commit()
+            return True
+
+    def acquire_cluster_lock(self, lock_name: str, owner_node: str, ttl_sec: float = 120.0) -> bool:
+        ts = now_epoch()
+        with self._lock:
+            for attempt in range(6):
+                try:
+                    self._conn.execute("DELETE FROM cluster_locks WHERE expires_at < ?", (ts,))
+                    row = self._conn.execute("SELECT owner_node FROM cluster_locks WHERE lock_name = ?", (lock_name,)).fetchone()
+                    if row and row["owner_node"] != owner_node:
+                        self._conn.commit()
+                        return False
+                    self._conn.execute(
+                        "INSERT OR REPLACE INTO cluster_locks (lock_name, owner_node, acquired_at, expires_at) VALUES (?, ?, ?, ?)",
+                        (lock_name, owner_node, ts, ts + max(5.0, ttl_sec)),
+                    )
+                    self._conn.commit()
+                    return True
+                except sqlite3.OperationalError as exc:
+                    if "locked" in str(exc).lower() and attempt < 5:
+                        time.sleep(0.08 * (attempt + 1))
+                        continue
+                    raise
+            return False
+
+    def release_cluster_lock(self, lock_name: str, owner_node: str = "") -> None:
+        with self._lock:
+            for attempt in range(6):
+                try:
+                    if owner_node:
+                        self._conn.execute("DELETE FROM cluster_locks WHERE lock_name = ? AND owner_node = ?", (lock_name, owner_node))
+                    else:
+                        self._conn.execute("DELETE FROM cluster_locks WHERE lock_name = ?", (lock_name,))
+                    self._conn.commit()
+                    return
+                except sqlite3.OperationalError as exc:
+                    if "locked" in str(exc).lower() and attempt < 5:
+                        time.sleep(0.08 * (attempt + 1))
+                        continue
+                    raise
 
     def unlock_stale_jobs(self, dead_node_ids: List[int]) -> List[Dict[str, Any]]:
         if not dead_node_ids:
@@ -965,6 +1132,7 @@ class ClusterDB:
                     """,
                     row_tuple,
                 )
+                self._remember_hot_lead(country, place_id, phone_norm, name, zone)
                 return True, {
                     "id": lead_id, "job_id": job_id, "country": country, "state": state, "zone": zone,
                     "category": category, "place_id": place_id, "name": name, "phone": phone,
@@ -1086,11 +1254,62 @@ class ClusterDB:
                     prepared.append(row)
 
             inserted_rows: List[Dict[str, Any]] = []
+            batch_merged = 0
+            batch_oob = 0
+            batch_quarantined = 0
+            oob_zones: List[str] = []
             if prepared:
+                fast_new_rows: List[Tuple] = []
                 for row in prepared:
+                    try:
+                        rj = json.loads(row[16] or "{}")
+                    except Exception:
+                        rj = {}
+                    if rj.get("routed_to_true_zone"):
+                        batch_oob += 1
+                        self.ops_counters["oob_routed"] += 1
+                        z_oob = str(row[4] or "").strip()
+                        if z_oob and z_oob not in oob_zones:
+                            oob_zones.append(z_oob)
+                    if rj.get("is_genuine") is False:
+                        batch_quarantined += 1
+                        self.ops_counters["quarantined_stubs"] += 1
+
+                    # In-Memory Hot Pre-Dedup Cache short-circuit (avoids disk read/write on unchanged duplicate hits)
+                    c_cc, c_pid, c_pnorm = str(row[2] or "IN"), str(row[6] or ""), str(row[9] or "")
+                    c_zone, c_name = str(row[4] or "").lower(), str(row[7] or "").lower()
+                    has_rich_patch = bool(row[10] or row[11] or rj.get("routed_to_true_zone"))
+                    in_hot = (
+                        (c_pid and (c_cc, c_pid) in self._hot_place_ids)
+                        or (c_pnorm and (c_cc, c_pnorm) in self._hot_phones)
+                        or (not c_pid and not c_pnorm and c_name and c_zone and (c_cc, c_zone, c_name) in self._hot_sigs)
+                    )
+                    if in_hot and not has_rich_patch:
+                        batch_merged += 1
+                        self.ops_counters["golden_merged"] += 1
+                        continue
+                    if not in_hot and c_pid == "" and c_pnorm == "" and c_name and c_zone:
+                        created, rec = self._upsert_golden_lead_locked(row)
+                        if created and rec:
+                            inserted_rows.append(rec)
+                        else:
+                            batch_merged += 1
+                            self.ops_counters["golden_merged"] += 1
+                        continue
                     created, rec = self._upsert_golden_lead_locked(row)
                     if created and rec:
                         inserted_rows.append(rec)
+                    else:
+                        batch_merged += 1
+                        self.ops_counters["golden_merged"] += 1
+            self.last_flush_stats = {
+                "raw": len(prepared),
+                "new": len(inserted_rows),
+                "merged": batch_merged,
+                "oob": batch_oob,
+                "oob_zones": oob_zones[:3],
+                "quarantined": batch_quarantined,
+            }
 
             next_leads_found = int(job["leads_found"]) + len(inserted_rows)
             next_status = mark_status or job["status"]
@@ -1111,19 +1330,260 @@ class ClusterDB:
                 (ckpt_str, next_leads_found, next_status, next_assigned, str(last_error or "")[:300], ts, job_id),
             )
             self._conn.commit()
+            self.maybe_checkpoint_wal(threshold_mb=64.0)
             return len(inserted_rows), self.get_job(job_id), inserted_rows
 
-    def merge_sync_deltas(self, jobs_delta: List[Dict[str, Any]], leads_delta: List[Dict[str, Any]]) -> Tuple[int, int]:
+    def _remember_hot_lead(self, country: str, place_id: str, phone_norm: str, name: str, zone: str) -> None:
+        if len(self._hot_place_ids) >= self._hot_cache_limit:
+            self._hot_place_ids.clear()
+        if len(self._hot_phones) >= self._hot_cache_limit:
+            self._hot_phones.clear()
+        if len(self._hot_sigs) >= self._hot_cache_limit:
+            self._hot_sigs.clear()
+        cc = str(country or "IN")
+        if place_id:
+            self._hot_place_ids.add((cc, str(place_id)))
+        if phone_norm:
+            self._hot_phones.add((cc, str(phone_norm)))
+        if name and zone:
+            self._hot_sigs.add((cc, str(zone).lower(), str(name).lower()))
+
+    def maybe_checkpoint_wal(self, threshold_mb: float = 64.0) -> bool:
+        wal_path = Path(str(self.db_path) + "-wal")
+        if not wal_path.exists():
+            return False
+        if (wal_path.stat().st_size / (1024 ** 2)) < float(threshold_mb):
+            return False
+        with self._lock:
+            self._conn.execute("PRAGMA wal_checkpoint(PASSIVE);")
+            self.ops_counters["wal_checkpoints"] = int(self.ops_counters.get("wal_checkpoints") or 0) + 1
+            return True
+
+    def flush_bulk_leads(
+        self,
+        leads_batch: List[Dict[str, Any]],
+        node_id: int,
+        job_id: str = "",
+        chunk_size: int = 100,
+    ) -> Dict[str, Any]:
+        """Batched 50-100 row atomic SQLite transactions with hot in-memory pre-dedup cache."""
+        ts = now_epoch()
+        stub_job = self.get_job(job_id) if job_id else None
+        if not stub_job:
+            stub_job = {"id": job_id or "bulk", "country": "IN", "state": "Andhra Pradesh", "zone": "", "category": "General"}
+        total_new = 0
+        total_merged = 0
+        step = max(25, int(chunk_size or 100))
+        with self._lock:
+            for i in range(0, len(leads_batch), step):
+                chunk = leads_batch[i : i + step]
+                net_new_tuples: List[Tuple] = []
+                for raw in chunk:
+                    row = self._prepare_lead_row(raw, stub_job, node_id, ts)
+                    if not row:
+                        continue
+                    c_cc, c_pid, c_pnorm = str(row[2] or "IN"), str(row[6] or ""), str(row[9] or "")
+                    c_zone, c_name = str(row[4] or "").lower(), str(row[7] or "").lower()
+                    has_rich = bool(row[10] or row[11])
+                    in_hot = (
+                        (c_pid and (c_cc, c_pid) in self._hot_place_ids)
+                        or (c_pnorm and (c_cc, c_pnorm) in self._hot_phones)
+                        or (not c_pid and not c_pnorm and c_name and c_zone and (c_cc, c_zone, c_name) in self._hot_sigs)
+                    )
+                    if in_hot and not has_rich:
+                        total_merged += 1
+                        self.ops_counters["golden_merged"] += 1
+                        continue
+                    if not in_hot and not self._find_existing_lead_locked(row[0], c_cc, c_pid, c_pnorm, row[7], row[4]):
+                        net_new_tuples.append(row)
+                        self._remember_hot_lead(c_cc, c_pid, c_pnorm, row[7], row[4])
+                    else:
+                        created, _ = self._upsert_golden_lead_locked(row)
+                        if created:
+                            total_new += 1
+                        else:
+                            total_merged += 1
+                            self.ops_counters["golden_merged"] += 1
+                if net_new_tuples:
+                    self._conn.executemany(
+                        """
+                        INSERT OR IGNORE INTO leads (
+                            id, job_id, country, state, zone, category, place_id, name,
+                            phone, phone_normalized, email, website, address, source_engine,
+                            node_id, quality_score, raw_json, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        net_new_tuples,
+                    )
+                    total_new += len(net_new_tuples)
+                self._conn.commit()
+            self.maybe_checkpoint_wal(threshold_mb=64.0)
+        return {"new": total_new, "merged": total_merged}
+
+    def lease_jobs_batch(
+        self,
+        node_id: int,
+        target_count: int = 5,
+        state_filter: str = "",
+        lease_ttl: float = 240.0,
+    ) -> Tuple[List[Dict[str, Any]], int]:
+        """
+        Micro-Batch Prefetch Leasing (5-10 jobs/lease) with Soft State Affinity and Dynamic Work-Stealing
+        when local state/tier has 0 pending jobs or another state has >3x backlog.
+        Returns `(leased_jobs, stolen_count)`.
+        """
+        want = max(1, min(10, int(target_count or 5)))
+        clean_state = str(state_filter or "").strip()
+        leased: List[Dict[str, Any]] = []
+        stolen = 0
+        with self._lock:
+            picks = self.pick_next_pending_jobs(limit=want, state_filter=clean_state)
+            for j in picks:
+                assigned = self.assign_job_to_node(j["id"], node_id, lease_sec=lease_ttl)
+                if assigned:
+                    leased.append(assigned)
+            if len(leased) < want and clean_state:
+                rem = want - len(leased)
+                steal_rows = self._conn.execute(
+                    """
+                    SELECT * FROM scrape_jobs
+                    WHERE status = 'pending' AND LOWER(state) != LOWER(?)
+                    ORDER BY priority ASC, attempts ASC, updated_at ASC
+                    LIMIT ?
+                    """,
+                    (clean_state, rem),
+                ).fetchall()
+                for r in steal_rows:
+                    assigned = self.assign_job_to_node(r["id"], node_id, lease_sec=lease_ttl)
+                    if assigned:
+                        leased.append(assigned)
+                        stolen += 1
+                if stolen > 0:
+                    self.ops_counters["work_steals"] = int(self.ops_counters.get("work_steals") or 0) + stolen
+        return leased, stolen
+
+    def enqueue_quadrant_children(
+        self,
+        parent_job: Dict[str, Any],
+        children_coords: List[Dict[str, Any]],
+    ) -> int:
+        if not parent_job or not children_coords:
+            return 0
+        pdepth = int(parent_job.get("quadrant_depth") or 0)
+        if pdepth >= 2:
+            return 0
+        subs = []
+        try:
+            subs = json.loads(parent_job.get("subcategories_json") or "[]")
+        except Exception:
+            subs = []
+        batch: List[Dict[str, Any]] = []
+        for ch in children_coords:
+            tag = str(ch.get("quadrant_tag") or "Q")
+            z_child = f"{parent_job['zone']} ({tag})"
+            batch.append(
+                {
+                    "id": make_job_id(parent_job["country"], parent_job["state"], z_child, parent_job["category"]),
+                    "country": parent_job["country"],
+                    "state": parent_job["state"],
+                    "district": parent_job.get("district", ""),
+                    "zone": z_child,
+                    "lat": float(ch["lat"]),
+                    "lng": float(ch["lng"]),
+                    "radius_km": float(ch["radius_km"]),
+                    "category": parent_job["category"],
+                    "subcategories": subs,
+                    "priority": int(parent_job.get("priority") or 100),
+                    "quadrant_depth": int(ch.get("quadrant_depth") or (pdepth + 1)),
+                    "parent_job_id": str(parent_job["id"]),
+                    "quadrant_tag": tag,
+                }
+            )
+        return self.seed_jobs_bulk(batch)
+
+    def save_cluster_directives(self, directives: List[Dict[str, Any]], ttl_sec: float = 1800.0) -> int:
+        ts = now_epoch()
+        exp = ts + max(60.0, float(ttl_sec))
+        with self._lock:
+            self._conn.execute("DELETE FROM cluster_directives WHERE expires_at < ?", (ts,))
+            for d in directives:
+                did = str(d.get("id") or uuid.uuid4().hex[:12])
+                dtype = str(d.get("directive_type") or "GENERAL")
+                payload = json.dumps(d.get("payload") or {}, ensure_ascii=False)
+                self._conn.execute(
+                    "INSERT OR REPLACE INTO cluster_directives (id, directive_type, payload_json, issued_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+                    (did, dtype, payload, ts, exp),
+                )
+            self._conn.commit()
+            return len(directives)
+
+    def get_cluster_directives(self, limit: int = 20) -> List[Dict[str, Any]]:
+        ts = now_epoch()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, directive_type, payload_json, issued_at, expires_at FROM cluster_directives WHERE expires_at >= ? ORDER BY issued_at DESC LIMIT ?",
+                (ts, limit),
+            ).fetchall()
+        out: List[Dict[str, Any]] = []
+        for r in rows:
+            try:
+                pl = json.loads(r["payload_json"] or "{}")
+            except Exception:
+                pl = {}
+            out.append({
+                "id": r["id"],
+                "directive_type": r["directive_type"],
+                "payload": pl,
+                "issued_at": r["issued_at"],
+                "expires_at": r["expires_at"],
+            })
+        return out
+
+    def apply_escalation_resolution(
+        self,
+        lead_id: str,
+        state: str = "",
+        zone: str = "",
+        category: str = "",
+        is_genuine: bool = True,
+    ) -> bool:
+        ts = now_epoch()
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM leads WHERE id = ? LIMIT 1", (lead_id,)).fetchone()
+            if not row:
+                return False
+            try:
+                rj = json.loads(row["raw_json"] or "{}")
+            except Exception:
+                rj = {}
+            rj["is_genuine"] = bool(is_genuine)
+            rj["escalated_7b_resolved"] = True
+            self._conn.execute(
+                "UPDATE leads SET state = COALESCE(NULLIF(?, ''), state), zone = COALESCE(NULLIF(?, ''), zone), category = COALESCE(NULLIF(?, ''), category), raw_json = ?, updated_at = ? WHERE id = ?",
+                (state, zone, category, json.dumps(rj, ensure_ascii=False), ts, lead_id),
+            )
+            self._conn.commit()
+            return True
+
+    def merge_sync_deltas(
+        self,
+        jobs_delta: List[Dict[str, Any]],
+        leads_delta: List[Dict[str, Any]],
+        sender_now: float = 0.0,
+    ) -> Tuple[int, int]:
         """Idempotent Golden-Merge of peer jobs and leads during P2P push or startup catch-up."""
         merged_jobs = 0
         merged_leads = 0
+        recv_now = now_epoch()
+        clock_offset = (recv_now - float(sender_now)) if float(sender_now or 0.0) > 1_000_000_000.0 else 0.0
         with self._lock:
             floor_ts = float(self.get_meta("sync_floor_ts", "0") or 0.0)
             for j in jobs_delta or []:
                 jid = str(j.get("id") or "")
                 if not jid:
                     continue
-                remote_ts = float(j.get("updated_at") or 0.0)
+                raw_ts = float(j.get("updated_at") or 0.0)
+                remote_ts = min(recv_now + 60.0, raw_ts + clock_offset) if (clock_offset and raw_ts > 0.0) else raw_ts
                 if floor_ts > 0.0 and remote_ts < floor_ts:
                     continue
                 local = self.get_job(jid)
@@ -1201,7 +1661,8 @@ class ClusterDB:
             for l in leads_delta or []:
                 if not l or not l.get("name"):
                     continue
-                l_ts = float(l.get("updated_at") or now_epoch())
+                raw_l_ts = float(l.get("updated_at") or 0.0)
+                l_ts = min(recv_now + 60.0, (raw_l_ts + clock_offset) if (clock_offset and raw_l_ts > 0.0) else (raw_l_ts or recv_now))
                 if floor_ts > 0.0 and l_ts < floor_ts:
                     continue
                 q_val = float(l.get("quality_score") or 0.0)
@@ -1315,6 +1776,10 @@ class ClusterDB:
                 FROM leads
                 """
             ).fetchone()
+            per_pc_rows = self._conn.execute(
+                "SELECT COALESCE(node_id, 1) AS nid, COUNT(*) AS cnt FROM leads GROUP BY COALESCE(node_id, 1)"
+            ).fetchall()
+            per_pc_leads = {str(int(r["nid"] or 1)): int(r["cnt"] or 0) for r in per_pc_rows}
             return {
                 "cluster_paused": self.is_cluster_paused(),
                 "jobs": {
@@ -1325,6 +1790,7 @@ class ClusterDB:
                     "failed": status_counts.get("failed", 0),
                 },
                 "total_leads": total_leads,
+                "per_pc_leads": per_pc_leads,
                 "clean_data": {
                     "with_phone": int((clean_row["with_phone"] if clean_row else 0) or 0),
                     "with_email": int((clean_row["with_email"] if clean_row else 0) or 0),
@@ -1545,8 +2011,12 @@ class ClusterDB:
                 "UPDATE state_campaigns SET status = 'pending', total_jobs = 0, completed_jobs = 0, leads_extracted = 0, completeness_pct = 0.0"
             )
             self.set_meta("sync_floor_ts", str(now_epoch() + 1.0))
+            next_epoch = int(self.get_meta("cluster_epoch", "1") or 1) + 1
+            self.set_meta("cluster_epoch", str(next_epoch))
             self._story_cache_data = None
             self._story_cache_ts = 0.0
+            self._xray_cache_data = None
+            self._xray_cache_ts = 0.0
             self._conn.commit()
             try:
                 self._conn.execute("PRAGMA wal_checkpoint(PASSIVE);")
@@ -2275,6 +2745,177 @@ class ClusterDB:
         self._story_cache_data = result
         self._story_cache_ts = now_ts
         return result
+
+    def get_ops_xray_stats(self, ttl_sec: float = 5.0) -> Dict[str, Any]:
+        """Cached 5s-TTL real SQLite queue, dedup/quality, and WAL health telemetry."""
+        now_ts = time.time()
+        if self._xray_cache_data and (now_ts - self._xray_cache_ts) < ttl_sec:
+            return self._xray_cache_data
+
+        with self._lock:
+            tier_rows = self._conn.execute(
+                """
+                SELECT
+                    CASE
+                        WHEN priority < 10000000 THEN 1
+                        WHEN priority < 20000000 THEN 2
+                        WHEN priority < 30000000 THEN 3
+                        ELSE 4
+                    END AS tier,
+                    SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pending,
+                    SUM(CASE WHEN status='running' THEN 1 ELSE 0 END) AS running,
+                    SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS completed,
+                    SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed,
+                    COALESCE(SUM(leads_found), 0) AS leads
+                FROM scrape_jobs
+                GROUP BY tier
+                ORDER BY tier ASC
+                """
+            ).fetchall()
+            q_row = self._conn.execute(
+                """
+                SELECT
+                    COUNT(*) AS total_leads,
+                    SUM(CASE WHEN quality_score >= 45 THEN 1 ELSE 0 END) AS verified_genuine,
+                    SUM(CASE WHEN quality_score < 25 THEN 1 ELSE 0 END) AS low_quality_stubs,
+                    SUM(CASE WHEN phone != '' THEN 1 ELSE 0 END) AS with_phone,
+                    SUM(CASE WHEN email != '' THEN 1 ELSE 0 END) AS with_email,
+                    SUM(CASE WHEN website != '' THEN 1 ELSE 0 END) AS with_website,
+                    SUM(CASE WHEN COALESCE(enrich_status, 'pending') = 'done' THEN 1 ELSE 0 END) AS emails_enriched_done,
+                    SUM(CASE WHEN COALESCE(enrich_status, 'pending') = 'failed' OR (COALESCE(enrich_attempts, 0) >= 2 AND email = '') THEN 1 ELSE 0 END) AS enrich_skipped_max
+                FROM leads
+                """
+            ).fetchone()
+
+        tier_labels = {
+            1: "Events & Weddings",
+            2: "Hospitals & Clinics",
+            3: "Commercial B2B",
+            4: "Extended Directory",
+        }
+        by_t = {int(r["tier"]): dict(r) for r in tier_rows}
+        tiers = []
+        for t in (1, 2, 3, 4):
+            row = by_t.get(t, {})
+            tiers.append(
+                {
+                    "tier": t,
+                    "label": tier_labels[t],
+                    "pending": int(row.get("pending") or 0),
+                    "running": int(row.get("running") or 0),
+                    "completed": int(row.get("completed") or 0),
+                    "failed": int(row.get("failed") or 0),
+                    "leads": int(row.get("leads") or 0),
+                }
+            )
+
+        db_bytes = self.db_path.stat().st_size if self.db_path.exists() else 0
+        wal_path = Path(str(self.db_path) + "-wal")
+        wal_bytes = wal_path.stat().st_size if wal_path.exists() else 0
+
+        result = {
+            "cached_at": now_ts,
+            "tiers": tiers,
+            "quality_counters": {
+                "total_leads": int((q_row["total_leads"] if q_row else 0) or 0),
+                "verified_genuine": int((q_row["verified_genuine"] if q_row else 0) or 0),
+                "quarantined_stubs": max(
+                    int((q_row["low_quality_stubs"] if q_row else 0) or 0),
+                    int(self.ops_counters.get("quarantined_stubs") or 0),
+                ),
+                "golden_merged": int(self.ops_counters.get("golden_merged") or 0),
+                "oob_routed": int(self.ops_counters.get("oob_routed") or 0),
+                "with_phone": int((q_row["with_phone"] if q_row else 0) or 0),
+                "with_email": int((q_row["with_email"] if q_row else 0) or 0),
+                "with_website": int((q_row["with_website"] if q_row else 0) or 0),
+                "emails_enriched": int((q_row["emails_enriched_done"] if q_row else 0) or 0),
+                "emails_skipped_max_attempts": int((q_row["enrich_skipped_max"] if q_row else 0) or 0),
+                "work_steals_count": int(self.ops_counters.get("work_steals") or 0),
+                "wal_checkpoints_count": int(self.ops_counters.get("wal_checkpoints") or 0),
+                "hot_cache_size": len(self._hot_place_ids) + len(self._hot_phones),
+            },
+            "wal_info": {
+                "db_mb": round(db_bytes / (1024 ** 2), 2),
+                "wal_mb": round(wal_bytes / (1024 ** 2), 2),
+                "total_mb": round((db_bytes + wal_bytes) / (1024 ** 2), 2),
+            },
+        }
+        self._xray_cache_data = result
+        self._xray_cache_ts = now_ts
+        return result
+
+    def get_pin_coverage_gaps(self, min_leads: int = 3, limit: int = 100) -> Dict[str, Any]:
+        """O(N) Layer 3 PIN-Code Gap Audit across the full offline India Post 6-digit directory."""
+        import re as _re
+        pin_re = _re.compile(r"\b([1-8]\d{5})\b")
+        with self._lock:
+            lead_rows = self._conn.execute(
+                "SELECT zone, address, raw_json FROM leads WHERE country = 'IN'"
+            ).fetchall()
+            pin_rows = self._conn.execute(
+                "SELECT pincode, state, district, taluk, lat, lng FROM india_pincodes"
+            ).fetchall()
+
+        found_pins: set[str] = set()
+        found_zones: set[str] = set()
+        for r in lead_rows:
+            zn = str(r["zone"] or "").strip().lower()
+            if zn:
+                found_zones.add(zn)
+            addr = str(r["address"] or "")
+            for m in pin_re.findall(addr):
+                found_pins.add(m)
+            rj = str(r["raw_json"] or "")
+            for m in pin_re.findall(rj):
+                found_pins.add(m)
+
+        covered_pins = 0
+        gaps: List[Dict[str, Any]] = []
+        cap = max(1, int(limit or 100))
+        for p in pin_rows:
+            code = str(p["pincode"] or "")
+            dist_l = str(p["district"] or "").strip().lower()
+            if code in found_pins or (dist_l and dist_l in found_zones):
+                covered_pins += 1
+            if code not in found_pins and len(gaps) < cap:
+                gaps.append(dict(p))
+
+        total_pins = len(pin_rows)
+        return {
+            "ok": True,
+            "total_india_pincodes": total_pins,
+            "distinct_pincodes_covered": covered_pins,
+            "coverage_pct": round((covered_pins * 100.0 / max(1, total_pins)), 2),
+            "sample_uncovered_pins": gaps,
+        }
+
+    def queue_pin_gap_jobs(self, limit: int = 50) -> Dict[str, Any]:
+        """Queues targeted All-Business Wildcard jobs onto under-covered India Post 6-digit PIN hubs."""
+        gaps = self.get_pin_coverage_gaps(limit=limit)
+        batch: List[Dict[str, Any]] = []
+        for idx, pin in enumerate(gaps["sample_uncovered_pins"]):
+            hub = str(pin.get("taluk") or pin.get("district") or pin.get("pincode") or "").strip()
+            st = str(pin.get("state") or "India").strip()
+            if not hub or not st:
+                continue
+            batch.append(
+                {
+                    "id": make_job_id("IN", st, f"{hub} {pin['pincode']}", "Wildcard All Businesses"),
+                    "country": "IN",
+                    "state": st,
+                    "district": str(pin.get("district") or hub),
+                    "zone": hub,
+                    "lat": float(pin.get("lat") or 0.0),
+                    "lng": float(pin.get("lng") or 0.0),
+                    "radius_km": 6.0,
+                    "category": "Wildcard All Businesses",
+                    "subcategories": [f"businesses in {hub} {pin['pincode']}", f"shops services {pin['pincode']}"],
+                    "priority": 30_000_000 + idx + 1,
+                }
+            )
+        inserted = self.seed_jobs_bulk(batch)
+        return {"ok": True, "queued_pin_gap_jobs": inserted, "total_india_pincodes": gaps["total_india_pincodes"]}
+
 
 
 

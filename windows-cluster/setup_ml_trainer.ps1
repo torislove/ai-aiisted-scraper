@@ -51,5 +51,25 @@ if ($HasNvidia) {
     & $PipExe install torch transformers peft trl datasets accelerate huggingface_hub gguf sentencepiece protobuf
 }
 
-Write-Host "[ML-SETUP] Environment ready! Put llama-quantize.exe in $ToolsDir (or Ollama will handle direct import where supported)." -ForegroundColor Green
-Write-Host "[ML-SETUP] Models Directory: $ModelsDir"
+$QuantExe = Join-Path $ToolsDir "llama-quantize.exe"
+if (-not (Test-Path $QuantExe)) {
+    Write-Host "[ML-SETUP] Fetching latest llama-quantize.exe from ggml-org/llama.cpp..." -ForegroundColor Cyan
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest" -Headers @{ "User-Agent" = "ScraperCyberCommand" } -TimeoutSec 25
+        $asset = $rel.assets | Where-Object { $_.name -match "win-cuda-cu12.*\.zip$" } | Select-Object -First 1
+        if ($null -eq $asset -or (-not $HasNvidia)) {
+            $asset = $rel.assets | Where-Object { $_.name -match "win-avx2-x64\.zip$" } | Select-Object -First 1
+        }
+        if ($null -ne $asset) {
+            $zipTmp = Join-Path $env:TEMP "llama_cpp_win.zip"
+            Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zipTmp -UseBasicParsing -TimeoutSec 180
+            Expand-Archive -Path $zipTmp -DestinationPath $ToolsDir -Force
+            Remove-Item $zipTmp -Force -ErrorAction SilentlyContinue
+            Write-Host "[ML-SETUP] Installed llama-quantize.exe into $ToolsDir" -ForegroundColor Green
+        }
+    } catch {
+        Write-Host "[ML-SETUP] Note: llama-quantize.exe download deferred ($($_.Exception.Message))." -ForegroundColor Yellow
+    }
+}
+Write-Host "[ML-SETUP] Environment ready! Models Directory: $ModelsDir" -ForegroundColor Green

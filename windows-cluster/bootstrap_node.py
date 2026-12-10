@@ -206,19 +206,6 @@ def main() -> None:
 
     env_path = BASE_DIR / ".env"
     env_path.write_text("\n".join(env_lines) + "\n", encoding="utf-8")
-    if assigned_id != 1:
-        # Clear any old isolated local pending/failed jobs when converting this PC into a Worker
-        data_dir = BASE_DIR / "data"
-        if data_dir.exists():
-            import sqlite3
-            for db_file in data_dir.glob("cluster_node_*.db"):
-                try:
-                    c = sqlite3.connect(str(db_file))
-                    c.execute("DELETE FROM scrape_jobs WHERE status IN ('pending', 'failed')")
-                    c.commit()
-                    c.close()
-                except Exception:
-                    pass
     print(f"[Bootstrap] Configured Node #{assigned_id} · MAC={mac_addr} · Heap={hw['node_heap_mb']}MB · Slots={hw['worker_slots']} · LLM={hw['llm_model']}")
 
 

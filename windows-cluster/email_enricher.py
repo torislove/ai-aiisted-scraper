@@ -40,8 +40,16 @@ def _crawl_single_site(lead: Dict[str, Any]) -> Dict[str, Any]:
     headers = {"User-Agent": "Mozilla/5.0 (compatible; ScraperAI-CommercialIndexer/2.0)"}
     started_at = time.monotonic()
 
+    footer_snip = ""
     try:
-        with httpx.Client(timeout=httpx.Timeout(8.0, connect=3.5), follow_redirects=True, verify=False, headers=headers) as client:
+        from swarm_bus import get_http_client_kwargs
+        c_kw = get_http_client_kwargs(timeout=8.0)
+        c_kw["timeout"] = httpx.Timeout(8.0, connect=3.5)
+    except Exception:
+        c_kw = {"timeout": httpx.Timeout(8.0, connect=3.5)}
+
+    try:
+        with httpx.Client(**c_kw, follow_redirects=True, verify=False, headers=headers) as client:
             for path in ("", "/contact", "/contact-us", "/about"):
                 if (time.monotonic() - started_at) >= 7.5:
                     break
@@ -63,10 +71,39 @@ def _crawl_single_site(lead: Dict[str, Any]) -> Dict[str, Any]:
                         sm = pat.search(html)
                         if sm:
                             socials[key] = sm.group(0).rstrip("/")
+                if not emails and len(footer_snip) < 1200:
+                    plain = re.sub(r"<[^>]+>", " ", html)
+                    plain = re.sub(r"\s+", " ", plain).strip()
+                    if plain:
+                        footer_snip = (footer_snip + " " + plain[-700:]).strip()[:1500]
                 if len(emails) >= 3 and len(socials) >= 2:
                     break
     except Exception:
         pass
+
+    # Phase 5: If regex found 0 emails on live HTML, run ScraperAI-3B / de-obfuscation fallback (<= 1500 chars)
+    if not emails and footer_snip and os.getenv("ENABLE_3B_CONTACT_FALLBACK", "1") == "1":
+        try:
+            import asyncio
+            from swarm_bus import extract_obfuscated_contacts_with_3b
+            try:
+                rec = asyncio.run(
+                    extract_obfuscated_contacts_with_3b(
+                        footer_snip,
+                        ollama_url=os.getenv("OLLAMA_URL", "http://127.0.0.1:11434"),
+                        model_name=os.getenv("EDGE_3B_MODEL", "none"),
+                    )
+                )
+                for e_cand in rec.get("emails") or []:
+                    ce = clean_email(e_cand)
+                    if ce and ce not in emails:
+                        emails.append(ce)
+                if rec.get("whatsapp") and "whatsapp" not in socials:
+                    socials["whatsapp"] = str(rec["whatsapp"])
+            except RuntimeError:
+                pass
+        except Exception:
+            pass
 
     return {
         "id": lead["id"],
@@ -90,6 +127,7 @@ def run_work_safe_email_enrichment(db: ClusterDB, max_sites: int = 40, workers: 
             FROM leads
             WHERE TRIM(COALESCE(website, '')) != ''
               AND TRIM(COALESCE(email, '')) = ''
+              AND COALESCE(enrich_status, 'pending') = 'pending'
               AND COALESCE(enrich_attempts, 0) < 2
             ORDER BY quality_score DESC, updated_at DESC
             LIMIT ?
@@ -124,6 +162,7 @@ def run_work_safe_email_enrichment(db: ClusterDB, max_sites: int = 40, workers: 
                     """
                     UPDATE leads
                     SET enrich_attempts = COALESCE(enrich_attempts, 0) + 1,
+                        enrich_status = CASE WHEN COALESCE(enrich_attempts, 0) + 1 >= 2 THEN 'failed' ELSE 'pending' END,
                         last_enriched_at = ?,
                         updated_at = ?
                     WHERE id = ?
@@ -154,6 +193,7 @@ def run_work_safe_email_enrichment(db: ClusterDB, max_sites: int = 40, workers: 
                 SET email = ?,
                     quality_score = ?,
                     raw_json = ?,
+                    enrich_status = 'done',
                     enrich_attempts = COALESCE(enrich_attempts, 0) + 1,
                     last_enriched_at = ?,
                     updated_at = ?

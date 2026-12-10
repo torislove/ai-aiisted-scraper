@@ -287,20 +287,16 @@ async function main() {
     });
   }
 
-  // Wave B: Deep Contact Extraction in fast bounded parallel chunks (remainder handled async by email_enricher_loop)
-  const inlineEnrichBatch = pendingEnrich.slice(0, 12);
-  if (inlineEnrichBatch.length > 0 && !controller.signal.aborted) {
+  // Wave B: Deep Contact Extraction in fast parallel chunks
+  if (pendingEnrich.length > 0 && !controller.signal.aborted) {
     await runEngineParallel('contact_enrich', async (counter) => {
-      const chunkSize = Math.max(6, Math.min(12, concurrency * 2));
-      for (let i = 0; i < inlineEnrichBatch.length; i += chunkSize) {
+      const chunkSize = Math.min(8, concurrency);
+      for (let i = 0; i < pendingEnrich.length; i += chunkSize) {
         if (controller.signal.aborted) break;
-        const slice = inlineEnrichBatch.slice(i, i + chunkSize);
+        const slice = pendingEnrich.slice(i, i + chunkSize);
         await Promise.allSettled(
           slice.map(async (lead) => {
-            const changed = await Promise.race([
-              extractDeepBusinessContacts(lead, country, { emailOnly: false }),
-              new Promise((resolve) => setTimeout(() => resolve(false), 4500)),
-            ]);
+            const changed = await extractDeepBusinessContacts(lead, country, { emailOnly: false });
             if (changed) {
               counter.count += 1;
               emit({ type: 'lead', lead: { ...lead, source_engine: `${lead.source_engine || 'bridge'}+contact` } });

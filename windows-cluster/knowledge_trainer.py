@@ -324,7 +324,7 @@ class CurriculumKnowledgeTrainer:
         emit_plain("[AI TRAIN 2/4] Training AI on all commercial categories, subcategories & country buyer words...")
         try:
             from taxonomy_explorer import sync_structured_taxonomy_tree
-            sync_structured_taxonomy_tree(self.db)
+            await asyncio.to_thread(sync_structured_taxonomy_tree, self.db)
         except Exception:
             pass
         tax_data = await asyncio.to_thread(extract_all_repo_taxonomies)

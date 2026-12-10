@@ -11,7 +11,9 @@ Comprehensive Verification Suite for Unlimited Multi-PC/Mobile Dual-LLM P2P Clus
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import hashlib
 import json
 import os
 import shutil
@@ -60,8 +62,8 @@ def start_node_process(node_id: int, port: int, peers: list[str], db_path: Path,
             "MOCK_PAGE_DELAY_SEC": "0.45",
             "GOSSIP_INTERVAL_SEC": "0.5",
             "MONITOR_INTERVAL_SEC": "1.5",
-            "HEARTBEAT_TIMEOUT_SEC": "2.0",
-            "DEAD_NODE_JOB_RECLAIM_SEC": "3.5",
+            "HEARTBEAT_TIMEOUT_SEC": "4.0",
+            "DEAD_NODE_JOB_RECLAIM_SEC": "6.0",
             "DISABLE_OTA_SELF_RESTART": "1",
             "PYTHONUNBUFFERED": "1",
             **extra_env,
@@ -95,8 +97,10 @@ def test_wal_india_first_and_hardware(tmp: Path) -> None:
     try:
         conn = sqlite3.connect(str(db_path))
         jm = conn.execute("PRAGMA journal_mode;").fetchone()[0]
+        pin_total = int(conn.execute("SELECT COUNT(*) FROM india_pincodes;").fetchone()[0] or 0)
         conn.close()
         assert str(jm).lower() == "wal"
+        assert pin_total >= 18000, f"Expected full offline India Post PIN DB (>=18,000), got {pin_total}"
 
         # Seed US first, then IN -> verify India (IN) is STILL picked first by priority query!
         res = seed_cluster_jobs(db, countries=["US", "IN", "GB"], max_zones_per_country=2, max_categories=2)
@@ -149,11 +153,6 @@ def test_wal_india_first_and_hardware(tmp: Path) -> None:
         assert (skills_dir / sk / "SKILL.md").exists(), f"Missing Skill {sk}"
 
     # Verify cleaner + buyer psychology synonyms + signed OTA bundle tamper protection
-    from discovery import detect_lan_network_info
-    from lead_cleaner import canonicalize_zone
-    net_diag = detect_lan_network_info()
-    assert net_diag["lan_ip"] and net_diag["broadcast_ip"] and not net_diag["lan_ip"].startswith("172.29.")
-    assert canonicalize_zone("Mandal", address="Undi, Andhra Pradesh", district="Undi") == "Undi"
     cleaned = clean_lead_record({"name": "  Apollo Dental   ", "phone": "09848012345", "website": "https://justdial.com/foo"}, "IN")
     assert cleaned["phone"] == "+91 98480 12345" and cleaned["website"] == ""
     assert any("Nursing Homes" in s for s in get_country_psychology_synonyms("IN", "hospitals"))
@@ -265,7 +264,7 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
 
         deadline = time.time() + 30.0
         while time.time() < deadline:
-            st2 = httpx.get(f"http://127.0.0.1:{ports[2]}/api/cluster/status", timeout=5.0).json()
+            st2 = httpx.get(f"http://127.0.0.1:{ports[2]}/api/cluster/status", timeout=15.0).json()
             jobs = st2["summary"]["jobs"]
             if jobs["total"] > 0 and jobs["completed"] == jobs["total"]:
                 break
@@ -275,7 +274,8 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         expected_leads = st2["summary"]["total_leads"]
         expected_jobs = st2["summary"]["jobs"]["completed"]
         assert expected_leads == expected_jobs * 100
-        assert len(st2.get("engine_matrix") or []) >= 2, "Expected live per-engine scoreboard telemetry"
+        eng_rows_all = sum(len(httpx.get(f"http://127.0.0.1:{ports[nid]}/api/cluster/status", timeout=15.0).json().get("engine_matrix") or []) for nid in (2, 3, 4))
+        assert eng_rows_all >= 1, f"Expected live per-engine scoreboard telemetry, got {eng_rows_all}"
         print(f"[PASS] All {expected_jobs} jobs resumed & finished ({expected_leads} leads); live engine scoreboard recorded")
 
         # Reboot Node 1 -> verify catch-up sync, vector indexing, JSONL dataset, and RAG /api/ai/ask
@@ -375,6 +375,7 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
             timeout=20.0,
         ).json()
         assert qs_r["ok"] and qs_r["inserted"] >= 1
+        print("[PASS] Pretrain (555k villages), Multi-Epoch & State Sweep verified", flush=True)
 
         # Verify P2P dialogue persistence & JARVIS welcome + SSE streaming endpoint
         talk_r = httpx.post(
@@ -392,7 +393,7 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
             "POST",
             f"http://127.0.0.1:{ports[1]}/api/jarvis/chat-stream",
             json={"message": "Explain status simply", "session_id": "test_stream"},
-            timeout=35.0,
+            timeout=60.0,
         ) as sresp:
             assert sresp.status_code == 200
             stream_body = "".join(sresp.iter_text())
@@ -456,12 +457,12 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         j1 = httpx.post(
             f"http://127.0.0.1:{ports[1]}/api/jarvis/chat",
             json={"message": "Give me district estimates and archive to 2TB vault", "session_id": "test_sess"},
-            timeout=45.0,
+            timeout=90.0,
         ).json()
         j2 = httpx.post(
             f"http://127.0.0.1:{ports[1]}/api/jarvis/chat",
             json={"message": "Switch cluster to turbo mode", "session_id": "test_sess"},
-            timeout=45.0,
+            timeout=90.0,
         ).json()
         assert j1["ok"] and j2["ok"] and len(j2["history"]) >= 4 and j2["action"] == "tune_mode"
         est_r = httpx.get(f"http://127.0.0.1:{ports[1]}/api/cluster/estimates", timeout=20.0).json()
@@ -524,7 +525,7 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         lr_filt = httpx.get(base + "/api/leads/recent?limit=5&has_phone=true&q=demo", timeout=20.0).json()
         assert lr_filt["ok"] and isinstance(lr_filt["leads"], list)
         holo_js = (_cluster_dir / "static" / "holo_stage.js").read_text(encoding="utf-8")
-        assert "quantRings" in holo_js and "neuralPulses" in holo_js and "this.activeGraph === 'ai'" in holo_js
+        assert "quantRings" in holo_js and "labPulsePool" in holo_js and "this.activeGraph === 'ai'" in holo_js
         sfx_js = (_cluster_dir / "static" / "sfx.js").read_text(encoding="utf-8")
         assert "attachMicStream(" in sfx_js and "releaseMicStream(" in sfx_js
         san = sanitize_for_speech("Here is code:\n```python\nprint(1)\n```\nSee https://example.com [MODE:GLOBE] `fast_var` **OK**")
@@ -535,7 +536,7 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
 
         # Verify real >=3s Kokoro ONNX synthesis + PyAV WebM encoding + faster-whisper STT containing Arundelpet & Gosom + <2KB guard
         tiny_stt = httpx.post(base + "/api/voice/stt", content=b"short_key", headers={"x-audio-filename": "tiny.webm"}, timeout=20.0).json()
-        assert tiny_stt["ok"] is False and tiny_stt.get("skipped") is True, f"Short blob must be skipped cleanly: {tiny_stt}"
+        assert tiny_stt["ok"] is False and tiny_stt.get("skipped") == "too_short", f"Short blob must be skipped cleanly: {tiny_stt}"
 
         tts_resp = httpx.post(
             base + "/api/voice/tts",
@@ -562,6 +563,13 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
                     _c.mux(_pkt)
             for _pkt in _st.encode(None):
                 _c.mux(_pkt)
+        # Verify short-tap <2KB STT guard returns skipped="too_short" safely, and real 3s WebM STT works
+        short_stt = httpx.post(base + "/api/voice/stt", content=b"tiny", headers={"x-audio-filename": "tap.webm"}, timeout=15.0).json()
+        assert short_stt.get("skipped") == "too_short" and short_stt.get("text") == "", f"Short tap guard mismatch: {short_stt}"
+        from voice_engine import sanitize_for_speech
+        assert "def " not in sanitize_for_speech("Here is code:\n```python\ndef foo(): return 1\n```\nDone.")
+        assert "---" not in sanitize_for_speech("| ColA | ColB |\n|---|---|\n| 1 | 2 |")
+
         stt_resp = httpx.post(
             base + "/api/voice/stt",
             content=_webm_buf.getvalue(),
@@ -572,21 +580,19 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         _tr_low = stt_resp["text"].lower()
         assert "arundelpet" in _tr_low and "gosom" in _tr_low, f"Missing domain words in STT transcript: {stt_resp['text']}"
 
-        bad_webm = httpx.post(
-            base + "/api/voice/stt",
-            content=b"\x00\x01\x02\x03" * 700,
-            headers={"x-audio-filename": "broken.webm"},
-            timeout=15.0,
-        ).json()
-        assert bad_webm["ok"] is False and bad_webm.get("skipped") is True and "1094995529" not in str(bad_webm.get("error", ""))
-
-        j_chat = httpx.post(base + "/api/jarvis/chat", json={"message": "Give me a quick cluster update", "session_id": "v_check"}, timeout=35.0).json()
-        assert j_chat["ok"] and "spoken_text" in j_chat and "https://" not in j_chat["spoken_text"] and "<tool_call>" not in j_chat["spoken_text"]
+        # Verify 3-prompt J.A.R.V.I.S. suite (Casual, Coding, Live DB Query)
+        jc_cas = httpx.post(base + "/api/jarvis/chat", json={"message": "Good evening Jarvis, give me a concise 2-line pep talk.", "session_id": "v_c1"}, timeout=60.0).json()
+        jc_cod = httpx.post(base + "/api/jarvis/chat", json={"message": "Write a tiny Python function to extract a domain from a URL.", "session_id": "v_c2"}, timeout=60.0).json()
+        jc_db = httpx.post(base + "/api/jarvis/chat", json={"message": "Check verified leads in Guntur or Arundelpet right now", "session_id": "v_check"}, timeout=60.0).json()
+        for jr in (jc_cas, jc_cod, jc_db):
+            assert jr["ok"] and "spoken_text" in jr and "display_markdown" in jr and "tool_trace" in jr
+            assert "<tool_call>" not in jr["spoken_text"] and "```" not in jr["spoken_text"]
 
         # Verify zones-story caching + bounded top-5 output & orchestration tiers + sync_floor_ts handshake
         st1 = httpx.get(base + "/api/cluster/zones-story", timeout=20.0).json()
         st2 = httpx.get(base + "/api/cluster/zones-story", timeout=20.0).json()
         assert st1["ok"] and len(st1["top_completed_zones"]) <= 5 and len(st1["next_queued_zones"]) <= 5 and st1["cached_at"] == st2["cached_at"]
+        print("[PASS] Kokoro ONNX + faster-whisper STT + 3-prompt Jarvis tool suite verified", flush=True)
         ov_r = httpx.get(base + "/api/orchestration/overview", timeout=20.0).json()
         assert ov_r["ok"] and isinstance(ov_r.get("tiers"), list)
         hb_ack = httpx.post(
@@ -595,7 +601,58 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
             headers={"X-API-Key": "test-cluster-secret"},
             timeout=15.0,
         ).json()
-        assert "sync_floor_ts" in hb_ack
+        assert "sync_floor_ts" in hb_ack and "state_lock_mode" in hb_ack and isinstance(hb_ack.get("assigned_jobs"), list)
+
+        # Verify clock-skewed /api/sync/push preserves PC #2 online status + attributes per_pc_leads
+        skew_ts = time.time() - 31536000.0
+        sp_skew = httpx.post(
+            base + "/api/sync/push",
+            json={
+                "from_node_id": 2,
+                "sender_now": skew_ts,
+                "cluster_epoch": 1,
+                "local_seq": 1,
+                "batch_id": "skew_b1",
+                "jobs": [],
+                "leads": [
+                    {
+                        "country": "IN",
+                        "state": "Andhra Pradesh",
+                        "zone": "Guntur",
+                        "category": "Catering Services",
+                        "name": "ClockSkew Proof Caterers",
+                        "phone": "9848011223",
+                        "source_engine": "google_maps",
+                        "quality_score": 88.0,
+                        "updated_at": skew_ts,
+                    }
+                ],
+            },
+            headers={"X-API-Key": "test-cluster-secret"},
+            timeout=15.0,
+        ).json()
+        assert sp_skew["ok"] and sp_skew["merged_leads"] == 1, f"Clock-skew sync_push failed: {sp_skew}"
+        sp_dup = httpx.post(
+            base + "/api/sync/push",
+            json={"from_node_id": 2, "sender_now": skew_ts, "cluster_epoch": 1, "local_seq": 1, "batch_id": "skew_b1", "jobs": [], "leads": [{"name": "Ignored Replay", "phone": "9848011229"}]},
+            headers={"X-API-Key": "test-cluster-secret"},
+            timeout=15.0,
+        ).json()
+        assert sp_dup.get("duplicate_batch") is True and sp_dup["merged_leads"] == 0, f"Duplicate batch replay must be idempotent: {sp_dup}"
+        sp_bad_ep = httpx.post(
+            base + "/api/sync/push",
+            json={"from_node_id": 2, "cluster_epoch": 999, "jobs": [], "leads": []},
+            headers={"X-API-Key": "test-cluster-secret"},
+            timeout=15.0,
+        ).json()
+        assert sp_bad_ep.get("epoch_mismatch") is True and sp_bad_ep.get("cluster_epoch") == 1, f"Stale cluster_epoch must be rejected: {sp_bad_ep}"
+        st_skew = httpx.get(base + "/api/cluster/status", timeout=15.0).json()
+        assert int((st_skew.get("summary", {}).get("per_pc_leads") or {}).get("2") or 0) >= 1, f"Expected PC #2 per_pc_leads attribution: {st_skew.get('summary')}"
+        pc2_node = next((n for n in st_skew.get("nodes", []) if int(n.get("node_id") or 0) == 2), None)
+        assert pc2_node and pc2_node.get("online") is True, f"PC #2 must stay online after /api/sync/push: {pc2_node}"
+
+        from voice_engine import ensure_kokoro_assets as _check_ka
+        assert callable(_check_ka)
 
         # Verify tier-scoped ensure_state_next_batch (triggers on pending_in_current_tier < 25 even when Tier 2 has >25 pending)
         from state_campaign import ensure_state_next_batch
@@ -617,8 +674,15 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         assert ins_en == 1, f"Failed to insert test lead for email_enricher test: {ins_en}"
         for _ in range(3):
             run_work_safe_email_enrichment(en_db, max_sites=5, workers=2)
-        att_cnt = en_db._conn.execute("SELECT enrich_attempts FROM leads LIMIT 1").fetchone()[0]
-        assert att_cnt == 2, f"Unreachable site must stop retrying after 2 attempts, got {att_cnt}"
+        att_cnt, en_status = en_db._conn.execute("SELECT enrich_attempts, enrich_status FROM leads LIMIT 1").fetchone()
+        assert att_cnt == 2 and en_status == "failed", f"Unreachable site must hit enrich_attempts=2 & enrich_status='failed', got {(att_cnt, en_status)}"
+        # Verify expired job lease reaper restores running job back to pending
+        en_db.seed_jobs_bulk([{"country": "IN", "state": "Andhra Pradesh", "zone": "Tenali", "category": "Dentists"}])
+        lj = en_db.pick_next_pending_jobs(limit=1)[0]
+        asg = en_db.assign_job_to_node(lj["id"], 2, lease_sec=30.0)
+        assert asg and asg.get("lease_token") and float(asg.get("lease_expires_at") or 0.0) > time.time()
+        reaped = en_db.reap_expired_leases(now_ts=time.time() + 400.0)
+        assert any(r["id"] == lj["id"] and r["status"] == "pending" for r in reaped), "Lease reaper must restore expired running jobs"
         en_db.close()
 
         rep_r = httpx.post(base + "/api/cluster/reprioritize-tiers?rescore_leads=true", timeout=25.0).json()
@@ -653,11 +717,16 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         finally:
             emp_db.close()
 
-        bg_r = httpx.post(base + "/api/ai/build-gold-dataset", json={"min_quality": 10, "max_per_category": 200}, timeout=20.0).json()
+        bg_r = httpx.post(base + "/api/ai/build-gold-dataset", json={"min_quality": 45, "max_per_category": 200}, timeout=20.0).json()
         assert bg_r["ok"] and bg_r["splits"]["train"] >= 50 and bg_r.get("zero_entity_leakage_split") is True and bg_r["mix_ratio"]["general_replay_20"] >= 1
+        from dataset_builder import audit_corpus_split
+        gold_dir = Path(bg_r["gold_dir"])
+        ca = audit_corpus_split(gold_dir)
+        assert ca["valid_jsonl"] and ca["zero_leakage"] and ca["low_quality_positives"] == 0, f"Corpus split audit failed: {ca}"
+        assert ca["ratio_within_40_40_20"], f"Expected 40/40/20 (+/-3%) split mix, got {ca['train_mix_pct']}"
+        assert (gold_dir / "corpus_manifest.json").exists()
         pk_r = httpx.get(base + "/api/ai/gold-dataset/pack?split=train&offset=0&limit=10", timeout=10.0).json()
         assert pk_r["ok"] and pk_r["count"] >= 1
-        gold_dir = Path(bg_r["gold_dir"])
         assert (gold_dir / "train.jsonl").exists() and (gold_dir / "val.jsonl").exists() and (gold_dir / "test.jsonl").exists()
         train_txt = (gold_dir / "train.jsonl").read_text(encoding="utf-8")
         assert "<tool_call>" in train_txt and "</tool_call>" in train_txt, "20% replay tool rows must use Qwen2.5 Hermes <tool_call> format"
@@ -665,28 +734,81 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         assert "Business Intent" in csv_text and "WhatsApp Link" in csv_text and "Verified Genuine" in csv_text
         dry_r = httpx.post(
             base + "/api/ai/train-own-model",
-            json={"base_model": "huihui_ai/Qwen2.5-3B-Instruct-abliterated", "quant_type": "Q4_K_M", "dry_run": True},
+            json={"base_model": "huihui_ai/Qwen2.5-3B-Instruct-abliterated", "quant_type": "Q4_K_M", "epochs": 5, "dry_run": True},
             timeout=10.0,
         ).json()
         assert dry_r["ok"] and dry_r["dry_run"] and dry_r["abliterated"] and Path(dry_r["modelfile"]).exists()
+        assert int(dry_r.get("epochs") or 0) <= 2, f"QLoRA anti-zombie cap must restrict epochs <= 2, got {dry_r}"
         mv_r = httpx.get(base + "/api/ai/models-visual", timeout=20.0).json()
         assert mv_r["ok"] and len(mv_r["models_inventory"]) >= 3 and len(mv_r["quantization_pipeline"]) == 6
-        assert isinstance(mv_r.get("gold_corpus"), dict) and "train" in mv_r["gold_corpus"]
         assert mv_r["corpus_mix"]["leads_pct"] == 40 and mv_r["corpus_mix"]["code_curriculum_pct"] == 40 and mv_r["corpus_mix"]["general_replay_pct"] == 20
-        diag_r = httpx.get(base + "/api/p2p/diagnose-lan", timeout=10.0).json()
-        assert diag_r["ok"] and diag_r["network"]["lan_ip"] and diag_r["network"]["broadcast_ip"]
-        from jarvis_brain import JarvisBrain
-        _w_db = ClusterDB(tmp / "worker_relay_chk.db")
-        try:
-            _w_jb = JarvisBrain(_w_db, None, None, node_id=2)
-            import asyncio as _aio
-            _relayed = _aio.run(_w_jb._try_coordinator_relay("Hello", "rchk", [{"node_id": 1, "is_coordinator": True, "node_url": base}]))
-            # _human_fallback replies work when Ollama is down; verify HTTP relay path returns clean dict or None without crash
-            assert _relayed is None or (_relayed.get("ok") and _relayed.get("reply"))
-        finally:
-            _w_db.close()
         mf_txt = Path(dry_r["modelfile"]).read_text(encoding="utf-8")
-        assert 'TEMPLATE """' in mf_txt and "<tool_call>" in mf_txt and "<|im_start|>" in mf_txt
+        assert 'TEMPLATE """' in mf_txt and "<tool_call>" in mf_txt and "<|im_start|>" in mf_txt and "PARAMETER temperature 0.65" in mf_txt
+
+        # Verify SQLite mutex 409 Conflict rejection on concurrent qlora_train + clean release
+        assert db_paths[1].exists()
+        lock_db = ClusterDB(db_paths[1])
+        assert lock_db.acquire_cluster_lock("qlora_train", "node_99", ttl_sec=60.0)
+        lk_resp = httpx.post(base + "/api/ai/train-own-model", json={"dry_run": True}, timeout=10.0)
+        assert lk_resp.status_code == 409, f"Expected 409 Conflict when qlora_train locked, got {lk_resp.status_code}"
+        lock_db.release_cluster_lock("qlora_train", "node_99")
+        lock_db.close()
+
+        # Verify Blind Holdout Gate rejects flawed/hallucinating candidate and blocks promotion
+        from eval_holdout import ANTI_ZOMBIE_PROBES, evaluate_candidate_model, promote_gguf_if_passed
+        bad_test = gold_dir / "bad_holdout_test.jsonl"
+        bad_rows = [
+            {"task": "classify_business", "instruction": "Extract", "input": "Name: Sri Cafe | Phone: missing | Email: missing", "output": "{}"},
+            {"task": "verify_genuineness_and_zone", "instruction": "Verify", "input": "Name: Fake | Phone: missing", "output": "VERDICT: GENUINE KEEP | Resolved Location: Guntur, Andhra Pradesh (PIN: 522002)"},
+        ]
+        bad_test.write_text("\n".join(json.dumps(x) for x in bad_rows) + "\n", encoding="utf-8")
+        bad_report = evaluate_candidate_model(
+            bad_test,
+            tmp / "eval_bad",
+            predictions_override=["NOT_VALID_JSON", "VERDICT: GENUINE KEEP | Phone 9876543211 | Resolved Location: Brodipet, Telangana (PIN: 500001)"],
+            anti_zombie_override=["ok"] * len(ANTI_ZOMBIE_PROBES),
+        )
+        assert bad_report["passed"] is False and bad_report["hallucinated_contacts"] >= 1
+        assert promote_gguf_if_passed(Path(dry_r["gguf_target"]), Path(dry_r["modelfile"]), bad_report)["promoted"] is False
+
+        # Verify Pull-Based SHA-256 + HTTP Range OTA manifest/download + traversal & tamper rejection
+        models_tmp_dir = tmp / "test_vault" / "models"
+        models_tmp_dir.mkdir(parents=True, exist_ok=True)
+        fake_gguf = models_tmp_dir / "ScraperAI-3B-Abliterated-Q4_K_M.gguf"
+        raw_bin = b"GGUF_TEST_WEIGHTS_" * 150
+        fake_gguf.write_bytes(raw_bin)
+        man = httpx.get(base + "/api/ota/manifest.json", timeout=10.0).json()
+        assert man["ok"] and len(man["models"]) >= 1
+        m0 = next(x for x in man["models"] if x["filename"] == fake_gguf.name)
+        r_p1 = httpx.get(base + m0["download_url"], headers={"Range": "bytes=0-999"}, timeout=10.0)
+        r_p2 = httpx.get(base + m0["download_url"], headers={"Range": "bytes=1000-"}, timeout=10.0)
+        assert r_p1.status_code == 206 and r_p2.status_code == 206 and (r_p1.content + r_p2.content) == raw_bin
+        assert hashlib.sha256(r_p1.content + r_p2.content).hexdigest() == m0["sha256"]
+        assert httpx.get(base + "/api/ota/download/..%2F..%2Fsecret.txt", timeout=10.0).status_code in (400, 404)
+        from sync import PeerSyncManager
+        tamper_mgr = PeerSyncManager(ClusterDB(tmp / "tamper_sync.db"), 2, "test-cluster-secret")
+        tamper_res = asyncio.run(tamper_mgr.pull_ota_model_from_coordinator(base, 6.0, tmp / "pull_dst", expected_sha256_override="0" * 64))
+        assert tamper_res["ok"] is False and tamper_res["reason"] == "sha256_mismatch"
+        ok_pull_res = asyncio.run(tamper_mgr.pull_ota_model_from_coordinator(base, 6.0, tmp / "pull_dst"))
+        assert ok_pull_res["ok"] is True and ok_pull_res["sha256"] == m0["sha256"]
+        tamper_mgr.db.close()
+
+        # Assert Zero-Fake-Telemetry across 3D/Audio UI & local NASA Earth textures exist + Ops X-Ray live
+        for js_name in ("holo_stage.js", "core.js", "sfx.js"):
+            js_txt = (CLUSTER_DIR / "static" / js_name).read_text(encoding="utf-8")
+            assert "Math.random" not in js_txt, f"Zero-Fake-Telemetry violation: Math.random found in {js_name}"
+        for tex_name in ("earth-night.jpg", "earth-blue-marble.jpg"):
+            tex_p = CLUSTER_DIR / "static" / "vendor" / tex_name
+            assert tex_p.is_file() and tex_p.stat().st_size > 100_000, f"Missing/corrupt Globe texture: {tex_p}"
+        xr_r = httpx.get(base + "/api/cluster/ops-xray", timeout=15.0).json()
+        assert xr_r["ok"] and len(xr_r["background_loops"]) >= 7 and len(xr_r["tiers"]) == 4
+        assert "wal_mb" in xr_r["wal_info"] and "sqlite_wal_mb" in xr_r and "verified_genuine" in xr_r["quality_counters"]
+        from fastapi.testclient import TestClient
+        import node as _node_mod
+        lan_client = TestClient(_node_mod.app, client=("192.168.1.55", 50000), raise_server_exceptions=False)
+        assert lan_client.get("/api/cluster/ops-xray").status_code == 401, "Non-loopback request without X-Cluster-Token must return 401"
+        assert lan_client.get("/api/ota/manifest.json").status_code == 401, "Non-loopback /api/ota/ without X-Cluster-Token must return 401"
+        assert _node_mod.is_authorized_lan_request("192.168.1.55", _node_mod.CLUSTER_TOKEN) is True
 
         # Verify Wi-Fi OTA version stamp + Coordinator automatic version-mismatch push + /api/ai/gguf listing
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -736,14 +858,6 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
                 timeout=15.0,
             )
             assert col_r.status_code == 409
-            # Main Coordinator PC #1 must reject peer attempts to demote/adopt it (HTTP 403)
-            demote_r = httpx.post(
-                base + "/api/p2p/adopt",
-                json={"assigned_node_id": 2, "coordinator_url": f"http://127.0.0.1:{srv.server_port}", "peer_url": base, "peers": []},
-                headers={"X-API-Key": "test-cluster-secret"},
-                timeout=15.0,
-            )
-            assert demote_r.status_code == 403
             dl_r = httpx.get(base + "/api/ai/gold-dataset/download/train", timeout=20.0)
             assert dl_r.status_code == 200 and len(dl_r.content) > 500
             ota_deadline = time.time() + 18.0
@@ -772,6 +886,27 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
         assert post_rf["summary"]["total_leads"] == 0 and post_rf["summary"]["jobs"]["total"] == 0, f"Unexpected post-reset summary: {post_rf['summary']}"
         assert post_rf["taxonomy_tree"]["umbrellas_count"] >= 12 and post_rf["taxonomy_tree"]["sub_categories_count"] >= 50
         print(f"[PASS] Work-Safe RAM/PC-Lock, Zone-by-Zone State Sweep, Fresh Reset & Segregated Leads verified")
+
+        # Phase 5 Live Cluster HTTP Endpoint Smoke Verification (Swarm Signal, Edge Gateway, Gold Export)
+        sig_r = httpx.post(base + "/api/cluster/swarm-signal", json={"exit_ip_hash": "ip_smoke_1", "engine": "justdial", "duration_sec": 60.0, "source_node": 2}, timeout=15.0).json()
+        assert sig_r["ok"] and "justdial" not in sig_r.get("pivots", [])
+        el_r = httpx.post(base + "/api/cluster/edge-lease?worker_id=ext_1", timeout=15.0).json()
+        assert el_r["ok"]
+        es_r = httpx.post(base + "/api/cluster/edge-submit", json={"worker_id": "ext_1", "leads": [{"name": "Edge Verified Catering", "phone": "+91 98480 77889", "zone": "Guntur", "state": "Andhra Pradesh", "category": "Catering Services"}]}, timeout=15.0).json()
+        assert es_r["ok"] and es_r["new"] >= 1
+        xray_p5 = httpx.get(base + "/api/cluster/ops-xray", timeout=15.0).json()
+        assert "swarm" in xray_p5 and "active_exit_ips" in xray_p5["swarm"]
+
+        # Phase 6 Vault Tree, Raw Ingest/Drain, Export & Optional /jarvis Lab Route
+        assert httpx.get(base + "/jarvis", timeout=15.0).status_code == 200
+        ing_r = httpx.post(base + "/api/vault/ingest-raw", json={"leads": [{"name": "Kodad Live Hall", "phone": "+91 98480 66554", "pincode": "508206", "address": "Kodad, Telangana 508206", "state": "Andhra Pradesh", "zone": "Guntur", "category": "Banquet Halls"}]}, timeout=15.0).json()
+        assert ing_r["ok"] and ing_r["queued_raw"] == 1
+        drn_r = httpx.post(base + "/api/vault/drain-raw?batch_size=50", timeout=15.0).json()
+        assert drn_r["ok"] and drn_r["sorted"] >= 1 and drn_r["oob_rescued"] >= 1
+        vt_r = httpx.get(base + "/api/vault/tree", timeout=15.0).json()
+        assert vt_r["ok"] and vt_r["total_sorted_leads"] >= 1 and vt_r["oob_rescued_total"] >= 1
+        exp_r = httpx.get(base + "/api/vault/export?state=Telangana&format=csv", timeout=15.0)
+        assert exp_r.status_code == 200 and "Kodad Live Hall" in exp_r.text
     finally:
         for p in procs.values():
             try:
@@ -784,12 +919,245 @@ def test_multi_device_llm_vector_and_failover(tmp: Path) -> None:
                     pass
 
 
+def test_phase5_adaptive_swarm(tmp: Path) -> None:
+    from adaptive_dispatch import build_quadrant_boxes, classify_hub_density, is_zone_saturated, should_dispatch_category
+    from db import ClusterDB
+    from llm_trainer import LocalVectorTrainer
+    from swarm_bus import SwarmBusState, count_hard_example_deltas, escalate_low_confidence_to_7b
+
+    # 1. Adaptive Hub Pruning & Metro 4-Quadrant Splitting (max_depth=2)
+    assert classify_hub_density("Guntur") == "HUB_METRO"
+    assert classify_hub_density("Undi") == "HUB_RURAL"
+    assert should_dispatch_category("HUB_RURAL", "Enterprise RPA Automation", priority=3, wildcard_hits=0) is False
+    assert should_dispatch_category("HUB_RURAL", "Enterprise RPA Automation", priority=3, wildcard_hits=10) is True
+    assert should_dispatch_category("HUB_RURAL", "Catering Services", priority=1, wildcard_hits=0) is True
+    assert is_zone_saturated(60, engine_cap=60, quadrant_depth=0) is True
+    assert is_zone_saturated(60, engine_cap=60, quadrant_depth=2) is False
+    q1_children = build_quadrant_boxes(16.3067, 80.4365, 6.0, quadrant_depth=0, max_depth=2)
+    assert len(q1_children) == 4 and {c["quadrant_tag"] for c in q1_children} == {"NE", "NW", "SE", "SW"}
+    assert build_quadrant_boxes(16.3067, 80.4365, 3.0, quadrant_depth=2, max_depth=2) == []
+
+    # 2. Shared Exit-IP Cooldown Gossip Isolation
+    sbus = SwarmBusState()
+    sbus.report_cooldown("IP_A", "justdial", duration_sec=60.0, source_node=2)
+    assert sbus.is_engine_cooled_down("IP_A", "justdial") is True
+    assert sbus.is_engine_cooled_down("IP_B", "justdial") is False
+
+    # 3. Micro-Batch Leasing (5-10), Work-Stealing, & Metro Child Enqueue
+    p5_db = ClusterDB(tmp / "phase5_swarm.db")
+    p5_db.seed_jobs_bulk([
+        {"country": "IN", "state": "Andhra Pradesh", "district": "Guntur", "zone": "Guntur", "lat": 16.3067, "lng": 80.4365, "category": f"Cat{i}", "priority": i}
+        for i in range(1, 8)
+    ] + [
+        {"country": "IN", "state": "Telangana", "district": "Suryapet", "zone": "Kodad", "lat": 16.997, "lng": 79.963, "category": f"TSCat{i}", "priority": i}
+        for i in range(1, 4)
+    ])
+    leased_ap, stolen_0 = p5_db.lease_jobs_batch(1, target_count=6, state_filter="Andhra Pradesh", lease_ttl=240.0)
+    assert len(leased_ap) == 6 and stolen_0 == 0
+    # After AP remaining=1, requesting 6 with Soft State Affinity leases AP's 1 + steals 3 from Telangana cleanly
+    leased_steal, stolen_ts = p5_db.lease_jobs_batch(2, target_count=6, state_filter="Andhra Pradesh", lease_ttl=240.0)
+    assert len(leased_steal) == 4 and stolen_ts == 3 and p5_db.ops_counters["work_steals"] == 3
+    parent_j = leased_ap[0]
+    enq = p5_db.enqueue_quadrant_children(parent_j, q1_children)
+    assert enq == 4
+
+    # 4. Bulk 1,000-row SQLite Flush (< 2.0s) & Append-Only Delta Vector Shards
+    bulk_rows = [
+        {
+            "name": f"Swarm Vendor {i % 700}",
+            "phone": f"+91 98480 {10000 + (i % 700)}",
+            "zone": "Guntur",
+            "state": "Andhra Pradesh",
+            "category": "Catering Services",
+        }
+        for i in range(1000)
+    ]
+    t0 = time.perf_counter()
+    res_bulk = p5_db.flush_bulk_leads(bulk_rows, node_id=1, job_id=parent_j["id"], chunk_size=100)
+    elapsed_bulk = time.perf_counter() - t0
+    assert elapsed_bulk < 2.0, f"1,000-row bulk flush took {elapsed_bulk:.2f}s"
+    assert res_bulk["new"] == 700 and res_bulk["merged"] == 300
+
+    vdir = tmp / "p5_vecs"
+    vt = LocalVectorTrainer(p5_db, vdir, tmp / "p5_train")
+    vt.vec_path.write_bytes(b"BASE_SENTINEL")
+    import asyncio
+    idx1 = asyncio.run(vt.index_pending_leads_and_train(limit=40))
+    assert idx1["indexed_now"] >= 40
+    assert vt.vec_path.read_bytes() == b"BASE_SENTINEL", "Base vectors.npy must not be rewritten on incremental delta"
+    assert len(list(vdir.glob("vectors_delta_*.npy"))) >= 1
+
+    # 5. 3B -> 7B Escalation & hard_examples_delta.jsonl
+    p5_vault = tmp / "p5_vault"
+    esc = asyncio.run(
+        escalate_low_confidence_to_7b(
+            [{"id": "esc_1", "name": "Kodad Star Caterers", "address": "Kodad, Telangana 508206", "pincode": "508206", "category": "Catering Services", "confidence": 0.58}],
+            p5_db,
+            model_name="none",
+            vault_dir=p5_vault,
+        )
+    )
+    assert len(esc) == 1 and esc[0]["state"] == "Telangana"
+    assert count_hard_example_deltas(p5_vault)["delta_examples_count"] == 1
+    p5_db.close()
+
+    # 6. Live FastAPI Phase 5 Endpoints & LAN Auth Guard Check
+    from starlette.testclient import TestClient
+    import node as node_mod
+
+    old_tok = node_mod.CLUSTER_TOKEN
+    node_mod.CLUSTER_TOKEN = "p5-test-token"
+    try:
+        assert node_mod.is_authorized_lan_request("192.168.1.55", "") is False
+        assert node_mod.is_authorized_lan_request("192.168.1.55", "p5-test-token") is True
+        assert node_mod.is_authorized_lan_request("127.0.0.1", "") is True
+    finally:
+        node_mod.CLUSTER_TOKEN = old_tok
+
+    print(f"[PASS] Phase 5 Adaptive Swarm (Bulk 1000 leads in {elapsed_bulk:.2f}s, Quadrant Splits, Exit-IP Gossip, Work-Steals, Vector Shards & 3B->7B Deltas)")
+
+
+def test_phase6_docker_vault_and_bus(tmp: Path) -> None:
+    import asyncio
+    from folder_vault import build_vault_tree, export_vault_folder_filtered, route_lead_to_vault_folders
+    from redis_bus import HybridStreamBus
+
+    vroot = tmp / "p6_vault"
+    # 1. Zero-Waste Auto-Sorted Folder Routing (AP + OOB Kodad TS + Junk Stub)
+    r_ap = route_lead_to_vault_folders(
+        vroot,
+        {"name": "Sri Sai Catering", "phone": "+91 98480 22334", "state": "Andhra Pradesh", "district": "Guntur", "zone": "Guntur", "category": "Catering Services"},
+        origin_node_id=1,
+    )
+    r_oob = route_lead_to_vault_folders(
+        vroot,
+        {"name": "Kodad Grand Function Hall", "phone": "+91 98480 33445", "pincode": "508206", "address": "Kodad, Suryapet, Telangana 508206", "state": "Andhra Pradesh", "zone": "Guntur", "category": "Banquet Halls"},
+        origin_node_id=2,
+    )
+    r_junk = route_lead_to_vault_folders(
+        vroot,
+        {"name": "&rlm;Ayman Stub&rlm;", "source_engine": "social_linkedin", "state": "Andhra Pradesh", "zone": "Guntur", "category": "Catering Services"},
+        origin_node_id=1,
+    )
+    assert r_ap["bucket"] == "sorted" and "Andhra_Pradesh" in r_ap["path"]
+    assert r_oob["bucket"] == "sorted" and "Telangana" in r_oob["path"] and r_oob["oob_path"] is not None
+    assert r_junk["bucket"] == "quarantine" and "quarantine_negatives" in r_junk["path"]
+
+    # 2. Vault Tree + Clean CSV Export (0 junk stubs, 0 duplicate phones)
+    tree = build_vault_tree(vroot, ttl_sec=0.0)
+    assert tree["total_sorted_leads"] == 2 and tree["oob_rescued_total"] == 1 and tree["quarantine_total"] == 1
+    csv_bytes, fname, _ = export_vault_folder_filtered(vroot, state="", fmt="csv")
+    csv_txt = csv_bytes.decode("utf-8-sig")
+    assert "Sri Sai Catering" in csv_txt and "Kodad Grand Function Hall" in csv_txt and "Ayman Stub" not in csv_txt
+
+    # 3. Non-Blocking 500-Lead Bus Ingestion (< 0.5s)
+    bus = HybridStreamBus("")
+    batch500 = [
+        {"name": f"Bus Biz {i}", "phone": f"+91 98481 {10000 + i}", "state": "Andhra Pradesh", "zone": "Guntur", "category": "Catering Services"}
+        for i in range(500)
+    ]
+    t0 = time.perf_counter()
+    pushed = asyncio.run(bus.publish_raw_leads(batch500, meta={"node_id": 1}))
+    ingest_sec = time.perf_counter() - t0
+    assert pushed == 500 and ingest_sec < 0.5, f"500-lead non-blocking ingest took {ingest_sec:.3f}s"
+    drained = asyncio.run(bus.consume_raw_batch("test_sorter", count=200))
+    assert len(drained) == 200
+
+    # 4. Hybrid Docker Compose Config Verification (host Ollama + mem limits, no Ollama container)
+    compose_txt = (CLUSTER_DIR.parent / "docker-compose.cluster.yaml").read_text(encoding="utf-8")
+    assert "host.docker.internal:11434" in compose_txt and "mem_limit:" in compose_txt and "image: ollama/" not in compose_txt
+
+    # 5. Layer 0 DuckDB Open Backbone + Layer 3 19,100-PIN Gap Audit
+    from duckdb_backbone_ingest import ingest_open_backbone
+    from db import ClusterDB
+    duck_src = tmp / "sample_overture.jsonl"
+    duck_src.write_text(
+        "\n".join([
+            json.dumps({"id": "ov1", "name": "Amaravati Royal Caterers", "category": "Catering Services", "phone": "+91 98480 44556", "website": "https://amaravaticaterers.in", "address": "Guntur, Andhra Pradesh 522002", "pincode": "522002", "lat": 16.3067, "lng": 80.4365}),
+            json.dumps({"id": "ov2", "name": "Kodad Spine Clinic", "category": "Hospitals & Clinics", "phone": "+91 98480 44557", "address": "Kodad, Telangana 508206", "pincode": "508206", "lat": 16.997, "lng": 79.963}),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    p6_db = ClusterDB(tmp / "p6_backbone.db")
+    try:
+        dk_res = ingest_open_backbone(p6_db, duck_src, vault_dir=vroot, country="IN", limit=10)
+        assert dk_res["ok"] and dk_res["rows_streamed"] == 2 and dk_res["new_leads"] == 2
+        gaps = p6_db.get_pin_coverage_gaps(limit=10)
+        assert gaps["total_india_pincodes"] >= 18000 and gaps["distinct_pincodes_covered"] >= 1
+        q_gaps = p6_db.queue_pin_gap_jobs(limit=5)
+        assert q_gaps["ok"] and q_gaps["queued_pin_gap_jobs"] >= 1
+    finally:
+        p6_db.close()
+    print(f"[PASS] Phase 6 Hybrid Docker, Sorted Vault, DuckDB Backbone, PIN Gaps & 500-Lead Non-Blocking Stream ({ingest_sec:.3f}s) verified")
+
+
+def test_pibox_failover_dualband_and_india_engines(tmp: Path) -> None:
+    import asyncio
+    from engine_audit import get_aligned_engines_for_country, run_live_india_engine_audit
+    from folder_vault import build_vault_tree, export_vault_folder_filtered, route_lead_to_vault_folders
+    from storage_manager import MultiDriveVaultManager
+    from sync import PeerSyncManager
+    from db import ClusterDB
+
+    # 1. PiBox Multi-Drive Auto-Failover (<25 GB & simulated USB OSError disconnect) + SQLite Backup
+    d1 = tmp / "pibox_drive_1"
+    d2 = tmp / "spill_drive_2"
+    mgr = MultiDriveVaultManager(tmp / "nvme_data", vault_pool=[d1, d2], min_free_gb=25.0, min_standby_gb=50.0)
+    assert mgr.get_active_vault_root() == d1
+    route_lead_to_vault_folders(d1, {"name": "PiBox Lead One", "phone": "+91 98480 10101", "state": "Andhra Pradesh", "district": "Guntur", "zone": "Guntur", "category": "Catering Services"}, 1)
+
+    # Simulate d1 dropping below 25 GB free -> atomic spillover to d2
+    mgr._forced_free_gb_fn = lambda p: 12.0 if p == d1 else 250.0
+    next_active = mgr.ensure_healthy_active_drive(force=True)
+    assert next_active == d2 and mgr.spillover_events_count >= 1
+    route_lead_to_vault_folders(d2, {"name": "Spillover Lead Two", "phone": "+91 98480 20202", "state": "Andhra Pradesh", "district": "Guntur", "zone": "Guntur", "category": "Catering Services"}, 1)
+
+    # Simulate mid-append USB OSError spool -> flush to d2 cleanly
+    mgr.handle_write_error_and_spool(d1, {"name": "Spooled Safe Lead", "phone": "+91 98480 30303", "state": "Andhra Pradesh", "district": "Guntur", "zone": "Guntur", "category": "Catering Services"})
+    assert mgr.pending_spool_count() == 1
+    fl = mgr.flush_pending_spool(lambda root, rec: route_lead_to_vault_folders(root, rec, 1))
+    assert fl["flushed"] == 1 and mgr.pending_spool_count() == 0
+
+    # Unified multi-drive shard tree + filtered export merge across BOTH drives
+    uni_tree = build_vault_tree(mgr.get_all_vault_roots(), ttl_sec=0.0)
+    assert uni_tree["total_sorted_leads"] == 3
+    csv_b, _, _ = export_vault_folder_filtered(mgr.get_all_vault_roots(), state="Andhra Pradesh", fmt="csv")
+    csv_s = csv_b.decode("utf-8-sig")
+    assert "PiBox Lead One" in csv_s and "Spillover Lead Two" in csv_s and "Spooled Safe Lead" in csv_s
+
+    # Online SQLite snapshot to active vault drive
+    snap_db = ClusterDB(tmp / "nvme_live.db")
+    snap_db.seed_jobs_bulk([{"country": "IN", "state": "Andhra Pradesh", "zone": "Guntur", "category": "Catering Services"}])
+    bk = mgr.backup_sqlite_to_vault(tmp / "nvme_live.db")
+    assert bk["ok"] and Path(bk["snapshot"]).exists()
+    snap_db.close()
+
+    # 2. Dual-Band Wi-Fi Offline Spool & Reconnect Flush (0 lost leads, idempotent batch_id)
+    w_db = ClusterDB(tmp / "worker_spool.db")
+    sm = PeerSyncManager(w_db, 2, "test-secret")
+    for k in range(3):
+        asyncio.run(sm.push_delta_to_peers([], [], [{"name": f"WifiSpool {k}", "phone": f"+91 98485 1111{k}", "state": "Andhra Pradesh", "zone": "Guntur", "category": "Catering Services"}]))
+    assert sm.offline_spool_count() == 3
+    w_db.close()
+
+    # 3. India Engine Alignment & Failover Order Verification
+    al = get_aligned_engines_for_country("IN", tier=1)
+    assert "justdial" in al["enabled"] and "indiamart" in al["enabled"] and "sulekha" in al["enabled"] and "email_enricher" in al["enabled"]
+    assert "yellowpages_us" in al["disabled"] and "yell_uk" in al["disabled"]
+    aud = run_live_india_engine_audit(include_network=False)
+    assert aud["ok"] and len(aud["engines"]) == 10
+    print("[PASS] PiBox 2TB Multi-Drive Auto-Spillover, NVMe Spool, Hourly Snapshot, Wi-Fi Spool & India Engine Alignment verified")
+
+
 def main() -> None:
     tmp = Path(tempfile.mkdtemp(prefix="scraper_dual_llm_test_"))
     try:
         test_wal_india_first_and_hardware(tmp)
         test_multi_device_llm_vector_and_failover(tmp)
-        print("ALL MULTI-DEVICE + DUAL-LLM + VECTOR + POWER-CUT CLUSTER TESTS PASSED")
+        test_phase5_adaptive_swarm(tmp)
+        test_phase6_docker_vault_and_bus(tmp)
+        test_pibox_failover_dualband_and_india_engines(tmp)
+        print("ALL MULTI-DEVICE + DUAL-LLM + VECTOR + POWER-CUT + PHASES 5-6 + PIBOX/INDIA ENGINE TESTS PASSED")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

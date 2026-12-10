@@ -130,52 +130,53 @@ async def run_live_multi_epoch_training(
     evaluates validation Top-1 accuracy, persists every epoch to SQLite (`training_metrics`),
     and emits real-time SSE ticks so the user watches accuracy climb live in the HUD.
     """
-    try:
-        from taxonomy_explorer import sync_structured_taxonomy_tree
-        if db.get_structured_taxonomy_tree().get("umbrellas_count", 0) < 3:
-            sync_structured_taxonomy_tree(db)
-    except Exception:
-        pass
+    def _prep_vectors():
+        try:
+            from taxonomy_explorer import sync_structured_taxonomy_tree
+            if db.get_structured_taxonomy_tree().get("umbrellas_count", 0) < 3:
+                sync_structured_taxonomy_tree(db)
+        except Exception:
+            pass
+        return _load_labeled_vectors(train_dir, db=db, max_rows=5000)
 
-    X, y, labels = _load_labeled_vectors(train_dir, db=db, max_rows=5000)
+    X, y, labels = await asyncio.to_thread(_prep_vectors)
     if len(y) < 12 or len(labels) < 2:
         return {"ok": False, "reason": f"Need >= 12 samples across >= 2 classes (found {len(y)} rows, {len(labels)} classes)"}
 
-    rng = np.random.default_rng(seed=42)
-    train_idx: List[int] = []
-    val_idx: List[int] = []
-    for c_idx in range(len(labels)):
-        c_positions = np.where(y == c_idx)[0]
-        rng.shuffle(c_positions)
-        if len(c_positions) >= 2:
-            n_val = max(1, int(round(len(c_positions) * 0.2)))
-            n_val = min(n_val, len(c_positions) - 1)
-            val_idx.extend(c_positions[:n_val].tolist())
-            train_idx.extend(c_positions[n_val:].tolist())
-        else:
-            train_idx.extend(c_positions.tolist())
+    def _init_training_state():
+        rng_l = np.random.default_rng(seed=42)
+        tr_idx: List[int] = []
+        va_idx: List[int] = []
+        for c_i in range(len(labels)):
+            c_pos = np.where(y == c_i)[0]
+            rng_l.shuffle(c_pos)
+            if len(c_pos) >= 2:
+                nv = max(1, min(int(round(len(c_pos) * 0.2)), len(c_pos) - 1))
+                va_idx.extend(c_pos[:nv].tolist())
+                tr_idx.extend(c_pos[nv:].tolist())
+            else:
+                tr_idx.extend(c_pos.tolist())
+        if not va_idx:
+            pm = rng_l.permutation(len(y))
+            sp = max(2, int(len(y) * 0.8))
+            tr_idx = pm[:sp].tolist()
+            va_idx = pm[sp:].tolist()
+        x_tr_l, y_tr_l = X[tr_idx], y[tr_idx]
+        x_va_l, y_va_l = X[va_idx], y[va_idx]
+        n_cls = len(labels)
+        w_l = rng_l.normal(0.0, 0.05, size=(n_cls, VECTOR_DIM)).astype(np.float32)
+        cents_l = np.zeros((n_cls, VECTOR_DIM), dtype=np.float32)
+        for c_i in range(n_cls):
+            msk = y == c_i
+            if np.any(msk):
+                c_v = X[msk].mean(axis=0)
+                nrm = float(np.linalg.norm(c_v))
+                if nrm > 1e-8:
+                    c_v /= nrm
+                cents_l[c_i] = c_v
+        return rng_l, x_tr_l, y_tr_l, x_va_l, y_va_l, n_cls, w_l, cents_l
 
-    if not val_idx:
-        perm = rng.permutation(len(y))
-        split = max(2, int(len(y) * 0.8))
-        train_idx = perm[:split].tolist()
-        val_idx = perm[split:].tolist()
-
-    X_tr, y_tr = X[train_idx], y[train_idx]
-    X_val, y_val = X[val_idx], y[val_idx]
-
-    num_classes = len(labels)
-    # Initialize softmax head near normalized small weights + warm centroid blend per epoch
-    W = rng.normal(0.0, 0.05, size=(num_classes, VECTOR_DIM)).astype(np.float32)
-    centroids = np.zeros((num_classes, VECTOR_DIM), dtype=np.float32)
-    for c_idx in range(num_classes):
-        mask = y == c_idx
-        if np.any(mask):
-            c = X[mask].mean(axis=0)
-            nrm = float(np.linalg.norm(c))
-            if nrm > 1e-8:
-                c /= nrm
-            centroids[c_idx] = c
+    rng, X_tr, y_tr, X_val, y_val, num_classes, W, centroids = await asyncio.to_thread(_init_training_state)
 
     gpu_name = str((hw or {}).get("gpu_name") or "CPU Float32 SIMD")
     vram_gb = float((hw or {}).get("gpu_vram_gb") or 0.0)
@@ -186,67 +187,63 @@ async def run_live_multi_epoch_training(
     history: List[Dict[str, Any]] = []
 
     for ep in range(1, max(1, int(epochs)) + 1):
-        t0 = time.perf_counter()
-        ep_perm = rng.permutation(len(y_tr))
-        total_loss = 0.0
-        batches = 0
+        def _run_one_epoch(ep_idx: int, cur_lr: float, w_mat: np.ndarray) -> Tuple[np.ndarray, Dict[str, Any]]:
+            t0 = time.perf_counter()
+            ep_perm = rng.permutation(len(y_tr))
+            total_loss = 0.0
+            batches = 0
+            for start in range(0, len(y_tr), batch_size):
+                idx = ep_perm[start : start + batch_size]
+                xb = X_tr[idx]
+                yb = y_tr[idx]
+                logits = (xb @ w_mat.T) * 6.0
+                logits -= np.max(logits, axis=1, keepdims=True)
+                exp_l = np.exp(logits)
+                probs = exp_l / np.maximum(np.sum(exp_l, axis=1, keepdims=True), 1e-9)
+                nll = -np.log(np.maximum(probs[np.arange(len(yb)), yb], 1e-9))
+                total_loss += float(np.mean(nll))
+                batches += 1
+                grad_logits = probs
+                grad_logits[np.arange(len(yb)), yb] -= 1.0
+                grad_logits /= float(len(yb))
+                grad_W = (grad_logits.T @ xb) * 6.0 + (0.0005 * w_mat)
+                w_mat -= (cur_lr * grad_W)
 
-        for start in range(0, len(y_tr), batch_size):
-            idx = ep_perm[start : start + batch_size]
-            xb = X_tr[idx]
-            yb = y_tr[idx]
+            w_mat = 0.88 * w_mat + 0.12 * centroids
+            val_logits = X_val @ (0.65 * w_mat + 0.35 * centroids).T
+            val_preds = np.argmax(val_logits, axis=1)
+            val_acc = float(np.mean(val_preds == y_val)) * 100.0
+            avg_loss = total_loss / max(1, batches)
+            elapsed = max(0.02, time.perf_counter() - t0)
+            sps = float(len(y_tr)) / elapsed
+            note = (
+                f"Epoch {ep_idx}/{epochs}: Trained {len(y_tr)} samples across {num_classes} sectors; "
+                f"val_acc={val_acc:.1f}%, loss={avg_loss:.3f}"
+            )
+            db.record_training_metric(
+                epoch=ep_idx,
+                total_epochs=epochs,
+                loss=round(avg_loss, 4),
+                val_acc=round(val_acc, 2),
+                samples_count=int(len(y)),
+                samples_per_sec=round(sps, 1),
+                backend=backend,
+                note=note,
+            )
+            return w_mat, {
+                "epoch": ep_idx,
+                "total_epochs": epochs,
+                "loss": round(avg_loss, 4),
+                "val_acc": round(val_acc, 2),
+                "samples_count": int(len(y)),
+                "samples_per_sec": round(sps, 1),
+                "classes": num_classes,
+                "backend": backend,
+                "note": note,
+            }
 
-            logits = (xb @ W.T) * 6.0
-            logits -= np.max(logits, axis=1, keepdims=True)
-            exp_l = np.exp(logits)
-            probs = exp_l / np.maximum(np.sum(exp_l, axis=1, keepdims=True), 1e-9)
-
-            nll = -np.log(np.maximum(probs[np.arange(len(yb)), yb], 1e-9))
-            total_loss += float(np.mean(nll))
-            batches += 1
-
-            grad_logits = probs
-            grad_logits[np.arange(len(yb)), yb] -= 1.0
-            grad_logits /= float(len(yb))
-            grad_W = (grad_logits.T @ xb) * 6.0 + (0.0005 * W)
-            W -= (lr * grad_W)
-
-        # Anchor step slightly toward empirical class prototypes for fast multi-class stability
-        W = 0.88 * W + 0.12 * centroids
+        W, tick = await asyncio.to_thread(_run_one_epoch, ep, lr, W)
         lr *= 0.86
-
-        val_logits = X_val @ (0.65 * W + 0.35 * centroids).T
-        val_preds = np.argmax(val_logits, axis=1)
-        val_acc = float(np.mean(val_preds == y_val)) * 100.0
-        avg_loss = total_loss / max(1, batches)
-        elapsed = max(0.02, time.perf_counter() - t0)
-        sps = float(len(y_tr)) / elapsed
-
-        note = (
-            f"Epoch {ep}/{epochs}: Trained {len(y_tr)} samples across {num_classes} sectors; "
-            f"val_acc={val_acc:.1f}%, loss={avg_loss:.3f}"
-        )
-        db.record_training_metric(
-            epoch=ep,
-            total_epochs=epochs,
-            loss=round(avg_loss, 4),
-            val_acc=round(val_acc, 2),
-            samples_count=int(len(y)),
-            samples_per_sec=round(sps, 1),
-            backend=backend,
-            note=note,
-        )
-        tick = {
-            "epoch": ep,
-            "total_epochs": epochs,
-            "loss": round(avg_loss, 4),
-            "val_acc": round(val_acc, 2),
-            "samples_count": int(len(y)),
-            "samples_per_sec": round(sps, 1),
-            "classes": num_classes,
-            "backend": backend,
-            "note": note,
-        }
         history.append(tick)
         if on_epoch_cb:
             res = on_epoch_cb(tick)
@@ -255,17 +252,20 @@ async def run_live_multi_epoch_training(
         await asyncio.sleep(0.18)
 
     model_path = train_dir / "category_model.npz"
-    blended = (0.65 * W + 0.35 * centroids).astype(np.float32)
-    norms = np.linalg.norm(blended, axis=1, keepdims=True)
-    blended = np.where(norms > 1e-8, blended / np.maximum(norms, 1e-8), blended)
 
-    np.savez_compressed(
-        model_path,
-        labels=np.array(labels, dtype=object),
-        centroids=blended,
-        proj_weights=W.astype(np.float32),
-        trained_at=np.array([time.time()]),
-    )
+    def _save_model_sync() -> None:
+        blended = (0.65 * W + 0.35 * centroids).astype(np.float32)
+        norms = np.linalg.norm(blended, axis=1, keepdims=True)
+        blended = np.where(norms > 1e-8, blended / np.maximum(norms, 1e-8), blended)
+        np.savez_compressed(
+            model_path,
+            labels=np.array(labels, dtype=object),
+            centroids=blended,
+            proj_weights=W.astype(np.float32),
+            trained_at=np.array([time.time()]),
+        )
+
+    await asyncio.to_thread(_save_model_sync)
     last = history[-1]
     return {
         "ok": True,

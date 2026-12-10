@@ -31,6 +31,7 @@ export function isLocalDev() {
 }
 
 export function loginLocalDevBypass(role = 'admin') {
+  if (!import.meta.env.DEV || import.meta.env.PROD) return null;
   const isMaster = role === 'admin';
   const session = {
     user: {

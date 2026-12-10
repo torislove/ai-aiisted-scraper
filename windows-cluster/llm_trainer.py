@@ -6,10 +6,12 @@ Deterministic Semantic Projection) + Continuous Clean JSONL Fine-Tuning Dataset 
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
 import re
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -101,10 +103,35 @@ class LocalVectorTrainer:
         if self.vec_path.exists():
             try:
                 arr = np.load(self.vec_path)
-                if arr.ndim == 2 and len(arr) == len(self.metas):
+                if arr.ndim == 2:
                     self.vectors = arr.astype(np.float32)
             except Exception:
                 self.vectors = None
+        for dmeta in sorted(self.store_dir.glob("meta_delta_*.jsonl")):
+            for line in dmeta.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if not line.strip():
+                    continue
+                try:
+                    m = json.loads(line)
+                    self.metas.append(m)
+                    self.seen_ids.add(str(m.get("id") or ""))
+                except Exception:
+                    continue
+        delta_vecs: List[np.ndarray] = []
+        for dvp in sorted(self.store_dir.glob("vectors_delta_*.npy")):
+            try:
+                da = np.load(dvp)
+                if da.ndim == 2:
+                    delta_vecs.append(da.astype(np.float32))
+            except Exception:
+                continue
+        if delta_vecs:
+            base_list = [self.vectors] if self.vectors is not None else []
+            self.vectors = np.vstack([*base_list, *delta_vecs]).astype(np.float32)
+        if self.vectors is not None and len(self.vectors) != len(self.metas):
+            min_n = min(len(self.vectors), len(self.metas))
+            self.vectors = self.vectors[:min_n]
+            self.metas = self.metas[:min_n]
         if self.jsonl_path.exists():
             try:
                 self.last_trained_count = sum(1 for _ in self.jsonl_path.open("r", encoding="utf-8"))
@@ -128,102 +155,138 @@ class LocalVectorTrainer:
                             return np.divide(arr, np.maximum(norms, 1e-8))
             except Exception:
                 pass
-        return np.vstack([_fast_semantic_embed(t) for t in texts]).astype(np.float32)
+        return await asyncio.to_thread(lambda: np.vstack([_fast_semantic_embed(t) for t in texts]).astype(np.float32))
 
     async def index_pending_leads_and_train(self, limit: int = 100) -> Dict[str, Any]:
-        batch = self.db.fetch_unindexed_leads(limit=limit)
+        batch = await asyncio.to_thread(self.db.fetch_unindexed_leads, limit)
         if not batch:
-            return {"indexed_now": 0, **self.get_stats()}
+            stats = await asyncio.to_thread(self.get_stats)
+            return {"indexed_now": 0, **stats}
 
-        new_docs: List[str] = []
-        new_metas: List[Dict[str, Any]] = []
-        db_updates: List[Tuple[str, float]] = []
-        train_lines: List[str] = []
-
-        for lead in batch:
-            lid = str(lead["id"])
-            score = compute_lead_quality(lead)
-            db_updates.append((lid, score))
-            if lid in self.seen_ids:
-                continue
-            doc = _lead_to_doc(lead)
-            new_docs.append(doc)
-            new_metas.append(
-                {
-                    "id": lid,
-                    "country": lead.get("country", "IN"),
-                    "state": lead.get("state", ""),
-                    "zone": lead.get("zone", ""),
-                    "category": lead.get("category", ""),
-                    "name": lead.get("name", ""),
-                    "phone": lead.get("phone", ""),
-                    "email": lead.get("email", ""),
-                    "website": lead.get("website", ""),
-                    "quality": score,
-                    "doc": doc[:300],
-                }
-            )
-            self.seen_ids.add(lid)
-            train_lines.append(
-                json.dumps(
+        def _prep_docs() -> Tuple[List[str], List[Dict[str, Any]], List[Tuple[str, float]], List[str]]:
+            new_docs_l: List[str] = []
+            new_metas_l: List[Dict[str, Any]] = []
+            db_updates_l: List[Tuple[str, float]] = []
+            train_lines_l: List[str] = []
+            for lead in batch:
+                lid = str(lead["id"])
+                score = compute_lead_quality(lead)
+                db_updates_l.append((lid, score))
+                if lid in self.seen_ids:
+                    continue
+                doc = _lead_to_doc(lead)
+                new_docs_l.append(doc)
+                new_metas_l.append(
                     {
-                        "instruction": "Classify this B2B commercial listing and verify contact structure.",
-                        "input": doc,
-                        "output": json.dumps(
-                            {
-                                "country": lead.get("country", "IN"),
-                                "state": lead.get("state", ""),
-                                "category": lead.get("category", ""),
-                                "name": lead.get("name", ""),
-                                "phone": lead.get("phone", ""),
-                                "email": lead.get("email", ""),
-                                "quality_score": score,
-                            },
-                            ensure_ascii=False,
-                        ),
-                    },
-                    ensure_ascii=False,
+                        "id": lid,
+                        "country": lead.get("country", "IN"),
+                        "state": lead.get("state", ""),
+                        "zone": lead.get("zone", ""),
+                        "category": lead.get("category", ""),
+                        "name": lead.get("name", ""),
+                        "phone": lead.get("phone", ""),
+                        "email": lead.get("email", ""),
+                        "website": lead.get("website", ""),
+                        "quality": score,
+                        "doc": doc[:300],
+                    }
                 )
-            )
+                self.seen_ids.add(lid)
+                train_lines_l.append(
+                    json.dumps(
+                        {
+                            "instruction": "Classify this B2B commercial listing and verify contact structure.",
+                            "input": doc,
+                            "output": json.dumps(
+                                {
+                                    "country": lead.get("country", "IN"),
+                                    "state": lead.get("state", ""),
+                                    "category": lead.get("category", ""),
+                                    "name": lead.get("name", ""),
+                                    "phone": lead.get("phone", ""),
+                                    "email": lead.get("email", ""),
+                                    "quality_score": score,
+                                },
+                                ensure_ascii=False,
+                            ),
+                        },
+                        ensure_ascii=False,
+                    )
+                )
+            return new_docs_l, new_metas_l, db_updates_l, train_lines_l
 
-        if new_docs:
-            new_vecs = await self._embed_texts(new_docs)
-            if self.vectors is None or (self.vectors.shape[1] != new_vecs.shape[1]):
-                self.vectors = new_vecs
-            else:
-                self.vectors = np.vstack([self.vectors, new_vecs])
-            self.metas.extend(new_metas)
-            np.save(self.vec_path, self.vectors)
-            with self.meta_path.open("a", encoding="utf-8") as fh:
-                for m in new_metas:
-                    fh.write(json.dumps(m, ensure_ascii=False) + "\n")
-            with self.jsonl_path.open("a", encoding="utf-8") as tfh:
-                for ln in train_lines:
-                    tfh.write(ln + "\n")
-            self.last_trained_count += len(train_lines)
+        new_docs, new_metas, db_updates, train_lines = await asyncio.to_thread(_prep_docs)
 
-        self.db.mark_leads_indexed(db_updates)
-        return {"indexed_now": len(new_docs), **self.get_stats()}
+        new_vecs = await self._embed_texts(new_docs) if new_docs else None
+
+        def _commit_vecs_and_db() -> Dict[str, Any]:
+            if new_docs and new_vecs is not None:
+                if self.vectors is None or (self.vectors.shape[1] != new_vecs.shape[1]):
+                    self.vectors = new_vecs
+                else:
+                    self.vectors = np.vstack([self.vectors, new_vecs])
+                self.metas.extend(new_metas)
+                # Phase 5: Append-only delta shard saves (no full vectors.npy rewrite spike on every 120 leads)
+                shard_tag = f"{int(time.time() * 1000)}_{len(new_metas)}"
+                shard_vec = self.store_dir / f"vectors_delta_{shard_tag}.npy"
+                shard_meta = self.store_dir / f"meta_delta_{shard_tag}.jsonl"
+                np.save(shard_vec, new_vecs.astype(np.float32))
+                with shard_meta.open("w", encoding="utf-8") as sfh:
+                    for m in new_metas:
+                        sfh.write(json.dumps(m, ensure_ascii=False) + "\n")
+                with self.jsonl_path.open("a", encoding="utf-8") as tfh:
+                    for ln in train_lines:
+                        tfh.write(ln + "\n")
+                self.last_trained_count += len(train_lines)
+            self.db.mark_leads_indexed(db_updates)
+            return {"indexed_now": len(new_docs), **self.get_stats()}
+
+        return await asyncio.to_thread(_commit_vecs_and_db)
+
+    def compact_vector_shards(self) -> Dict[str, Any]:
+        """Merges append-only vectors_delta_*.npy shards back into base vectors.npy off-peak."""
+        delta_vecs = sorted(self.store_dir.glob("vectors_delta_*.npy"))
+        delta_metas = sorted(self.store_dir.glob("meta_delta_*.jsonl"))
+        if not delta_vecs and not delta_metas:
+            return {"compacted": 0, "total_vectors": len(self.metas)}
+        if self.vectors is not None:
+            np.save(self.vec_path, self.vectors.astype(np.float32))
+        with self.meta_path.open("w", encoding="utf-8") as fh:
+            for m in self.metas:
+                fh.write(json.dumps(m, ensure_ascii=False) + "\n")
+        removed = 0
+        for p in delta_vecs + delta_metas:
+            try:
+                p.unlink()
+                removed += 1
+            except Exception:
+                pass
+        return {"compacted": removed, "total_vectors": len(self.metas)}
 
     async def semantic_search(self, query: str, top_k: int = 8) -> List[Dict[str, Any]]:
         if self.vectors is None or len(self.metas) == 0:
             return []
         qvec = (await self._embed_texts([query]))[0]
-        if qvec.shape[0] != self.vectors.shape[1]:
-            qvec = _fast_semantic_embed(query, dim=self.vectors.shape[1])
-        sims = self.vectors @ qvec
-        k = min(max(1, top_k), len(self.metas))
-        top_idx = np.argsort(sims)[::-1][:k]
-        results = []
-        for idx in top_idx:
-            meta = dict(self.metas[int(idx)])
-            meta["score"] = round(float(sims[int(idx)]), 4)
-            results.append(meta)
-        return results
+
+        def _search_sync() -> List[Dict[str, Any]]:
+            qv = qvec
+            if qv.shape[0] != self.vectors.shape[1]:
+                qv = _fast_semantic_embed(query, dim=self.vectors.shape[1])
+            sims = self.vectors @ qv
+            k = min(max(1, top_k), len(self.metas))
+            top_idx = np.argsort(sims)[::-1][:k]
+            out = []
+            for idx in top_idx:
+                meta = dict(self.metas[int(idx)])
+                meta["score"] = round(float(sims[int(idx)]), 4)
+                out.append(meta)
+            return out
+
+        return await asyncio.to_thread(_search_sync)
 
     async def ask_rag(self, question: str, model: str = "qwen2.5:1.5b") -> Dict[str, Any]:
         matches = await self.semantic_search(question, top_k=8)
-        summary = self.db.get_summary()
+        summary = await asyncio.to_thread(self.db.get_summary)
         context = {
             "cluster_totals": {"leads": summary.get("total_leads"), "countries": summary.get("countries")},
             "top_matching_businesses": matches,

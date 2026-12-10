@@ -40,8 +40,17 @@
     .mk85-modes { position:absolute; top:8px; left:50%; transform:translateX(-50%); z-index:8; display:flex; gap:4px; background:rgba(2,8,20,.78); padding:3px 6px; border-radius:8px; border:1px solid var(--border); }
     .mk85-mode-btn { background:transparent; border:1px solid transparent; color:var(--muted); font-size:9px; font-weight:800; padding:3px 7px; border-radius:5px; cursor:pointer; font-family:'Orbitron',sans-serif; }
     .mk85-mode-btn.active { background:var(--cyan); color:#020617; }
-    #holoProjectorFrame { display:none; position:absolute; bottom:10px; left:50%; transform:translateX(-50%); z-index:9; width:430px; max-width:94%; background:rgba(2,10,24,.9); border:1px solid var(--cyan); border-radius:10px; padding:7px 9px; box-shadow:0 0 24px rgba(34,211,238,.28); backdrop-filter:blur(8px); }
+    #holoProjectorFrame { display:none; position:absolute; bottom:42px; right:12px; left:auto; transform:none; z-index:9; width:348px; max-width:92%; background:rgba(2,10,24,.92); border:1px solid var(--cyan); border-radius:10px; padding:7px 9px; box-shadow:0 0 24px rgba(34,211,238,.28); backdrop-filter:blur(8px); }
     #holoProjectorFrame.visible { display:block; }
+    .ops-ticker {
+      display:flex; align-items:center; justify-content:space-between; gap:10px;
+      background:rgba(3,12,28,.95); border:1px solid rgba(34,211,238,.32); border-radius:7px;
+      padding:2px 10px; font-family:'JetBrains Mono',monospace; font-size:10px; color:#a5f3fc; cursor:pointer;
+    }
+    .ops-ticker:hover { border-color:var(--emerald); box-shadow:0 0 12px rgba(16,185,129,.22); }
+    .ops-pill { background:rgba(14,116,144,.2); border:1px solid var(--border); color:#cbd5e1; border-radius:5px; padding:3px 8px; font-size:10px; cursor:pointer; }
+    .ops-pill.active { background:var(--cyan); color:#020617; font-weight:700; }
+    #hudToast { display:none; position:fixed; top:60px; left:50%; transform:translateX(-50%); z-index:99; background:rgba(3,18,36,.96); border:1px solid var(--emerald); color:#6ee7b7; padding:6px 14px; border-radius:8px; font-size:11px; font-weight:700; box-shadow:0 0 22px rgba(16,185,129,.35); }
     .holo-tab-btn { background:rgba(14,116,144,.25); border:1px solid var(--border); color:#cbd5e1; font-size:9px; font-family:'JetBrains Mono',monospace; padding:2px 6px; border-radius:4px; cursor:pointer; }
     .holo-tab-btn.active { background:var(--cyan); color:#020617; font-weight:700; }
     #bootOverlay { position:fixed; inset:0; z-index:999; background:radial-gradient(circle, #06172a 0%, #02060d 78%); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; transition:opacity .4s, visibility .4s; }
@@ -59,7 +68,7 @@
     }
     .shell {
       position: relative; z-index: 1; height: 100vh;
-      display: grid; grid-template-rows: 50px 1fr; gap: 7px; padding: 6px 10px;
+      display: grid; grid-template-rows: 48px 1fr 28px; gap: 6px; padding: 5px 10px;
     }
 
     /* CLEAN 1-ROW COMMAND TOP BAR */
@@ -358,10 +367,12 @@
           <button class="mk85-mode-btn" onclick="HoloStage?.toggleProjector()" style="color:#fcd34d;">PROJECTOR</button>
         </div>
 
-        <canvas id="plasmaCanvas" style="cursor:pointer;" title="Click Neural Core for live spoken J.A.R.V.I.S. briefing" onclick="jarvisSpeakReactorBrief()"></canvas>
+        <canvas id="plasmaCanvas" style="position:absolute; inset:0; width:100%; height:100%; cursor:grab;" title="Drag to orbit 3D stage · Scroll to zoom · Click nodes or center core"></canvas>
+        <div id="globeTexWarn" style="display:none; position:absolute; top:42px; left:50%; transform:translateX(-50%); z-index:9; background:rgba(120,53,15,.92); border:1px solid #f59e0b; color:#fde68a; border-radius:6px; padding:2px 8px; font-size:9.5px;">Globe Texture Fallback Active</div>
+        <div id="holoPickBanner" style="display:none; position:absolute; top:40px; left:50%; transform:translateX(-50%); z-index:9; background:rgba(2,10,24,.92); border:1px solid var(--emerald); color:#6ee7b7; border-radius:7px; padding:3px 10px; font-size:10px; max-width:85%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
         <div id="coreArcsOverlay" class="core-arcs-overlay">
           <div id="arcLeadsStorage" class="core-arc arc-tl" onclick="openDrawer('leads')">
-            <div class="arc-title"><span>LEADS &amp; E:\ VAULT</span><button type="button" class="btn" style="padding:1px 5px; font-size:8.5px;" onclick="event.stopPropagation(); archiveNow()">Sync E:\</button></div>
+            <div class="arc-title"><span>LEADS &amp; E:\ VAULT</span><button type="button" class="btn" style="padding:1px 5px; font-size:8.5px;" onclick="event.stopPropagation(); archiveNow(this)">Sync E:\</button></div>
             <div id="arcLeadsVal" class="arc-big">0 Leads</div>
             <div id="arcLeadsSub" style="color:#a5f3fc;">Loading storage tier...</div>
           </div>
@@ -371,7 +382,7 @@
             <div id="arcZoneSub" style="color:#cbd5e1;">Tier 1 -> 4 queue</div>
           </div>
           <div id="arcMeshPcs" class="core-arc arc-bl" onclick="HoloStage?.setMode('CLUSTER')">
-            <div class="arc-title"><span>CONNECTED PCs MESH</span><button type="button" class="btn" style="padding:1px 5px; font-size:8.5px;" onclick="event.stopPropagation(); scanLanPeersNow()">Scan Wi-Fi</button></div>
+            <div class="arc-title"><span>CONNECTED PCs MESH</span><button type="button" class="btn" style="padding:1px 5px; font-size:8.5px;" onclick="event.stopPropagation(); scanLanPeersNow(this)">Scan Wi-Fi</button></div>
             <div id="arcMeshVal" class="arc-big" style="color:#67e8f9;">1 PC Online</div>
             <div id="arcMeshSub" style="color:#cbd5e1;">Click to view 3D Cluster Grid</div>
           </div>
@@ -381,10 +392,9 @@
             <div id="arcAiSub" style="color:#cbd5e1;">56k+ Vault · QLoRA Pipeline</div>
           </div>
         </div>
-        <canvas id="stage3dCanvas" style="position:absolute; inset:0; width:100%; height:100%; display:none;"></canvas>
         <div id="holoNodeLabels" style="position:absolute; inset:0; pointer-events:none; z-index:5; display:none;"></div>
 
-        <div id="holoProjectorFrame" style="bottom:44px;">
+        <div id="holoProjectorFrame">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
             <span id="holoProjTitle" style="font-size:9.5px; font-weight:800; color:var(--cyan);">HOLO-PROJECTOR // ZONES</span>
             <div style="display:flex; gap:3px;">
@@ -396,19 +406,19 @@
               <button class="holo-tab-btn" onclick="HoloStage?.toggleProjector(false)" style="color:#fda4af;">✕</button>
             </div>
           </div>
-          <canvas id="holo2dCanvas" width="410" height="150" style="width:100%; height:150px; border-radius:6px; background:rgba(1,6,16,.85); display:block;"></canvas>
+          <canvas id="holo2dCanvas" width="330" height="142" style="width:100%; height:142px; border-radius:6px; background:rgba(1,6,16,.85); display:block;"></canvas>
         </div>
 
         <!-- NON-OVERLAPPING QUICK ACTION DOCK -->
         <div class="dock-actions">
-          <button class="btn" onclick="trainAllCodeNow()">Train Code</button>
-          <button class="btn" onclick="runLiveEpochs()">Train 5 Epochs</button>
-          <button class="btn" onclick="runInternetResearch()">Online Taxonomies</button>
-          <button class="btn" onclick="transferKnowledgeNow()">Compile Master Brain</button>
-          <button class="btn" onclick="prioritizeSoftwareWave()">Start India Tech</button>
-          <button class="btn" onclick="seedMandals()">6,500 Mandals</button>
-          <button class="btn" onclick="seedAllCountries()">Global 11</button>
-          <button class="btn" onclick="archiveNow()">Sync E:\ Vault</button>
+          <button class="btn" onclick="trainAllCodeNow(this)">Train Code</button>
+          <button class="btn" id="btnTrainQlora2" onclick="trainQloraSafe(this)" title="Conservative Anti-Zombie QLoRA (Max 2 Epochs)">Train QLoRA (2 Epochs)</button>
+          <button class="btn" onclick="runInternetResearch(this)">Online Taxonomies</button>
+          <button class="btn" onclick="transferKnowledgeNow(this)">Compile Master Brain</button>
+          <button class="btn" onclick="prioritizeSoftwareWave(this)">Start India Tech</button>
+          <button class="btn" onclick="seedMandals(this)">6,500 Mandals</button>
+          <button class="btn" onclick="seedAllCountries(this)">Global 11</button>
+          <button class="btn" onclick="archiveNow(this)">Sync E:\ Vault</button>
         </div>
       </section>
 
@@ -484,6 +494,43 @@
       </section>
     </div>
   </div>
+
+  <!-- BOTTOM COLLAPSIBLE BACKGROUND OPERATIONS X-RAY TICKER -->
+  <footer id="opsXrayTicker" class="ops-ticker" onclick="openOpsXray()" title="Click to inspect live background loops, SQLite WAL, dedup & flight recorder">
+    <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
+      <span id="opsHealthDot" class="badge badge-em">OPS X-RAY · LIVE</span>
+      <span id="opsTickerLine" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Synchronizing background loop telemetry...</span>
+    </div>
+    <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+      <span id="opsWalBadge" style="color:#94a3b8;">WAL: -- MB · E:\ -- GB</span>
+      <span class="badge badge-cy">Expand X-Ray ▲</span>
+    </div>
+  </footer>
+</div>
+<div id="hudToast"></div>
+
+<!-- BACKGROUND OPERATIONS X-RAY DRAWER -->
+<div id="opsXrayDrawer" style="display:none; position:fixed; inset:32px; z-index:65; background:rgba(4,12,28,.97); border:1px solid var(--emerald); border-radius:14px; box-shadow:0 0 42px rgba(16,185,129,.28); flex-direction:column; overflow:hidden; backdrop-filter:blur(12px);">
+  <div class="wing-hdr" style="padding:9px 14px; font-size:11.5px;">
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <span style="color:#6ee7b7;">BACKGROUND OPERATIONS X-RAY // LIVE FLIGHT RECORDER &amp; LOOP WATCHDOG</span>
+      <div style="display:flex; gap:4px;" id="opsFilterBar">
+        <button class="ops-pill active" data-cat="ALL" onclick="setOpsFilter('ALL')">ALL</button>
+        <button class="ops-pill" data-cat="SCRAPE" onclick="setOpsFilter('SCRAPE')">SCRAPE</button>
+        <button class="ops-pill" data-cat="ENRICH" onclick="setOpsFilter('ENRICH')">ENRICH</button>
+        <button class="ops-pill" data-cat="DEDUP_OOB" onclick="setOpsFilter('DEDUP_OOB')">DEDUP/OOB</button>
+        <button class="ops-pill" data-cat="SYNC" onclick="setOpsFilter('SYNC')">SYNC</button>
+        <button class="ops-pill" data-cat="SWARM" onclick="setOpsFilter('SWARM')">SWARM</button>
+        <button class="ops-pill" data-cat="AI" onclick="setOpsFilter('AI')">AI</button>
+        <button class="ops-pill" data-cat="ERRORS" onclick="setOpsFilter('ERRORS')">ERRORS</button>
+      </div>
+    </div>
+    <div style="display:flex; gap:6px;">
+      <button class="btn" onclick="openOpsXray()">Refresh</button>
+      <button class="btn" onclick="document.getElementById('opsXrayDrawer').style.display='none'">Close ✕</button>
+    </div>
+  </div>
+  <div id="opsXrayBody" style="flex:1; overflow-y:auto; padding:12px 16px; font-size:11px;">Loading Background Operations X-Ray...</div>
 </div>
 
 <!-- HOLOGRAPHIC DRAWER FOR FULL UMBRELLAS/SUB-UMBRELLAS & STRUCTURED LEADS TABLE -->
@@ -507,11 +554,31 @@
 <script src="/static/core2d.js"></script>
 <script src="/static/core.js"></script>
 <script src="/static/holo_stage.js"></script>
-<script src="/static/vendor/globe.gl.min.js"></script>
-<script src="/static/globe.js"></script>
 <script src="/static/jarvis.js"></script>
 <script>
-  let leftGlobe = null, rightGlobe = null, liveMetrics = [];
+  let liveMetrics = [];
+  window._opsFilter = 'ALL';
+  window._opsEventsCache = [];
+  function showHudToast(msg, ok = true) {
+    const el = document.getElementById('hudToast');
+    if (!el) return;
+    el.textContent = msg;
+    el.style.borderColor = ok ? '#10b981' : '#f59e0b';
+    el.style.color = ok ? '#6ee7b7' : '#fde68a';
+    el.style.display = 'block';
+    clearTimeout(window._toastTimer);
+    window._toastTimer = setTimeout(() => { el.style.display = 'none'; }, 4200);
+  }
+  async function withBtnLock(btn, workFn) {
+    if (btn && btn.dataset.busy === '1') return;
+    const prev = btn ? btn.textContent : '';
+    if (btn) { btn.dataset.busy = '1'; btn.disabled = true; btn.style.opacity = '0.6'; btn.textContent = 'Running...'; }
+    try {
+      return await workFn();
+    } finally {
+      if (btn) { btn.dataset.busy = '0'; btn.disabled = false; btn.style.opacity = '1'; btn.textContent = prev; }
+    }
+  }
   const _decTa = document.createElement('textarea');
   function esc(s) {
     _decTa.innerHTML = String(s ?? '');
@@ -523,7 +590,7 @@
     const c = document.getElementById('trainChart'); if (!c) return;
     const ctx = c.getContext('2d'), w = c.width = Math.max(200, c.parentElement.clientWidth - 18), h = c.height = 64;
     ctx.clearRect(0, 0, w, h);
-    if (!metrics || !metrics.length) { ctx.fillStyle = '#94a3b8'; ctx.font = '10px Segoe UI'; ctx.fillText('Click "Train All Code" or "Train 5 Epochs"', 8, h / 2); return; }
+    if (!metrics || !metrics.length) { ctx.fillStyle = '#94a3b8'; ctx.font = '10px Segoe UI'; ctx.fillText('Click "Train Code" or "Train QLoRA (2 Epochs)"', 8, h / 2); return; }
     const pts = metrics.slice(-5), step = pts.length > 1 ? (w - 36) / (pts.length - 1) : 0;
     ctx.strokeStyle = '#10b981'; ctx.lineWidth = 2; ctx.beginPath();
     pts.forEach((m, i) => { const x = 18 + i * step, y = 8 + (h - 22) * (1 - Math.min(100, m.val_acc) / 100); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
@@ -671,6 +738,7 @@
       fetch('/api/ai/models-visual').then((r) => r.ok ? r.json() : null).then((mv) => {
         if (!mv || !mv.ok) return;
         window._modelsVisualCache = mv;
+        window.HoloStage?._syncHoloLabVisual?.(mv);
         mvBox.innerHTML = (mv.models_inventory || []).slice(0, 5).map((m) => {
           const cls = m.hot ? 'badge-em' : (m.selected ? 'badge-am' : 'badge-cy');
           return `<span class="badge ${cls}" title="${esc(m.role)}">${esc(m.name.slice(0, 15))} · <b>${esc(m.quant)}</b></span>`;
@@ -700,15 +768,18 @@
       const doneEngs = (n.checkpoint?.done_engines || []).slice(-4);
       const gpuText = `${hw.gpu_name || 'CPU'}${hw.gpu_vram_total_gb ? ` ${hw.gpu_vram_total_gb}G` : ''}`;
       const backendTag = String(hw.llm_backend || 'cpu').toUpperCase();
+      const pcLeads = Number(d.summary?.per_pc_leads?.[String(n.node_id)] || 0);
+      const offlineAge = !isOnline && n.age_sec != null ? ` (${Math.round(n.age_sec)}s ago)` : '';
       return `<div class="pc-card ${isScraping ? 'scraping' : (!isOnline ? 'offline' : '')}">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
           <div style="display:flex; align-items:center; gap:4px; min-width:0;">
             <span class="pc-dot ${isOnline ? 'live' : 'off'}"></span>
             <b>PC #${esc(n.node_id)}</b>
             ${n.is_coordinator ? '<span class="badge badge-am">COORD</span>' : '<span class="badge badge-cy">WORKER</span>'}
+            <span class="badge badge-cy">${pcLeads.toLocaleString()}L</span>
             ${lockedSt ? `<span class="badge badge-em">${esc(lockedSt)}</span>` : ''}
           </div>
-          <span class="badge ${isScraping ? 'badge-em' : (isOnline ? 'badge-cy' : 'badge-ro')}">${isScraping ? `${esc(Math.round(n.leads_per_min || 0))}/m LIVE` : (isOnline ? 'STANDBY' : 'OFFLINE')}</span>
+          <span class="badge ${isScraping ? 'badge-em' : (isOnline ? 'badge-cy' : 'badge-ro')}">${isScraping ? `${esc(Math.round(n.leads_per_min || 0))}/m LIVE` : (isOnline ? 'STANDBY' : 'OFFLINE' + offlineAge)}</span>
         </div>
         <div style="font-size:9px; color:#94a3b8; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
           ${esc(hw.cpu_model || hw.device_class || 'PC')} · <span style="color:#67e8f9;">${esc(gpuText)}</span> · <b>${esc(backendTag)}</b>${hw.gpu_temp_c ? ` ${esc(hw.gpu_temp_c)}°C` : ''}
@@ -1034,20 +1105,123 @@
     openDrawer('umbrellas');
   }
 
-  async function refreshAll() { try { const d = await (await fetch('/api/cluster/status')).json(); if (d.ok) renderAll(d); } catch (_) {} }
+  async function refreshAll() {
+    try {
+      const d = await (await fetch('/api/cluster/status')).json();
+      if (d.ok) renderAll(d);
+    } catch (_) {}
+    if (!window._lastXrayFetch || (Date.now() - window._lastXrayFetch) > 5000) {
+      refreshOpsXrayTicker();
+    }
+  }
+  async function refreshOpsXrayTicker() {
+    window._lastXrayFetch = Date.now();
+    try {
+      const xr = await (await fetch('/api/cluster/ops-xray')).json();
+      if (!xr || !xr.ok) return;
+      window._lastOpsXray = xr;
+      if (Array.isArray(xr.ops_feed)) window._opsEventsCache = xr.ops_feed;
+      const loops = Object.values(xr.background_loops || {});
+      const stalled = loops.filter((l) => l.stalled).length;
+      const dot = document.getElementById('opsHealthDot');
+      if (dot) {
+        dot.className = `badge ${stalled ? 'badge-ro' : 'badge-em'}`;
+        dot.textContent = stalled ? `${stalled} STALLED` : `${loops.length} LOOPS OK`;
+      }
+      const latest = (window._opsEventsCache || []).slice(-1)[0];
+      const line = document.getElementById('opsTickerLine');
+      if (line && latest) {
+        const tm = new Date((latest.ts || Date.now() / 1000) * 1000).toLocaleTimeString('en-IN', { hour12: false });
+        line.textContent = `[${tm}] [PC #${latest.node_id || 1}] [${latest.category}] ${latest.summary}`;
+      }
+      const wb = document.getElementById('opsWalBadge');
+      if (wb) {
+        const w = xr.wal_info || {};
+        wb.textContent = `WAL: ${w.wal_mb ?? '--'} MB (DB ${w.db_mb ?? '--'}M) · Vault Free: ${xr.vault_free_gb ?? '--'} GB`;
+      }
+      if (document.getElementById('opsXrayDrawer')?.style.display === 'flex') renderOpsXrayBody();
+    } catch (_) {}
+  }
+  function setOpsFilter(cat) {
+    window._opsFilter = cat;
+    document.querySelectorAll('#opsFilterBar .ops-pill').forEach((b) => b.classList.toggle('active', b.dataset.cat === cat));
+    renderOpsXrayBody();
+  }
+  async function openOpsXray() {
+    document.getElementById('opsXrayDrawer').style.display = 'flex';
+    await refreshOpsXrayTicker();
+    renderOpsXrayBody();
+  }
+  function renderOpsXrayBody() {
+    const xr = window._lastOpsXray || {};
+    const body = document.getElementById('opsXrayBody');
+    if (!body) return;
+    const loops = Object.entries(xr.background_loops || {});
+    const qc = xr.quality_counters || {};
+    const tiers = xr.tiers || [];
+    const filter = window._opsFilter || 'ALL';
+    const feed = [...(window._opsEventsCache || [])].reverse().filter((e) => filter === 'ALL' || e.category === filter).slice(0, 80);
+
+    body.innerHTML = `
+      <div style="font-weight:800; color:var(--cyan); margin-bottom:6px;">1. BACKGROUND LOOP WATCHDOG (AUTO-STALL FLAG &gt; 90s)</div>
+      <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:12px;">
+        ${loops.map(([nm, l]) => {
+          const col = l.stalled ? '#f43f5e' : (l.status === 'running' ? '#10b981' : (l.status === 'cooldown' || l.status === 'error' ? '#f59e0b' : '#22d3ee'));
+          return `<div style="border:1px solid ${col}; border-radius:8px; padding:7px 9px; background:rgba(9,20,42,.88);">
+            <div style="display:flex; justify-content:space-between; font-size:10px; font-weight:800; color:${col};"><span>${esc(nm)}</span><span>${esc(l.stalled ? 'STALLED!' : l.status.toUpperCase())}</span></div>
+            <div style="font-size:10px; color:#e2e8f0; margin:3px 0;">${esc(l.current_task || '-')}</div>
+            <div style="font-size:9px; color:#94a3b8;">Tick ${esc(l.age_sec ?? 0)}s ago · Next ${esc(l.next_run_in_sec ?? 0)}s</div>
+          </div>`;
+        }).join('')}
+      </div>
+      <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:12px;">
+        <div style="border:1px solid var(--border); border-radius:9px; padding:9px; background:rgba(9,20,42,.85);">
+          <div style="font-weight:800; color:var(--emerald); margin-bottom:5px;">2. DATA QUALITY, DEDUP &amp; STORAGE HEALTH</div>
+          <div style="display:flex; flex-wrap:wrap; gap:6px; font-size:10.5px;">
+            <span class="badge badge-em">Verified &ge;45%: ${(qc.verified_genuine||0).toLocaleString()}</span>
+            <span class="badge badge-cy">Golden Merged: ${(qc.golden_merged||0).toLocaleString()}</span>
+            <span class="badge badge-am">OOB Auto-Routed: ${(qc.oob_routed||0).toLocaleString()}</span>
+            <span class="badge badge-ro">Quarantined Stubs: ${(qc.quarantined_stubs||0).toLocaleString()}</span>
+            <span class="badge badge-cy">Email Skipped (&ge;2 tries): ${(qc.emails_skipped_max_attempts||0).toLocaleString()}</span>
+            <span class="badge badge-em">Model: ${esc(xr.active_ollama_model || '--')}</span>
+            <span class="badge badge-cy">DB: ${xr.wal_info?.db_mb ?? '--'} MB · WAL: ${xr.wal_info?.wal_mb ?? '--'} MB</span>
+            <span class="badge badge-em">Swarm: ${(xr.swarm?.leads_per_min_cluster ?? 0)} L/m · Splits: ${xr.swarm?.quadrants_split_count ?? 0} · Steals: ${xr.swarm?.work_steals_count ?? 0} · 3B&rarr;7B: ${xr.swarm?.escalations_3b_to_7b ?? 0} · Deltas: ${xr.swarm?.delta_examples_count ?? 0}</span>
+          </div>
+        </div>
+        <div style="border:1px solid var(--border); border-radius:9px; padding:9px; background:rgba(9,20,42,.85);">
+          <div style="font-weight:800; color:#fcd34d; margin-bottom:5px;">3. TIER 1-4 REAL QUEUE DEPTH</div>
+          <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:6px; font-size:9.5px;">
+            ${tiers.map((t) => `<div style="border:1px solid rgba(34,211,238,.25); border-radius:6px; padding:5px;">
+              <b style="color:var(--cyan);">T${t.tier} ${esc(t.label.split(' ')[0])}</b><br/>P:${t.pending} · R:${t.running}<br/>D:${t.completed} · F:${t.failed}
+            </div>`).join('')}
+          </div>
+        </div>
+      </div>
+      <div style="font-weight:800; color:var(--cyan); margin-bottom:5px;">4. LIVE FLIGHT RECORDER (${feed.length} EVENTS · FILTER: ${esc(filter)})</div>
+      <div style="background:rgba(2,6,18,.95); border:1px solid rgba(34,211,238,.22); border-radius:8px; padding:8px; max-height:240px; overflow-y:auto; font-family:Consolas,monospace; font-size:10.5px;">
+        ${feed.map((e) => {
+          const tm = e.ts ? new Date(e.ts * 1000).toLocaleTimeString('en-IN', { hour12: false }) : '';
+          const cls = e.category === 'ERRORS' ? 'badge-ro' : (e.category === 'DEDUP_OOB' ? 'badge-am' : (e.category === 'ENRICH' || e.category === 'SWARM' ? 'badge-cy' : 'badge-em'));
+          return `<div style="padding:3px 0; border-bottom:1px solid rgba(148,163,184,.1);">
+            <span style="color:#64748b;">[${esc(tm)}]</span> <span class="badge ${cls}">${esc(e.category)}</span> <b>[PC #${esc(e.node_id)}]</b> ${esc(e.summary)}
+          </div>`;
+        }).join('') || '<div style="color:#94a3b8;">Awaiting flight recorder events...</div>'}
+      </div>
+    `;
+  }
   const post = (u, b) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined });
-  async function setPerfMode(m) { await post('/api/cluster/tune', { perf_mode: m, propagate: true }); refreshAll(); }
-  async function retryFailed() { await post('/api/cluster/retry-failed'); refreshAll(); }
-  async function seedAllCountries() { await post('/api/cluster/seed', { countries: ['IN','US','GB','AU','AE'], max_zones_per_country: 35 }); refreshAll(); }
-  async function seedMandals() { await post('/api/cluster/seed-mandals'); refreshAll(); }
-  async function prioritizeSoftwareWave() { await post('/api/planner/prioritize', { umbrella: 'Software & Technology', country: 'IN', max_cities: 12 }); refreshAll(); }
-  async function trainAllCodeNow() { window.plasmaCore?.pulse(1.1); await post('/api/ai/train-code'); await loadLocalModels(); refreshAll(); }
-  async function runLiveEpochs() { window.plasmaCore?.pulse(0.9); await post('/api/ai/run-epoch-training', { epochs: 5 }); refreshAll(); }
-  async function runInternetResearch() { await post('/api/taxonomy/discover', { country: 'IN', max_zones: 15 }); refreshAll(); }
-  async function archiveNow() { await post('/api/storage/archive-now'); refreshAll(); }
-  async function startSelectedStateSweep() { const st = document.getElementById('stateCampaignSelect')?.value || 'Andhra Pradesh'; await post('/api/campaign/start-state', { country: 'IN', state_name: st, include_all_google_categories: true, max_zones: 20, max_categories: 0 }); refreshAll(); }
-  async function setStateLockMode(mode) { await post('/api/campaign/state-lock-mode', { mode }); refreshAll(); }
-  async function clearRamNow() { window.plasmaCore?.pulse(0.8); await post('/api/cluster/clear-ram'); refreshAll(); }
+  async function setPerfMode(m) { await post('/api/cluster/tune', { perf_mode: m, propagate: true }); showHudToast(`Cluster tuned to ${m}`); refreshAll(); }
+  async function retryFailed() { const r = await (await post('/api/cluster/retry-failed')).json(); showHudToast(`Re-queued ${r.requeued || 0} failed jobs`); refreshAll(); }
+  async function seedAllCountries(btn) { return withBtnLock(btn, async () => { const r = await (await post('/api/cluster/seed', { countries: ['IN','US','GB','AU','AE'], max_zones_per_country: 35 })).json(); showHudToast(`Seeded Global 11 (${r.inserted_new_jobs || 0} jobs)`); refreshAll(); }); }
+  async function seedMandals(btn) { return withBtnLock(btn, async () => { const r = await (await post('/api/cluster/seed-mandals')).json(); showHudToast(`Queued ${r.inserted_new_jobs || 0} mandals`); refreshAll(); }); }
+  async function prioritizeSoftwareWave(btn) { return withBtnLock(btn, async () => { await post('/api/planner/prioritize', { umbrella: 'Software & Technology', country: 'IN', max_cities: 12 }); showHudToast('India Tech priority wave queued'); refreshAll(); }); }
+  async function trainAllCodeNow(btn) { return withBtnLock(btn, async () => { window.plasmaCore?.triggerEventArc?.('train'); const r = await (await post('/api/ai/train-code')).json(); showHudToast(r.already_running ? r.error : `Code training complete (${r.modules_learned || 0} modules)`, !r.already_running); await loadLocalModels(); refreshAll(); }); }
+  async function trainQloraSafe(btn) { return withBtnLock(btn, async () => { window.plasmaCore?.triggerEventArc?.('train'); const r = await (await post('/api/ai/run-epoch-training', { epochs: 2 })).json(); showHudToast(r.already_running ? r.error : `QLoRA 2-Epoch fit complete (${r.final_val_acc || '--'}% acc)`, !r.already_running); refreshAll(); }); }
+  async function runInternetResearch(btn) { return withBtnLock(btn, async () => { const r = await (await post('/api/taxonomy/discover', { country: 'IN', max_zones: 15 })).json(); showHudToast(`Taxonomy discovery queued ${r.jobs_queued || 0} jobs`); refreshAll(); }); }
+  async function archiveNow(btn) { return withBtnLock(btn, async () => { const r = await (await post('/api/storage/archive-now')).json(); showHudToast(`Synced +${r.archived_now || 0} leads to Vault`); refreshAll(); }); }
+  async function startSelectedStateSweep(btn) { return withBtnLock(btn, async () => { const st = document.getElementById('stateCampaignSelect')?.value || 'Andhra Pradesh'; const r = await (await post('/api/campaign/start-state', { country: 'IN', state_name: st, include_all_google_categories: true, max_zones: 20, max_categories: 0 })).json(); showHudToast(r.already_running ? r.error : `Sweeping ${st} (${r.inserted_jobs || 0} jobs)`, !r.already_running); refreshAll(); }); }
+  async function setStateLockMode(mode) { await post('/api/campaign/state-lock-mode', { mode }); showHudToast(`State mode: ${mode}`); refreshAll(); }
+  async function clearRamNow() { window.plasmaCore?.pulse(0.8); await post('/api/cluster/clear-ram'); showHudToast('Cleared inactive models from RAM'); refreshAll(); }
   function jarvisSpeakReactorBrief() {
     const d = window._lastClusterData || {};
     const j0 = (d.running_jobs || [])[0];
@@ -1058,40 +1232,37 @@
     const msg = j0
       ? `${onC} computer online harvesting ${j0.zone} in ${j0.state} for ${j0.category}. Total ${totL} verified leads stored in NVMe and E drive Vault. Neural vector accuracy is ${acc} percent.`
       : `${onC} computer ready with ${totL} total leads saved and neural accuracy at ${acc} percent.`;
-    window.jarvisUI?.narrateProactive(msg);
+    window.jarvisUI?.narrateProactive(msg, true);
   }
-  async function scanLanPeersNow() {
-    window.plasmaCore?.pulse(1.0);
-    const d = await (await post('/api/p2p/connect-peer', { scan_lan: true })).json();
-    const n = (d.linked || []).length;
-    if (n) {
-      window.jarvisUI?.appendMsg('J.A.R.V.I.S.', `Discovered and linked ${n} computer(s) over Wi-Fi/LAN! Syncing data & jobs now.`);
-    } else {
-      let diagNote = '';
-      try {
-        const dg = await (await fetch('/api/p2p/diagnose-lan')).json();
-        diagNote = ` (Physical IP: ${dg.network?.lan_ip || '?'}, Broadcast: ${dg.network?.broadcast_ip || '?'}. If PC #2 is offline, ensure it is running ScraperCyberCommand_Setup.exe on the same Wi-Fi with AP Isolation OFF.)`;
-      } catch (_) {}
-      window.jarvisUI?.appendMsg('J.A.R.V.I.S.', `Scanned Wi-Fi subnet (${d.scanned_targets || 0} reachable PCs).${diagNote}`);
-    }
-    refreshAll();
+  async function scanLanPeersNow(btn) {
+    return withBtnLock(btn, async () => {
+      window.plasmaCore?.pulse(0.9);
+      const d = await (await post('/api/p2p/connect-peer', { scan_lan: true })).json();
+      const n = (d.linked || []).length;
+      showHudToast(n ? `Linked ${n} PC(s) over Wi-Fi!` : `Scanned subnet (${d.scanned_targets || 0} peers checked)`, n > 0);
+      window.jarvisUI?.appendMsg('J.A.R.V.I.S.', n ? `Discovered and linked ${n} computer(s) over Wi-Fi/LAN! Syncing data & jobs now.` : `Scanned Wi-Fi subnet (${d.scanned_targets || 0} reachable PCs). If PC #2 didn't reply, run Allow_Cluster_Firewall.bat as Administrator on both PCs.`);
+      refreshAll();
+    });
   }
   async function connectPeerByIpNow() {
     const ip = window.prompt('Enter your other PC Wi-Fi IP address (e.g. 192.168.1.14):', '');
     if (!ip || !ip.trim()) return;
-    window.plasmaCore?.pulse(1.0);
+    window.plasmaCore?.pulse(0.9);
     const d = await (await post('/api/p2p/connect-peer', { peer_url: ip.trim(), scan_lan: false })).json();
     const n = (d.linked || []).length;
     window.jarvisUI?.appendMsg('J.A.R.V.I.S.', n ? `Connected ${ip.trim()} as PC #${d.linked[0].node_id} (${d.linked[0].gpu || 'PC'}) cleanly!` : `Could not reach ${ip.trim()}:8000 (${(d.errors?.[0]?.error || 'Firewall/port blocked')}).`);
     refreshAll();
   }
-  async function pushOtaAllNow() {
-    window.plasmaCore?.pulse(1.0);
-    const d = await (await post('/api/cluster/update-all')).json();
-    window.jarvisUI?.appendMsg('J.A.R.V.I.S.', `Wi-Fi OTA v${d.version || '--'} pushed to ${(d.peers_updated || []).length} connected PC(s).`);
-    refreshAll();
+  async function pushOtaAllNow(btn) {
+    return withBtnLock(btn, async () => {
+      window.plasmaCore?.pulse(0.9);
+      const d = await (await post('/api/cluster/update-all')).json();
+      showHudToast(d.already_running ? d.error : `OTA v${d.version || '--'} pushed to ${(d.peers_updated || []).length} PC(s)`, !d.already_running);
+      window.jarvisUI?.appendMsg('J.A.R.V.I.S.', `Wi-Fi OTA v${d.version || '--'} pushed to ${(d.peers_updated || []).length} connected PC(s).`);
+      refreshAll();
+    });
   }
-  async function resetFreshNow() { window.plasmaCore?.pulse(1.2); await post('/api/cluster/reset-fresh'); refreshAll(); }
+  async function resetFreshNow() { window.plasmaCore?.pulse(1.2); await post('/api/cluster/reset-fresh'); showHudToast('Cluster reset fresh'); refreshAll(); }
   async function togglePauseCluster() {
     await post(window._clusterPaused ? '/api/cluster/resume' : '/api/cluster/pause');
     refreshAll();
@@ -1103,8 +1274,8 @@
       sel.innerHTML = ''; (d.models || []).forEach((m) => { const o = document.createElement('option'); o.value = m.name; o.textContent = `${m.name} (${m.size_gb}G)`; if (m.name === d.selected) o.selected = true; sel.appendChild(o); });
     } catch (_) {}
   }
-  async function selectBrainModel(n) { if (n) { await post('/api/ai/select-model', { model_name: n }); refreshAll(); } }
-  async function transferKnowledgeNow() { window.plasmaCore?.pulse(1.0); const b = document.getElementById('brainModelSelect')?.value || null; await post('/api/ai/transfer-knowledge', { base_model: b, target_alias: 'jarvis-master-brain' }); await loadLocalModels(); refreshAll(); }
+  async function selectBrainModel(n) { if (n) { await post('/api/ai/select-model', { model_name: n }); showHudToast(`Switched Brain -> ${n}`); refreshAll(); } }
+  async function transferKnowledgeNow(btn) { return withBtnLock(btn, async () => { window.plasmaCore?.triggerEventArc?.('train'); const b = document.getElementById('brainModelSelect')?.value || null; const r = await (await post('/api/ai/transfer-knowledge', { base_model: b, target_alias: 'jarvis-master-brain' })).json(); showHudToast(r.already_running ? r.error : `Master Brain compiled (${r.categories_transferred || 0} cats)`, !r.already_running); await loadLocalModels(); refreshAll(); }); }
 
   let _bootDone = false;
   function finishBoot() {
@@ -1122,7 +1293,7 @@
 
   window.addEventListener('DOMContentLoaded', () => {
     window.initPlasmaCore('plasmaCanvas');
-    window.HoloStage?.init('stage3dCanvas');
+    window.HoloStage?.init();
     window.SoundEngine?.startVisualizer('audioVizCanvas');
     const bLog = document.getElementById('bootLog');
     if (location.search.includes('noboot=1')) {
@@ -1139,6 +1310,8 @@
       if (e.key === 'Escape') {
         const dr = document.getElementById('hudDrawer');
         if (dr && dr.style.display !== 'none') dr.style.display = 'none';
+        const xr = document.getElementById('opsXrayDrawer');
+        if (xr && xr.style.display !== 'none') xr.style.display = 'none';
         window.jarvisUI?.stopSpeaking();
         return;
       }
@@ -1161,14 +1334,20 @@
       es.onmessage = (ev) => {
         try {
           const m = JSON.parse(ev.data);
-          if (m.type === 'lead_pulse' && m.lat && m.lng) {
-            window.plasmaCore?.pulse(0.4);
-            leftGlobe?.firePulse(Number(m.lat), Number(m.lng), m.zone || '');
-            rightGlobe?.firePulse(Number(m.lat), Number(m.lng), m.zone || '');
+          if (m.type === 'lead_pulse') {
+            window.plasmaCore?.triggerEventArc?.('lead');
           } else if (m.type === 'training_tick') {
-            window.plasmaCore?.pulse(0.7);
+            window.plasmaCore?.triggerEventArc?.('train');
             liveMetrics = [...liveMetrics.filter((x) => x.epoch !== m.epoch), m].sort((a, b) => a.epoch - b.epoch);
             drawChart(liveMetrics);
+          } else if (m.type === 'ops_event') {
+            window._opsEventsCache = [...(window._opsEventsCache || []), m].slice(-120);
+            const line = document.getElementById('opsTickerLine');
+            if (line && m.summary) {
+              const tm = new Date((m.ts || Date.now() / 1000) * 1000).toLocaleTimeString('en-IN', { hour12: false });
+              line.textContent = `[${tm}] [PC #${m.node_id || 1}] [${m.category || 'OPS'}] ${m.summary}`;
+            }
+            if (document.getElementById('opsXrayDrawer')?.style.display === 'flex') renderOpsXrayBody();
           } else if (m.type === 'log' && m.text) {
             window._liveLogLines = [...(window._liveLogLines || []), m].slice(-14);
             const lb = document.getElementById('liveActivityBox');

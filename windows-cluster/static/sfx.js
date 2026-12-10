@@ -27,6 +27,12 @@
       try {
         const ctx = this._ensureCtx();
         if (!ctx) return false;
+        if (ctx.state === 'suspended') {
+          try { await ctx.resume(); } catch (_) {}
+        }
+        if (ctx.state !== 'running') {
+          return false;
+        }
         this.stopPlayback();
         const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
         const src = ctx.createBufferSource();
@@ -39,10 +45,17 @@
         src.connect(this.ttsAnalyser);
         this.ttsAnalyser.connect(ctx.destination);
         this.ttsSource = src;
-        src.onended = () => {
-          this.ttsSource = null;
+        let finished = false;
+        const finishOnce = () => {
+          if (finished) return;
+          finished = true;
+          clearTimeout(guardTimer);
+          if (this.ttsSource === src) this.ttsSource = null;
           if (typeof onEnd === 'function') onEnd();
         };
+        const guardMs = Math.max(4000, Math.ceil((decoded.duration || 5) * 1000) + 2500);
+        const guardTimer = setTimeout(finishOnce, guardMs);
+        src.onended = finishOnce;
         src.start(0);
         return true;
       } catch (_) {
@@ -59,6 +72,15 @@
         this.ctx.resume().catch(() => {});
       }
       return this.ctx;
+    }
+
+    async unlock() {
+      const ctx = this._ensureCtx();
+      if (!ctx) return false;
+      if (ctx.state === 'suspended') {
+        try { await ctx.resume(); } catch (_) {}
+      }
+      return ctx.state === 'running';
     }
 
     playTone(fStart, fEnd, durSec, wave = 'sine', vol = 0.06) {
@@ -81,6 +103,7 @@
     }
 
     playBoot() {
+      if (!this.ctx && !window.jarvisUI?.audioUnlocked) return;
       this.playTone(180, 720, 0.42, 'sine', 0.065);
       setTimeout(() => this.playTone(540, 1080, 0.32, 'triangle', 0.045), 170);
     }
@@ -142,9 +165,6 @@
         for (let i = 0; i < this.freqData.length; i++) sum += this.freqData[i];
         return Math.min(1, (sum / this.freqData.length) / 220);
       }
-      if (j && j.isSpeaking) {
-        return 0.25 + Math.abs(Math.sin(t * 14)) * 0.45 + Math.abs(Math.cos(t * 23)) * 0.25;
-      }
       return 0;
     }
 
@@ -174,13 +194,11 @@
         }
 
         for (let i = 0; i < bars; i++) {
-          let amp = 0.1 + Math.abs(Math.sin(phase + i * 0.28)) * 0.15;
+          let amp = 0.06;
           if (listening && this.freqData) {
-            amp = Math.max(0.12, this.freqData[i % this.freqData.length] / 235);
+            amp = Math.max(0.08, this.freqData[i % this.freqData.length] / 235);
           } else if (realTts) {
-            amp = Math.max(0.14, this.ttsFreqData[i % this.ttsFreqData.length] / 210);
-          } else if (speaking) {
-            amp = 0.22 + Math.abs(Math.sin(phase * 2.2 + i * 0.42)) * 0.72;
+            amp = Math.max(0.1, this.ttsFreqData[i % this.ttsFreqData.length] / 210);
           }
           const h = Math.max(2, amp * (H - 4));
           ctx.fillStyle = listening ? '#f43f5e' : pri;

@@ -122,23 +122,14 @@ def clean_email(email: str) -> str:
     return s[:160]
 
 
-_GENERIC_ZONE_TOKENS = {"mandal", "taluk", "tehsil", "district", "subdistrict", "india", "andhra pradesh", "telangana", "town", "city", "village", "ward"}
-
-
 def canonicalize_zone(raw_zone: str, address: str = "", district: str = "") -> str:
     z = re.sub(r"\s+", " ", str(raw_zone or "")).strip(" ,-|")
     if z:
         z = re.sub(r"^\d{1,3}\s+", "", z).strip()
-        if z.lower() in _GENERIC_ZONE_TOKENS:
-            z = ""
-        elif re.match(r"^(opp|opposite|near|beside|behind|back side|door no|d\.?no|plot)\b", z, re.I) or len(z) > 36:
+        if re.match(r"^(opp|opposite|near|beside|behind|back side|door no|d\.?no|plot)\b", z, re.I) or len(z) > 36:
             addr_parts = [p.strip() for p in str(address or "").split(",") if p.strip()]
             for part in addr_parts:
-                if (
-                    3 <= len(part) <= 30
-                    and part.lower() not in _GENERIC_ZONE_TOKENS
-                    and not re.search(r"(\d{5,6}|road|rd|floor|opp|near|beside|india|andhra|telangana|karnataka|tamil|maharashtra)", part, re.I)
-                ):
+                if 3 <= len(part) <= 30 and not re.search(r"(\d{5,6}|road|rd|floor|opp|near|beside|india|andhra|telangana|karnataka|tamil|maharashtra)", part, re.I):
                     return part[:60]
             if district:
                 return district[:60]
@@ -244,6 +235,8 @@ def resolve_true_zone_and_state(
         "resolved_zone": resolved_zone,
         "resolved_pincode": pin,
         "routed_to_true_zone": routed,
+        "origin_scan_zone": raw_zone if routed else "",
+        "origin_scan_state": claimed_state if routed else "",
     }
 
 
@@ -378,6 +371,8 @@ def assess_lead_genuineness(
         "reject_reasons": reasons,
         "zone_match_verified": zone_match,
         "routed_to_true_zone": routed_oob,
+        "origin_scan_zone": route_info.get("origin_scan_zone", ""),
+        "origin_scan_state": route_info.get("origin_scan_state", ""),
         "resolved_state": resolved_state,
         "resolved_zone": resolved_zone,
         "business_intent": infer_business_intent(str(record.get("category") or ""), name),

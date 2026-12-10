@@ -14,7 +14,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 
-HEARTBEAT_TIMEOUT_SEC = float(os.getenv("HEARTBEAT_TIMEOUT_SEC", "15.0"))
+HEARTBEAT_TIMEOUT_SEC = float(os.getenv("HEARTBEAT_TIMEOUT_SEC", "45.0"))
 DEAD_NODE_JOB_RECLAIM_SEC = float(os.getenv("DEAD_NODE_JOB_RECLAIM_SEC", "60.0"))
 
 
@@ -73,13 +73,27 @@ class ClusterElectionState:
                 "last_seen_ts": time.time(),
             }
 
+    def touch_peer(self, node_id: int) -> None:
+        """Refreshes peer liveness timestamp whenever sync deltas or agent-talk arrive."""
+        nid = int(node_id or 0)
+        if nid <= 0 or nid == self.self_node_id:
+            return
+        with self._lock:
+            if nid in self.peers:
+                self.peers[nid]["last_seen_ts"] = time.time()
+                self.peers[nid]["status"] = "online"
+            else:
+                self.peers[nid] = {"node_id": nid, "node_url": "", "status": "online", "last_seen_ts": time.time()}
+
     def get_online_nodes(self, now: Optional[float] = None) -> List[Dict[str, Any]]:
         t = now if now is not None else time.time()
         with self._lock:
             out: List[Dict[str, Any]] = []
             for nid, info in sorted(self.peers.items()):
                 age = t - float(info.get("last_seen_ts") or 0.0)
-                if age <= HEARTBEAT_TIMEOUT_SEC and info.get("status") != "offline":
+                is_self = int(nid) == self.self_node_id
+                online_ok = (info.get("status") not in ("offline", "draining_ups")) if is_self else (age <= HEARTBEAT_TIMEOUT_SEC and info.get("status") != "offline")
+                if online_ok:
                     out.append({**info, "online": True, "heartbeat_age_sec": round(age, 1)})
             return out
 
@@ -119,7 +133,8 @@ class ClusterElectionState:
                     )
                     continue
                 age = t - float(info.get("last_seen_ts") or 0.0)
-                online = age <= HEARTBEAT_TIMEOUT_SEC and info.get("status") != "offline"
+                is_self = int(nid) == self.self_node_id
+                online = (info.get("status") not in ("offline", "draining_ups")) if is_self else (age <= HEARTBEAT_TIMEOUT_SEC and info.get("status") != "offline")
                 hw = info.get("hardware") or {}
                 off_status = "sleeping" if hw.get("device_class") == "laptop" else "offline"
                 snapshot.append(

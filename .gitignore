@@ -94,3 +94,23 @@ scripts/verify/*.png
 scripts/verify/out/
 local-backups/
 
+# Kubernetes secrets & runtime/model/installer binary artifacts
+k8s/secrets.yaml
+*.db
+*.db-wal
+*.db-shm
+*.gguf
+*.onnx
+*.bin
+*.safetensors
+*.npz
+release-artifacts/
+windows-cluster/data/
+!windows-cluster/data/india_pincodes_full.csv.gz
+windows-cluster/models/
+windows-cluster/checkpoints/
+windows-cluster/dist/
+windows-cluster/models_voice/
+windows-cluster/static/swarm_ui/
+
+

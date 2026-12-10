@@ -1,13 +1,14 @@
 <#
 .SYNOPSIS
 Builds BOTH:
-  1) dist\ScraperCyberCommand_Portable.zip (self-contained windows-cluster + server\src engines + India 19k PIN DB)
-  2) dist\ScraperCyberCommand_Setup.exe (standalone Windows 1-Click Installer built via native iexpress.exe)
+  1) release-artifacts\ScraperCyberCommand_Portable.zip (self-contained windows-cluster + server\src engines + India 19k PIN DB)
+  2) release-artifacts\ScraperCyberCommand_Setup.exe (standalone Windows 1-Click Installer)
+  3) release-artifacts\SHA256SUMS.txt
 #>
 $ErrorActionPreference = "Stop"
 $AppDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoDir = Split-Path -Parent $AppDir
-$DistDir = Join-Path $AppDir "dist"
+$DistDir = Join-Path $RepoDir "release-artifacts"
 New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
 
 $ZipPath = Join-Path $DistDir "ScraperCyberCommand_Portable.zip"
@@ -121,3 +122,14 @@ class SetupLauncher {
     Write-Host "Built standalone Windows Installer EXE: $ExePath ($([math]::Round((Get-Item $ExePath).Length/1MB,2)) MB)" -ForegroundColor Green
   }
 }
+
+$SumsFile = Join-Path $DistDir "SHA256SUMS.txt"
+$HashLines = @()
+foreach ($art in @($ZipPath, $ExePath)) {
+  if (Test-Path $art) {
+    $h = (Get-FileHash -Path $art -Algorithm SHA256).Hash.ToLowerInvariant()
+    $HashLines += ("{0}  {1}" -f $h, (Split-Path -Leaf $art))
+  }
+}
+$HashLines | Set-Content -Path $SumsFile -Encoding ASCII
+Write-Host "Wrote SHA256 checksums: $SumsFile" -ForegroundColor Cyan

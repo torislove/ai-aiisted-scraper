@@ -2,7 +2,7 @@
 const DEV_SKIP_KEY = 'scraper_dev_skip_auth';
 
 export function devAuthSkipped() {
-  if (!import.meta.env.DEV) return false;
+  if (!import.meta.env.DEV || import.meta.env.PROD) return false;
   try {
     return sessionStorage.getItem(DEV_SKIP_KEY) === '1';
   } catch (_) {
@@ -11,6 +11,7 @@ export function devAuthSkipped() {
 }
 
 export function enableDevAuthSkip() {
+  if (!import.meta.env.DEV || import.meta.env.PROD) return;
   try {
     sessionStorage.setItem(DEV_SKIP_KEY, '1');
   } catch (_) {}

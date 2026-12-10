@@ -20,9 +20,23 @@ import httpx
 
 
 KOKORO_URL = os.getenv("KOKORO_URL", "http://127.0.0.1:8880").rstrip("/")
-MODELS_VOICE_DIR = Path(os.getenv("MODELS_VOICE_DIR") or (Path(__file__).resolve().parent / "models_voice"))
-KOKORO_ONNX_PATH = MODELS_VOICE_DIR / "kokoro-v1.0.onnx"
-KOKORO_VOICES_PATH = MODELS_VOICE_DIR / "voices-v1.0.bin"
+_BASE_CLUSTER = Path(__file__).resolve().parent
+_DEFAULT_VAULT_VOICE = Path("E:/ScraperArchiveVault/voice_models") if Path("E:/ScraperArchiveVault").exists() else (_BASE_CLUSTER / "models_voice")
+MODELS_VOICE_DIR = Path(os.getenv("MODELS_VOICE_DIR") or _DEFAULT_VAULT_VOICE)
+
+
+def _resolve_voice_asset(filename: str) -> Path:
+    p1 = MODELS_VOICE_DIR / filename
+    if p1.exists():
+        return p1
+    p2 = _BASE_CLUSTER / "models_voice" / filename
+    if p2.exists():
+        return p2
+    return p1
+
+
+KOKORO_ONNX_PATH = _resolve_voice_asset("kokoro-v1.0.onnx")
+KOKORO_VOICES_PATH = _resolve_voice_asset("voices-v1.0.bin")
 WHISPER_PEER_URL = os.getenv("WHISPER_PEER_URL", "").rstrip("/")
 WHISPER_MODEL_SIZE = os.getenv("WHISPER_MODEL_SIZE", "small")
 MIN_STT_BYTES = 2048
@@ -51,6 +65,7 @@ def sanitize_for_speech(text: str) -> str:
     s = re.sub(r"<tools>[\s\S]*?</tools>", " ", s)
     s = re.sub(r"```[\s\S]*?```", " ", s)
     s = re.sub(r"\{[^{}]{20,}\}", " ", s)
+    s = re.sub(r"\|[-:\s|]+\|", " ", s)
     s = re.sub(r"https?://\S+", " ", s)
     s = re.sub(r"\[([A-Z_]+)(?::[^\]]*)?\]", " ", s)
     s = re.sub(r"[`*_#>|~]", " ", s)
@@ -60,6 +75,30 @@ def sanitize_for_speech(text: str) -> str:
     if had_code and len(s) < 280 and "screen" not in s.lower():
         s = f"{s.rstrip('.')} — full details are displayed on your HUD."
     return s[:650]
+
+
+KOKORO_ONNX_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx"
+KOKORO_VOICES_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin"
+
+
+def ensure_kokoro_assets() -> Dict[str, Any]:
+    """Downloads Kokoro-82M CPU ONNX model & voice pack if missing (0 VRAM)."""
+    MODELS_VOICE_DIR.mkdir(parents=True, exist_ok=True)
+    downloaded = []
+    for dest, url in ((KOKORO_ONNX_PATH, KOKORO_ONNX_URL), (KOKORO_VOICES_PATH, KOKORO_VOICES_URL)):
+        if dest.exists() and dest.stat().st_size >= 1_000_000:
+            continue
+        tmp = dest.with_suffix(dest.suffix + ".tmp")
+        with httpx.Client(timeout=180.0, follow_redirects=True) as client:
+            with client.stream("GET", url) as resp:
+                resp.raise_for_status()
+                with tmp.open("wb") as fh:
+                    for chunk in resp.iter_bytes(chunk_size=1024 * 256):
+                        if chunk:
+                            fh.write(chunk)
+        tmp.replace(dest)
+        downloaded.append(dest.name)
+    return {"ok": _kokoro_native_ready(), "downloaded": downloaded, "dir": str(MODELS_VOICE_DIR)}
 
 
 def _kokoro_native_ready() -> bool:
@@ -86,8 +125,17 @@ def _get_kokoro_engine():
 def _synthesize_kokoro_onnx_sync(spoken: str, voice: str = "bm_george") -> bytes:
     import soundfile as sf
     kokoro = _get_kokoro_engine()
-    lang = "en-gb" if str(voice or "bm_george").startswith(("bm_", "bf_")) else "en-us"
-    samples, sample_rate = kokoro.create(spoken, voice=voice or "bm_george", speed=1.04, lang=lang)
+    v_spec = str(voice or "bm_george").strip()
+    voice_arg: Any = v_spec
+    if "+" in v_spec and hasattr(kokoro, "get_voice_style"):
+        try:
+            parts = [p.strip() for p in v_spec.split("+") if p.strip()]
+            vecs = [kokoro.get_voice_style(p) for p in parts]
+            voice_arg = sum(vecs) / float(len(vecs))
+        except Exception:
+            voice_arg = parts[0] if parts else "bm_george"
+    lang = "en-gb" if v_spec.startswith(("bm_", "bf_")) else "en-us"
+    samples, sample_rate = kokoro.create(spoken, voice=voice_arg, speed=1.04, lang=lang)
     buf = io.BytesIO()
     sf.write(buf, samples, sample_rate, format="WAV")
     return buf.getvalue()
@@ -217,18 +265,26 @@ async def transcribe_stt_audio(audio_bytes: bytes, filename: str = "mic.webm") -
     if not audio_bytes or len(audio_bytes) < MIN_STT_BYTES:
         return {
             "ok": False,
-            "skipped": True,
+            "skipped": "too_short",
+            "text": "",
             "fallback": "browser_en_in",
             "error": f"Audio clip shorter than 2 KB guard ({len(audio_bytes or b'')} bytes); ignored to prevent decoder error.",
         }
 
     if WHISPER_PEER_URL:
         try:
+            tok = os.getenv("CLUSTER_TOKEN", "").strip()
+            if not tok:
+                tok_f = _BASE_CLUSTER / "data" / ".cluster_token"
+                if tok_f.exists():
+                    tok = tok_f.read_text(encoding="utf-8").strip()
+            hdrs = {"X-Cluster-Token": tok} if tok else {}
             async with httpx.AsyncClient(timeout=15.0) as client:
                 r = await client.post(
                     f"{WHISPER_PEER_URL}/v1/audio/transcriptions",
                     files={"file": (filename, audio_bytes, "audio/webm")},
                     data={"language": "en", "prompt": DOMAIN_PROMPT},
+                    headers=hdrs,
                 )
                 if r.status_code == 200:
                     txt = str((r.json() or {}).get("text") or "").strip()
@@ -244,16 +300,7 @@ async def transcribe_stt_audio(audio_bytes: bytes, filename: str = "mic.webm") -
             txt = await __import__("asyncio").to_thread(_transcribe_local_sync, audio_bytes, suf)
             return {"ok": True, "engine": f"faster_whisper_{WHISPER_MODEL_SIZE}", "text": txt}
     except Exception as exc:
-        err_str = str(exc or "")
-        low_err = err_str.lower()
-        if "invalid data" in low_err or "1094995529" in low_err or "ebml" in low_err or "moov" in low_err:
-            return {
-                "ok": False,
-                "skipped": True,
-                "fallback": "browser_en_in",
-                "error": "Mic clip could not be parsed (fragmented WebM stream); switching to clean WAV capture.",
-            }
-        return {"ok": False, "fallback": "browser_en_in", "error": f"Voice transcription note: {err_str[:120]}"}
+        return {"ok": False, "fallback": "browser_en_in", "error": str(exc)}
 
     return {
         "ok": False,

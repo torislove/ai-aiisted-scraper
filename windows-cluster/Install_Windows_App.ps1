@@ -53,6 +53,18 @@ function Resolve-RealPython {
     return @("", "")
 }
 
+function Resolve-OllamaExe {
+    $cmd = Get-Command ollama -ErrorAction SilentlyContinue
+    if ($null -ne $cmd -and $cmd.Source) { return $cmd.Source }
+    foreach ($cand in @(
+        (Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama.exe"),
+        (Join-Path $env:ProgramFiles "Ollama\ollama.exe")
+    )) {
+        if (Test-Path $cand) { return $cand }
+    }
+    return ""
+}
+
 function Invoke-Py {
     param([string[]]$PyInfo, [string[]]$ScriptArgs)
     if ($PyInfo[1]) {
@@ -144,6 +156,46 @@ if (($null -eq (Get-Command npm -ErrorAction SilentlyContinue)) -and ($null -ne 
     winget install --id OpenJS.NodeJS.LTS -e --silent --accept-package-agreements --accept-source-agreements
     $env:PATH = "$env:ProgramFiles\nodejs;$env:PATH"
 }
+if (($null -eq (Get-Command git -ErrorAction SilentlyContinue)) -and ($null -ne (Get-Command winget -ErrorAction SilentlyContinue))) {
+    Write-Host "[0C/6] Installing Git via winget..." -ForegroundColor Yellow
+    winget install --id Git.Git -e --silent --accept-package-agreements --accept-source-agreements
+    $env:PATH = "$env:ProgramFiles\Git\cmd;$env:PATH"
+}
+$OllamaExe = Resolve-OllamaExe
+if (-not $OllamaExe) {
+    Write-Host "[0D/6] Ollama not found -> Auto-installing Ollama AI Runtime..." -ForegroundColor Yellow
+    if ($null -ne (Get-Command winget -ErrorAction SilentlyContinue)) {
+        try {
+            winget install --id Ollama.Ollama -e --silent --accept-package-agreements --accept-source-agreements
+        } catch {}
+        $OllamaExe = Resolve-OllamaExe
+    }
+    if (-not $OllamaExe) {
+        try {
+            $OllamaInstaller = Join-Path $env:TEMP "OllamaSetup.exe"
+            Write-Host "  Downloading OllamaSetup.exe directly..." -ForegroundColor Cyan
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            Invoke-WebRequest -Uri "https://ollama.com/download/OllamaSetup.exe" -OutFile $OllamaInstaller -UseBasicParsing -TimeoutSec 180
+            if (Test-Path $OllamaInstaller) {
+                Start-Process -FilePath $OllamaInstaller -ArgumentList "/VERYSILENT", "/NORESTART" -Wait
+                Remove-Item $OllamaInstaller -Force -ErrorAction SilentlyContinue
+            }
+        } catch {
+            Write-Host "  [WARN] Ollama auto-download deferred ($($_.Exception.Message))." -ForegroundColor Yellow
+        }
+        $OllamaExe = Resolve-OllamaExe
+    }
+    if ($OllamaExe) {
+        $OllamaDir = Split-Path -Parent $OllamaExe
+        if ($env:PATH -notlike "*$OllamaDir*") { $env:PATH = "$OllamaDir;$env:PATH" }
+        try {
+            $uPath = [Environment]::GetEnvironmentVariable("Path", "User")
+            if ($uPath -notlike "*$OllamaDir*") {
+                [Environment]::SetEnvironmentVariable("Path", "$uPath;$OllamaDir", "User")
+            }
+        } catch {}
+    }
+}
 
 # Decide target installation folder
 if ($UseCurrentDir) {
@@ -176,6 +228,9 @@ if ($UseCurrentDir) {
                 if (Test-Path (Join-Path $SrcSub "data")) {
                     Copy-Item (Join-Path $SrcSub "data") -Destination (Join-Path $DstSub "data") -Recurse -Force
                 }
+                if (Test-Path (Join-Path $SrcSub "python")) {
+                    Copy-Item (Join-Path $SrcSub "python") -Destination (Join-Path $DstSub "python") -Recurse -Force
+                }
                 if (Test-Path (Join-Path $SrcSub "package.json")) {
                     Copy-Item (Join-Path $SrcSub "package.json") -Destination $DstSub -Force
                 }
@@ -196,8 +251,10 @@ if (-not $SkipPip) {
         Write-Host "[2B/6] Installing Kokoro ONNX + faster-whisper Voice Engine..." -ForegroundColor Cyan
         Invoke-Py -PyInfo $PyInfo -ScriptArgs @("-m", "pip", "install", "--prefer-binary", "kokoro-onnx", "faster-whisper", "soundfile")
         try {
-            Invoke-Py -PyInfo $PyInfo -ScriptArgs @("-c", "from voice_engine import ensure_kokoro_assets; ensure_kokoro_assets()")
-        } catch {}
+            Invoke-Py -PyInfo $PyInfo -ScriptArgs @("-c", "from voice_engine import ensure_kokoro_assets; r = ensure_kokoro_assets(); print('[VOICE]', r)")
+        } catch {
+            Write-Host "  [WARN] Kokoro voice weights deferred (offline or busy); will auto-fetch on first speech." -ForegroundColor Yellow
+        }
     }
 }
 
@@ -214,24 +271,23 @@ foreach ($pkgSub in @("server", "local-engine")) {
 }
 Write-Host "[3/6] Node scraper packages ready." -ForegroundColor Green
 
-# Smart Coordinator Auto-Detection for Mode = Auto (ALWAYS scans Wi-Fi/LAN first so isolated old NODE_ID=1 PCs convert to Workers cleanly)
+# Smart Coordinator Auto-Detection for Mode = Auto
 if ($Mode -eq "Auto") {
-    Write-Host "[4A/6] Scanning Wi-Fi & LAN subnet ($LanIp) for existing Main Coordinator PC..." -ForegroundColor Cyan
-    $FoundHub = ""
-    try {
-        $FoundHub = (Invoke-Py -PyInfo $PyInfo -ScriptArgs @("-c", "from bootstrap_node import sniff_wifi_coordinator, scan_lan_for_coordinator; from discovery import detect_lan_ip_and_mac; ip,_=detect_lan_ip_and_mac(); h=sniff_wifi_coordinator(2.5) or scan_lan_for_coordinator(ip, $Port, 2.2); print(h)") | Out-String).Trim()
-    } catch {}
-
-    $SelfUrlLan = "http://${LanIp}:$Port"
-    if ($FoundHub -and ($FoundHub.TrimEnd("/") -ne $SelfUrlLan.TrimEnd("/")) -and ($FoundHub -notmatch "^http://(127\.0\.0\.1|localhost):")) {
-        Write-Host "  [AUTO-DETECTED] Active Main Coordinator found at: $FoundHub -> joining as WorkerPC!" -ForegroundColor Green
-        $CoordinatorUrl = $FoundHub
-        $Mode = "WorkerPC"
+    $ExistingEnv = Join-Path $TargetClusterDir ".env"
+    if (Test-Path $ExistingEnv) {
+        $mId = Select-String -Path $ExistingEnv -Pattern "^NODE_ID=(\d+)" | Select-Object -First 1
+        $Mode = if ($null -ne $mId -and [int]$mId.Matches[0].Groups[1].Value -eq 1) { "MainPC" } else { "WorkerPC" }
     } else {
-        $ExistingEnv = Join-Path $TargetClusterDir ".env"
-        if (Test-Path $ExistingEnv) {
-            $mId = Select-String -Path $ExistingEnv -Pattern "^NODE_ID=(\d+)" | Select-Object -First 1
-            $Mode = if ($null -ne $mId -and [int]$mId.Matches[0].Groups[1].Value -eq 1) { "MainPC" } else { "WorkerPC" }
+        Write-Host "[4A/6] Scanning Wi-Fi & LAN subnet for existing Main Coordinator PC..." -ForegroundColor Cyan
+        $FoundHub = ""
+        try {
+            $FoundHub = (Invoke-Py -PyInfo $PyInfo -ScriptArgs @("-c", "from bootstrap_node import sniff_wifi_coordinator, scan_lan_for_coordinator; from discovery import detect_lan_ip_and_mac; ip,_=detect_lan_ip_and_mac(); h=sniff_wifi_coordinator(2.5) or scan_lan_for_coordinator(ip, $Port, 2.0); print(h)") | Out-String).Trim()
+        } catch {}
+
+        if ($FoundHub) {
+            Write-Host "  [AUTO-DETECTED] Active Cluster Coordinator found at: $FoundHub" -ForegroundColor Green
+            $CoordinatorUrl = $FoundHub
+            $Mode = "WorkerPC"
         } else {
             Write-Host ""
             Write-Host "No existing cluster detected on Wi-Fi/LAN right now." -ForegroundColor Yellow
@@ -257,12 +313,16 @@ if ($Hw.GpuVendor -eq "nvidia") {
 } elseif ($Hw.GpuVendor -eq "amd") {
     $env:OLLAMA_VULKAN = "1"
 }
-if ($null -ne (Get-Command ollama -ErrorAction SilentlyContinue)) {
+$OllamaExe = Resolve-OllamaExe
+if ($OllamaExe) {
     $OllamaUp = $false
     try { $null = Invoke-RestMethod -Uri "http://127.0.0.1:11434/api/tags" -TimeoutSec 2; $OllamaUp = $true } catch {}
     if (-not $OllamaUp) {
-        Start-Process -FilePath "ollama" -ArgumentList "serve" -WindowStyle Hidden
-        Start-Sleep -Seconds 2
+        Start-Process -FilePath $OllamaExe -ArgumentList "serve" -WindowStyle Hidden
+        for ($ow = 0; $ow -lt 15; $ow++) {
+            Start-Sleep -Seconds 1
+            try { $null = Invoke-RestMethod -Uri "http://127.0.0.1:11434/api/tags" -TimeoutSec 2; $OllamaUp = $true; break } catch {}
+        }
     }
 }
 
@@ -286,7 +346,7 @@ if ($Mode -eq "MainPC") {
             }
         }
         if (-not $sawUrl) { $updated = @("NODE_ID=1", "NODE_URL=http://${LanIp}:$Port") + $updated }
-        [System.IO.File]::WriteAllText($envPath, ($updated -join "`n") + "`n", (New-Object System.Text.UTF8Encoding $false))
+        [System.IO.File]::WriteAllLines($envPath, $updated, (New-Object System.Text.UTF8Encoding $false))
     } else {
         Invoke-Py -PyInfo $PyInfo -ScriptArgs @((Join-Path $TargetClusterDir "bootstrap_node.py"), "--node-id", "1", "--port", "$Port", "--api-key", $ApiKey, "--pull-models")
     }
@@ -334,37 +394,14 @@ Set-ItemProperty -Path $RegPath -Name "NoRepair" -Value 1 -Type DWord
 
 $IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if ($IsAdmin) {
-    # Ensure physical Wi-Fi/Ethernet adapter profile is Private (never blocks LAN peer discovery)
-    Get-NetConnectionProfile -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceAlias -notmatch "vEthernet|WSL|Hyper-V|Loopback" -and $_.NetworkCategory -eq "Public" } | ForEach-Object {
-        Set-NetConnectionProfile -InterfaceIndex $_.InterfaceIndex -NetworkCategory Private -ErrorAction SilentlyContinue
-    }
-    # Clear any old per-app Windows Defender Block rules on python.exe/pythonw.exe that override port rules
-    Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue | Where-Object { $_.Program -match "pythonw?\.exe$" } | ForEach-Object {
-        $fRule = $_ | Get-NetFirewallRule -ErrorAction SilentlyContinue
-        if ($null -ne $fRule -and $fRule.Action -eq "Block" -and $fRule.Direction -eq "Inbound") {
-            Remove-NetFirewallRule -Name $fRule.Name -ErrorAction SilentlyContinue
-        }
-    }
-    if ($PyInfo[0] -and (Test-Path $PyInfo[0])) {
-        $PyRuleName = "ScraperCluster_Python_Allow"
-        if ($null -eq (Get-NetFirewallRule -DisplayName $PyRuleName -ErrorAction SilentlyContinue)) {
-            New-NetFirewallRule -DisplayName $PyRuleName -Direction Inbound -Program $PyInfo[0] -Profile Any -Action Allow | Out-Null
-        }
-    }
     foreach ($rule in @(
         @{ Name = "ScraperCluster_UI_$Port"; Proto = "TCP"; Port = $Port },
         @{ Name = "ScraperCluster_TLS_5003"; Proto = "TCP"; Port = 5003 },
         @{ Name = "ScraperCluster_WiFi_49152"; Proto = "UDP"; Port = 49152 }
     )) {
-        $existingFw = Get-NetFirewallRule -DisplayName $rule.Name -ErrorAction SilentlyContinue
-        if ($null -eq $existingFw) {
+        if (-not (Get-NetFirewallRule -DisplayName $rule.Name -ErrorAction SilentlyContinue)) {
             New-NetFirewallRule -DisplayName $rule.Name -Direction Inbound -Protocol $rule.Proto -LocalPort $rule.Port -Profile Any -Action Allow | Out-Null
-        } else {
-            Set-NetFirewallRule -DisplayName $rule.Name -Enabled True -Profile Any -Action Allow -ErrorAction SilentlyContinue | Out-Null
         }
-    }
-    if ($null -eq (Get-NetFirewallRule -DisplayName "ScraperCluster_ICMPv4" -ErrorAction SilentlyContinue)) {
-        New-NetFirewallRule -DisplayName "ScraperCluster_ICMPv4" -Direction Inbound -Protocol ICMPv4 -IcmpType 8 -Profile Any -Action Allow | Out-Null
     }
     if ($RegisterBootTask) {
         $BatPath = Join-Path $TargetClusterDir "start_node.bat"

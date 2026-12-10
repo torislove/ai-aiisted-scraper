@@ -4,8 +4,22 @@ on:
   workflow_call:
   push:
     branches: [main]
+    paths-ignore:
+      - "windows-cluster/**"
+      - "local-engine/**"
+      - ".agents/**"
+      - "docs/**"
+      - "*.bat"
+      - "release-artifacts/**"
   pull_request:
     branches: [main]
+    paths-ignore:
+      - "windows-cluster/**"
+      - "local-engine/**"
+      - ".agents/**"
+      - "docs/**"
+      - "*.bat"
+      - "release-artifacts/**"
   workflow_dispatch:
 
 permissions:

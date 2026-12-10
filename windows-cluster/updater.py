@@ -8,6 +8,7 @@ with HMAC-SHA256 verification so all connected PCs & Laptops update cleanly in <
 from __future__ import annotations
 
 import base64
+import gzip
 import hashlib
 import hmac
 import io
@@ -21,20 +22,31 @@ EXCLUDE_DIRS = {"__pycache__", "data", "vector_store", "training_data", "archive
 SAFE_DATA_FILES = {"data/india_pincodes_full.csv.gz"}
 
 
+def _deterministic_tar_filter(ti: tarfile.TarInfo) -> tarfile.TarInfo:
+    ti.mtime = 0
+    ti.uid = 0
+    ti.gid = 0
+    ti.uname = ""
+    ti.gname = ""
+    ti.mode = 0o644 if ti.isfile() else 0o755
+    return ti
+
+
 def build_signed_bundle(app_dir: Path, api_key: str) -> Tuple[bytes, str, str]:
     buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
-        for path in sorted(app_dir.rglob("*")):
-            if path.is_dir():
-                continue
-            rel = path.relative_to(app_dir)
-            rel_pos = rel.as_posix()
-            if rel_pos not in SAFE_DATA_FILES:
-                if any(part in EXCLUDE_DIRS for part in rel.parts):
+    with gzip.GzipFile(fileobj=buf, mode="wb", mtime=0) as gz:
+        with tarfile.open(fileobj=gz, mode="w") as tf:
+            for path in sorted(app_dir.rglob("*"), key=lambda p: p.relative_to(app_dir).as_posix()):
+                if path.is_dir():
                     continue
-                if rel.name == ".env" or path.suffix.lower() not in INCLUDE_EXTENSIONS:
-                    continue
-            tf.add(path, arcname=rel_pos)
+                rel = path.relative_to(app_dir)
+                rel_pos = rel.as_posix()
+                if rel_pos not in SAFE_DATA_FILES:
+                    if any(part in EXCLUDE_DIRS for part in rel.parts):
+                        continue
+                    if rel.name == ".env" or path.suffix.lower() not in INCLUDE_EXTENSIONS:
+                        continue
+                tf.add(path, arcname=rel_pos, filter=_deterministic_tar_filter)
     blob = buf.getvalue()
     bundle_sha = hashlib.sha256(blob).hexdigest()
     sig = hmac.new(api_key.encode("utf-8"), blob, hashlib.sha256).hexdigest()
